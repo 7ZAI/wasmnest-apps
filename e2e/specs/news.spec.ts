@@ -54,6 +54,8 @@ import {
   openSettings,
   openSettingsTab,
   pickSelectOption,
+  quotaNewText,
+  quotaSettingsInputCount,
   readerEnabledState,
   readerSettingsWarningVisible,
   selectCircleChip,
@@ -118,6 +120,27 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(await exists('news-mark-all-read'), true, '全部已读入口在场')
     expectEqual(await exists('news-open-settings'), true, '设置入口在场')
     expectEqual(await exists('news-error'), false, '首屏没有错误 banner')
+  })
+
+  it('配额条：今日视图可见 X/Y，收藏视图不渲染', async () => {
+    await waitFor('news-quota-bar')
+    expectEqual(await visible('news-quota-bar'), true, '今日视图配额条可见')
+    const quota = await quotaNewText()
+    expectEqual(/\d+\/\d+/.test(quota), true, `今日新增应形如 X/Y（实际 ${quota}）`)
+
+    await switchView('saved')
+    expectEqual(await exists('news-quota-bar'), false, '收藏视图不渲染配额条')
+    await switchView('today')
+    expectEqual(await visible('news-quota-bar'), true, '回到今日后配额条恢复')
+  })
+
+  it('设置 → 数据：配额只读区可见且没有输入控件', async () => {
+    await openSettings()
+    await openSettingsTab('data')
+    await waitFor('news-quota-settings')
+    expectEqual(await visible('news-quota-settings'), true, '配额只读区可见')
+    expectEqual(await quotaSettingsInputCount(), 0, '配额只读区不得出现输入控件')
+    await closeSettings()
   })
 
   it('三分区切换：aria-selected 翻转，实时顶部出源状态条', async () => {

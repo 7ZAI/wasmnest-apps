@@ -30,6 +30,19 @@ const zhCN = {
   'news.feed.cutoff': '数据截止 {time}',
   'news.feed.count': '{count} 条',
 
+  // ==================== 配额 ====================
+  'news.quota.title': '今日配额',
+  'news.quota.newToday': '今日新增 {count}/{limit}',
+  'news.quota.dropped': '已丢弃 {count}',
+  'news.quota.droppedNote': '按轮次累计：同一链接每轮重试各计一次',
+  'news.quota.folded': '还有 {count} 条',
+  'news.quota.foldedCapped': '（按最近候选统计）',
+  'news.quota.truncated': '候选已达取数上限，仅统计最近候选',
+  'news.quota.savedCapped': '收藏超过显示上限，仅显示最近条目',
+  'news.quota.unavailable': '配额统计不可用',
+  'news.quota.readonlyHint': '本版配额为固定值，不可在此修改',
+  'news.quota.limits': '今日 {today} · 每圈 {circle} · 每源 {source}',
+
   // ==================== 空态 ====================
   'news.feed.emptyToday.title': '过去 24 小时还没有内容',
   'news.feed.emptyToday.body': '添加一个源，或点刷新抓取最新内容。',
@@ -39,6 +52,8 @@ const zhCN = {
   'news.feed.emptyRealtime.body': '源状态在下方；可以点刷新立即抓取。',
   'news.feed.emptySaved.title': '还没有收藏',
   'news.feed.emptySaved.body': '打开条目详情，点收藏把它留在这里。',
+  'news.feed.foldedEmptyTitle': '可呈现的条目都已被配额折叠',
+  'news.feed.foldedEmptyBody': '换一个圈子，或等待下一轮抓取。',
   'news.feed.addSource': '添加源',
   'news.feed.emptySourcesTitle': '已添加的源',
   'news.feed.emptySourcesBody': '这些源暂时没有内容。点刷新重抓，或到设置里检查地址与授权。',

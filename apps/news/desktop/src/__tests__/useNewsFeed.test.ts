@@ -277,4 +277,79 @@ describe('useNewsFeed', () => {
     expect(controller.readerEnabled.value).toBe(true)
     expect(controller.readerSettingsWarning.value).toBeNull()
   })
+
+  it('load 原样消费 quota 字段且不截断条目', async () => {
+    const quota = {
+      limits: { total: 100, perCircle: 40, perSource: 15 },
+      candidates: 120,
+      shown: 3,
+      hiddenTotal: 117,
+      hiddenBySource: 0,
+      hiddenByCircle: 0,
+      hiddenByGlobal: 117,
+      candidatesCapped: false,
+    }
+    const { context: ctx } = context((command) => {
+      if (command === 'news.list-feed') {
+        return {
+          items: [item({ id: 'i1' }), item({ id: 'i2' }), item({ id: 'i3' })],
+          windowHours: 24,
+          generatedAt: 1,
+          quota,
+        }
+      }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+    expect(controller.items.value).toHaveLength(3)
+    expect(controller.quota.value).toEqual(quota)
+  })
+
+  it('quota-status 成功时写入今日计数', async () => {
+    const { context: ctx, calls } = context((command) => {
+      if (command === 'news.quota-status') {
+        return { newToday: 42, ingestLimit: 200, droppedToday: 7, windowHours: 24 }
+      }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.loadQuotaStatus()
+    expect(controller.quotaStatus.value?.newToday).toBe(42)
+    expect(controller.quotaStatus.value?.droppedToday).toBe(7)
+    expect(controller.quotaStatusError.value).toBeNull()
+    expect(calls.some((call) => call.command === 'news.quota-status')).toBe(true)
+  })
+
+  it('quota-status 失败只写配额错误，不污染列表错误', async () => {
+    const { context: ctx } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.quota-status') throw new Error('storage.failed: db closed')
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+    await controller.loadQuotaStatus()
+    expect(controller.error.value).toBeNull()
+    expect(controller.items.value).toHaveLength(1)
+    expect(controller.quotaStatus.value).toBeNull()
+    expect(controller.quotaStatusError.value).toContain('storage.failed')
+  })
+
+  it('刷新成功后同步刷新配额状态', async () => {
+    const { context: ctx, calls } = context((command) => {
+      if (command === 'news.list-feed') return { items: [], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.refresh-all') {
+        return { results: [], failed: 0, newItems: 0, skipped: 0, quotaDropped: 4 }
+      }
+      if (command === 'news.quota-status') {
+        return { newToday: 10, ingestLimit: 200, droppedToday: 4, windowHours: 24 }
+      }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.refresh()
+    expect(controller.quotaStatus.value?.droppedToday).toBe(4)
+    expect(calls.filter((call) => call.command === 'news.quota-status')).toHaveLength(1)
+  })
 })

@@ -6,10 +6,12 @@ use crate::adapters::{self, AdapterError, AuthSecret, Step};
 use crate::dedup::{self, Decision, ExistingItem};
 use crate::domain::{
     error_kind, AiBatchSummaryResult, AiSummaryResult, Circle, Feed, FeedQuery, FeedView,
-    FetchLogEntry, Item, Origin, RawItem, RefreshOutcome, SearchHit, Settings, Source,
-    SourceFetchResult, SourceKind, SourceState, TodaySummaryEntry, UNGROUPED_CIRCLE_ID,
+    FetchLogEntry, Item, Origin, QuotaLimitsView, QuotaReport, RawItem, RefreshOutcome, SearchHit,
+    Settings, Source, SourceFetchResult, SourceKind, SourceState, TodaySummaryEntry,
+    UNGROUPED_CIRCLE_ID,
 };
 use crate::ports::{PortError, Ports};
+use crate::quota;
 use crate::schedule;
 use crate::store;
 use crate::summary;
@@ -154,6 +156,7 @@ pub fn feed(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<Feed, PortE
     let circles = store::load_circles(p)?;
     let since = views::window_start(query.view, now_ms);
     let rows = store::load_items(p, since, query.view == FeedView::Saved)?;
+    let candidates_capped = rows.len() == 500;
     let ids: Vec<String> = rows.iter().map(|r| r.item.id.clone()).collect();
     let mut origins_by_item: std::collections::BTreeMap<String, Vec<Origin>> =
         std::collections::BTreeMap::new();
@@ -184,10 +187,60 @@ pub fn feed(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<Feed, PortE
         items.push(item);
     }
     views::sort_for_view(&mut items, query.view);
+    let (items, quota) = match quota::limits_for(query.view) {
+        Some(limits) => {
+            let selection = quota::select(&items, limits);
+            let mut keep = vec![false; items.len()];
+            for index in &selection.kept_indices {
+                keep[*index] = true;
+            }
+            let kept: Vec<Item> = items
+                .into_iter()
+                .enumerate()
+                .filter(|(index, _)| keep[*index])
+                .map(|(_, item)| item)
+                .collect();
+            let report = QuotaReport {
+                limits: QuotaLimitsView {
+                    total: limits.total,
+                    per_circle: limits.per_circle,
+                    per_source: limits.per_source,
+                },
+                candidates: selection.candidates,
+                shown: selection.shown,
+                hidden_total: selection.hidden_total,
+                hidden_by_source: selection.hidden_by_source,
+                hidden_by_circle: selection.hidden_by_circle,
+                hidden_by_global: selection.hidden_by_global,
+                candidates_capped,
+            };
+            (kept, Some(report))
+        }
+        None => {
+            // 收藏视图不施加配额，但返回同一 wire 形状：limits 全 None 表示「不限制」，
+            // candidatesCapped 让「收藏超过取数上限」在前端可见。
+            let report = QuotaReport {
+                limits: QuotaLimitsView {
+                    total: None,
+                    per_circle: None,
+                    per_source: None,
+                },
+                candidates: items.len() as u32,
+                shown: items.len() as u32,
+                hidden_total: 0,
+                hidden_by_source: 0,
+                hidden_by_circle: 0,
+                hidden_by_global: 0,
+                candidates_capped,
+            };
+            (items, Some(report))
+        }
+    };
     Ok(Feed {
         items,
         window_hours: views::window_hours(query.view),
         generated_at: now_ms,
+        quota,
     })
 }
 
@@ -222,6 +275,7 @@ fn skipped(source: &Source, reason: &str) -> SourceFetchResult {
         next_retry_at: source.state.next_retry_at,
         duration_ms: 0,
         skipped: Some(reason.to_string()),
+        quota_dropped: 0,
     }
 }
 
@@ -231,7 +285,14 @@ pub fn refresh_all(
     request: RefreshRequest,
     now_ms: i64,
 ) -> Result<RefreshOutcome, PortError> {
-    let sources = store::load_sources(p)?;
+    let mut sources = store::load_sources(p)?;
+    // 入库配额按源权重保留：先抓权重高的源，配额耗尽时低权重源让位。
+    sources.sort_by(|left, right| {
+        right
+            .weight
+            .total_cmp(&left.weight)
+            .then_with(|| left.id.cmp(&right.id))
+    });
     let mut results = Vec::new();
     let mut manual_attempts = 0u32;
     let mut debounced = 0u32;
@@ -274,6 +335,7 @@ pub fn refresh_all(
         .filter(|r| !r.ok && r.skipped.is_none())
         .count() as u32;
     let new_items = results.iter().map(|r| r.new_items).sum();
+    let quota_dropped = results.iter().map(|r| r.quota_dropped).sum();
     let skipped_count = results.iter().filter(|r| r.skipped.is_some()).count() as u32;
     let blocked = if request.mode == RefreshMode::Manual && manual_attempts == 0 && debounced > 0 {
         Some("refresh.debounced".to_string())
@@ -287,6 +349,7 @@ pub fn refresh_all(
         new_items,
         skipped: skipped_count,
         blocked,
+        quota_dropped,
     };
     p.events.emit(
         "plugin:news:refreshed",
@@ -294,6 +357,7 @@ pub fn refresh_all(
             "failed": outcome.failed,
             "newItems": outcome.new_items,
             "skipped": outcome.skipped,
+            "quotaDropped": outcome.quota_dropped,
         }),
     );
     Ok(outcome)
@@ -521,7 +585,10 @@ fn finish_success(
     http_status: Option<u16>,
 ) -> Result<SourceFetchResult, PortError> {
     let parsed_items = raw_items.len() as u32;
-    let new_items = store_items(p, source, &raw_items, now_ms)?;
+    // 配额临界区：读当日新增、截取候选、写条目与抓取记录必须在同一把锁内，
+    // 否则并发读会看到「新增已涨、丢弃未记」的中间态。
+    let quota_guard = p.quota.enter()?;
+    let (new_items, quota_dropped) = store_items(p, source, &raw_items, now_ms)?;
     let end = p.clock.now_ms().unwrap_or(now_ms);
     let duration_ms = (end - begin).max(0);
 
@@ -546,10 +613,12 @@ fn finish_success(
         http_status,
         None,
         parsed_items,
+        quota_dropped,
     )?;
     store::trim_fetch_log(p, &source.id)?;
+    drop(quota_guard);
     p.log.log_info(&format!(
-        "news: {} fetched {parsed_items} items ({new_items} new) in {duration_ms}ms",
+        "news: {} fetched {parsed_items} items ({new_items} new, {quota_dropped} dropped by quota) in {duration_ms}ms",
         source.id
     ));
     Ok(SourceFetchResult {
@@ -564,6 +633,7 @@ fn finish_success(
         next_retry_at: None,
         duration_ms,
         skipped: None,
+        quota_dropped,
     })
 }
 
@@ -602,6 +672,7 @@ fn finish_failure(
         http_status,
         Some(kind),
         0,
+        0,
     )?;
     store::trim_fetch_log(p, &source.id)?;
     p.log.log_warn(&format!(
@@ -620,18 +691,20 @@ fn finish_failure(
         next_retry_at,
         duration_ms,
         skipped: None,
+        quota_dropped: 0,
     })
 }
 
-/// 去重并落库，返回新增条目数。
+/// 去重并落库，返回（新增条目数, 因每日配额丢弃数）。
 ///
-/// 判定顺序：同地址（跨源合并）→ 同源标题指纹（丢弃重复）→ 新建。
+/// 判定顺序：同地址（跨源合并）→ 同源标题指纹（丢弃重复）→ 新建。新建候选
+/// 先进入待入库队列，再按源权重 / 源标识 / 解析顺序保留当日剩余额度。
 fn store_items(
     p: &Ports<'_>,
     source: &Source,
     raw_items: &[RawItem],
     now_ms: i64,
-) -> Result<u32, PortError> {
+) -> Result<(u32, u32), PortError> {
     // 同源历史：指纹表 + (条目, 原始地址) 表（同一源同一地址只记一条归属）
     let recent =
         store::load_source_recent(p, &source.id, now_ms - store::RETENTION_DAYS * 86_400_000)?;
@@ -654,9 +727,10 @@ fn store_items(
         id: String,
         fingerprint: String,
         raw: RawItem,
+        parse_index: usize,
     }
     let mut candidates = Vec::new();
-    for raw in raw_items {
+    for (parse_index, raw) in raw_items.iter().enumerate() {
         if raw.title.trim().is_empty() {
             continue;
         }
@@ -672,11 +746,16 @@ fn store_items(
             fingerprint: urlutil::title_fingerprint(&raw.title),
             canonical,
             raw: raw.clone(),
+            parse_index,
         });
     }
     if candidates.is_empty() {
-        return Ok(0);
+        return Ok((0, 0));
     }
+
+    // 同一轮同一地址只保留解析顺序第一条；后续重复不占用入库名额。
+    let mut seen = std::collections::BTreeSet::new();
+    candidates.retain(|candidate| seen.insert(candidate.id.clone()));
 
     let candidate_ids: Vec<String> = candidates.iter().map(|c| c.id.clone()).collect();
     let existing_ids: std::collections::BTreeSet<String> =
@@ -684,7 +763,13 @@ fn store_items(
             .into_iter()
             .collect();
 
-    let mut inserted = 0u32;
+    struct Pending {
+        canonical: String,
+        id: String,
+        raw: RawItem,
+        parse_index: usize,
+    }
+    let mut pending: Vec<Pending> = Vec::new();
     for candidate in candidates {
         match dedup::decide(
             &candidate.id,
@@ -709,47 +794,89 @@ fn store_items(
                 known_ids.insert(item_id);
             }
             Decision::New => {
-                let item = Item {
-                    id: candidate.id.clone(),
-                    title: candidate.raw.title.clone(),
-                    url: candidate.canonical.clone(),
-                    summary: candidate.raw.summary.clone(),
-                    published_at: candidate.raw.published_at.unwrap_or(now_ms),
-                    first_seen_at: now_ms,
-                    lang: candidate.raw.lang.clone(),
-                    author: candidate.raw.author.clone(),
-                    source_id: source.id.clone(),
-                    source_name: source.name.clone(),
-                    circle_id: source.circle_id.clone(),
-                    circle_name: String::new(),
-                    read: false,
-                    favorite: false,
-                    favorited_at: None,
-                    origin_count: 1,
-                    score: 0.0,
-                    origins: Vec::new(),
-                };
-                store::insert_item(p, &item, &candidate.raw.url)?;
-                store::insert_origin(
-                    p,
-                    &candidate.id,
-                    &source.id,
-                    &candidate.raw.url,
-                    candidate.raw.source_title.as_deref(),
-                    candidate.raw.published_at,
-                )?;
-                // 本轮新建的条目要进入后续候选的同源指纹范围
+                // 先按「本轮已入库」更新去重视图，保证同轮后续候选与逐条判断一致；
+                // 真正写库推迟到配额截取之后。
                 known_ids.insert(candidate.id.clone());
                 known_origins.insert((candidate.id.clone(), candidate.raw.url.clone()));
                 same_source.push(ExistingItem {
                     item_id: candidate.id.clone(),
                     title_fingerprint: candidate.fingerprint.clone(),
                 });
-                inserted += 1;
+                pending.push(Pending {
+                    canonical: candidate.canonical,
+                    id: candidate.id,
+                    raw: candidate.raw,
+                    parse_index: candidate.parse_index,
+                });
             }
         }
     }
-    Ok(inserted)
+    if pending.is_empty() {
+        return Ok((0, 0));
+    }
+
+    let window_ms = views::window_hours(FeedView::Today).unwrap_or(24) * 3_600_000;
+    let new_today = store::count_new_since(p, now_ms - window_ms)?;
+    let remaining = quota::INGEST_DAILY_LIMIT.saturating_sub(new_today);
+    let mut ingest: Vec<quota::IngestCandidate> = pending
+        .iter()
+        .map(|candidate| quota::IngestCandidate {
+            parse_index: candidate.parse_index,
+            source_id: source.id.clone(),
+            source_weight: source.weight,
+        })
+        .collect();
+    quota::order_for_ingest(&mut ingest);
+    let (kept, dropped) = quota::retain_for_ingest(&ingest, remaining);
+
+    let mut by_parse_index: std::collections::BTreeMap<usize, Pending> = pending
+        .into_iter()
+        .map(|candidate| (candidate.parse_index, candidate))
+        .collect();
+    let mut inserted = 0u32;
+    for index in kept {
+        let parse_index = ingest[index].parse_index;
+        let Some(candidate) = by_parse_index.remove(&parse_index) else {
+            continue;
+        };
+        let item = Item {
+            id: candidate.id.clone(),
+            title: candidate.raw.title.clone(),
+            url: candidate.canonical.clone(),
+            summary: candidate.raw.summary.clone(),
+            published_at: candidate.raw.published_at.unwrap_or(now_ms),
+            first_seen_at: now_ms,
+            lang: candidate.raw.lang.clone(),
+            author: candidate.raw.author.clone(),
+            source_id: source.id.clone(),
+            source_name: source.name.clone(),
+            circle_id: source.circle_id.clone(),
+            circle_name: String::new(),
+            read: false,
+            favorite: false,
+            favorited_at: None,
+            origin_count: 1,
+            score: 0.0,
+            origins: Vec::new(),
+        };
+        store::insert_item(p, &item, &candidate.raw.url)?;
+        store::insert_origin(
+            p,
+            &candidate.id,
+            &source.id,
+            &candidate.raw.url,
+            candidate.raw.source_title.as_deref(),
+            candidate.raw.published_at,
+        )?;
+        inserted += 1;
+    }
+    if dropped > 0 {
+        p.log.log_warn(&format!(
+            "news: {} dropped {dropped} new items by daily quota",
+            source.id
+        ));
+    }
+    Ok((inserted, dropped))
 }
 
 // ==================== 已读 / 收藏 / 复制 ====================
@@ -1006,4 +1133,540 @@ pub fn adapter_error_kind(err: &AdapterError) -> &'static str {
 /// 当前源状态是否为「连续失败」（界面标红判据）。
 pub fn is_failing(state: &SourceState) -> bool {
     state.is_failing()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use crate::ports::{DbPort, QuotaHold, QuotaSection};
+    use crate::test_support::TestPorts;
+    use serde_json::json;
+
+    struct OrderedDb<'a> {
+        inner: &'a crate::test_support::TestDb,
+        log: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl OrderedDb<'_> {
+        fn record(&self, sql: &str) {
+            if sql.contains("INTO items") {
+                self.log.borrow_mut().push("items");
+            } else if sql.contains("INTO fetch_log") {
+                self.log.borrow_mut().push("fetch_log");
+            }
+        }
+    }
+
+    impl DbPort for OrderedDb<'_> {
+        fn execute(&self, sql: &str) -> Result<i32, PortError> {
+            self.record(sql);
+            self.inner.execute(sql)
+        }
+
+        fn execute_params(
+            &self,
+            sql: &str,
+            params: &[serde_json::Value],
+        ) -> Result<i32, PortError> {
+            self.record(sql);
+            self.inner.execute_params(sql, params)
+        }
+
+        fn execute_batch(&self, sqls: &[String]) -> Result<i32, PortError> {
+            for sql in sqls {
+                self.record(sql);
+            }
+            self.inner.execute_batch(sqls)
+        }
+
+        fn query(&self, sql: &str) -> Result<Vec<serde_json::Value>, PortError> {
+            self.inner.query(sql)
+        }
+
+        fn query_params(
+            &self,
+            sql: &str,
+            params: &[serde_json::Value],
+        ) -> Result<Vec<serde_json::Value>, PortError> {
+            self.inner.query_params(sql, params)
+        }
+    }
+
+    struct OrderedQuota {
+        log: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    struct OrderedHold {
+        log: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl QuotaHold for OrderedHold {}
+
+    impl Drop for OrderedHold {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push("leave");
+        }
+    }
+
+    impl QuotaSection for OrderedQuota {
+        fn enter(&self) -> Result<Box<dyn QuotaHold + '_>, PortError> {
+            self.log.borrow_mut().push("enter");
+            Ok(Box::new(OrderedHold {
+                log: Rc::clone(&self.log),
+            }))
+        }
+    }
+
+    fn ports(now_ms: i64) -> TestPorts {
+        let test = TestPorts::new(now_ms);
+        store::migrate(&test.ports()).expect("schema migrates");
+        test
+    }
+
+    fn seeded_source(p: &Ports<'_>, id: &str, circle: Option<&str>, weight: f64) -> Source {
+        store::insert_source(
+            p,
+            id,
+            id,
+            "rss",
+            &format!("https://example.com/{id}.xml"),
+            circle,
+            weight,
+            None,
+            0,
+        )
+        .expect("source inserts");
+        store::load_sources(p)
+            .expect("sources load")
+            .into_iter()
+            .find(|source| source.id == id)
+            .expect("source exists")
+    }
+
+    fn insert_item_row(p: &Ports<'_>, id: &str, source_id: &str, seen: i64) {
+        let item = Item {
+            id: id.to_string(),
+            title: id.to_string(),
+            url: format!("https://example.com/{id}"),
+            summary: None,
+            published_at: seen,
+            first_seen_at: seen,
+            lang: None,
+            author: None,
+            source_id: source_id.to_string(),
+            source_name: source_id.to_string(),
+            circle_id: None,
+            circle_name: String::new(),
+            read: false,
+            favorite: false,
+            favorited_at: None,
+            origin_count: 1,
+            score: 0.0,
+            origins: Vec::new(),
+        };
+        store::insert_item(p, &item, &item.url).expect("item inserts");
+        store::insert_origin(p, id, source_id, &item.url, None, Some(seen))
+            .expect("origin inserts");
+    }
+
+    fn insert_item_only(p: &Ports<'_>, id: &str, seen: i64) {
+        let item = Item {
+            id: id.to_string(),
+            title: id.to_string(),
+            url: format!("https://example.com/{id}"),
+            summary: None,
+            published_at: seen,
+            first_seen_at: seen,
+            lang: None,
+            author: None,
+            source_id: String::new(),
+            source_name: String::new(),
+            circle_id: None,
+            circle_name: String::new(),
+            read: false,
+            favorite: false,
+            favorited_at: None,
+            origin_count: 1,
+            score: 0.0,
+            origins: Vec::new(),
+        };
+        store::insert_item(p, &item, &item.url).expect("item inserts");
+    }
+
+    fn raw(id: &str) -> RawItem {
+        RawItem {
+            title: format!("title {id}"),
+            url: format!("https://example.com/{id}"),
+            published_at: Some(1_000),
+            summary: None,
+            author: None,
+            lang: None,
+            source_title: None,
+        }
+    }
+
+    #[test]
+    fn feed_applies_source_circle_and_global_quota() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for circle in 0..3 {
+            p.db.execute_params(
+                "INSERT INTO circles (id, name, weight, sort_order, created_at)
+                     VALUES (?1, ?1, 1.0, ?2, 0)",
+                &[json!(format!("c{circle}")), json!(circle as i64)],
+            )
+            .expect("circle inserts");
+            for source in 0..3 {
+                let source_id = format!("c{circle}-s{source}");
+                seeded_source(&p, &source_id, Some(&format!("c{circle}")), 1.0);
+                for index in 0..14 {
+                    insert_item_row(
+                        &p,
+                        &format!("{source_id}-i{index}"),
+                        &source_id,
+                        now - 1_000,
+                    );
+                }
+            }
+        }
+
+        let feed = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Today,
+                circle_id: None,
+            },
+            now,
+        )
+        .expect("feed builds");
+        assert_eq!(feed.items.len(), 100);
+        let quota = feed.quota.expect("quota report present");
+        assert_eq!(quota.candidates, 126);
+        assert_eq!(quota.shown, 100);
+        assert_eq!(quota.hidden_by_source, 0);
+        assert_eq!(quota.hidden_by_circle, 6);
+        assert_eq!(quota.hidden_by_global, 20);
+        assert_eq!(quota.hidden_total, 26);
+        assert_eq!(quota.hidden_total, quota.candidates - quota.shown);
+        assert!(!quota.candidates_capped);
+    }
+
+    #[test]
+    fn feed_saved_view_returns_unbounded_quota_report() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        seeded_source(&p, "s1", None, 1.0);
+        for index in 0..300 {
+            let id = format!("saved-{index}");
+            insert_item_row(&p, &id, "s1", now - 1_000);
+            p.db.execute_params(
+                "INSERT INTO item_state (item_id, favorited_at) VALUES (?1, ?2)",
+                &[json!(id), json!(now - 500)],
+            )
+            .expect("favorite inserts");
+        }
+
+        let feed = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Saved,
+                circle_id: None,
+            },
+            now,
+        )
+        .expect("saved feed builds");
+        assert_eq!(feed.items.len(), 300);
+        let quota = feed.quota.as_ref().expect("saved quota report present");
+        assert_eq!(
+            quota.limits,
+            QuotaLimitsView {
+                total: None,
+                per_circle: None,
+                per_source: None,
+            }
+        );
+        assert_eq!(quota.hidden_total, 0);
+        assert_eq!(quota.hidden_by_source, 0);
+        assert_eq!(quota.hidden_by_circle, 0);
+        assert_eq!(quota.hidden_by_global, 0);
+        assert_eq!(quota.candidates, 300);
+        assert_eq!(quota.shown, 300);
+        assert_eq!(quota.candidates, quota.shown);
+        assert!(!quota.candidates_capped);
+
+        let wire = serde_json::to_value(&feed).expect("feed serializes");
+        let serialized = wire.get("quota").expect("quota key present");
+        assert!(!serialized.is_null(), "收藏视图的 quota 不得序列化为 null");
+        assert!(serialized["limits"]["total"].is_null());
+        assert!(serialized["limits"]["perCircle"].is_null());
+        assert!(serialized["limits"]["perSource"].is_null());
+    }
+
+    #[test]
+    fn saved_view_marks_the_fetch_cap_conservatively() {
+        let now = 1_000_000_000_000i64;
+        for (favorites, expect_capped) in [(499usize, false), (500, true), (501, true)] {
+            let test = ports(now);
+            let p = test.ports();
+            seeded_source(&p, "s1", None, 1.0);
+            for index in 0..favorites {
+                let id = format!("saved-{index}");
+                insert_item_row(&p, &id, "s1", now - 1_000);
+                p.db.execute_params(
+                    "INSERT INTO item_state (item_id, favorited_at) VALUES (?1, ?2)",
+                    &[json!(id), json!(now - 500)],
+                )
+                .expect("favorite inserts");
+            }
+
+            let feed = feed(
+                &p,
+                &FeedQuery {
+                    view: FeedView::Saved,
+                    circle_id: None,
+                },
+                now,
+            )
+            .expect("saved feed builds");
+            let quota = feed.quota.expect("saved quota report present");
+            assert_eq!(
+                quota.candidates_capped, expect_capped,
+                "{favorites} 条收藏的截断标记"
+            );
+            assert_eq!(quota.hidden_total, 0);
+            assert_eq!(quota.candidates, quota.shown);
+            assert_eq!(quota.shown as usize, feed.items.len());
+            assert!(feed.items.len() <= 500);
+        }
+    }
+
+    #[test]
+    fn feed_keeps_primary_origin_stable_across_queries() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for circle in ["c-first", "c-second", "c-third"] {
+            p.db.execute_params(
+                "INSERT INTO circles (id, name, weight, sort_order, created_at)
+                     VALUES (?1, ?1, 1.0, 0, 0)",
+                &[json!(circle)],
+            )
+            .expect("circle inserts");
+        }
+        seeded_source(&p, "s-first", Some("c-first"), 1.0);
+        seeded_source(&p, "s-second", Some("c-second"), 1.0);
+        seeded_source(&p, "s-third", Some("c-third"), 1.0);
+        insert_item_row(&p, "shared", "s-first", now - 1_000);
+        for (source, index) in [("s-second", 2), ("s-third", 3)] {
+            store::insert_origin(
+                &p,
+                "shared",
+                source,
+                &format!("https://example.com/shared/{index}"),
+                None,
+                Some(now - 1_000),
+            )
+            .expect("origin inserts");
+        }
+
+        let query = FeedQuery {
+            view: FeedView::Today,
+            circle_id: None,
+        };
+        let first = feed(&p, &query, now).expect("first feed builds");
+        let second = feed(&p, &query, now).expect("second feed builds");
+        let primary = |feed: &Feed| {
+            let item = feed
+                .items
+                .iter()
+                .find(|item| item.id == "shared")
+                .expect("shared item present");
+            (item.source_id.clone(), item.circle_id.clone())
+        };
+        assert_eq!(
+            primary(&first),
+            ("s-first".to_string(), Some("c-first".to_string()))
+        );
+        assert_eq!(primary(&first), primary(&second));
+
+        let (_, first_origins) = item_detail(&p, "shared", now)
+            .expect("detail builds")
+            .expect("item exists");
+        let (_, second_origins) = item_detail(&p, "shared", now)
+            .expect("detail builds")
+            .expect("item exists");
+        assert_eq!(first_origins.len(), 3);
+        assert_eq!(first_origins[0].source_id, "s-first");
+        assert_eq!(
+            first_origins
+                .iter()
+                .map(|origin| origin.source_id.as_str())
+                .collect::<Vec<_>>(),
+            second_origins
+                .iter()
+                .map(|origin| origin.source_id.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn store_items_enforces_daily_limit_and_counts_drops() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        for index in 0..190 {
+            insert_item_only(&p, &format!("existing-{index}"), now - 3_600_000);
+        }
+        let raws: Vec<RawItem> = (0..30).map(|index| raw(&format!("new-{index}"))).collect();
+
+        let (inserted, dropped) = store_items(&p, &source, &raws, now).expect("items store");
+        assert_eq!((inserted, dropped), (10, 20));
+        assert_eq!(
+            store::count_new_since(&p, now - 86_400_000).expect("count reads"),
+            200
+        );
+        assert_eq!(
+            store::count_new_since(&p, now + 1).expect("future window"),
+            0,
+            "跨过窗口起点后当日新增应回落"
+        );
+    }
+
+    #[test]
+    fn store_items_dedupes_same_round_url_without_drop_count() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        let raws = vec![raw("same-url"), raw("same-url")];
+
+        let (inserted, dropped) = store_items(&p, &source, &raws, now).expect("items store");
+        assert_eq!((inserted, dropped), (1, 0));
+        assert_eq!(store::count_new_since(&p, 0).expect("count reads"), 1);
+    }
+
+    #[test]
+    fn store_items_merges_existing_without_consuming_quota() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        seeded_source(&p, "s1", None, 1.0);
+        let source_b = seeded_source(&p, "s2", None, 1.0);
+        let shared_id = urlutil::item_id("https://example.com/shared");
+        insert_item_row(&p, &shared_id, "s1", now - 1_000);
+
+        let raws = vec![raw("shared")];
+        let (inserted, dropped) = store_items(&p, &source_b, &raws, now).expect("items store");
+        assert_eq!((inserted, dropped), (0, 0));
+        let origins =
+            store::load_origins(&p, std::slice::from_ref(&shared_id)).expect("origins load");
+        assert_eq!(origins.len(), 2, "跨源命中应补归属而不消耗新增配额");
+    }
+
+    #[test]
+    fn finish_success_records_drops_without_touching_failure_state() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        for index in 0..190 {
+            insert_item_only(&p, &format!("existing-{index}"), now - 3_600_000);
+        }
+        let raws: Vec<RawItem> = (0..30).map(|index| raw(&format!("new-{index}"))).collect();
+
+        let result =
+            finish_success(&p, &source, now, now - 1, raws, Some(200)).expect("success finishes");
+        assert!(result.ok);
+        assert_eq!(result.new_items, 10);
+        assert_eq!(result.parsed_items, 30);
+        assert_eq!(result.quota_dropped, 20);
+        assert_eq!(result.error_kind, None);
+        assert_eq!(result.next_retry_at, None);
+
+        let logs = store::load_fetch_log(&p, Some("s1"), 10).expect("logs load");
+        assert_eq!(logs[0].quota_dropped, 20);
+        assert_eq!(logs[0].item_count, Some(30));
+
+        let state = store::load_sources(&p)
+            .expect("sources load")
+            .into_iter()
+            .find(|entry| entry.id == "s1")
+            .expect("source exists")
+            .state;
+        assert_eq!(state.fail_count, 0);
+        assert!(state.next_retry_at.is_none());
+        assert!(state.last_ok_at.is_some());
+    }
+
+    #[test]
+    fn success_write_section_is_inside_the_quota_guard() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let source = seeded_source(&test.ports(), "s1", None, 1.0);
+        let log: Rc<RefCell<Vec<&'static str>>> = Rc::new(RefCell::new(Vec::new()));
+        let db = OrderedDb {
+            inner: &test.db,
+            log: Rc::clone(&log),
+        };
+        let quota = OrderedQuota {
+            log: Rc::clone(&log),
+        };
+        let p = Ports {
+            fetch: &test.fetch,
+            db: &db,
+            clock: &test.clock,
+            schedule: &test.schedule,
+            clipboard: &test.clipboard,
+            log: &test.log,
+            events: &test.events,
+            assistant: &test.assistant,
+            quota: &quota,
+        };
+
+        let result = finish_success(&p, &source, now, now - 1, vec![raw("new")], Some(200))
+            .expect("success finishes");
+        assert_eq!(result.new_items, 1);
+
+        let entries = log.borrow().clone();
+        let position = |name: &str| entries.iter().position(|entry| *entry == name);
+        let enter = position("enter").expect("critical section entered");
+        let items = position("items").expect("items written");
+        let fetch_log = position("fetch_log").expect("fetch log written");
+        let leave = position("leave").expect("critical section left");
+        assert!(enter < items, "条目写入必须在临界区内: {entries:?}");
+        assert!(items < fetch_log, "抓取记录应写在条目之后: {entries:?}");
+        assert!(fetch_log < leave, "抓取记录写完才能离开临界区: {entries:?}");
+    }
+
+    #[test]
+    fn two_refreshes_share_the_remaining_quota_without_overshoot() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        for index in 0..190 {
+            insert_item_only(&p, &format!("existing-{index}"), now - 3_600_000);
+        }
+        let first: Vec<RawItem> = (0..10).map(|index| raw(&format!("a-{index}"))).collect();
+        let second: Vec<RawItem> = (0..10).map(|index| raw(&format!("b-{index}"))).collect();
+
+        let (new_a, dropped_a) = store_items(&p, &source, &first, now).expect("first refresh");
+        let (new_b, dropped_b) = store_items(&p, &source, &second, now).expect("second refresh");
+
+        assert_eq!(new_a + new_b, 10, "两次刷新合计只能消耗剩余 10 个入库名额");
+        assert_eq!(dropped_a + dropped_b, 10);
+        assert_eq!(new_a + dropped_a, 10);
+        assert_eq!(new_b + dropped_b, 10);
+        assert_eq!(
+            store::count_new_since(&p, now - 86_400_000).expect("count reads"),
+            200,
+            "入库总数不得超过每日上限"
+        );
+    }
 }

@@ -103,6 +103,8 @@
         :version="props.version"
         :reader-enabled="readerEnabled"
         :reader-settings-warning="readerSettingsWarning?.code ?? null"
+        :quota-status="quotaStatus"
+        :quota-status-error="quotaStatusError"
         :invoke-host="props.env?.invoke"
         @close="closeSettings"
         @changed="onSettingsChanged"
@@ -127,6 +129,15 @@
             {{ t('news.feed.count', { count: items.length }) }}
           </span>
         </div>
+
+        <QuotaBar
+          v-if="view !== 'saved'"
+          :quota="quota"
+          :status="quotaStatus"
+          :status-error="quotaStatusError"
+        />
+
+        <QuotaTruncation :view="view" :quota="quota" />
 
         <div v-if="view === 'circles'" class="news-chips" role="tablist">
           <button
@@ -224,8 +235,8 @@
             data-news-empty
             data-testid="news-empty"
           >
-            <b>{{ t(emptyKeys.title) }}</b>
-            <span>{{ t(emptyKeys.body) }}</span>
+            <b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
+            <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
             <div class="news-empty-actions">
               <button
                 type="button"
@@ -340,6 +351,8 @@ import NewsCard from './NewsCard.vue'
 import NewsDetail from './NewsDetail.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import StatusBar from './StatusBar.vue'
+import QuotaBar from './QuotaBar.vue'
+import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
 import { UNGROUPED_CIRCLE_ID, type FeedView } from '../types'
 import { clockLabel } from '../utils/format'
@@ -370,6 +383,9 @@ const {
   page,
   selected,
   origins,
+  quota,
+  quotaStatus,
+  quotaStatusError,
   failedSources,
   canMarkAllRead,
   load,
@@ -416,6 +432,9 @@ const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
 
 const hintKey = computed(() => HINT_KEYS[view.value])
 const emptyKeys = computed(() => EMPTY_KEYS[view.value])
+const allFolded = computed(
+  () => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0,
+)
 const currentTitle = computed(() => {
   if (view.value !== 'circles') return t(`news.view.${view.value}`)
   if (!circleId.value) return t('news.view.circles')

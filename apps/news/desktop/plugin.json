@@ -152,6 +152,10 @@
       {
         "id": "news.assistant-fetch",
         "title": "Fetch via assistant (unavailable)"
+      },
+      {
+        "id": "news.quota-status",
+        "title": "Daily quota status"
       }
     ],
     "assistantTools": [

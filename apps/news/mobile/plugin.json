@@ -50,7 +50,8 @@
       { "id": "news.ai-summarize", "title": "Summarize with AI" },
       { "id": "news.today-summary", "title": "Today summary" },
       { "id": "news.search-items", "title": "Search items" },
-      { "id": "news.assistant-fetch", "title": "Fetch via assistant (unavailable)" }
+      { "id": "news.assistant-fetch", "title": "Fetch via assistant (unavailable)" },
+      { "id": "news.quota-status", "title": "Daily quota status" }
     ],
     "assistantTools": [
       {

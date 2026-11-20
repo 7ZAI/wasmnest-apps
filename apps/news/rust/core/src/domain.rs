@@ -49,6 +49,43 @@ pub struct Feed {
     pub window_hours: Option<i64>,
     /// 数据截止时间（本次查询的 `now_ms`），界面据此标注「截至 …」。
     pub generated_at: i64,
+    /// 展示配额结果；收藏视图返回「不限制」报告，旧后端缺字段时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaReport>,
+}
+
+/// 配额上限回显（`None` = 该维度不限制）。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaLimitsView {
+    pub total: Option<u32>,
+    pub per_circle: Option<u32>,
+    pub per_source: Option<u32>,
+}
+
+/// 一次视图查询的折叠分解。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaReport {
+    pub limits: QuotaLimitsView,
+    pub candidates: u32,
+    pub shown: u32,
+    pub hidden_total: u32,
+    pub hidden_by_source: u32,
+    pub hidden_by_circle: u32,
+    pub hidden_by_global: u32,
+    /// 候选池本身触到取数上限，折叠数只是「已取到候选」的下界。
+    pub candidates_capped: bool,
+}
+
+/// 每日配额状态（`news.quota-status` 出参）。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaStatus {
+    pub new_today: u32,
+    pub ingest_limit: u32,
+    pub dropped_today: u32,
+    pub window_hours: i64,
 }
 
 // ==================== 信息条 ====================
@@ -345,6 +382,9 @@ pub struct SourceFetchResult {
     /// 被跳过的原因（退避中 / 未到期），`None` = 真正执行了抓取。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
+    /// 本轮因每日入库配额被丢弃的条目数。
+    #[serde(default)]
+    pub quota_dropped: u32,
 }
 
 /// 一次刷新（全部 / 到期 / 单源）的汇总。
@@ -361,6 +401,9 @@ pub struct RefreshOutcome {
     /// 防抖拦截时的提示码（前端取文案）；`None` = 未拦截。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<String>,
+    /// 本次刷新因每日入库配额丢弃的条目总数。
+    #[serde(default)]
+    pub quota_dropped: u32,
 }
 
 // ==================== 圈子 ====================
@@ -410,7 +453,6 @@ impl Default for Settings {
     }
 }
 
-
 /// 设置更新入参。`ai_api_key` 缺省 = 不改动已保存密钥。
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -455,6 +497,9 @@ pub struct FetchLogEntry {
     pub http_status: Option<u16>,
     pub error_kind: Option<String>,
     pub item_count: Option<u32>,
+    /// 本轮因每日入库配额被丢弃的条目数。
+    #[serde(default)]
+    pub quota_dropped: u32,
 }
 
 // ==================== 助手工具 ====================

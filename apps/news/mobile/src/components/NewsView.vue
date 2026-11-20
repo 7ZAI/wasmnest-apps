@@ -85,6 +85,15 @@
         </span>
       </p>
 
+      <QuotaBar
+        v-if="view !== 'saved'"
+        :quota="quota"
+        :status="quotaStatus"
+        :status-error="quotaStatusError"
+      />
+
+      <QuotaTruncation :view="view" :quota="quota" />
+
       <div
         v-if="view === 'circles'"
         class="news-mobile-chips"
@@ -195,8 +204,8 @@
           data-mobile-news-empty
           data-testid="mobile-news-empty"
         >
-          <b>{{ t(emptyKeys.title) }}</b>
-          <span>{{ t(emptyKeys.body) }}</span>
+<b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
+            <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
           <button
             type="button"
             class="news-mobile-primary"
@@ -386,6 +395,8 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import NewsCard from './NewsCard.vue'
+import QuotaBar from './QuotaBar.vue'
+import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
 import { UNGROUPED_CIRCLE_ID, type FeedView } from '../types'
 import { clockLabel, relativeLabel } from '../utils/format'
@@ -408,6 +419,9 @@ const {
   error,
   selected,
   origins,
+  quota,
+  quotaStatus,
+  quotaStatusError,
   failedSources,
   canMarkAllRead,
   setView,
@@ -439,6 +453,9 @@ const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
 
 const hintKey = computed(() => HINT_KEYS[view.value])
 const emptyKeys = computed(() => EMPTY_KEYS[view.value])
+const allFolded = computed(
+  () => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0,
+)
 const enabledSources = computed(() => sources.value.filter((source) => source.enabled))
 const currentTitle = computed(() => {
   if (view.value !== 'circles') return t(`news.view.${view.value}`)

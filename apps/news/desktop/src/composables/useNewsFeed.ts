@@ -15,6 +15,8 @@ import type {
   NewsOrigin,
   NewsSettings,
   NewsSource,
+  QuotaReport,
+  QuotaStatus,
   RefreshOutcome,
   SourceFetchResult,
 } from '../types'
@@ -45,12 +47,16 @@ export interface NewsFeedController {
   origins: Ref<NewsOrigin[]>
   detailLoading: Ref<boolean>
   lastOutcome: Ref<RefreshOutcome | null>
+  quota: Ref<QuotaReport | null>
+  quotaStatus: Ref<QuotaStatus | null>
+  quotaStatusError: Ref<string | null>
   failedSources: ComputedRef<SourceFetchResult[]>
   canMarkAllRead: ComputedRef<boolean>
   load: () => Promise<void>
   loadCircles: () => Promise<void>
   loadSources: () => Promise<void>
   loadSettings: () => Promise<void>
+  loadQuotaStatus: () => Promise<void>
   setView: (next: FeedView) => Promise<void>
   selectCircle: (id: string | null) => Promise<void>
   openSettings: () => void
@@ -97,6 +103,9 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   const origins = ref<NewsOrigin[]>([])
   const detailLoading = ref(false)
   const lastOutcome = ref<RefreshOutcome | null>(null)
+  const quota = ref<QuotaReport | null>(null)
+  const quotaStatus = ref<QuotaStatus | null>(null)
+  const quotaStatusError = ref<string | null>(null)
 
   const failedSources = computed<SourceFetchResult[]>(() =>
     (lastOutcome.value?.results ?? []).filter(
@@ -120,6 +129,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
       items.value = feed.items ?? []
       windowHours.value = feed.windowHours
       generatedAt.value = feed.generatedAt
+      quota.value = feed.quota ?? null
       now.value = nowMs()
     } catch (e) {
       items.value = []
@@ -165,6 +175,20 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
       readerSettingsWarning.value = parseError(e)
     } finally {
       readerSettingsReady.value = true
+    }
+  }
+
+  async function loadQuotaStatus(): Promise<void> {
+    try {
+      const status = (await context.commands.execute('news.quota-status', {
+        nowMs: nowMs(),
+      })) as QuotaStatus
+      quotaStatus.value = status
+      quotaStatusError.value = null
+    } catch (e) {
+      quotaStatus.value = null
+      const parsed = parseError(e)
+      quotaStatusError.value = parsed.detail ? `${parsed.code}: ${parsed.detail}` : parsed.code
     }
   }
 
@@ -242,7 +266,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
         nowMs: nowMs(),
       })) as RefreshOutcome
       applyOutcome(outcome)
-      await Promise.all([load(), loadSources(), loadCircles()])
+      await Promise.all([load(), loadSources(), loadCircles(), loadQuotaStatus()])
       return outcome
     } catch (e) {
       const parsed = parseError(e)
@@ -259,11 +283,11 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
       const outcome = (await context.commands.execute('news.refresh-stale', {
         nowMs: nowMs(),
       })) as RefreshOutcome
-      if (outcome.newItems > 0 || outcome.failed > 0) {
+      if (outcome.newItems > 0 || outcome.failed > 0 || (outcome.quotaDropped ?? 0) > 0) {
         applyOutcome(outcome)
         await load()
       }
-      await loadSources()
+      await Promise.all([loadSources(), loadQuotaStatus()])
     } catch {
       // 补抓失败不影响首屏；错误经源状态与抓取记录暴露
     }
@@ -360,12 +384,16 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     origins,
     detailLoading,
     lastOutcome,
+    quota,
+    quotaStatus,
+    quotaStatusError,
     failedSources,
     canMarkAllRead,
     load,
     loadCircles,
     loadSources,
     loadSettings,
+    loadQuotaStatus,
     setView,
     selectCircle,
     openSettings,
@@ -390,6 +418,7 @@ export async function bootstrapNewsFeed(controller: NewsFeedController): Promise
     controller.loadCircles(),
     controller.loadSources(),
     controller.loadSettings(),
+    controller.loadQuotaStatus(),
   ])
 }
 
@@ -400,5 +429,6 @@ export async function reloadAll(controller: NewsFeedController): Promise<void> {
     controller.loadSources(),
     controller.load(),
     controller.loadSettings(),
+    controller.loadQuotaStatus(),
   ])
 }

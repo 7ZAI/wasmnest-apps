@@ -172,6 +172,31 @@ pub trait AssistantBridge {
     }
 }
 
+/// 配额写库临界区的持有者：存活期间其他写路径不得进入。
+pub trait QuotaHold {}
+
+/// 配额写库临界区。
+///
+/// 只覆盖「读当日新增 → 截取 → 写条目 / 归属 → 写抓取记录」；网络抓取必须在
+/// 临界区之外。默认实现不做互斥，供单线程与 native 测试使用。
+pub trait QuotaSection {
+    /// 进入临界区；守卫在 drop 时释放。
+    fn enter(&self) -> Result<Box<dyn QuotaHold + '_>, PortError>;
+}
+
+/// 不做互斥的临界区。
+pub struct NoopQuotaSection;
+
+struct NoopQuotaHold;
+
+impl QuotaHold for NoopQuotaHold {}
+
+impl QuotaSection for NoopQuotaSection {
+    fn enter(&self) -> Result<Box<dyn QuotaHold + '_>, PortError> {
+        Ok(Box::new(NoopQuotaHold))
+    }
+}
+
 /// 一次命令执行所需的全部端口。
 ///
 /// 用 trait object 而不是泛型参数：端口有 8 个，泛型会让命令面签名爆炸，而
@@ -185,4 +210,5 @@ pub struct Ports<'a> {
     pub log: &'a dyn LogPort,
     pub events: &'a dyn EventPort,
     pub assistant: &'a dyn AssistantBridge,
+    pub quota: &'a dyn QuotaSection,
 }

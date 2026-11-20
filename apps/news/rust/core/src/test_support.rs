@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::domain::error_kind;
 use crate::ports::{
     AssistantBridge, ClockPort, DbPort, EventPort, FetchPort, FetchRequest, FetchResponse, LogPort,
-    PortError, Ports, SchedulePort,
+    NoopQuotaSection, PortError, Ports, SchedulePort,
 };
 
 fn storage_error(error: rusqlite::Error) -> PortError {
@@ -330,6 +330,7 @@ pub struct TestPorts {
     pub schedule: NoopSchedule,
     pub clipboard: NoopClipboard,
     pub assistant: NoAssistant,
+    pub quota: NoopQuotaSection,
 }
 
 impl TestPorts {
@@ -344,6 +345,7 @@ impl TestPorts {
             schedule: NoopSchedule,
             clipboard: NoopClipboard,
             assistant: NoAssistant,
+            quota: NoopQuotaSection,
         }
     }
 
@@ -358,6 +360,7 @@ impl TestPorts {
             log: &self.log,
             events: &self.events,
             assistant: &self.assistant,
+            quota: &self.quota,
         }
     }
 }

@@ -31,6 +31,7 @@ pub mod dedup;
 pub mod domain;
 pub mod engine;
 pub mod ports;
+pub mod quota;
 pub mod reader;
 pub mod schedule;
 pub mod store;
@@ -51,4 +52,8 @@ pub use engine::{RefreshMode, RefreshRequest};
 pub use ports::{
     AssistantBridge, ClipboardPort, ClockPort, DbPort, EventPort, FetchPort, FetchRequest,
     FetchResponse, LogPort, PortError, Ports, SchedulePort,
+};
+pub use quota::{
+    limits_for, order_for_ingest, retain_for_ingest, select, IngestCandidate, QuotaLimits,
+    QuotaSelection, INGEST_DAILY_LIMIT,
 };

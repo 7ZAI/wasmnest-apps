@@ -400,3 +400,31 @@ export async function hasText(testid: string): Promise<boolean> {
   const value = await text(testid)
   return value !== null && value.trim().length > 0
 }
+/** 今日新增计数文本（形如「今日新增 0/200」；跨语言只断言数字格式） */
+export async function quotaNewText(): Promise<string> {
+  return (await text('news-quota-new')) ?? ''
+}
+
+/** 折叠提示文本（未触顶时为空串） */
+export async function quotaFoldedText(): Promise<string> {
+  return (await text('news-quota-folded')) ?? ''
+}
+
+/** 丢弃计数文本（未抓取时为 0） */
+export async function quotaDroppedText(): Promise<string> {
+  return (await text('news-quota-dropped')) ?? ''
+}
+
+/** 候选 / 收藏截断提示文本（未触顶时为空串） */
+export async function quotaTruncatedText(): Promise<string> {
+  return (await text('news-quota-truncated')) ?? ''
+}
+
+/** 设置页配额只读区内的输入控件数量（应恒为 0） */
+export function quotaSettingsInputCount(): Promise<number> {
+  return browser.execute(() => {
+    const root = document.querySelector('[data-testid="news-quota-settings"]')
+    if (!root) return -1
+    return root.querySelectorAll('input, select, textarea').length
+  })
+}

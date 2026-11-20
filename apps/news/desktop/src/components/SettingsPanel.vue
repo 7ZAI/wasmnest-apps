@@ -457,6 +457,42 @@
       >
         <section
           class="news-subsection"
+          data-news-quota-settings
+          data-testid="news-quota-settings"
+        >
+          <h3>{{ t('news.quota.title') }}</h3>
+          <p
+            v-if="props.quotaStatusError"
+            class="news-note"
+            role="status"
+            data-news-quota-settings-unavailable
+          >
+            {{ t('news.quota.unavailable') }}
+          </p>
+          <p v-else-if="props.quotaStatus" class="news-note" data-news-quota-settings-count>
+            {{
+              t('news.quota.newToday', {
+                count: props.quotaStatus.newToday,
+                limit: props.quotaStatus.ingestLimit,
+              })
+            }}
+            ·
+            {{ t('news.quota.dropped', { count: props.quotaStatus.droppedToday }) }}
+          </p>
+          <p class="news-note">
+            {{
+              t('news.quota.limits', {
+                today: QUOTA_LIMITS_DISPLAY.total,
+                circle: QUOTA_LIMITS_DISPLAY.perCircle,
+                source: QUOTA_LIMITS_DISPLAY.perSource,
+              })
+            }}
+          </p>
+          <p class="news-note">{{ t('news.quota.readonlyHint') }}</p>
+        </section>
+
+        <section
+          class="news-subsection"
           data-news-reader-settings
           data-testid="news-reader-settings"
         >
@@ -639,6 +675,7 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { NewsSource } from '../types'
 import type { CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
+import { QUOTA_LIMITS_DISPLAY, type QuotaStatus } from '../types'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
 import { errorKindText, parseError } from '../utils/errors'
 import SourceForm from './SourceForm.vue'
@@ -649,6 +686,8 @@ const props = defineProps<{
   version: string
   readerEnabled: boolean
   readerSettingsWarning?: string | null
+  quotaStatus?: QuotaStatus | null
+  quotaStatusError?: string | null
   invokeHost?: <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>
 }>()
 const emit = defineEmits<{ close: []; changed: []; toast: [text: string] }>()

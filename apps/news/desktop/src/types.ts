@@ -74,6 +74,31 @@ export interface NewsFeed {
   items: NewsItem[]
   windowHours: number | null
   generatedAt: number
+  quota?: QuotaReport
+}
+
+export interface QuotaLimitsView {
+  total: number | null
+  perCircle: number | null
+  perSource: number | null
+}
+
+export interface QuotaReport {
+  limits: QuotaLimitsView
+  candidates: number
+  shown: number
+  hiddenTotal: number
+  hiddenBySource: number
+  hiddenByCircle: number
+  hiddenByGlobal: number
+  candidatesCapped: boolean
+}
+
+export interface QuotaStatus {
+  newToday: number
+  ingestLimit: number
+  droppedToday: number
+  windowHours: number
 }
 
 export interface NewsSettings {
@@ -133,6 +158,7 @@ export interface SourceFetchResult {
   nextRetryAt?: number
   durationMs: number
   skipped?: string
+  quotaDropped?: number
 }
 
 export interface RefreshOutcome {
@@ -141,6 +167,7 @@ export interface RefreshOutcome {
   newItems: number
   skipped: number
   blocked?: string
+  quotaDropped?: number
 }
 
 export interface FetchLogEntry {
@@ -153,6 +180,7 @@ export interface FetchLogEntry {
   httpStatus?: number
   errorKind?: string
   itemCount?: number
+  quotaDropped?: number
 }
 
 export interface CredentialSummary {
@@ -199,3 +227,9 @@ export const SELECTABLE_KINDS = [
 
 /** 实验性种类（私有接口，随时可能失效）。 */
 export const EXPERIMENTAL_KINDS = ['x-graphql', 'ig-graphql'] as const
+/** 只读展示用的固定限额；判定真源在后端 `quota` / `quota-status`。 */
+export const QUOTA_LIMITS_DISPLAY = {
+  total: 100,
+  perCircle: 40,
+  perSource: 15,
+} as const

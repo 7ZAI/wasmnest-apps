@@ -21,9 +21,11 @@ mod host_ports;
 mod platform;
 
 use wasmnest_news_core::commands::{CircleInput, CredentialInput, NewSource, UpdateSource};
-use wasmnest_news_core::domain::{ClearMode, FeedQuery, SettingsPatch};
+use wasmnest_news_core::domain::{
+    error_kind, ClearMode, FeedQuery, FeedView, QuotaStatus, SettingsPatch,
+};
 use wasmnest_news_core::engine::{self, RefreshRequest};
-use wasmnest_news_core::ports::{PortError, Ports};
+use wasmnest_news_core::ports::{PortError, Ports, QuotaHold, QuotaSection};
 use wasmnest_news_core::reader;
 use wasmnest_news_core::schedule;
 use wasmnest_news_core::store;
@@ -37,6 +39,45 @@ use platform::Platform;
 
 const PLUGIN_ID: &str = "com.wasmnest.news";
 
+/// 刷新命令的进程级串行锁：配额判定「读当日新增 → 写库」不能与另一条刷新交错。
+static REFRESH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_refresh() -> anyhow::Result<std::sync::MutexGuard<'static, ()>> {
+    REFRESH_LOCK
+        .lock()
+        .map_err(|_| anyhow::anyhow!("storage.failed: refresh lock poisoned"))
+}
+
+/// 配额写库临界区：只包「读当日新增 → 截取 → 写条目 → 写抓取记录」。
+///
+/// 获取顺序固定为 `REFRESH_LOCK → QUOTA_LOCK`；`news.quota-status` 只取本锁，
+/// 因此不会与刷新形成环。
+static QUOTA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_quota() -> anyhow::Result<std::sync::MutexGuard<'static, ()>> {
+    QUOTA_LOCK
+        .lock()
+        .map_err(|_| anyhow::anyhow!("storage.failed: quota lock poisoned"))
+}
+
+struct HostQuotaHold(std::sync::MutexGuard<'static, ()>);
+
+impl QuotaHold for HostQuotaHold {}
+
+struct HostQuotaSection;
+
+impl QuotaSection for HostQuotaSection {
+    fn enter(&self) -> Result<Box<dyn QuotaHold + '_>, PortError> {
+        let guard = QUOTA_LOCK.lock().map_err(|_| {
+            PortError::with_detail(
+                error_kind::STORAGE_FAILED,
+                "quota lock poisoned while entering the refresh write section",
+            )
+        })?;
+        Ok(Box::new(HostQuotaHold(guard)))
+    }
+}
+
 fn host() -> WasmHost {
     WasmHost
 }
@@ -45,6 +86,7 @@ fn host() -> WasmHost {
 fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
     let ports = HostPorts(h);
     let assistant = NoAssistant;
+    let quota = HostQuotaSection;
     let bundle = Ports {
         fetch: &ports,
         db: &ports,
@@ -54,6 +96,7 @@ fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
         log: &ports,
         events: &ports,
         assistant: &assistant,
+        quota: &quota,
     };
     f(&bundle)
 }
@@ -276,8 +319,28 @@ fn dispatch(
             "list-credentials",
         ),
 
+        "news.quota-status" => {
+            let hint = explicit_now(&args);
+            let now = resolve_now_hint(hint, p)?;
+            let _guard = lock_quota()?;
+            let window_hours = FeedView::Today.window_hours().unwrap_or(24);
+            let since = now - window_hours * 3_600_000;
+            json(
+                QuotaStatus {
+                    new_today: store::count_new_since(p, since).map_err(to_anyhow)?,
+                    ingest_limit: wasmnest_news_core::quota::INGEST_DAILY_LIMIT,
+                    dropped_today: store::sum_dropped_since(p, since).map_err(to_anyhow)?,
+                    window_hours,
+                },
+                "quota-status",
+            )
+        }
+
         // ==================== 刷新 ====================
+        // 锁序固定：命令层先取 REFRESH_LOCK，写库段（finish_success）再取 QUOTA_LOCK。
+        // 将来的 news.preview-source 只持 REFRESH_LOCK，不取 QUOTA_LOCK。
         "news.refresh-all" => {
+            let _guard = lock_refresh()?;
             let now = resolve_now(&args, p)?;
             json(
                 engine::refresh_all(p, RefreshRequest::manual(), now).map_err(to_anyhow)?,
@@ -285,6 +348,7 @@ fn dispatch(
             )
         }
         "news.refresh-stale" => {
+            let _guard = lock_refresh()?;
             let now = resolve_now(&args, p)?;
             json(
                 engine::refresh_all(p, RefreshRequest::stale(), now).map_err(to_anyhow)?,
@@ -292,6 +356,7 @@ fn dispatch(
             )
         }
         "news.refresh-source" => {
+            let _guard = lock_refresh()?;
             let now = resolve_now(&args, p)?;
             let source_id = arg_str(&args, "sourceId")?;
             json(
@@ -302,6 +367,7 @@ fn dispatch(
         }
         // 宿主定时器到点调用：参数带 now_ms / now_utc
         "news.tick" => {
+            let _guard = lock_refresh()?;
             let now = resolve_now(&args, p)?;
             json(
                 engine::refresh_all(p, RefreshRequest::auto(), now).map_err(to_anyhow)?,
@@ -567,12 +633,92 @@ mod tests {
             "news.today-summary",
             "news.search-items",
             "news.assistant-fetch",
+            "news.quota-status",
         ] {
             assert!(
                 declared.iter().any(|id| id == command),
                 "plugin.json 缺命令声明 {command}"
             );
         }
+    }
+
+    #[test]
+    fn manifests_declare_expected_command_counts() {
+        let desktop = NewsPlugin::manifest();
+        assert_eq!(
+            desktop.contributes.commands.len(),
+            34,
+            "桌面命令面应为 33 条既有 + quota-status"
+        );
+
+        let mobile: serde_json::Value =
+            serde_json::from_str(include_str!("../../../mobile/plugin.json"))
+                .expect("mobile plugin.json parses");
+        let commands = mobile["contributes"]["commands"]
+            .as_array()
+            .expect("mobile commands is an array");
+        assert_eq!(
+            commands.len(),
+            29,
+            "移动命令面应为 28 条既有 + quota-status"
+        );
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command["id"].as_str() == Some("news.preview-source")),
+            "移动不得声明网页源试抓命令"
+        );
+        assert!(
+            !commands.iter().any(|command| {
+                command["id"]
+                    .as_str()
+                    .map(|id| id == "news.read-item" || id.starts_with("news.reader-"))
+                    .unwrap_or(false)
+            }),
+            "移动不得声明阅读命令"
+        );
+    }
+
+    #[test]
+    fn refresh_lock_can_be_reacquired_after_drop() {
+        {
+            let _guard = lock_refresh().expect("first lock");
+        }
+        let _guard = lock_refresh().expect("second lock");
+    }
+
+    #[test]
+    fn quota_lock_can_be_reacquired_after_drop() {
+        {
+            let _guard = lock_quota().expect("first lock");
+        }
+        let _guard = lock_quota().expect("second lock");
+    }
+
+    #[test]
+    fn quota_lock_serializes_concurrent_writers() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+        static MAX_ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let _guard = lock_quota().expect("quota lock");
+                    let active = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
+                    MAX_ACTIVE.fetch_max(active, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    ACTIVE.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+
+        assert_eq!(
+            MAX_ACTIVE.load(Ordering::SeqCst),
+            1,
+            "QUOTA_LOCK 必须让写库临界区互斥"
+        );
     }
 
     #[test]

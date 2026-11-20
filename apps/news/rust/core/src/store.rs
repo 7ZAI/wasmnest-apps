@@ -12,7 +12,7 @@ use crate::ports::{PortError, Ports};
 use serde_json::{json, Value};
 
 /// 当前 schema 版本（写入 `meta.schema_version`）。
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 /// 条目保留天数（非收藏）。
 pub const RETENTION_DAYS: i64 = 30;
 /// 每源抓取日志保留行数。
@@ -23,11 +23,50 @@ pub fn migrate(p: &Ports<'_>) -> Result<(), PortError> {
     for sql in SCHEMA {
         p.db.execute(sql)?;
     }
+    ensure_column(
+        p,
+        "fetch_log",
+        "quota_dropped",
+        "ALTER TABLE fetch_log ADD COLUMN quota_dropped INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        p,
+        "sources",
+        "config_json",
+        "ALTER TABLE sources ADD COLUMN config_json TEXT",
+    )?;
     let version = meta_get(p, "schema_version")?.unwrap_or_default();
     if version != SCHEMA_VERSION.to_string() {
         meta_set(p, "schema_version", &SCHEMA_VERSION.to_string())?;
     }
     Ok(())
+}
+
+/// 旧库补列：`CREATE TABLE IF NOT EXISTS` 不会修改已存在的表。
+///
+/// 宿主 `execute` 只跑单条语句且无事务，因此逐列探测后单独 `ALTER`；重复调用
+/// 幂等。探测失败只用于判定是否存在，`ALTER` 的真实失败会向上返回。
+fn ensure_column(p: &Ports<'_>, table: &str, column: &str, ddl: &str) -> Result<(), PortError> {
+    if column_exists(p, table, column)? {
+        return Ok(());
+    }
+    p.db.execute(ddl)?;
+    Ok(())
+}
+
+/// `PRAGMA table_info` 优先；宿主不支持时退化为 `SELECT ... LIMIT 0` 探测。
+fn column_exists(p: &Ports<'_>, table: &str, column: &str) -> Result<bool, PortError> {
+    if let Ok(rows) = p.db.query(&format!("PRAGMA table_info({table})")) {
+        if !rows.is_empty() {
+            return Ok(rows
+                .iter()
+                .any(|row| row.get("name").and_then(Value::as_str) == Some(column)));
+        }
+    }
+    match p.db.query(&format!("SELECT {column} FROM {table} LIMIT 0")) {
+        Ok(_) => Ok(true),
+        Err(_) => Ok(false),
+    }
 }
 
 /// 表结构与索引（顺序即建表顺序，全部幂等）。
@@ -49,6 +88,7 @@ const SCHEMA: &[&str] = &[
         weight REAL NOT NULL DEFAULT 1.0,
         enabled INTEGER NOT NULL DEFAULT 1,
         auth_id TEXT,
+        config_json TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
     )",
@@ -104,13 +144,15 @@ const SCHEMA: &[&str] = &[
         ok INTEGER NOT NULL,
         http_status INTEGER,
         error_kind TEXT,
-        item_count INTEGER
+        item_count INTEGER,
+        quota_dropped INTEGER NOT NULL DEFAULT 0
     )",
     "CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at)",
     "CREATE INDEX IF NOT EXISTS idx_items_seen      ON items(first_seen_at)",
     "CREATE INDEX IF NOT EXISTS idx_origins_source  ON item_origins(source_id)",
     "CREATE INDEX IF NOT EXISTS idx_sources_circle  ON sources(circle_id)",
     "CREATE INDEX IF NOT EXISTS idx_fetchlog_source ON fetch_log(source_id, started_at)",
+    "CREATE INDEX IF NOT EXISTS idx_fetchlog_started ON fetch_log(started_at)",
     "CREATE TABLE IF NOT EXISTS item_content (
         item_id TEXT PRIMARY KEY,
         state TEXT NOT NULL,
@@ -497,10 +539,11 @@ pub fn insert_fetch_log(
     http_status: Option<u16>,
     kind: Option<&str>,
     item_count: u32,
+    quota_dropped: u32,
 ) -> Result<(), PortError> {
     p.db.execute_params(
-        "INSERT INTO fetch_log (source_id, started_at, duration_ms, ok, http_status, error_kind, item_count)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO fetch_log (source_id, started_at, duration_ms, ok, http_status, error_kind, item_count, quota_dropped)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         &[
             json!(source_id),
             json!(started_at),
@@ -509,6 +552,7 @@ pub fn insert_fetch_log(
             arg_opt_num(http_status.map(i64::from)),
             arg_opt(kind),
             json!(item_count),
+            json!(quota_dropped),
         ],
     )?;
     Ok(())
@@ -525,7 +569,8 @@ pub fn load_fetch_log(
         Some(id) => p.db.query_params(
             &format!(
                 "SELECT f.id, f.source_id, COALESCE(s.name, f.source_id) AS source_name,
-                        f.started_at, f.duration_ms, f.ok, f.http_status, f.error_kind, f.item_count
+                        f.started_at, f.duration_ms, f.ok, f.http_status, f.error_kind, f.item_count,
+                        f.quota_dropped
                    FROM fetch_log f LEFT JOIN sources s ON s.id = f.source_id
                   WHERE f.source_id = ?1
                   ORDER BY f.id DESC LIMIT {limit}"
@@ -534,7 +579,8 @@ pub fn load_fetch_log(
         )?,
         None => p.db.query(&format!(
             "SELECT f.id, f.source_id, COALESCE(s.name, f.source_id) AS source_name,
-                    f.started_at, f.duration_ms, f.ok, f.http_status, f.error_kind, f.item_count
+                    f.started_at, f.duration_ms, f.ok, f.http_status, f.error_kind, f.item_count,
+                    f.quota_dropped
                FROM fetch_log f LEFT JOIN sources s ON s.id = f.source_id
               ORDER BY f.id DESC LIMIT {limit}"
         ))?,
@@ -552,12 +598,39 @@ pub fn load_fetch_log(
                 http_status: int(row, "http_status").map(|v| v as u16),
                 error_kind: text(row, "error_kind"),
                 item_count: int(row, "item_count").map(|v| v as u32),
+                quota_dropped: int(row, "quota_dropped").unwrap_or(0).max(0) as u32,
             })
         })
         .collect())
 }
 
 // ==================== 条目 ====================
+
+/// 窗口内新增条目数（按首次抓到时间；走 `idx_items_seen`）。
+pub fn count_new_since(p: &Ports<'_>, since_ms: i64) -> Result<u32, PortError> {
+    let rows = p.db.query_params(
+        "SELECT COUNT(*) AS total FROM items WHERE first_seen_at >= ?1",
+        &[json!(since_ms)],
+    )?;
+    Ok(rows
+        .first()
+        .and_then(|row| int(row, "total"))
+        .unwrap_or(0)
+        .max(0) as u32)
+}
+
+/// 窗口内因配额丢弃的条目数（按抓取轮次累计）。
+pub fn sum_dropped_since(p: &Ports<'_>, since_ms: i64) -> Result<u32, PortError> {
+    let rows = p.db.query_params(
+        "SELECT COALESCE(SUM(quota_dropped), 0) AS total FROM fetch_log WHERE started_at >= ?1",
+        &[json!(since_ms)],
+    )?;
+    Ok(rows
+        .first()
+        .and_then(|row| int(row, "total"))
+        .unwrap_or(0)
+        .max(0) as u32)
+}
 
 /// 视图取数用的条目行（未算权重）。
 pub struct ItemRow {
@@ -651,7 +724,8 @@ pub fn load_origins_grouped(
                 COALESCE(s.name, o.source_id) AS source_name
            FROM item_origins o
            LEFT JOIN sources s ON s.id = o.source_id
-          WHERE o.item_id IN ({list})"
+          WHERE o.item_id IN ({list})
+          ORDER BY o.item_id, o.rowid"
     ))?;
     Ok(rows
         .iter()
@@ -1506,8 +1580,161 @@ mod tests {
         }
         assert!(joined.contains("CREATE INDEX IF NOT EXISTS idx_items_published"));
         assert!(joined.contains("CREATE INDEX IF NOT EXISTS idx_fetchlog_source"));
+        assert!(joined.contains("CREATE INDEX IF NOT EXISTS idx_fetchlog_started"));
         assert!(joined.contains("CREATE INDEX IF NOT EXISTS idx_item_content_fetched"));
         assert!(joined.contains("CREATE INDEX IF NOT EXISTS idx_item_content_archived"));
+        assert!(joined.contains("config_json TEXT"));
+        assert!(joined.contains("quota_dropped INTEGER NOT NULL DEFAULT 0"));
+    }
+
+    mod schema_tests {
+        use super::*;
+
+        use crate::test_support::TestPorts;
+        use serde_json::json;
+
+        fn migrated(now_ms: i64) -> TestPorts {
+            let test = TestPorts::new(now_ms);
+            migrate(&test.ports()).expect("schema migrates");
+            test
+        }
+
+        fn columns(p: &Ports<'_>, table: &str) -> Vec<String> {
+            p.db.query(&format!("PRAGMA table_info({table})"))
+                .expect("table info reads")
+                .iter()
+                .filter_map(|row| row.get("name").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        }
+
+        #[test]
+        fn migration_creates_new_columns_and_index() {
+            let test = migrated(0);
+            let p = test.ports();
+            assert!(columns(&p, "fetch_log").contains(&"quota_dropped".to_string()));
+            assert!(columns(&p, "sources").contains(&"config_json".to_string()));
+            let indexes =
+                p.db.query("PRAGMA index_list(fetch_log)")
+                    .expect("index list reads");
+            assert!(
+                indexes
+                    .iter()
+                    .any(|row| row.get("name").and_then(Value::as_str)
+                        == Some("idx_fetchlog_started"))
+            );
+        }
+
+        #[test]
+        fn old_database_without_quota_columns_upgrades_idempotently() {
+            let test = TestPorts::new(0);
+            let p = test.ports();
+            p.db.execute(
+                "CREATE TABLE sources (id TEXT PRIMARY KEY, circle_id TEXT, kind TEXT NOT NULL,
+                     name TEXT NOT NULL, url TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1.0,
+                     enabled INTEGER NOT NULL DEFAULT 1, auth_id TEXT,
+                     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            )
+            .expect("old sources table creates");
+            p.db.execute(
+                "CREATE TABLE fetch_log (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     source_id TEXT NOT NULL, started_at INTEGER NOT NULL,
+                     duration_ms INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL,
+                     http_status INTEGER, error_kind TEXT, item_count INTEGER)",
+            )
+            .expect("old fetch_log table creates");
+            migrate(&p).expect("upgrade runs");
+            migrate(&p).expect("upgrade is idempotent");
+            assert!(columns(&p, "fetch_log").contains(&"quota_dropped".to_string()));
+            assert!(columns(&p, "sources").contains(&"config_json".to_string()));
+
+            p.db.execute_params(
+                "INSERT INTO fetch_log (source_id, started_at, ok, item_count)
+                     VALUES (?1, ?2, 1, 3)",
+                &[json!("src-old"), json!(1_000)],
+            )
+            .expect("old row inserts");
+            assert_eq!(sum_dropped_since(&p, 0).expect("sum reads"), 0);
+        }
+
+        #[test]
+        fn load_origins_grouped_follows_insertion_order() {
+            let test = migrated(0);
+            let p = test.ports();
+            for (index, source) in ["s-third", "s-first", "s-second"].iter().enumerate() {
+                insert_origin(
+                    &p,
+                    "item-1",
+                    source,
+                    &format!("https://example.com/{source}/{index}"),
+                    None,
+                    None,
+                )
+                .expect("origin inserts");
+            }
+
+            let first = load_origins_grouped(&p, &["item-1".to_string()]).expect("origins load");
+            let second = load_origins_grouped(&p, &["item-1".to_string()]).expect("origins load");
+            let order = |rows: &[(String, Origin)]| {
+                rows.iter()
+                    .map(|(_, origin)| origin.source_id.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                order(&first),
+                vec![
+                    "s-third".to_string(),
+                    "s-first".to_string(),
+                    "s-second".to_string()
+                ],
+                "归属顺序必须等于插入顺序"
+            );
+            assert_eq!(order(&first), order(&second), "两次查询顺序逐字一致");
+        }
+
+        #[test]
+        fn count_new_since_counts_window_and_empty_table_is_zero() {
+            let test = migrated(0);
+            let p = test.ports();
+            assert_eq!(count_new_since(&p, 0).expect("empty table"), 0);
+            for (id, seen) in [("a", 100), ("b", 200), ("c", 300)] {
+                p.db.execute_params(
+                    "INSERT INTO items
+                            (id, canonical_url, title, published_at, first_seen_at, raw_url)
+                         VALUES (?1, ?2, ?1, ?3, ?3, ?2)",
+                    &[
+                        json!(id),
+                        json!(format!("https://example.com/{id}")),
+                        json!(seen),
+                    ],
+                )
+                .expect("item inserts");
+            }
+            assert_eq!(count_new_since(&p, 200).expect("inclusive window"), 2);
+            assert_eq!(count_new_since(&p, 301).expect("after window"), 0);
+        }
+
+        #[test]
+        fn sum_dropped_since_respects_window_and_defaults_to_zero() {
+            let test = migrated(0);
+            let p = test.ports();
+            assert_eq!(sum_dropped_since(&p, 0).expect("empty table"), 0);
+            insert_fetch_log(&p, "src-a", 100, 10, true, None, None, 1, 5).expect("log a");
+            insert_fetch_log(&p, "src-a", 200, 10, true, None, None, 1, 7).expect("log b");
+            assert_eq!(sum_dropped_since(&p, 0).expect("all"), 12);
+            assert_eq!(sum_dropped_since(&p, 150).expect("window"), 7);
+            assert_eq!(sum_dropped_since(&p, 201).expect("after"), 0);
+        }
+
+        #[test]
+        fn fetch_log_round_trips_quota_dropped() {
+            let test = migrated(0);
+            let p = test.ports();
+            insert_fetch_log(&p, "src-a", 100, 10, true, None, None, 4, 9).expect("log writes");
+            let entries = load_fetch_log(&p, None, 10).expect("log loads");
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].quota_dropped, 9);
+            assert_eq!(entries[0].item_count, Some(4));
+        }
     }
 
     #[test]
@@ -1594,7 +1821,7 @@ mod tests {
         }
 
         #[test]
-        fn migration_runs_twice_and_records_version_two() {
+        fn migration_runs_twice_and_records_version_three() {
             let test = ports(0);
             let p = test.ports();
             migrate(&p).expect("second migrate is idempotent");
@@ -1602,7 +1829,7 @@ mod tests {
                 meta_get(&p, "schema_version")
                     .expect("version reads")
                     .as_deref(),
-                Some("2")
+                Some("3")
             );
         }
 

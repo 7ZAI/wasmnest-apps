@@ -26,6 +26,20 @@ const en: MessageTable = {
   'news.feed.cutoff': 'Data as of {time}',
   'news.feed.count': '{count} items',
 
+  // ==================== Quota ====================
+  'news.quota.title': 'Daily quota',
+  'news.quota.newToday': '{count}/{limit} new today',
+  'news.quota.dropped': '{count} dropped',
+  'news.quota.droppedNote': 'Counted per fetch round: the same link is counted again on each retry',
+  'news.quota.folded': '{count} more hidden',
+  'news.quota.foldedCapped': ' (counted from the latest candidates)',
+  'news.quota.truncated':
+    'Candidates reached the fetch cap; counts cover the latest candidates only',
+  'news.quota.savedCapped': 'More saved items than can be shown; only the latest are displayed',
+  'news.quota.unavailable': 'Quota stats unavailable',
+  'news.quota.readonlyHint': 'These limits are fixed in this version and cannot be edited here',
+  'news.quota.limits': 'Today {today} · per circle {circle} · per source {source}',
+
   'news.feed.emptyToday.title': 'Nothing in the last 24 hours',
   'news.feed.emptyToday.body': 'Add a source, or refresh to fetch the latest.',
   'news.feed.emptyCircles.title': 'This circle is empty',
@@ -34,6 +48,8 @@ const en: MessageTable = {
   'news.feed.emptyRealtime.body': 'Source status is below; refresh to fetch right now.',
   'news.feed.emptySaved.title': 'No saved items yet',
   'news.feed.emptySaved.body': 'Open an item and tap save to keep it here.',
+  'news.feed.foldedEmptyTitle': 'Every visible item was hidden by the quota',
+  'news.feed.foldedEmptyBody': 'Switch circles, or wait for the next fetch.',
   'news.feed.addSource': 'Add a source',
   'news.feed.emptySourcesTitle': 'Sources already added',
   'news.feed.emptySourcesBody':
