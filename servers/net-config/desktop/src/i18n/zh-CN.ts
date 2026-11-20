@@ -118,15 +118,13 @@ const zhCN: MessageSchema = {
 
   'wan.title': '业务外网注册表',
   'wan.desc':
-    '逐业务决定是否允许建立中继预留；关闭后该业务下次配置时不再建立预留（已有预留不会立即撤销），LAN 入口不受影响。地址共享 ≠ 允许被外网访问。',
-  'wan.empty': '还没有登记任何业务；业务首次接入时会出现在这里。',
-  'wan.allow': '允许外网',
-  'wan.block': '禁止外网',
+    '逐业务决定是否允许建立中继预留；关闭后该业务下次配置时不再建立预留（已有预留不会立即撤销），LAN 入口不受影响。列表仅收录自注册外网接入的业务，地址共享 ≠ 允许被外网访问。',
+  'wan.empty': '还没有应用注册外网接入；应用自注册后会出现在这里。',
+  'wan.switchLabel': '外网访问',
   'wan.state.allowed': '允许',
   'wan.state.blocked': '禁止',
   'wan.noneAllowed':
     '已配置中转地址，但当前没有业务允许走外网：业务仍可局域网访问，跨网入口保持关闭。',
-  'wan.unknown': '未登记',
 
   'preview.title': '网络配置',
   'preview.configured': '{count} 个中转地址',

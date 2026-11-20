@@ -27,11 +27,12 @@
 //!
 //! 损坏语义：**只报错、不静默清除**；显式移除才删键。
 //!
-//! ## 互调 api（只读面 + 一条收养例外）
+//! ## 互调 api（只读面 + 一条收养例外 + 一条业务自注册）
 //!
 //! - `relay-config`：取当前 relay 配置（未配置 = `{configured:false}`）；
 //! - `wan-policy`：取业务 WAN 注册表；
-//! - `relay-adopt`：幂等收养（BedCode 迁移本地旧配置；目标已有值时不覆盖）。
+//! - `relay-adopt`：幂等收养（BedCode 迁移本地旧配置；目标已有值时不覆盖）；
+//! - `wan-register`：业务自注册（缺则建、有则不覆盖，供需要内网穿透的业务在激活时登记自身）。
 //!
 //! 导入 / 移除 / 改注册表**不暴露为互调**，只走本服务命令面与设置页——避免任意
 //! 插件改全局地址。互调准入判据是目标 api 的声明登记，不需要额外权限位。
@@ -133,7 +134,8 @@ fn dispatch_command(name: &str, args: Value) -> anyhow::Result<Value> {
 /// 在编译期比对防漂移（`plugin.json` 是唯一真源）。
 ///
 /// 只读面给所有业务（BedCode / FileTransfer / 后续接入方）读 relay 地址与注册表；
-/// `relay-adopt` 是唯一的写例外（幂等、目标已有值不覆盖），供 BedCode 迁移。
+/// `relay-adopt` 是配置面的写例外（幂等、目标已有值不覆盖，供 BedCode 迁移）；
+/// `wan-register` 是注册表的写入口（缺则建、有则不覆盖，由业务在激活时自注册自身）。
 ///
 /// **已知边界（L9）**：当前 `host-api-call` 不向被调方携带调用方身份，所以
 /// `relay-adopt` 无法在中心侧按调用方白名单收窄——中心只能靠「仅补空、不覆盖」
@@ -152,6 +154,10 @@ pub trait NetConfigApi {
     /// 幂等收养一份与 `network.relay` 同构的载荷 → `{adopted, reason?}`
     #[api("relay-adopt")]
     fn relay_adopt(config: Value) -> Result<Value, String>;
+
+    /// 业务自注册进 WAN 注册表（缺则建、有则不覆盖）→ `{registered, reason?, entry}`
+    #[api("wan-register")]
+    fn wan_register(plugin_id: String, note: Option<String>) -> Result<Value, String>;
 }
 
 impl NetConfigApi for NetConfigPlugin {
@@ -166,6 +172,15 @@ impl NetConfigApi for NetConfigPlugin {
 
     fn relay_adopt(config: Value) -> Result<Value, String> {
         ops::adopt_relay(&HostStore, &config, ops::now_secs())
+    }
+
+    fn wan_register(plugin_id: String, note: Option<String>) -> Result<Value, String> {
+        ops::register_policy(
+            &HostStore,
+            &plugin_id,
+            note.as_deref().unwrap_or(""),
+            ops::now_secs(),
+        )
     }
 }
 
@@ -247,8 +262,8 @@ mod tests {
         assert_eq!(actual, expected, "manifest api 必须与 trait 声明一致");
         assert_eq!(
             manifest.api.len(),
-            3,
-            "只读两条 + 收养一条（写操作不暴露为互调）"
+            4,
+            "只读两条 + 收养一条 + 自注册一条（策略写操作仍只走命令面）"
         );
         assert_eq!(
             manifest.permissions,

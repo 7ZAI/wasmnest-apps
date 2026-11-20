@@ -2,11 +2,12 @@
 /**
  * 业务 WAN 注册表（逐业务开关）
  *
- * 只读展示宿主已知业务 + 注册表已有条目；开关写 `net-config.wan-policy.set`。
+ * 只展示**自注册**的业务（注册表条目）；开关写 `net-config.wan-policy.set`。
  * 关闭后业务下次配置时自然不再建立中继预留（LAN 入口不受影响）；本卡片不参与
  * 任何业务的 `expose` / `connect`。
  *
- * 「未登记」的生效值是**允许**（与后端默认一致）；首次点击写入显式 `false`。
+ * 注册由业务在激活时经 `wan-register` 互调完成（缺则建、有则不覆盖）；
+ * 未登记的生效值是**允许**（与后端默认一致）；首次点击写入显式 `false`。
  */
 import { computed } from 'vue'
 import { effectiveAllowWan, type WanPolicyRow } from '@/composables/useWanPolicy'
@@ -35,7 +36,6 @@ function toggle(row: WanPolicyRow): void {
   <section class="nc-card" data-testid="net-config-wan">
     <div class="nc-card-head">
       <div class="nc-card-title">
-        <span class="nc-step" aria-hidden="true">02</span>
         <h2 class="nc-h2">{{ t('wan.title') }}</h2>
       </div>
       <span class="nc-tag" data-testid="net-config-wan-count">
@@ -62,7 +62,6 @@ function toggle(row: WanPolicyRow): void {
         <div class="nc-row-main">
           <span class="nc-row-name" :data-testid="`net-config-wan-name-${row.pluginId}`">
             {{ row.name }}
-            <span v-if="!row.known" class="nc-tag nc-tag-muted">{{ t('wan.unknown') }}</span>
           </span>
           <p class="nc-row-id nc-mono">{{ row.pluginId }}</p>
         </div>
@@ -83,14 +82,24 @@ function toggle(row: WanPolicyRow): void {
           >
             {{ row.entry?.updatedAt || '—' }}
           </span>
-          <button
-            class="nc-btn"
-            :disabled="busy"
-            :data-testid="`net-config-wan-toggle-${row.pluginId}`"
-            @click="toggle(row)"
+          <span
+            class="nc-switch"
+            :class="{ 'is-on': effectiveAllowWan(row.entry), 'is-disabled': busy }"
           >
-            {{ effectiveAllowWan(row.entry) ? t('wan.block') : t('wan.allow') }}
-          </button>
+            <input
+              type="checkbox"
+              role="switch"
+              class="nc-switch-input"
+              :checked="effectiveAllowWan(row.entry)"
+              :disabled="busy"
+              :aria-label="t('wan.switchLabel')"
+              :data-testid="`net-config-wan-toggle-${row.pluginId}`"
+              @change="toggle(row)"
+            />
+            <span class="nc-switch-track" aria-hidden="true">
+              <span class="nc-switch-knob"></span>
+            </span>
+          </span>
         </div>
       </li>
     </ul>

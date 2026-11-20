@@ -217,22 +217,6 @@
   min-width: 0;
 }
 
-.nc-step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: var(--color-primary-light, var(--bg-hover));
-  color: var(--color-primary);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: calc(11px * var(--ui-scale));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 .nc-card-head {
   display: flex;
   align-items: center;
@@ -413,6 +397,67 @@
 
 .nc-tag-muted {
   margin-left: 6px;
+}
+
+/* ==================== 开关（checkbox 语义 + role=switch，自绘轨道与旋钮） ==================== */
+
+.nc-switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.nc-switch-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.nc-switch-input:disabled {
+  cursor: not-allowed;
+}
+
+.nc-switch-track {
+  display: block;
+  width: 38px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--border-strong, var(--bg-hover));
+  transition:
+    background var(--motion-duration-base, 160ms) var(--motion-ease, ease);
+}
+
+.nc-switch-knob {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.24);
+  transition: transform var(--motion-duration-base, 160ms) var(--motion-ease, ease);
+}
+
+.nc-switch.is-on .nc-switch-track {
+  background: var(--color-primary);
+}
+
+.nc-switch.is-on .nc-switch-knob {
+  transform: translateX(14px);
+}
+
+.nc-switch.is-disabled .nc-switch-track {
+  opacity: 0.45;
+}
+
+.nc-switch-input:focus-visible + .nc-switch-track {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
 }
 
 /* ==================== 表单 ==================== */

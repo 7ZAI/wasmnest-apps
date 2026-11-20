@@ -7,6 +7,13 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [Unreleased]
+
+### 新增
+
+- 业务 WAN 注册表改为**应用自注册**：新增互调 api `wan-register`（缺则建、有则不覆盖，注册条目缺省允许外网，不覆盖用户已做的显式开关）；注册表页面只列自注册业务，宿主清单仅用于补显示名，未注册的业务不再出现。
+- 页面卡片标题移除步骤序号徽标；业务外网开关由文字按钮改为 switch 开关控件。
+
 ## [0.0.1] - 2026-11-18
 
 ### 新增

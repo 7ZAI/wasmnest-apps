@@ -296,7 +296,6 @@ onMounted(async () => {
       <section class="nc-card" data-testid="net-config-current-card">
         <div class="nc-card-head">
           <div class="nc-card-title">
-            <span class="nc-step" aria-hidden="true">01</span>
             <h2 class="nc-h2">{{ t('relay.current.title') }}</h2>
           </div>
           <span
@@ -421,7 +420,6 @@ onMounted(async () => {
       <section class="nc-card" data-testid="net-config-deploy">
         <details class="nc-disclosure" open>
           <summary class="nc-disclosure-summary">
-            <span class="nc-step" aria-hidden="true">03</span>
             <span class="nc-disclosure-title">{{ t('relay.deploy.title') }}</span>
             <svg class="nc-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
@@ -529,7 +527,6 @@ onMounted(async () => {
       <section class="nc-card" data-testid="net-config-import">
         <details class="nc-disclosure" open>
           <summary class="nc-disclosure-summary">
-            <span class="nc-step" aria-hidden="true">04</span>
             <span class="nc-disclosure-title">{{ t('relay.import.title') }}</span>
             <svg class="nc-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
@@ -572,7 +569,6 @@ onMounted(async () => {
       <section class="nc-card" data-testid="net-config-probe">
         <details class="nc-disclosure" open>
           <summary class="nc-disclosure-summary">
-            <span class="nc-step" aria-hidden="true">05</span>
             <span class="nc-disclosure-title">{{ t('relay.probe.title') }}</span>
             <svg class="nc-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />

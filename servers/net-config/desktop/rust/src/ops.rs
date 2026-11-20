@@ -116,6 +116,46 @@ pub fn set_policy(
     Ok(policy)
 }
 
+/// 业务自注册：需要内网穿透的业务把自身登记进 WAN 注册表（幂等）→ `{registered, reason?, entry}`
+///
+/// 注册语义 = **缺则建、有则不覆盖**：
+/// - 条目不存在 → 以缺省 `allowWan: true` 建条（与「未登记业务默认允许」的生效口径一致，
+///   注册动作本身不改变业务当前的外网开关）；
+/// - 条目已存在（用户已做过显式开关）→ 原样保留并返回 `registered: false`，重注册不撤销
+///   用户的决定。
+///
+/// 与 [`adopt_relay`] 同一条不变量：写入口只补空，不覆盖既有事实。
+pub fn register_policy(
+    store: &impl NetConfigStore,
+    plugin_id: &str,
+    note: &str,
+    now_secs: u64,
+) -> Result<Value, String> {
+    if !crate::model::plugin_id_is_valid(plugin_id) {
+        return Err(format!("invalid plugin id: {plugin_id}"));
+    }
+    let mut policy = load_policy(store)?;
+    if let Some(entry) = policy.apps.get(plugin_id) {
+        return Ok(serde_json::json!({
+            "registered": false,
+            "reason": "already-registered",
+            "entry": entry,
+        }));
+    }
+    policy.upsert(plugin_id, true, note, &iso8601_utc(now_secs))?;
+    let entry = policy
+        .apps
+        .get(plugin_id)
+        .cloned()
+        .expect("entry inserted by upsert just above");
+    let stored = serde_json::to_value(&policy).map_err(|e| format!("wan policy serialize: {e}"))?;
+    store.write(WAN_POLICY_KEY, &stored)?;
+    Ok(serde_json::json!({
+        "registered": true,
+        "entry": entry,
+    }))
+}
+
 /// 只读 api / 命令面：`{configured, config}`（未配置 = `configured:false`，不是错误）
 pub fn relay_config_view(store: &impl NetConfigStore) -> Result<Value, String> {
     let config = load_relay(store)?;
@@ -300,6 +340,42 @@ mod tests {
         assert_eq!(read.apps.len(), 2);
         assert!(!read.apps["com.wasmnest.file-transfer"].allow_wan);
         assert!(read.apps["com.wasmnest.bedcode"].allow_wan);
+    }
+
+    #[test]
+    fn register_creates_missing_entry_with_default_allow_and_keeps_existing() {
+        let store = MemoryStore::default();
+        let reply = register_policy(&store, "com.wasmnest.bedcode", "desktop", 1_700_000_000)
+            .expect("register");
+        assert_eq!(reply["registered"], serde_json::json!(true));
+        assert_eq!(reply["entry"]["allowWan"], serde_json::json!(true));
+        assert_eq!(
+            reply["entry"]["updatedAt"],
+            serde_json::json!("2023-11-14T22:13:20Z")
+        );
+        let read = load_policy(&store).expect("read");
+        assert_eq!(read.apps.len(), 1, "注册只写一条");
+
+        // 用户显式关掉后重注册：不覆盖用户决定
+        set_policy(&store, "com.wasmnest.bedcode", false, "", 1_700_000_001).expect("set");
+        let again = register_policy(&store, "com.wasmnest.bedcode", "desktop", 1_700_000_002)
+            .expect("re-register");
+        assert_eq!(again["registered"], serde_json::json!(false));
+        assert_eq!(again["reason"], serde_json::json!("already-registered"));
+        assert_eq!(again["entry"]["allowWan"], serde_json::json!(false));
+        let read = load_policy(&store).expect("read");
+        assert_eq!(
+            read.apps["com.wasmnest.bedcode"].updated_at, "2023-11-14T22:13:21Z",
+            "重注册不得刷新已存在条目的更新时间"
+        );
+    }
+
+    #[test]
+    fn register_rejects_invalid_plugin_id_without_writing() {
+        let store = MemoryStore::default();
+        let err = register_policy(&store, "bedcode", "", 0).expect_err("必须报错");
+        assert!(err.contains("invalid plugin id"), "{err}");
+        assert!(load_policy(&store).expect("read").apps.is_empty());
     }
 
     #[test]

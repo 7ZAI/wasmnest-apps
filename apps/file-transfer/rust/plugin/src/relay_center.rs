@@ -8,8 +8,9 @@
 //!
 //! 宿主给应用前端的命令白名单里没有跨插件调用原语（`host-api-call` 只在 wasm
 //! guest 侧可用），所以「业务取中心配置」只能由业务后端转发。本模块是**薄读取
-//! 层**：只调中心的只读 api `relay-config`，不代任何业务 `expose` / `connect`，
-//! 也不写中心。
+//! 层 + 一条激活期自注册写入口**：读只调中心的只读 api `relay-config`，注册调
+//! `wan-register`（缺则建、有则不覆盖），不代任何业务 `expose` / `connect`，
+//! 也不写中心的 relay 地址等全局配置。
 //!
 //! ## 失败语义（fail-visible）
 //!
@@ -45,7 +46,7 @@ use wasmnest_plugin_api::host::HostBus;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::plugin_api;
 
-/// 消费方镜像（判据 `trait ⊆ manifest`：只声明真正调用的一条）
+/// 消费方镜像（判据 `trait ⊆ manifest`：只声明真正调用的两条）
 ///
 /// 仅 wasm 目标声明：native（cargo test）不消费 client，跳过宏展开。
 #[cfg(target_arch = "wasm32")]
@@ -54,11 +55,37 @@ use wasmnest_plugin_api::plugin_api;
 pub(crate) trait NetConfigApi {
     #[api("relay-config")]
     fn relay_config() -> Result<Value, String>;
+
+    /// 把本业务自注册进中心 WAN 注册表 → `{registered, reason?, entry}`
+    #[api("wan-register")]
+    fn wan_register(plugin_id: String) -> Result<Value, String>;
 }
 
 /// 中心 relay 配置读面（native 单测注入假实现）
 pub(crate) trait RelayCenter {
     fn relay_config(&self) -> Result<Value, String>;
+}
+
+/// 把本业务自注册进中心 WAN 注册表（激活期 best-effort，幂等）。
+///
+/// 注册语义 = 缺则建、有则不覆盖：中心只在条目缺失时写入（缺省允许），用户已显式
+/// 开关过的业务不会被重注册撤销。桌面宿主有配置中心，注册生效；移动宿主没有中心
+/// （互调是显性 unsupported 桩），直接跳过——移动端不消费这张注册表，跳过不影响
+/// 任何功能。注册失败只留痕，由调用方决定提示，不翻成激活失败。
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn register_wan(platform: Platform) -> Result<Value, String> {
+    if !matches!(platform, Platform::Desktop) {
+        return Ok(serde_json::json!({ "registered": false, "reason": "no-centre" }));
+    }
+    NetConfigApiClient::new(NET_CONFIG_ID)
+        .with_timeout(CALL_TIMEOUT_MS)
+        .wan_register(crate::peer::PLUGIN_ID.to_string())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn register_wan(_platform: Platform) -> Result<Value, String> {
+    Err("net-config centre unavailable outside wasm runtime".to_string())
 }
 
 /// wasm 真实现：宏生成 client 直连配置中心

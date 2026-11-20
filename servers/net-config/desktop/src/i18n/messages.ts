@@ -120,12 +120,10 @@ export type MessageSchema = {
   'wan.title': string
   'wan.desc': string
   'wan.empty': string
-  'wan.allow': string
-  'wan.block': string
+  'wan.switchLabel': string
   'wan.state.allowed': string
   'wan.state.blocked': string
   'wan.noneAllowed': string
-  'wan.unknown': string
 
   // ==================== 预览 ====================
   'preview.title': string

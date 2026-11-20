@@ -7,8 +7,9 @@
 //!
 //! 宿主给应用前端的命令白名单里没有跨插件调用原语（`host-api-call` 只在 wasm
 //! guest 侧可用），所以「业务取中心配置」只能由业务后端转发。本模块是**薄读取
-//! 层**：只调中心的只读 api（`relay-config`）与迁移用的 `relay-adopt`，不代任何
-//! 业务 `expose` / `connect`，也不持有权限。
+//! 层**：只调中心的只读 api（`relay-config` / `wan-policy`）、迁移用的 `relay-adopt`
+//! 与激活期自注册用的 `wan-register`，不代任何业务 `expose` / `connect`，也不持有
+//! 权限。
 //!
 //! ## 失败语义（fail-visible）
 //!
@@ -33,6 +34,10 @@ pub const SELF_PLUGIN_ID: &str = "com.wasmnest.bedcode";
 pub const MIGRATION_STORAGE_KEY: &str = "network.relay.migration";
 /// 迁移结果 schema 版本
 pub const MIGRATION_VERSION: u64 = 1;
+/// WAN 注册表自注册结果键（本插件 KV；`{version, state, registered?, detail?, at}`）
+pub const WAN_REGISTRATION_STORAGE_KEY: &str = "network.wan.registration";
+/// 自注册结果 schema 版本
+pub const WAN_REGISTRATION_VERSION: u64 = 1;
 
 /// 单次互调超时（毫秒）：设置页取数在人机交互窗口内
 #[cfg(target_arch = "wasm32")]
@@ -43,8 +48,8 @@ use wasmnest_plugin_api::host::HostBus;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::plugin_api;
 
-/// 消费方镜像（判据 `trait ⊆ manifest`：只声明真正调用的三条——
-/// `relay-config` / `wan-policy` 只读 + 迁移用 `relay-adopt`）
+/// 消费方镜像（判据 `trait ⊆ manifest`：只声明真正调用的四条——
+/// `relay-config` / `wan-policy` 只读 + 迁移用 `relay-adopt` + 自注册用 `wan-register`）
 #[cfg(target_arch = "wasm32")]
 #[plugin_api(manifest = "../../../../servers/net-config/desktop/plugin.json")]
 #[allow(dead_code)]
@@ -57,6 +62,9 @@ trait NetConfigApi {
 
     #[api("relay-adopt")]
     fn relay_adopt(config: Value) -> Result<Value, String>;
+
+    #[api("wan-register")]
+    fn wan_register(plugin_id: String) -> Result<Value, String>;
 }
 
 /// 解析后的中继配置（中心优先，缓存兜底）
@@ -82,7 +90,9 @@ pub trait RelayCenterHost {
     fn read_policy(&self) -> Result<Value, String>;
     /// 调中心 `relay-adopt` → `{adopted, reason?}`
     fn adopt(&self, config: &Value) -> Result<Value, String>;
-    /// 读本插件 KV（`network.relay` 缓存 / `network.relay.migration` 状态）
+    /// 调中心 `wan-register` → `{registered, reason?, entry}`
+    fn register_wan(&self, plugin_id: &str) -> Result<Value, String>;
+    /// 读本插件 KV（`network.relay` 缓存 / `network.relay.migration` 状态 / 自注册状态）
     fn read_kv(&self, key: &str) -> Result<Option<Value>, String>;
     /// 写本插件 KV（迁移状态）
     fn write_kv(&self, key: &str, value: &Value) -> Result<(), String>;
@@ -251,6 +261,38 @@ pub fn migrate(host: &impl RelayCenterHost) -> Result<Value, String> {
     Ok(status)
 }
 
+/// 把本业务自注册进中心 WAN 注册表（幂等；activate 内 best-effort 调用）
+///
+/// 注册语义 = **缺则建、有则不覆盖**：中心只在条目缺失时写入（缺省允许），
+/// 用户已显式开关过的业务不会被重注册撤销。成功是终态，记入本插件 KV，
+/// 后续 activate 直接复用、不再发起互调；失败留痕并允许下次重试。
+pub fn register_wan(host: &impl RelayCenterHost) -> Result<Value, String> {
+    if let Some(previous) = host.read_kv(WAN_REGISTRATION_STORAGE_KEY)? {
+        if previous.get("state").and_then(Value::as_str) == Some("registered") {
+            return Ok(previous);
+        }
+    }
+    let status = match host.register_wan(SELF_PLUGIN_ID) {
+        Ok(reply) => serde_json::json!({
+            "version": WAN_REGISTRATION_VERSION,
+            "state": "registered",
+            "registered": reply
+                .get("registered")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            "at": crate::config::model::now_rfc3339(),
+        }),
+        Err(detail) => serde_json::json!({
+            "version": WAN_REGISTRATION_VERSION,
+            "state": "failed",
+            "detail": detail,
+            "at": crate::config::model::now_rfc3339(),
+        }),
+    };
+    host.write_kv(WAN_REGISTRATION_STORAGE_KEY, &status)?;
+    Ok(status)
+}
+
 /// 读迁移状态（缺记录 = `{state:"none"}`；记录损坏 = 显性错误）
 pub fn migration_status(host: &impl RelayCenterHost) -> Result<Value, String> {
     match host.read_kv(MIGRATION_STORAGE_KEY)? {
@@ -296,6 +338,13 @@ impl RelayCenterHost for WasmCenterHost {
             .map_err(|e| e.to_string())
     }
 
+    fn register_wan(&self, plugin_id: &str) -> Result<Value, String> {
+        NetConfigApiClient::new(NET_CONFIG_ID)
+            .with_timeout(CALL_TIMEOUT_MS)
+            .wan_register(plugin_id.to_string())
+            .map_err(|e| e.to_string())
+    }
+
     fn read_kv(&self, key: &str) -> Result<Option<Value>, String> {
         use wasmnest_plugin_api::host::HostStorage;
         use wasmnest_plugin_api::wasm_host::WasmHost;
@@ -333,6 +382,12 @@ pub fn migrate_on_activate() -> Result<Value, String> {
     migrate(&WasmCenterHost)
 }
 
+/// WAN 注册表自注册（wasm；activate 内 best-effort 调用）
+#[cfg(target_arch = "wasm32")]
+pub fn register_wan_on_activate() -> Result<Value, String> {
+    register_wan(&WasmCenterHost)
+}
+
 /// 迁移状态（wasm）
 #[cfg(target_arch = "wasm32")]
 pub fn migration_status_via_host() -> Result<Value, String> {
@@ -365,6 +420,11 @@ pub fn migrate_on_activate() -> Result<Value, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn register_wan_on_activate() -> Result<Value, String> {
+    Err("net-config centre unavailable outside wasm runtime".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn migration_status_via_host() -> Result<Value, String> {
     Err("net-config centre unavailable outside wasm runtime".to_string())
 }
@@ -393,7 +453,9 @@ mod tests {
         center: Result<Value, String>,
         policy: Result<Value, String>,
         adopt: Result<Value, String>,
+        register: Result<Value, String>,
         adopt_calls: std::cell::Cell<usize>,
+        register_calls: std::cell::Cell<usize>,
         local: RefCell<BTreeMap<String, Value>>,
     }
 
@@ -403,13 +465,20 @@ mod tests {
                 center,
                 policy: Ok(serde_json::json!({ "version": 1, "apps": {} })),
                 adopt: Ok(serde_json::json!({ "adopted": true })),
+                register: Ok(serde_json::json!({ "registered": true })),
                 adopt_calls: std::cell::Cell::new(0),
+                register_calls: std::cell::Cell::new(0),
                 local: RefCell::new(BTreeMap::new()),
             }
         }
 
         fn with_policy(mut self, policy: Result<Value, String>) -> Self {
             self.policy = policy;
+            self
+        }
+
+        fn with_register(mut self, register: Result<Value, String>) -> Self {
+            self.register = register;
             self
         }
 
@@ -428,6 +497,10 @@ mod tests {
         fn adopt_calls(&self) -> usize {
             self.adopt_calls.get()
         }
+
+        fn register_calls(&self) -> usize {
+            self.register_calls.get()
+        }
     }
 
     impl RelayCenterHost for FakeCenter {
@@ -442,6 +515,11 @@ mod tests {
         fn adopt(&self, _config: &Value) -> Result<Value, String> {
             self.adopt_calls.set(self.adopt_calls.get() + 1);
             self.adopt.clone()
+        }
+
+        fn register_wan(&self, _plugin_id: &str) -> Result<Value, String> {
+            self.register_calls.set(self.register_calls.get() + 1);
+            self.register.clone()
         }
 
         fn read_kv(&self, key: &str) -> Result<Option<Value>, String> {
@@ -707,6 +785,69 @@ mod tests {
             serde_json::json!("adopted")
         );
         assert_eq!(host.adopt_calls(), 1);
+    }
+
+    #[test]
+    fn register_wan_caches_terminal_state_and_reuses_it() {
+        let host = FakeCenter::new(Ok(serde_json::json!({ "configured": false })));
+        let status = register_wan(&host).expect("register");
+        assert_eq!(status["state"], serde_json::json!("registered"));
+        assert_eq!(status["registered"], serde_json::json!(true));
+        assert_eq!(host.register_calls(), 1);
+        assert_eq!(
+            host.local
+                .borrow()
+                .get(WAN_REGISTRATION_STORAGE_KEY)
+                .unwrap()["state"],
+            serde_json::json!("registered")
+        );
+
+        // 后续 activate：已注册是终态 → 不再调中心
+        let again = register_wan(&host).expect("register again");
+        assert_eq!(again["state"], serde_json::json!("registered"));
+        assert_eq!(host.register_calls(), 1, "已注册终态不得重复互调");
+    }
+
+    #[test]
+    fn register_wan_keeps_user_switch_when_centre_says_already_registered() {
+        let host = FakeCenter::new(Ok(serde_json::json!({ "configured": false }))).with_register(
+            Ok(serde_json::json!({
+                "registered": false,
+                "reason": "already-registered",
+                "entry": { "allowWan": false },
+            })),
+        );
+        let status = register_wan(&host).expect("register");
+        assert_eq!(status["state"], serde_json::json!("registered"));
+        assert_eq!(
+            status["registered"],
+            serde_json::json!(false),
+            "中心说已存在时如实记录，不冒充新注册"
+        );
+    }
+
+    #[test]
+    fn register_wan_failure_is_recorded_and_retried() {
+        let host = FakeCenter::new(Ok(serde_json::json!({ "configured": false })))
+            .with_register(Err("api call host error: timeout".to_string()));
+        let status = register_wan(&host).expect("register");
+        assert_eq!(status["state"], serde_json::json!("failed"));
+        assert_eq!(
+            status["detail"],
+            serde_json::json!("api call host error: timeout")
+        );
+        assert_eq!(host.register_calls(), 1);
+
+        // 中心恢复后重试成功
+        let host = FakeCenter::new(Ok(serde_json::json!({ "configured": false })))
+            .with_register(Ok(serde_json::json!({ "registered": true })));
+        host.local.borrow_mut().insert(
+            WAN_REGISTRATION_STORAGE_KEY.to_string(),
+            serde_json::json!({ "version": 1, "state": "failed", "detail": "timeout" }),
+        );
+        let status = register_wan(&host).expect("retry");
+        assert_eq!(status["state"], serde_json::json!("registered"));
+        assert_eq!(host.register_calls(), 1);
     }
 
     #[test]

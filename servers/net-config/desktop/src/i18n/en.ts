@@ -131,15 +131,13 @@ const en: MessageSchema = {
 
   'wan.title': 'App WAN registry',
   'wan.desc':
-    'Decide per app whether it may hold a relay reservation; turning it off stops new reservations at the next configuration (existing reservations are not revoked immediately) and leaves the LAN entry untouched. Shared addresses do not imply WAN access.',
-  'wan.empty': 'No app registered yet; apps appear here when they first integrate.',
-  'wan.allow': 'Allow WAN',
-  'wan.block': 'Block WAN',
+    'Decide per app whether it may hold a relay reservation; turning it off stops new reservations at the next configuration (existing reservations are not revoked immediately) and leaves the LAN entry untouched. The list only contains apps that self-registered for WAN access; shared addresses do not imply WAN access.',
+  'wan.empty': 'No app has registered for WAN access yet; apps appear here after they self-register.',
+  'wan.switchLabel': 'WAN access',
   'wan.state.allowed': 'Allowed',
   'wan.state.blocked': 'Blocked',
   'wan.noneAllowed':
     'A relay address is configured, but no app currently allows WAN: apps stay reachable on the LAN and the cross-network entry stays closed.',
-  'wan.unknown': 'Not registered',
 
   'preview.title': 'Network',
   'preview.configured': '{count} relay address(es)',

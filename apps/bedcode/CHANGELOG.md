@@ -7,6 +7,12 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [Unreleased]
+
+### 新增
+
+- 激活期把本业务自注册进网络配置中心的 WAN 注册表（`wan-register` 互调，缺则建、有则不覆盖）：注册成功是终态、记入本插件 KV，后续激活不再重复互调；失败只留痕、不阻断激活，下次激活重试。
+
 ## [0.0.2] - 2026-11-18
 
 ### 新增

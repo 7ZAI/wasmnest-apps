@@ -211,6 +211,21 @@ impl WasmPlugin for FileTransferPlugin {
                 None
             }
         };
+        // 把本业务自注册进网络配置中心的 WAN 注册表（缺则建、有则不覆盖）：
+        // 桌面侧有中心，注册生效；移动侧无中心，跳过。失败只留痕，不翻成激活失败
+        //（注册只是登记外网接入意图，幂等，下次激活会重试）。
+        match relay_center::register_wan(platform) {
+            Ok(reply) => h.log_info(&format!(
+                "wan registry self-registration: registered={}",
+                reply
+                    .get("registered")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+            )),
+            Err(e) => h.log_warn(&format!(
+                "wan registry self-registration failed (non-fatal, retried on next activation): {e}"
+            )),
+        }
         // 引擎电源：双端同构——本插件显式请求 peer 节点起停（服务租约按插件 id
         // 记账：首个引用拉起、最后引用关停；宿主外壳不再按产品 id 驱动）
         // 放在 activate 后段，等价于旧外壳的 `result.is_ok()` 门——前面任何

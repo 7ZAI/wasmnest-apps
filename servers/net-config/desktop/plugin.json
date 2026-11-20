@@ -17,7 +17,8 @@
   "api": [
     "com.wasmnest.net-config.relay-config",
     "com.wasmnest.net-config.wan-policy",
-    "com.wasmnest.net-config.relay-adopt"
+    "com.wasmnest.net-config.relay-adopt",
+    "com.wasmnest.net-config.wan-register"
   ],
   "contributes": {
     "commands": [

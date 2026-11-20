@@ -1197,6 +1197,28 @@ impl WasmPlugin for SessionPlugin {
             )),
         }
 
+        // T18：把本业务自注册进网络配置中心的 WAN 注册表（缺则建、有则不覆盖）。
+        // **失败不阻断激活**：注册只是登记外网接入意图，失败留痕、下次 activate 重试；
+        // 成功是终态（记入 KV），不重复发起互调。
+        match relay_center::register_wan_on_activate() {
+            Ok(status) => {
+                let state = status
+                    .get("state")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
+                if state == "failed" {
+                    host.log_warn(&format!(
+                        "wan registry self-registration failed (will retry): {status}"
+                    ));
+                } else {
+                    host.log_info(&format!("wan registry self-registration: {state}"));
+                }
+            }
+            Err(e) => host.log_warn(&format!(
+                "wan registry self-registration skipped (net-config centre unavailable): {e}"
+            )),
+        }
+
         host.log_info(
             "WasmNest plugin activated (auth center role moved to com.wasmnest.auth-center)",
         );

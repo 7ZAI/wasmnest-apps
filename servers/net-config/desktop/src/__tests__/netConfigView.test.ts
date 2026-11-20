@@ -9,7 +9,7 @@
  * - R5 中心读取失败 / 指纹不一致时只报错、不显示「未配置」；显式移除才删键；
  * - R6 连通性探测（T19）：未配置禁用 + 空态；已配置可点并按报告 / 错误码渲染；
  *   宿主未装配（tunnel-unavailable）与未知码都显性，不伪造可用或成功；
- * - R7 业务注册表：只列业务应用（服务型 wasm 不出现）、逐业务开关、显示更新时间。
+ * - R7 业务注册表：只列自注册业务（宿主清单仅补显示名）、逐业务开关（switch 控件）、显示更新时间。
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -488,9 +488,11 @@ describe('R6 连通性探测（T19：只读、只测已保存地址）', () => {
   })
 })
 
-describe('R7 业务注册表', () => {
-  it('未登记业务的生效值是「允许」（与后端默认一致）', async () => {
-    const wrapper = await mountView(makeHarness())
+describe('R7 业务注册表（应用自注册）', () => {
+  it('只列自注册业务；宿主清单里未注册的业务不出现', async () => {
+    const wrapper = await mountView(
+      makeHarness({ policy: policyWith(BEDCODE, true, '2026-11-08T00:00:00Z') }),
+    )
     expect(wrapper.find(`[data-testid="net-config-wan-row-${BEDCODE}"]`).exists()).toBe(true)
     expect(wrapper.find(`[data-testid="net-config-wan-row-${AUTH_CENTER}"]`).exists()).toBe(false)
     expect(wrapper.get(`[data-testid="net-config-wan-state-${BEDCODE}"]`).text()).toBe(
@@ -502,10 +504,22 @@ describe('R7 业务注册表', () => {
     expect(wrapper.get('[data-testid="net-config-wan-count"]').text()).toContain('1 / 1')
   })
 
-  it('未登记业务首次切换写入显式 false（不是写回原本生效的 true）', async () => {
-    const harness = makeHarness()
+  it('开关控件是 role=switch 的复选框，勾选态与注册表一致', async () => {
+    const wrapper = await mountView(
+      makeHarness({ policy: policyWith(BEDCODE, true, '2026-11-08T00:00:00Z') }),
+    )
+    const toggle = wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`)
+    expect(toggle.attributes('type')).toBe('checkbox')
+    expect(toggle.attributes('role')).toBe('switch')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('首次切换写入显式 false（不是写回原本生效的 true）', async () => {
+    const harness = makeHarness({
+      policy: policyWith(BEDCODE, true, '2026-11-08T00:00:00Z'),
+    })
     const wrapper = await mountView(harness)
-    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).trigger('click')
+    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).setValue(false)
     await flushPromises()
 
     const sets = harness.calls.filter((c) => c.command === 'net-config.wan-policy.set')
@@ -521,7 +535,7 @@ describe('R7 业务注册表', () => {
       policy: policyWith(BEDCODE, false, '2026-11-08T00:00:00Z'),
     })
     const wrapper = await mountView(harness)
-    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).trigger('click')
+    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).setValue(true)
     await flushPromises()
 
     const sets = harness.calls.filter((c) => c.command === 'net-config.wan-policy.set')
@@ -547,7 +561,7 @@ describe('R7 业务注册表', () => {
     ).toBe(true)
   })
 
-  it('已配置地址但所有业务都禁止外网时给出显性区分提示', async () => {
+  it('已配置地址但所有已注册业务都禁止外网时给出显性区分提示', async () => {
     const wrapper = await mountView(
       makeHarness({
         relay: stored(),
@@ -557,15 +571,19 @@ describe('R7 业务注册表', () => {
     expect(wrapper.find('[data-testid="net-config-wan-off-hint"]').exists()).toBe(true)
   })
 
-  it('已配置地址且存在未登记业务时不提示「全部关闭」（默认允许）', async () => {
+  it('已配置地址但没有任何业务注册时同样提示（无业务允许走外网）', async () => {
     const wrapper = await mountView(makeHarness({ relay: stored() }))
-    expect(wrapper.find('[data-testid="net-config-wan-off-hint"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="net-config-wan-off-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="net-config-wan-empty"]').exists()).toBe(true)
   })
 
   it('切换失败保留旧状态并显性报错', async () => {
-    const harness = makeHarness({ policySetError: new Error('denied') })
+    const harness = makeHarness({
+      policy: policyWith(BEDCODE, true, '2026-11-08T00:00:00Z'),
+      policySetError: new Error('denied'),
+    })
     const wrapper = await mountView(harness)
-    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).trigger('click')
+    await wrapper.get(`[data-testid="net-config-wan-toggle-${BEDCODE}"]`).setValue(false)
     await flushPromises()
     expect(wrapper.get('[data-testid="net-config-wan-error"]').text()).toContain('denied')
     expect(wrapper.get(`[data-testid="net-config-wan-state-${BEDCODE}"]`).text()).toBe(
