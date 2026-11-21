@@ -14,7 +14,7 @@ import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import ChatView from '@nest-shared/components/ChatView.vue'
-import type { AssistantInvoke } from '@nest-shared/types'
+import type { AppInvokeBridge, AssistantInvoke } from '@nest-shared/types'
 
 /** 插件 ID 命名空间（与宿主注册消息时的前缀一致） */
 const NAMESPACE = 'com.wasmnest.assistant'
@@ -26,8 +26,15 @@ const t = (key: string, params?: Record<string, unknown>): string =>
 
 const context = inject<PluginContext>('pluginContext')!
 
+/**
+ * 宿主注入的应用调用桥。移动宿主版本未在 PluginContext 上声明该字段时，
+ * 视为无桥能力，聊天与记忆仍可用；应用类工具执行时显性报缺失。
+ */
+const appBridge: AppInvokeBridge | null =
+  (context as PluginContext & { apps?: AppInvokeBridge | null }).apps ?? null
+
 /** 命令调用绑定（宿主 commands.execute → 共享 crate 命令面） */
-const invoke: AssistantInvoke = <T = unknown>(command: string, args?: Record<string, unknown>) =>
+const invoke: AssistantInvoke = <T = unknown,>(command: string, args?: Record<string, unknown>) =>
   context.commands.execute(command, args) as Promise<T>
 
 /** 事件订阅绑定（宿主事件总线 → 共享核；返回退订函数） */
@@ -52,6 +59,6 @@ const mobileKdfParams = { m: 32 * 1024, t: 3, p: 1 }
     :t="t"
     :lang="lang"
     :kdf-params="mobileKdfParams"
-    :apps="context.apps ?? null"
+    :apps="appBridge"
   />
 </template>

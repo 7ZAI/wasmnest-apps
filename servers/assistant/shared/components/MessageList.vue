@@ -47,16 +47,52 @@ async function maybeScroll(): Promise<void> {
 }
 
 watch(
-  () => [props.messages.length, props.messages.map((m) => m.content).join('').length, props.streaming],
+  () => [
+    props.messages.length,
+    props.messages.map((m) => m.content).join('').length,
+    props.streaming,
+  ],
   () => void maybeScroll(),
 )
-watch(() => props.messages.length, () => void maybeScroll())
+watch(
+  () => props.messages.length,
+  () => void maybeScroll(),
+)
+
+/** 会话装载 / 切换后直接落到最新消息，避免从顶部开始 */
+async function scrollToLatest(): Promise<void> {
+  await nextTick()
+  requestAnimationFrame(() => {
+    const el = scroller.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+const firstMessageId = ref<string | null>(null)
+watch(
+  () => props.messages[0]?.id ?? null,
+  (id) => {
+    if (!id || id === firstMessageId.value) return
+    firstMessageId.value = id
+    void scrollToLatest()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <div ref="scroller" class="nest-messages" :class="{ 'nest-messages--compact': compact }" data-testid="nest-messages">
+  <div
+    ref="scroller"
+    class="nest-messages"
+    :class="{ 'nest-messages--compact': compact }"
+    data-testid="nest-messages"
+  >
     <div class="nest-messages__column">
-      <div v-if="messages.length === 0" class="nest-messages__empty" data-testid="nest-messages-empty">
+      <div
+        v-if="messages.length === 0"
+        class="nest-messages__empty"
+        data-testid="nest-messages-empty"
+      >
         <NestMascot :state="mascotState ?? 'idle'" :size="72" />
         <p>{{ t('assistant.chat.empty') }}</p>
       </div>
@@ -82,7 +118,9 @@ watch(() => props.messages.length, () => void maybeScroll())
 
           <!-- 错误卡：可重试 -->
           <div v-if="m.status === 'error'" class="nest-msg__error" data-testid="nest-msg-error">
-            <span class="nest-msg__error-text">{{ m.errorMessage ?? t('assistant.chat.error') }}</span>
+            <span class="nest-msg__error-text">{{
+              m.errorMessage ?? t('assistant.chat.error')
+            }}</span>
             <button
               type="button"
               class="nest-msg__retry"
@@ -94,7 +132,11 @@ watch(() => props.messages.length, () => void maybeScroll())
           </div>
 
           <!-- 中止卡 -->
-          <div v-if="m.status === 'aborted'" class="nest-msg__aborted" data-testid="nest-msg-aborted">
+          <div
+            v-if="m.status === 'aborted'"
+            class="nest-msg__aborted"
+            data-testid="nest-msg-aborted"
+          >
             {{ m.errorMessage ?? t('assistant.chat.stopped') }}
           </div>
         </div>

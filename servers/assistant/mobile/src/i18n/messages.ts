@@ -49,6 +49,7 @@ export type MessageSchema = {
   // ==================== 对话主链路（票 08） ====================
   'assistant.chat.empty': string
   'assistant.chat.placeholder': string
+  'assistant.chat.inputLabel': string
   'assistant.chat.send': string
   'assistant.chat.stop': string
   'assistant.chat.retry': string
@@ -56,8 +57,8 @@ export type MessageSchema = {
   'assistant.chat.error': string
   'assistant.chat.stopped': string
   'assistant.chat.newConversation': string
-  'assistant.chat.newTask': string,
-  'assistant.chat.toggleSidebar': string,
+  'assistant.chat.newTask': string
+  'assistant.chat.toggleSidebar': string
   'assistant.float.title': string
   'assistant.float.open': string
   'assistant.float.close': string
@@ -65,21 +66,21 @@ export type MessageSchema = {
   'assistant.float.collapse': string
   'assistant.float.locked': string
   'assistant.float.unlock': string
-  'assistant.chat.taskTitle': string,
-  'assistant.chat.defaultCompanion': string,
-  'assistant.chat.archived': string,
-  'assistant.chat.archive': string,
-  'assistant.chat.restore': string,
-  'assistant.chat.rename': string,
+  'assistant.chat.taskTitle': string
+  'assistant.chat.defaultCompanion': string
+  'assistant.chat.archived': string
+  'assistant.chat.archive': string
+  'assistant.chat.restore': string
+  'assistant.chat.rename': string
 
   // ==================== 设置（票 08） ====================
   'assistant.settings.title': string
   'assistant.settings.close': string
   'assistant.settings.providers': string
-  'assistant.settings.apiStyle': string,
-  'assistant.settings.styleOpenai': string,
-  'assistant.settings.styleAnthropic': string,
-  'assistant.settings.styleGemini': string,
+  'assistant.settings.apiStyle': string
+  'assistant.settings.styleOpenai': string
+  'assistant.settings.styleAnthropic': string
+  'assistant.settings.styleGemini': string
   'assistant.settings.addProvider': string
   'assistant.settings.editProvider': string
   'assistant.settings.edit': string
@@ -98,5 +99,74 @@ export type MessageSchema = {
   'assistant.settings.noProviders': string
   'assistant.settings.fieldsRequired': string
   'assistant.settings.privacyHint': string
-}
 
+  // ==================== 记忆注入（输入区） ====================
+  'assistant.memory.chip': string
+  'assistant.memory.injectTitle': string
+  'assistant.memory.injectHint': string
+
+  // ==================== 工具 ====================
+  'assistant.tool.stopAndLock': string
+  // ==================== 共享界面文案（与桌面同源） ====================
+  'assistant.memory.title': string
+  'assistant.memory.subtitle': string
+  'assistant.memory.memorySwitch': string
+  'assistant.memory.extractSwitch': string
+  'assistant.memory.switchHint': string
+  'assistant.memory.tabConfirmed': string
+  'assistant.memory.tabPending': string
+  'assistant.memory.tabRejected': string
+  'assistant.memory.filterAll': string
+  'assistant.memory.scopeGlobal': string
+  'assistant.memory.scopeApp': string
+  'assistant.memory.scopeConversation': string
+  'assistant.memory.filterApp': string
+  'assistant.memory.inboxHint': string
+  'assistant.memory.key': string
+  'assistant.memory.save': string
+  'assistant.memory.confirm': string
+  'assistant.memory.reject': string
+  'assistant.memory.rejectedHint': string
+  'assistant.memory.delete': string
+  'assistant.memory.edit': string
+  'assistant.memory.source': string
+  'assistant.memory.sourceUnknown': string
+  'assistant.memory.empty': string
+  'assistant.memory.clearAll': string
+  'assistant.memory.clearConfirm': string
+  'assistant.memory.clearDone': string
+  'assistant.memory.enabledOn': string
+  'assistant.memory.enabledOff': string
+  'assistant.memory.savedHint': string
+  'assistant.tool.running': string
+  'assistant.tool.awaiting': string
+  'assistant.tool.done': string
+  'assistant.tool.error': string
+  'assistant.tool.rejected': string
+  'assistant.tool.stopped': string
+  'assistant.tool.args': string
+  'assistant.tool.result': string
+  'assistant.tool.confirmPrompt': string
+  'assistant.tool.confirmAgain': string
+  'assistant.tool.impact': string
+  'assistant.tool.confirm': string
+  'assistant.tool.reject': string
+  'assistant.tool.risk.read': string
+  'assistant.tool.risk.ui': string
+  'assistant.tool.risk.write': string
+  'assistant.tool.risk.danger': string
+  'assistant.audit.title': string
+  'assistant.audit.subtitle': string
+  'assistant.audit.command': string
+  'assistant.audit.risk': string
+  'assistant.audit.decisionAllowed': string
+  'assistant.audit.decisionDenied': string
+  'assistant.audit.empty': string
+  'assistant.audit.clear': string
+  'assistant.audit.clearConfirm': string
+  'assistant.audit.clearDone': string
+  'assistant.notice.title': string
+  'assistant.notice.body': string
+  'assistant.notice.dismiss': string
+  'assistant.memory.notice': string
+}
