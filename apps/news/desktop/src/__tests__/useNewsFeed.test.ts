@@ -90,7 +90,9 @@ describe('useNewsFeed', () => {
     await controller.openItem(controller.items.value[0])
 
     expect(controller.items.value[0].read).toBe(true)
-    expect(controller.origins.value).toHaveLength(2)
+    const entry = controller.detail.value.entry
+    expect(entry?.kind).toBe('item')
+    expect(entry?.kind === 'item' ? entry.origins : []).toHaveLength(2)
     expect(calls.some((call) => call.command === 'news.mark-read')).toBe(true)
   })
 
@@ -105,7 +107,9 @@ describe('useNewsFeed', () => {
     await controller.openItem(controller.items.value[0])
     await controller.toggleFavorite()
 
-    expect(controller.selected.value?.favorite).toBe(true)
+    expect(controller.detail.value.entry?.kind === 'item').toBe(true)
+    const entry = controller.detail.value.entry
+    expect(entry?.kind === 'item' ? entry.item.favorite : null).toBe(true)
     expect(controller.items.value[0].favorite).toBe(true)
     const call = calls.find((entry) => entry.command === 'news.set-favorite')
     expect(call?.args).toMatchObject({ itemId: 'i1', favorite: true })
@@ -215,6 +219,90 @@ describe('useNewsFeed', () => {
     expect(controller.readerEnabled.value).toBe(true)
     expect(controller.readerSettingsReady.value).toBe(false)
     expect(controller.lastKnownReaderEnabled.value).toBeNull()
+  })
+
+  it('openDetail 记录滚动位置与返回焦点，关闭只收本地状态', async () => {
+    const { context: ctx, calls } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.get-item') return { item: item(), origins: [] }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+    const feedCallsBefore = calls.filter((call) => call.command === 'news.list-feed').length
+
+    await controller.openDetail(
+      { kind: 'item', item: controller.items.value[0], origins: [] },
+      { savedScrollTop: 480, returnFocus: { kind: 'item', itemId: 'i1' } },
+    )
+    expect(controller.detail.value.entry?.kind).toBe('item')
+    expect(controller.detail.value.mode).toBe('summary')
+    expect(controller.detail.value.savedScrollTop).toBe(480)
+    expect(controller.detail.value.returnFocus).toEqual({ kind: 'item', itemId: 'i1' })
+
+    controller.closeDetail()
+    expect(controller.detail.value.entry).toBeNull()
+    expect(calls.filter((call) => call.command === 'news.list-feed')).toHaveLength(
+      feedCallsBefore,
+    )
+  })
+
+  it('enterReader / backToSummary 切换详情模式', async () => {
+    const { context: ctx } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.get-item') return { item: item(), origins: [] }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+    await controller.openItem(controller.items.value[0])
+
+    controller.enterReader()
+    expect(controller.detail.value.mode).toBe('reader')
+    controller.backToSummary()
+    expect(controller.detail.value.mode).toBe('summary')
+  })
+
+  it('快速重复打开同一条目复用已存在的详情', async () => {
+    const { context: ctx, calls } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.get-item') return { item: item(), origins: [] }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+    const options = { savedScrollTop: 10, returnFocus: { kind: 'item' as const, itemId: 'i1' } }
+    await controller.openDetail({ kind: 'item', item: controller.items.value[0], origins: [] }, options)
+    const detailCalls = calls.filter((call) => call.command === 'news.get-item').length
+
+    await controller.openDetail(
+      { kind: 'item', item: controller.items.value[0], origins: [] },
+      { savedScrollTop: 20, returnFocus: { kind: 'item', itemId: 'i1' } },
+    )
+
+    expect(calls.filter((call) => call.command === 'news.get-item')).toHaveLength(detailCalls)
+    expect(controller.detail.value.savedScrollTop).toBe(10)
+  })
+
+  it('关闭详情后迟到的详情响应不写回', async () => {
+    let resolveDetail: (value: unknown) => void = () => {}
+    const pending = new Promise((resolve) => {
+      resolveDetail = resolve
+    })
+    const { context: ctx } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.get-item') return pending
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+
+    const opening = controller.openItem(controller.items.value[0])
+    controller.closeDetail()
+    resolveDetail({ item: item({ title: 'late' }), origins: [] })
+    await opening
+
+    expect(controller.detail.value.entry).toBeNull()
   })
 
   it('设置读取成功时同步开关并清除提示', async () => {

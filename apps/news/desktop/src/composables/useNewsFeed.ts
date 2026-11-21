@@ -7,6 +7,9 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type {
+  DetailEntry,
+  DetailReturnFocus,
+  DetailRouteState,
   FeedQuery,
   FeedView,
   NewsCircle,
@@ -23,6 +26,22 @@ import type {
 import { parseError, type NewsError } from '../utils/errors'
 
 export type CopyResult = 'copied' | 'fallback'
+
+/** 打开详情时由界面提供的会话内元数据（滚动位置与返回焦点）。 */
+export interface DetailOpenOptions {
+  savedScrollTop: number
+  returnFocus: DetailReturnFocus
+}
+
+function emptyDetail(): DetailRouteState {
+  return {
+    entry: null,
+    mode: 'summary',
+    returnFocus: null,
+    savedScrollTop: 0,
+    openedAt: 0,
+  }
+}
 
 export interface NewsFeedController {
   view: Ref<FeedView>
@@ -41,8 +60,7 @@ export interface NewsFeedController {
   refreshing: Ref<boolean>
   error: Ref<string | null>
   page: Ref<'settings' | null>
-  selected: Ref<NewsItem | null>
-  origins: Ref<NewsOrigin[]>
+  detail: Ref<DetailRouteState>
   detailLoading: Ref<boolean>
   lastOutcome: Ref<RefreshOutcome | null>
   quota: Ref<QuotaReport | null>
@@ -59,8 +77,12 @@ export interface NewsFeedController {
   selectCircle: (id: string | null) => Promise<void>
   openSettings: () => void
   closeSettings: () => void
+  openDetail: (entry: DetailEntry, options: DetailOpenOptions) => Promise<void>
   openItem: (item: NewsItem) => Promise<void>
+  closeDetail: () => void
   closeItem: () => void
+  enterReader: () => void
+  backToSummary: () => void
   refresh: () => Promise<RefreshOutcome | null>
   refreshStale: () => Promise<void>
   markAllRead: () => Promise<number>
@@ -97,9 +119,10 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   const refreshing = ref(false)
   const error = ref<string | null>(null)
   const page = ref<'settings' | null>(null)
-  const selected = ref<NewsItem | null>(null)
-  const origins = ref<NewsOrigin[]>([])
+  const detail = ref<DetailRouteState>(emptyDetail())
   const detailLoading = ref(false)
+  /** 详情异步补齐的序号：关闭或切换条目后，过期响应不得写回。 */
+  let detailSeq = 0
   const lastOutcome = ref<RefreshOutcome | null>(null)
   const quota = ref<QuotaReport | null>(null)
   const quotaStatus = ref<QuotaStatus | null>(null)
@@ -193,7 +216,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   async function setView(next: FeedView): Promise<void> {
     view.value = next
     page.value = null
-    selected.value = null
+    closeDetail()
     if (next !== 'circles') circleId.value = null
     await load()
   }
@@ -202,22 +225,40 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     circleId.value = id
     view.value = 'circles'
     page.value = null
-    selected.value = null
+    closeDetail()
     await load()
   }
 
   function openSettings(): void {
     page.value = 'settings'
-    selected.value = null
+    closeDetail()
   }
 
   function closeSettings(): void {
     page.value = null
   }
 
-  async function openItem(item: NewsItem): Promise<void> {
-    selected.value = item
-    origins.value = item.origins ?? []
+  async function openDetail(entry: DetailEntry, options: DetailOpenOptions): Promise<void> {
+    const current = detail.value.entry
+    // 快速连续点击同一条目时复用已打开的详情，不叠加第二层。
+    if (
+      entry.kind === 'item' &&
+      current?.kind === 'item' &&
+      current.item.id === entry.item.id
+    ) {
+      return
+    }
+    const seq = ++detailSeq
+    detail.value = {
+      entry,
+      mode: 'summary',
+      returnFocus: options.returnFocus,
+      savedScrollTop: options.savedScrollTop,
+      openedAt: Date.now(),
+    }
+    if (entry.kind !== 'item') return
+
+    const item = entry.item
     if (!item.read) {
       // 打开即已读：先本地置位（列表立即反馈），失败时回滚由后端状态覆盖
       item.read = true
@@ -233,7 +274,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     }
     detailLoading.value = true
     try {
-      const detail = (await context.commands.execute('news.get-item', {
+      const detailPayload = (await context.commands.execute('news.get-item', {
         itemId: item.id,
         nowMs: nowMs(),
       })) as {
@@ -241,20 +282,57 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
         origins: NewsOrigin[]
         sourceKind?: string
       } | null
-      if (detail) {
-        selected.value = { ...detail.item, sourceKind: detail.sourceKind }
-        origins.value = detail.origins ?? []
+      if (
+        seq !== detailSeq ||
+        detail.value.entry?.kind !== 'item' ||
+        detail.value.entry.item.id !== item.id
+      ) {
+        return
+      }
+      if (detailPayload?.item) {
+        detail.value = {
+          ...detail.value,
+          entry: {
+            kind: 'item',
+            item: { ...detailPayload.item, sourceKind: detailPayload.sourceKind },
+            origins: detailPayload.origins ?? [],
+          },
+        }
       }
     } catch {
       // 详情取不到仍可展示列表里已有的字段（标题 / 来源 / 链接）
     } finally {
-      detailLoading.value = false
+      if (seq === detailSeq) detailLoading.value = false
     }
   }
 
+  function openItem(item: NewsItem): Promise<void> {
+    return openDetail(
+      { kind: 'item', item, origins: item.origins ?? [] },
+      { savedScrollTop: 0, returnFocus: { kind: 'item', itemId: item.id } },
+    )
+  }
+
+  function closeDetail(): void {
+    detailSeq += 1
+    detailLoading.value = false
+    if (!detail.value.entry) return
+    // 只收详情状态：不触发列表查询，返回后的视图 / 筛选 / 集合保持原样。
+    detail.value = { ...detail.value, entry: null, mode: 'summary' }
+  }
+
   function closeItem(): void {
-    selected.value = null
-    origins.value = []
+    closeDetail()
+  }
+
+  function enterReader(): void {
+    if (!detail.value.entry) return
+    detail.value = { ...detail.value, mode: 'reader' }
+  }
+
+  function backToSummary(): void {
+    if (!detail.value.entry) return
+    detail.value = { ...detail.value, mode: 'summary' }
   }
 
   function applyOutcome(outcome: RefreshOutcome): void {
@@ -305,7 +383,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   }
 
   async function toggleFavorite(): Promise<void> {
-    const item = selected.value
+    const item = detail.value.entry?.kind === 'item' ? detail.value.entry.item : null
     if (!item) return
     const next = !item.favorite
     await context.commands.execute('news.set-favorite', {
@@ -322,7 +400,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   }
 
   async function toggleRead(): Promise<void> {
-    const item = selected.value
+    const item = detail.value.entry?.kind === 'item' ? detail.value.entry.item : null
     if (!item) return
     const next = !item.read
     await context.commands.execute('news.mark-read', {
@@ -382,8 +460,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     refreshing,
     error,
     page,
-    selected,
-    origins,
+    detail,
     detailLoading,
     lastOutcome,
     quota,
@@ -400,8 +477,12 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     selectCircle,
     openSettings,
     closeSettings,
+    openDetail,
     openItem,
+    closeDetail,
     closeItem,
+    enterReader,
+    backToSummary,
     refresh,
     refreshStale,
     markAllRead,

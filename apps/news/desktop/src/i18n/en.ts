@@ -90,6 +90,7 @@ const en: MessageTable = {
   'news.hot.authReady': 'Credential configured',
   'news.hot.authHint': 'Add that platform’s browser cookie in Settings → Sources → Credentials, then refresh. Credentials stay on this device.',
   'news.hot.detail.title': 'Trending item',
+  'news.hot.detail.backToList': 'Back to trending',
   'news.hot.detail.rank': 'Rank {rank}',
   'news.hot.detail.noSummary':
     'This platform provides no summary; copy the link to read it in a browser.',
@@ -100,7 +101,8 @@ const en: MessageTable = {
   'news.card.sources': '{count} sources',
   'news.card.unread': 'Unread',
 
-  'news.detail.title': 'Item',
+  'news.detail.title': 'Item details',
+  'news.detail.backToList': 'Back to list',
   'news.detail.summary': 'Summary',
   'news.detail.noSummary': 'No summary for this item. Copy the link to read it in a browser.',
   'news.detail.origins': 'Sources ({count})',

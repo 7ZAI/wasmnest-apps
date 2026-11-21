@@ -47,6 +47,7 @@ import {
   hasText,
   hotProviderChip,
   isViewSelected,
+  itemCount,
   labelSet,
   openNews,
   openReaderSettings,
@@ -102,6 +103,39 @@ async function settleReaderFailure(): Promise<void> {
     },
     { timeout: 60_000, interval: 200, timeoutMsg: '阅读失败态未出现' },
   )
+}
+
+/** 浏览器内派发 Esc（与真实键盘同一事件面，不依赖 WebDriver 键盘布局）。 */
+async function pressEscape(): Promise<void> {
+  await browser.execute(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+}
+
+/** 点平台壳的导航返回按钮（中文 / 英文两种 aria-label，禁用态不点）。 */
+function clickPlatformBack(): Promise<boolean> {
+  return browser.execute(() => {
+    const labels = ['返回', 'Back']
+    const buttons = Array.from(document.querySelectorAll('button[aria-label]'))
+    for (const label of labels) {
+      const hit = buttons.find(
+        (el) => el.getAttribute('aria-label') === label && !(el as HTMLButtonElement).disabled,
+      ) as HTMLButtonElement | undefined
+      if (hit) {
+        hit.click()
+        return true
+      }
+    }
+    return false
+  })
+}
+
+function activeTestId(): Promise<string | null> {
+  return browser.execute(() => document.activeElement?.getAttribute('data-testid') ?? null)
+}
+
+function activeNewsItemId(): Promise<string | null> {
+  return browser.execute(() => document.activeElement?.getAttribute('data-news-item') ?? null)
 }
 
 describe('News（桌面端 · 宿主内挂载）', () => {
@@ -421,7 +455,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     } else {
       expectEqual(await exists('news-reader-open'), true, '非 RSS 条目显示阅读入口')
     }
-    await click('news-detail-close')
+    await click('news-detail-back')
     await waitGone('news-detail')
   })
 
@@ -443,7 +477,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
       expectEqual(await exists('news-copy'), true, '复制链接保留')
       expectEqual(await exists('news-favorite'), true, '收藏保留')
       expectEqual(await exists('news-toggle-read'), true, '已读保留')
-      await click('news-detail-close')
+      await click('news-detail-back')
       await waitGone('news-detail')
     }
 
@@ -475,7 +509,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await settleReaderFailure()
     await click('news-reader-back')
     await waitGone('news-reader')
-    await click('news-detail-close')
+    await click('news-detail-back')
     await waitGone('news-detail')
   })
 
@@ -529,9 +563,9 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await settleReaderFailure()
     await click('news-reader-back')
     await waitGone('news-reader')
-    expectEqual(await visible('news-detail'), true, '返回后详情抽屉仍在')
+    expectEqual(await visible('news-detail'), true, '返回后详情二级页仍在')
     expectEqual(await visible('news-copy'), true, '返回后摘要态操作可用')
-    await click('news-detail-close')
+    await click('news-detail-back')
     await waitGone('news-detail')
   })
 
@@ -623,9 +657,222 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await waitFor('news-toast')
     expectEqual(await hasText('news-toast'), true, '助手代抓给出显性不可用提示')
 
-    await click('news-detail-close')
+    await click('news-detail-back')
     await waitGone('news-detail')
     expectEqual(await visible('news-feed'), true, '关闭详情后回到卡片流')
+  })
+
+  it('A-01/02/03/05 详情二级页：覆盖层、列表 inert、返回保持集合与视图', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（二级页链路未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = (await firstItemTestId()) as string
+    const beforeCount = await itemCount()
+
+    await click(itemTestId)
+    await waitFor('news-detail')
+    expectEqual(await visible('news-detail-heading'), true, '详情标题在场')
+    expectEqual(await visible('news-detail-back'), true, '一级返回在场')
+    expectEqual(await exists('news-scrim'), false, '遮罩已退役')
+    expectEqual(await exists('news-hot-drawer'), false, '抽屉已退役')
+    expectEqual(
+      await browser.execute(
+        () => document.querySelector('[data-testid="news-feed"]')?.hasAttribute('inert') ?? false,
+      ),
+      true,
+      '详情打开时列表 inert（不穿透）',
+    )
+
+    await click('news-detail-back')
+    await waitGone('news-detail')
+    expectEqual(await visible('news-feed'), true, '返回列表可见')
+    expectEqual(await itemCount(), beforeCount, '返回后条目集合不变')
+    expectEqual(await isViewSelected('today'), true, '返回后仍是今日视图')
+  })
+
+  it('A-04 返回恢复滚动位置（不足 20 条时记录跳过）', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（滚动恢复未验）')
+      return
+    }
+    const total = await itemCount()
+    if (total < 20) {
+      expectEqual(total >= 0, true, `条目仅 ${total} 条，滚动恢复未验`)
+      return
+    }
+    const target = await browser.execute(() => {
+      const cards = document.querySelectorAll('[data-testid^="news-item-"]')
+      ;(cards[19] as HTMLElement | undefined)?.scrollIntoView({ block: 'center' })
+      return cards[19]?.getAttribute('data-testid') ?? null
+    })
+    await click(target as string)
+    await waitFor('news-detail')
+    await click('news-detail-back')
+    await waitGone('news-detail')
+
+    const inView = await browser.execute(() => {
+      const cards = document.querySelectorAll('[data-testid^="news-item-"]')
+      const card = cards[19] as HTMLElement | undefined
+      if (!card) return false
+      const rect = card.getBoundingClientRect()
+      return rect.top < window.innerHeight && rect.bottom > 0
+    })
+    expectEqual(inView, true, '返回后第 20 条仍在视口')
+  })
+
+  it('A-06 Esc 分层：阅读态回摘要，再回列表', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（Esc 分层未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = (await firstItemTestId()) as string
+    await click(itemTestId)
+    await waitFor('news-detail')
+    if (!(await exists('news-reader')) && (await exists('news-reader-open'))) {
+      await click('news-reader-open')
+      await waitFor('news-reader')
+    }
+    const inReader = await exists('news-reader')
+
+    await pressEscape()
+    if (inReader) {
+      await waitGone('news-reader')
+      expectEqual(await visible('news-detail'), true, '第一次 Esc 回摘要')
+    }
+    await pressEscape()
+    await waitGone('news-detail')
+    expectEqual(await visible('news-feed'), true, '再次 Esc 回列表')
+  })
+
+  it('A-06b 平台返回键与应用内分层同源', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（平台返回未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = (await firstItemTestId()) as string
+    await click(itemTestId)
+    await waitFor('news-detail')
+    if (!(await exists('news-reader')) && (await exists('news-reader-open'))) {
+      await click('news-reader-open')
+      await waitFor('news-reader')
+    }
+    if (await exists('news-reader')) {
+      expectEqual(await clickPlatformBack(), true, '平台返回按钮可点')
+      await waitGone('news-reader')
+      expectEqual(await visible('news-detail'), true, '第一次平台返回回到摘要')
+    }
+    expectEqual(await clickPlatformBack(), true, '平台返回按钮可点')
+    await waitGone('news-detail')
+
+    // 列表根页再返回一次：应用已无内层可退，交平台回主屏。
+    await clickPlatformBack()
+    await browser.waitUntil(async () => !(await visible('news-view')), {
+      timeout: 15_000,
+      interval: 150,
+      timeoutMsg: '列表根页再返回时平台未退回主屏',
+    })
+    await openNews()
+  })
+
+  it('A-07 焦点链路：进入聚焦标题，返回聚焦触发卡片', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（焦点链路未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = (await firstItemTestId()) as string
+    const itemId = itemTestId.replace('news-item-', '')
+
+    await click(itemTestId)
+    await waitFor('news-detail')
+    await browser.waitUntil(async () => (await activeTestId()) === 'news-detail-heading', {
+      timeout: 10_000,
+      interval: 120,
+      timeoutMsg: '进入详情后焦点不在标题',
+    })
+
+    await click('news-detail-back')
+    await waitGone('news-detail')
+    await browser.waitUntil(async () => (await activeNewsItemId()) === itemId, {
+      timeout: 10_000,
+      interval: 120,
+      timeoutMsg: '返回列表后焦点不在触发卡片',
+    })
+  })
+
+  it('A-08 热榜二级页：同形态，返回保持渠道与列表', async () => {
+    await openTrending()
+    await browser.waitUntil(
+      async () => {
+        if (await denyNetworkAuthIfPresent()) return false
+        return (
+          (await exists('news-hot-list')) ||
+          (await exists('news-hot-empty')) ||
+          (await exists('news-hot-error'))
+        )
+      },
+      { timeout: 60_000, interval: 200, timeoutMsg: '热榜未收敛到可判定状态' },
+    )
+    if (!(await exists('news-hot-list'))) {
+      expectEqual(
+        (await exists('news-hot-empty')) || (await exists('news-hot-error')),
+        true,
+        '热榜有显性状态（详情链路未验）',
+      )
+      return
+    }
+    const providerBefore = await browser.execute(() => {
+      const el = document.querySelector('[data-news-hot-provider][aria-pressed="true"]')
+      return el?.getAttribute('data-news-hot-provider') ?? null
+    })
+    const row = await browser.execute(() => {
+      const el = document.querySelector('[data-testid^="news-hot-row-"]')
+      return el?.getAttribute('data-testid') ?? null
+    })
+
+    await click(row as string)
+    await waitFor('news-hot-detail')
+    expectEqual(await visible('news-hot-detail-back'), true, '热榜一级返回在场')
+    expectEqual(await exists('news-hot-scrim'), false, '热榜遮罩已退役')
+    expectEqual(await exists('news-hot-drawer'), false, '热榜抽屉已退役')
+
+    await click('news-hot-detail-back')
+    await waitGone('news-hot-detail')
+    expectEqual(await visible('news-hot-list'), true, '返回热榜列表')
+    const providerAfter = await browser.execute(() => {
+      const el = document.querySelector('[data-news-hot-provider][aria-pressed="true"]')
+      return el?.getAttribute('data-news-hot-provider') ?? null
+    })
+    expectEqual(providerAfter, providerBefore, '返回后平台渠道不变')
+  })
+
+  it('A-09/A-10 摘要与 RSS 自动读：两条既有行为都保留', async () => {
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出空态（阅读入口未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = (await firstItemTestId()) as string
+    await click(itemTestId)
+    await waitFor('news-detail')
+    if (await exists('news-reader')) {
+      expectEqual(await exists('news-reader-open'), false, 'RSS 条目自动进入正文')
+    } else {
+      expectEqual(await exists('news-reader-open'), true, '非 RSS 条目停在摘要并保留阅读入口')
+      expectEqual(await exists('news-reader-error'), false, '摘要态没有阅读失败记录')
+    }
+    await click('news-detail-back')
+    await waitGone('news-detail')
   })
 
   it('主屏应用卡指向本应用：应用名与 plugin.json 一致', async () => {

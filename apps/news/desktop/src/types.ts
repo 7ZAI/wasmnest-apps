@@ -48,6 +48,33 @@ export interface NewsOrigin {
   publishedAt?: number
 }
 
+/** 详情页要展示的条目：信息流条目与热榜条目共用同一个二级页外壳。 */
+export type DetailEntry =
+  | { kind: 'item'; item: NewsItem; origins: NewsOrigin[] }
+  | { kind: 'hot'; entry: HotEntry; providerName: string }
+
+/** 详情内容形态：摘要与正文在同一二级页内切换。 */
+export type DetailMode = 'summary' | 'reader'
+
+/** 详情返回后要聚焦 / 恢复的落点。 */
+export type DetailReturnFocus =
+  | { kind: 'item'; itemId: string }
+  | { kind: 'hot'; rank: number }
+  | null
+
+/** 详情的会话内状态（不写入条目库，也不跨挂载持久化）。 */
+export interface DetailRouteState {
+  entry: DetailEntry | null
+  /** 摘要 / 阅读；阅读态不得脱离 entry 独立存在。 */
+  mode: DetailMode
+  /** 进入来源，决定返回列表后的焦点落点。 */
+  returnFocus: DetailReturnFocus
+  /** 进入前列表容器的 scrollTop；仅本次会话。 */
+  savedScrollTop: number
+  /** 进入时间（Unix ms），仅用于会话内状态判断。 */
+  openedAt: number
+}
+
 export interface NewsItem {
   id: string
   title: string

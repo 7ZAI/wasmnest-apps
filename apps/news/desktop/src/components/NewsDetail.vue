@@ -1,206 +1,185 @@
 <template>
-  <aside class="news-detail" data-news-detail data-testid="news-detail">
-    <header class="news-detail-head">
-      <span class="news-detail-title">{{ t('news.detail.title') }}</span>
-      <button
-        type="button"
-        class="news-icon-btn"
-        :aria-label="t('news.toolbar.close')"
-        data-news-detail-close
-        data-testid="news-detail-close"
-        @click="emit('close')"
-      >
-        ✕
-      </button>
-    </header>
-    <div class="news-detail-body">
-      <p class="news-detail-kicker">
-        <span>{{ item.sourceName }}</span>
-        <span aria-hidden="true">·</span>
-        <span>{{ item.circleName }}</span>
-        <span aria-hidden="true">·</span>
-        <span>{{ published }}</span>
-        <span v-if="item.author" aria-hidden="true">·</span>
-        <span v-if="item.author">{{ item.author }}</span>
-      </p>
-      <h2 class="news-detail-heading">{{ item.title }}</h2>
-
-      <template v-if="mode === 'reader'">
-        <div class="news-reader-toolbar">
-          <button
-            ref="readButton"
-            type="button"
-            class="news-btn"
-            data-news-reader-back
-            data-testid="news-reader-back"
-            @click="backToSummary"
-          >
-            {{ t('news.detail.back') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            data-news-reader-copy
-            data-testid="news-reader-detail-copy"
-            @click="emit('copy', item.url)"
-          >
-            {{ t('news.detail.copy') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            :class="{ on: item.favorite }"
-            :aria-pressed="item.favorite"
-            data-testid="news-reader-favorite"
-            @click="emit('toggle-favorite')"
-          >
-            {{ item.favorite ? t('news.detail.unfavorite') : t('news.detail.favorite') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            :aria-pressed="item.read"
-            data-testid="news-reader-toggle-read"
-            @click="emit('toggle-read')"
-          >
-            {{ item.read ? t('news.detail.markUnread') : t('news.detail.markRead') }}
-          </button>
-          <button
-            v-if="view?.state === 'ready' && !view.archived"
-            type="button"
-            class="news-btn"
-            data-news-reader-archive
-            data-testid="news-reader-archive"
-            @click="archiveContent"
-          >
-            {{ t('news.detail.archive') }}
-          </button>
-          <span
-            v-if="view?.archived"
-            class="news-reader-badge"
-            data-testid="news-reader-archived"
-          >
-            {{ t('news.detail.archived') }}
-          </span>
-        </div>
-        <NewsReader
-          ref="readerRef"
-          :view="view"
-          :loading="status === 'loading'"
-          :error="readerError"
-          :item-url="item.url"
-          @retry="retryReader"
-          @copy="emit('copy', item.url)"
-          @open-settings="emit('open-settings')"
-        />
-      </template>
-
-      <template v-else>
-        <p v-if="item.summary" class="news-detail-summary" data-news-detail-summary>
-          {{ item.summary }}
-        </p>
-        <p v-else class="news-detail-placeholder" data-news-detail-placeholder>
-          {{ t('news.detail.noSummary') }}
-        </p>
-
-        <div class="news-detail-actions">
-          <button
-            v-if="readerEnabled"
-            ref="readButton"
-            type="button"
-            class="news-detail-primary"
-            data-news-reader-open
-            data-testid="news-reader-open"
-            @click="openReader"
-          >
-            {{ t('news.detail.read') }}
-          </button>
-          <button
-            type="button"
-            :class="readerEnabled ? 'news-btn' : 'news-detail-primary'"
-            data-news-copy
-            data-testid="news-copy"
-            @click="emit('copy', item.url)"
-          >
-            {{ t('news.detail.copy') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            :class="{ on: item.favorite }"
-            :aria-pressed="item.favorite"
-            data-news-favorite
-            data-testid="news-favorite"
-            @click="emit('toggle-favorite')"
-          >
-            {{ item.favorite ? t('news.detail.unfavorite') : t('news.detail.favorite') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            :aria-pressed="item.read"
-            data-news-toggle-read
-            data-testid="news-toggle-read"
-            @click="emit('toggle-read')"
-          >
-            {{ item.read ? t('news.detail.markUnread') : t('news.detail.markRead') }}
-          </button>
-          <button
-            type="button"
-            class="news-btn"
-            data-news-assistant-fetch
-            data-testid="news-assistant-fetch"
-            :title="t('news.detail.assistantUnavailable')"
-            @click="emit('assistant-fetch')"
-          >
-            {{ t('news.detail.assistantFetch') }}
-          </button>
-        </div>
-
-        <p class="news-detail-hint">
-          {{ readerEnabled ? t('news.detail.readerHint') : t('news.detail.openHint') }}
-        </p>
-        <p class="news-detail-link" data-news-detail-url data-testid="news-detail-url">
-          {{ item.url }}
-        </p>
-
-        <details
-          v-if="origins.length"
-          class="news-detail-origins"
-          data-news-origins
-          data-testid="news-origins"
+  <div class="news-detail" data-news-detail-content>
+    <template v-if="mode === 'reader'">
+      <div class="news-reader-toolbar">
+        <button
+          type="button"
+          class="news-btn"
+          data-news-reader-back
+          data-testid="news-reader-back"
+          @click="backToSummary"
         >
-          <summary>{{ t('news.detail.origins', { count: origins.length }) }}</summary>
-          <ul>
-            <li v-for="origin in origins" :key="origin.sourceId + origin.rawUrl">
-              <span class="news-detail-origin-source">{{ origin.sourceName }}</span>
-              <span class="news-detail-origin-title">{{ origin.sourceTitle ?? origin.rawUrl }}</span>
-              <span class="news-detail-origin-url">{{ origin.rawUrl }}</span>
-            </li>
-          </ul>
-        </details>
-      </template>
-    </div>
-  </aside>
+          {{ t('news.detail.back') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          data-news-reader-copy
+          data-testid="news-reader-detail-copy"
+          @click="emit('copy', item.url)"
+        >
+          {{ t('news.detail.copy') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          :class="{ on: item.favorite }"
+          :aria-pressed="item.favorite"
+          data-testid="news-reader-favorite"
+          @click="emit('toggle-favorite')"
+        >
+          {{ item.favorite ? t('news.detail.unfavorite') : t('news.detail.favorite') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          :aria-pressed="item.read"
+          data-testid="news-reader-toggle-read"
+          @click="emit('toggle-read')"
+        >
+          {{ item.read ? t('news.detail.markUnread') : t('news.detail.markRead') }}
+        </button>
+        <button
+          v-if="view?.state === 'ready' && !view.archived"
+          type="button"
+          class="news-btn"
+          data-news-reader-archive
+          data-testid="news-reader-archive"
+          @click="archiveContent"
+        >
+          {{ t('news.detail.archive') }}
+        </button>
+        <span
+          v-if="view?.archived"
+          class="news-reader-badge"
+          data-testid="news-reader-archived"
+        >
+          {{ t('news.detail.archived') }}
+        </span>
+      </div>
+      <NewsReader
+        ref="readerRef"
+        :view="view"
+        :loading="status === 'loading'"
+        :error="readerError"
+        :item-url="item.url"
+        @retry="retryReader"
+        @copy="emit('copy', item.url)"
+        @open-settings="emit('open-settings')"
+      />
+    </template>
+
+    <template v-else>
+      <p v-if="item.summary" class="news-detail-summary" data-news-detail-summary>
+        {{ item.summary }}
+      </p>
+      <p v-else class="news-detail-placeholder" data-news-detail-placeholder>
+        {{ t('news.detail.noSummary') }}
+      </p>
+
+      <div class="news-detail-actions">
+        <button
+          v-if="readerEnabled"
+          ref="readButton"
+          type="button"
+          class="news-detail-primary"
+          data-news-reader-open
+          data-testid="news-reader-open"
+          @click="openReader"
+        >
+          {{ t('news.detail.read') }}
+        </button>
+        <button
+          type="button"
+          :class="readerEnabled ? 'news-btn' : 'news-detail-primary'"
+          data-news-copy
+          data-testid="news-copy"
+          @click="emit('copy', item.url)"
+        >
+          {{ t('news.detail.copy') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          :class="{ on: item.favorite }"
+          :aria-pressed="item.favorite"
+          data-news-favorite
+          data-testid="news-favorite"
+          @click="emit('toggle-favorite')"
+        >
+          {{ item.favorite ? t('news.detail.unfavorite') : t('news.detail.favorite') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          :aria-pressed="item.read"
+          data-news-toggle-read
+          data-testid="news-toggle-read"
+          @click="emit('toggle-read')"
+        >
+          {{ item.read ? t('news.detail.markUnread') : t('news.detail.markRead') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          data-news-assistant-fetch
+          data-testid="news-assistant-fetch"
+          :title="t('news.detail.assistantUnavailable')"
+          @click="emit('assistant-fetch')"
+        >
+          {{ t('news.detail.assistantFetch') }}
+        </button>
+      </div>
+
+      <p class="news-detail-hint">
+        {{ readerEnabled ? t('news.detail.readerHint') : t('news.detail.openHint') }}
+      </p>
+      <p class="news-detail-link" data-news-detail-url data-testid="news-detail-url">
+        {{ item.url }}
+      </p>
+
+      <details
+        v-if="origins.length"
+        class="news-detail-origins"
+        data-news-origins
+        data-testid="news-origins"
+      >
+        <summary>{{ t('news.detail.origins', { count: origins.length }) }}</summary>
+        <ul>
+          <li v-for="origin in origins" :key="origin.sourceId + origin.rawUrl">
+            <span class="news-detail-origin-source">{{ origin.sourceName }}</span>
+            <span class="news-detail-origin-title">{{ origin.sourceTitle ?? origin.rawUrl }}</span>
+            <span class="news-detail-origin-url">{{ origin.rawUrl }}</span>
+          </li>
+        </ul>
+      </details>
+    </template>
+  </div>
 </template>
 
 <script setup lang="ts">
-/** 信息条详情（桌面卡片流的右侧抽屉内容）：摘要态与正文阅读态在同一抽屉内切换。 */
-import { computed, inject, nextTick, ref, watch } from 'vue'
+/**
+ * 条目详情内容体：摘要态与正文阅读态在同一二级页内切换。
+ *
+ * 外壳（返回 / 标题 / 滚动）在 DetailPage；本组件只持有阅读数据，mode 由父组件
+ * 控制，切换通过事件回写，避免返回键与 Esc 分层时父组件看不到阅读态。
+ */
+import { inject, nextTick, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
-import type { NewsItem, NewsOrigin } from '../types'
-import { relativeLabel } from '../utils/format'
+import type { DetailMode, NewsItem, NewsOrigin } from '../types'
 import { useReader } from '../composables/useReader'
 import NewsReader from './NewsReader.vue'
 
 const props = defineProps<{
   item: NewsItem
   origins: NewsOrigin[]
-  now?: number
+  mode: DetailMode
+
   readerEnabled: boolean
 }>()
 const emit = defineEmits<{
-  close: []
+  'enter-reader': []
+  'back-summary': []
   copy: [url: string]
   'toggle-favorite': []
   'toggle-read': []
@@ -211,7 +190,6 @@ const emit = defineEmits<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
 
-const mode = ref<'summary' | 'reader'>('summary')
 const readButton = ref<HTMLButtonElement | null>(null)
 const readerRef = ref<{ focus: () => void } | null>(null)
 const reader = useReader(context)
@@ -225,13 +203,8 @@ const {
   reset: resetReader,
 } = reader
 
-const published = computed(() => {
-  const label = relativeLabel(props.item.publishedAt, props.now ?? Date.now())
-  return label.count == null ? t(label.key) : t(label.key, { count: label.count })
-})
-
 async function openReader(): Promise<void> {
-  mode.value = 'reader'
+  emit('enter-reader')
   await nextTick()
   await openReaderContent(props.item.id)
   await nextTick()
@@ -239,9 +212,7 @@ async function openReader(): Promise<void> {
 }
 
 function backToSummary(): void {
-  mode.value = 'summary'
-  resetReader()
-  void nextTick(() => readButton.value?.focus())
+  emit('back-summary')
 }
 
 async function archiveContent(): Promise<void> {
@@ -270,7 +241,6 @@ watch(
     if (id !== lastItemId) {
       lastItemId = id
       autoOpened = false
-      mode.value = 'summary'
       resetReader()
     }
     if (autoOpened || !readerEnabled || sourceKind !== 'rss') return
@@ -283,9 +253,17 @@ watch(
 watch(
   () => props.readerEnabled,
   (enabled) => {
-    if (!enabled && mode.value === 'reader') {
-      mode.value = 'summary'
+    if (!enabled && props.mode === 'reader') emit('back-summary')
+  },
+)
+
+watch(
+  () => props.mode,
+  async (next, previous) => {
+    if (previous === 'reader' && next === 'summary') {
       resetReader()
+      await nextTick()
+      readButton.value?.focus()
     }
   },
 )
@@ -293,73 +271,8 @@ watch(
 
 <style scoped>
 .news-detail {
-  display: flex;
-  flex-direction: column;
+  display: block;
   min-height: 0;
-  height: 100%;
-  background: var(--bg-card);
-  border-inline-start: 1px solid var(--border);
-  box-shadow: -14px 0 34px rgb(0 0 0 / 0.12);
-}
-.news-detail-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  height: 48px;
-  padding: 0 12px 0 20px;
-  border-bottom: 1px solid var(--border);
-}
-.news-detail-title {
-  font-size: var(--font-size-body, 13px);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.news-detail-head .news-icon-btn {
-  margin-inline-start: auto;
-}
-.news-icon-btn {
-  width: 32px;
-  height: 32px;
-  display: inline-grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-button, 8px);
-  background: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 14px;
-}
-.news-icon-btn:hover {
-  color: var(--text-primary);
-}
-.news-icon-btn:focus-visible {
-  outline: 2px solid var(--color-info);
-  outline-offset: 2px;
-}
-.news-detail-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 24px 28px 44px;
-}
-.news-detail-kicker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin: 0;
-  font-size: var(--font-size-label, 12px);
-  letter-spacing: 0.02em;
-  color: var(--text-tertiary);
-}
-.news-detail-heading {
-  margin: 10px 0 12px;
-  font-size: calc(26px * var(--ui-scale, 1));
-  line-height: 1.28;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
 }
 .news-detail-summary {
   margin: 0 0 20px;
@@ -382,7 +295,7 @@ watch(
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
-/* 主动作（复制链接）实心，其余动作保持次级：抽屉里只留一个主操作 */
+/* 主动作（阅读全文 / 复制链接）实心，其余动作保持次级：详情页只留一个主操作 */
 .news-detail-primary {
   height: 34px;
   padding: 0 16px;
@@ -446,13 +359,13 @@ watch(
   line-height: 1.5;
   color: var(--text-secondary);
   word-break: break-all;
+  overflow-wrap: anywhere;
   user-select: all;
 }
 .news-detail-origins {
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-/* 其它来源默认收起：抽屉首屏只留标题、摘要与一个主动作 */
 .news-detail-origins summary {
   cursor: pointer;
   font-size: var(--font-size-label, 12px);
@@ -491,6 +404,7 @@ watch(
   font-size: var(--font-size-tag, 11px);
   color: var(--text-tertiary);
   word-break: break-all;
+  overflow-wrap: anywhere;
   user-select: all;
 }
 </style>

@@ -7,7 +7,7 @@
  */
 import { ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
-import type { HotBoard, HotEntry, HotProvider } from '../types'
+import type { HotBoard, HotProvider } from '../types'
 import { parseError, type NewsError } from '../utils/errors'
 
 export interface HotBoardController {
@@ -16,12 +16,9 @@ export interface HotBoardController {
   board: Ref<HotBoard | null>
   loading: Ref<boolean>
   error: Ref<NewsError | null>
-  selected: Ref<HotEntry | null>
   ensureLoaded: () => Promise<void>
   selectProvider: (id: string) => Promise<void>
   refresh: () => Promise<void>
-  openEntry: (entry: HotEntry) => void
-  closeEntry: () => void
 }
 
 /**
@@ -35,7 +32,7 @@ export function useHotBoard(context: PluginContext): HotBoardController {
   const board = ref<HotBoard | null>(null)
   const loading = ref(false)
   const error = ref<NewsError | null>(null)
-  const selected = ref<HotEntry | null>(null)
+
   /** 请求序号：连续切换平台时只让最后一次响应落地。 */
   let requestSeq = 0
 
@@ -92,7 +89,7 @@ export function useHotBoard(context: PluginContext): HotBoardController {
   async function selectProvider(id: string): Promise<void> {
     if (!id) return
     provider.value = id
-    selected.value = null
+
     board.value = null
     await loadBoard(id, false)
   }
@@ -101,13 +98,6 @@ export function useHotBoard(context: PluginContext): HotBoardController {
     await loadBoard(provider.value, true)
   }
 
-  function openEntry(entry: HotEntry): void {
-    selected.value = entry
-  }
-
-  function closeEntry(): void {
-    selected.value = null
-  }
 
   return {
     providers,
@@ -115,11 +105,8 @@ export function useHotBoard(context: PluginContext): HotBoardController {
     board,
     loading,
     error,
-    selected,
     ensureLoaded,
     selectProvider,
     refresh,
-    openEntry,
-    closeEntry,
   }
 }

@@ -92,6 +92,7 @@ const zhCN = {
   'news.hot.authReady': '凭据已配置',
   'news.hot.authHint': '在「设置 → 源 → 凭据」添加该平台的浏览器 Cookie 后再刷新；凭据只保存在本机。',
   'news.hot.detail.title': '热榜条目',
+  'news.hot.detail.backToList': '返回热榜',
   'news.hot.detail.rank': '第 {rank} 位',
   'news.hot.detail.noSummary': '这个平台没有提供简介，可复制链接到浏览器查看。',
   'news.hot.detail.copy': '复制链接',
@@ -103,6 +104,7 @@ const zhCN = {
 
   // ==================== 详情 ====================
   'news.detail.title': '条目详情',
+  'news.detail.backToList': '返回列表',
   'news.detail.summary': '摘要',
   'news.detail.noSummary': '这条内容没有摘要，可复制链接到浏览器阅读原文。',
   'news.detail.origins': '来源（{count}）',

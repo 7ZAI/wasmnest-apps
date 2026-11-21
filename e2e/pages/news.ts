@@ -88,11 +88,15 @@ export async function drainNetworkPrompts(max = 40, idleMs = 1_200): Promise<num
 /**
  * 把应用归位到卡片流：收详情 / 关设置 / 回到今日
  *
- * 壳只 detach 不销毁实例：上一用例停在设置页或详情抽屉时，实例会把状态带回来。
+ * 壳只 detach 不销毁实例：上一用例停在设置页或详情二级页时，实例会把状态带回来。
  */
 export async function ensureFeedView(): Promise<void> {
+  if (await visible('news-hot-detail')) {
+    await click('news-hot-detail-back')
+    await waitGone('news-hot-detail')
+  }
   if (await visible('news-detail')) {
-    await click('news-detail-close')
+    await click('news-detail-back')
     await waitGone('news-detail')
   }
   if (await visible('news-page-settings')) {
@@ -343,7 +347,15 @@ export async function addCircle(name: string, weight = 1): Promise<string> {
   await typeInto('news-circle-name', name)
   await typeInto('news-circle-weight', String(weight))
   await click('news-circle-save')
-  await waitGone('news-circle-form')
+  try {
+    await waitGone('news-circle-form')
+  } catch {
+    // 表单不关闭时把可见错误带出来：否则只看到超时，无法区分「校验拦下」与「命令失败」。
+    const formError = await text('news-circle-form-error')
+    throw new Error(
+      `圈子表单未关闭${formError ? `：${formError}` : '（表单没有可见错误文案）'}`,
+    )
+  }
   await waitGone('news-circle-dialog')
   return waitForCircle(name)
 }

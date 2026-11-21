@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsDetail from '../components/NewsDetail.vue'
-import type { NewsItem, ReaderView } from '../types'
+import type { DetailMode, NewsItem, ReaderView } from '../types'
 
 const ITEM: NewsItem = {
   id: 'i1',
@@ -51,52 +51,64 @@ function context(
 }
 
 function mountDetail(
+  mode: DetailMode,
   readerEnabled: boolean,
   execute: (command: string, args?: Record<string, unknown>) => unknown = () => READY,
   item: NewsItem = ITEM,
 ): ReturnType<typeof mount> {
   return mount(NewsDetail, {
-    props: { item, origins: [], now: 10, readerEnabled },
+    props: { item, origins: [], mode, readerEnabled },
     global: { provide: { pluginContext: context(execute) } },
   })
 }
 
 describe('NewsDetail reader entry', () => {
   it('开关关闭时不渲染阅读入口', () => {
-    const wrapper = mountDetail(false)
+    const wrapper = mountDetail('summary', false)
     expect(wrapper.find('[data-testid="news-reader-open"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="news-copy"]').exists()).toBe(true)
   })
 
-  it('开关开启时点阅读全文切到阅读态并加载正文', async () => {
+  it('开关开启时点阅读全文请求父组件切态并加载正文', async () => {
     const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
-    const wrapper = mountDetail(true, execute)
+    const wrapper = mountDetail('summary', true, execute)
     const button = wrapper.get('[data-testid="news-reader-open"]')
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(false)
 
     await button.trigger('click')
     await flushPromises()
 
+    expect(wrapper.emitted('enter-reader')).toHaveLength(1)
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(true)
+    // mode 由父组件控制：父组件回写前内容体仍停在摘要态。
+    expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(false)
+
+    await wrapper.setProps({ mode: 'reader' })
+    await flushPromises()
     expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Reader body')
   })
 
-  it('RSS 条目打开后自动进入正文并读缓存', async () => {
+  it('RSS 条目打开后自动请求阅读态并读缓存', async () => {
     const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
-    const wrapper = mountDetail(true, execute, { ...ITEM, sourceKind: 'rss' })
+    const wrapper = mountDetail('summary', true, execute, { ...ITEM, sourceKind: 'rss' })
     await flushPromises()
 
+    expect(wrapper.emitted('enter-reader')).toHaveLength(1)
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(true)
+
+    await wrapper.setProps({ mode: 'reader' })
+    await flushPromises()
     expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Reader body')
   })
 
   it('读开关关闭时 RSS 条目仍停在摘要态', async () => {
     const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
-    const wrapper = mountDetail(false, execute, { ...ITEM, sourceKind: 'rss' })
+    const wrapper = mountDetail('summary', false, execute, { ...ITEM, sourceKind: 'rss' })
     await flushPromises()
 
+    expect(wrapper.emitted('enter-reader')).toBeUndefined()
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(false)
     expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="news-copy"]').exists()).toBe(true)
@@ -115,21 +127,32 @@ describe('NewsDetail reader entry', () => {
       }
       return READY
     })
-    const wrapper = mountDetail(true, execute)
+    const wrapper = mountDetail('summary', true, execute)
     await wrapper.get('[data-testid="news-reader-open"]').trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ mode: 'reader' })
     await flushPromises()
     await wrapper.get('[data-testid="news-reader-open-settings"]').trigger('click')
     expect(wrapper.emitted('open-settings')).toHaveLength(1)
   })
 
-  it('返回摘要后恢复摘要视图并清除阅读态', async () => {
-    const wrapper = mountDetail(true)
-    await wrapper.get('[data-testid="news-reader-open"]').trigger('click')
+  it('阅读态返回摘要由父组件回写，返回后摘要可见', async () => {
+    const wrapper = mountDetail('reader', true)
     await flushPromises()
     await wrapper.get('[data-testid="news-reader-back"]').trigger('click')
-    await flushPromises()
+    expect(wrapper.emitted('back-summary')).toHaveLength(1)
 
+    await wrapper.setProps({ mode: 'summary' })
+    await flushPromises()
     expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(false)
     expect(wrapper.get('[data-news-detail-summary]').text()).toContain('Summary text')
+  })
+
+  it('关闭阅读开关时从阅读态退回摘要', async () => {
+    const wrapper = mountDetail('reader', true)
+    await flushPromises()
+    await wrapper.setProps({ readerEnabled: false })
+    await flushPromises()
+    expect(wrapper.emitted('back-summary')).toHaveLength(1)
   })
 })

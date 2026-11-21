@@ -2,7 +2,7 @@
  * News app 前端挂载入口（桌面独立挂载包）
  *
  * 契约（与宿主 `useAppMount.ts` 逐字同形）：`mountApp(root, env)` 由宿主壳装载后
- * 挂载本 app 独立界面（AppRoot：卡片流 + 四段切换 + 详情抽屉）。本包自带全部
+ * 挂载本 app 独立界面（AppRoot：卡片流 + 四段切换 + 条目详情二级页）。本包自带全部
  * 依赖（不写 `window.__WASMNEST_SHARED__`）。
  */
 import { createApp, type App as VueApp } from 'vue'
@@ -10,6 +10,7 @@ import AppRoot from './AppRoot.vue'
 import PreviewCard from './preview/PreviewCard.vue'
 import i18n from './i18n'
 import { createAppContext } from './appContext'
+import { requestAppBack } from './backRequest'
 import './styles.css'
 
 // ==================== 挂载契约（宿主 useAppMount 同形声明） ====================
@@ -49,6 +50,11 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /**
+   * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
+   * 应用内退一页返回 true；应用根页面返回 false，交平台兜底回平台主页面。
+   */
+  back?(): boolean
 }
 
 // ==================== 预览契约（宿主 useAppMount 同形声明） ====================
@@ -98,6 +104,7 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
         vueApp = null
       }
     },
+    back: () => requestAppBack(),
     setLocale(locale: string) {
       if (locale === 'en' || locale === 'zh-CN') i18n.global.locale.value = locale
     },

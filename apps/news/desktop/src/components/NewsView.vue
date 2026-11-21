@@ -1,9 +1,5 @@
 <template>
-  <div
-    class="news-app"
-    :class="{ 'has-drawer': !!selected || !!hotSelected }"
-    data-testid="news-view"
-  >
+  <div ref="rootEl" class="news-app" data-testid="news-view">
     <header class="news-top">
       <div class="news-seg" role="tablist" aria-label="news">
         <button
@@ -11,8 +7,8 @@
           :key="key"
           type="button"
           role="tab"
-          :class="{ on: activeView === key && !page && !selected && !hotSelected }"
-          :aria-selected="activeView === key && !page && !selected && !hotSelected"
+          :class="{ on: activeView === key && !page && !detail.entry }"
+          :aria-selected="activeView === key && !page && !detail.entry"
           :data-news-view="key"
           :data-testid="`news-view-${key}`"
           @click="onSelectView(key)"
@@ -103,6 +99,8 @@
       class="news-page"
       data-news-page="settings"
       data-testid="news-page-settings"
+      :inert="detail.entry ? true : undefined"
+      :aria-hidden="detail.entry ? 'true' : undefined"
     >
       <SettingsPanel
         :version="props.version"
@@ -117,7 +115,16 @@
       />
     </main>
 
-    <main v-else-if="isHot" class="news-page news-hot-page" data-news-hot data-testid="news-hot">
+    <main
+      v-else-if="isHot"
+      ref="hotEl"
+      class="news-page news-hot-page"
+      data-news-hot
+      data-testid="news-hot"
+      tabindex="-1"
+      :inert="detail.entry ? true : undefined"
+      :aria-hidden="detail.entry ? 'true' : undefined"
+    >
       <HotBoardPanel
         :providers="hotProviders"
         :provider="hotProvider"
@@ -126,12 +133,21 @@
         :error="hotError"
         @select="selectHotProvider"
         @refresh="refreshHot"
-        @open="openHotEntry"
+        @open="openHotDetail"
         @open-settings="openHotSettings"
       />
     </main>
 
-    <main v-else class="news-feed" data-news-feed data-testid="news-feed">
+    <main
+      v-else
+      ref="feedEl"
+      class="news-feed"
+      data-news-feed
+      data-testid="news-feed"
+      tabindex="-1"
+      :inert="detail.entry ? true : undefined"
+      :aria-hidden="detail.entry ? 'true' : undefined"
+    >
       <div class="news-feed-inner">
         <div class="news-feed-note">
           <b>{{ currentTitle }}</b>
@@ -299,57 +315,29 @@
               :key="item.id"
               :item="item"
               :now="now"
-              @open="openItem"
+              @open="openItemDetail"
             />
           </div>
         </template>
       </div>
     </main>
 
-    <template v-if="hotSelected">
-      <button
-        type="button"
-        class="news-scrim"
-        :aria-label="t('news.toolbar.close')"
-        data-news-hot-scrim
-        data-testid="news-hot-scrim"
-        @click="closeHotEntry"
-      ></button>
-      <div class="news-drawer" data-news-hot-drawer data-testid="news-hot-drawer">
-        <HotDetail
-          :item="hotSelected"
-          :provider-name="hotProviderName"
-          @copy="copyLink"
-          @close="closeHotEntry"
-        />
-      </div>
-    </template>
-
-    <template v-if="selected">
-      <button
-        type="button"
-        class="news-scrim"
-        :aria-label="t('news.toolbar.close')"
-        data-news-scrim
-        data-testid="news-scrim"
-        @click="closeItem"
-      ></button>
-      <div class="news-drawer">
-        <NewsDetail
-          :item="selected"
-          :origins="origins"
-          :now="now"
-          :reader-enabled="readerEntryEnabled"
-          @close="closeItem"
-          @copy="copyLink"
-          @toggle-favorite="toggleFavorite"
-          @toggle-read="toggleRead"
-          @assistant-fetch="onAssistantFetch"
-          @open-settings="openReaderSettings"
-          @toast="showToast"
-        />
-      </div>
-    </template>
+    <DetailPage
+      v-if="detail.entry"
+      :entry="detail.entry"
+      :mode="detail.mode"
+      :reader-enabled="readerEntryEnabled"
+      :now="now"
+      @back="closeDetailAndRestore"
+      @enter-reader="enterReader"
+      @back-summary="backToSummary"
+      @copy="copyLink"
+      @toggle-favorite="toggleFavorite"
+      @toggle-read="toggleRead"
+      @assistant-fetch="onAssistantFetch"
+      @open-settings="openReaderSettings"
+      @toast="showToast"
+    />
 
     <div
       v-if="copyFallbackUrl"
@@ -378,24 +366,44 @@
 
 <script setup lang="ts">
 /**
- * News 桌面主界面：今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 详情抽屉 + 设置页。
+ * News 桌面主界面：今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 条目详情二级页 + 设置页。
+ *
+ * 详情是覆盖在一级视图之上的不透明层。一级视图（信息流 / 热榜 / 设置）仍按当前视图
+ * 条件渲染，但**详情是否打开不参与这个条件**——所以详情打开时一级视图保持挂载，
+ * 返回时列表 DOM 与条目集合没有重建，滚动位置与焦点落点才对得上具体条目，
+ * 也才不会闪白。详情打开期间一级视图只加 `inert` 与 `aria-hidden`，不改成 display:none：
+ * 隐藏会重置滚动容器的 scrollTop，而保持挂载本身已足以满足「不穿透」。
  *
  * 数据经 `useNewsFeed` 走插件命令面；空态给「去添加源」，失败给 banner 与源状态，
  * 复制失败给可选中文本——三条都是「不静默」的落点。
  */
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  ref,
+} from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsCard from './NewsCard.vue'
-import NewsDetail from './NewsDetail.vue'
+import DetailPage from './DetailPage.vue'
 import HotBoardPanel from './HotBoardPanel.vue'
-import HotDetail from './HotDetail.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import StatusBar from './StatusBar.vue'
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, useNewsFeed } from '../composables/useNewsFeed'
 import { useHotBoard } from '../composables/useHotBoard'
-import { UNGROUPED_CIRCLE_ID, type AppView, type FeedView } from '../types'
+import { registerAppBack } from '../backRequest'
+import {
+  UNGROUPED_CIRCLE_ID,
+  type AppView,
+  type FeedView,
+  type HotEntry,
+  type NewsItem,
+} from '../types'
 import { clockLabel } from '../utils/format'
 import { errorText as errorTextOf } from '../utils/errors'
 
@@ -422,8 +430,7 @@ const {
   refreshing,
   error,
   page,
-  selected,
-  origins,
+  detail,
   quota,
   quotaStatus,
   quotaStatusError,
@@ -440,8 +447,10 @@ const {
   selectCircle,
   openSettings,
   closeSettings,
-  openItem,
-  closeItem,
+  openDetail,
+  closeDetail,
+  enterReader,
+  backToSummary,
   refresh,
   refreshStale,
   markAllRead,
@@ -463,12 +472,9 @@ const {
   board: hotBoard,
   loading: hotLoading,
   error: hotError,
-  selected: hotSelected,
   ensureLoaded: ensureHotLoaded,
   selectProvider: selectHotProvider,
   refresh: refreshHot,
-  openEntry: openHotEntry,
-  closeEntry: closeHotEntry,
 } = useHotBoard(context)
 
 const hotProviderName = computed(() => {
@@ -515,6 +521,37 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 const toastText = ref('')
 
+const rootEl = ref<HTMLElement | null>(null)
+const feedEl = ref<HTMLElement | null>(null)
+const hotEl = ref<HTMLElement | null>(null)
+
+/**
+ * 唯一的返回分层：复制失败浮层 → 阅读态 → 摘要 → 列表 → 设置页。
+ *
+ * Esc 与平台返回键共用同一个函数；信息流主界面返回 false，交平台回进入前的面。
+ */
+function popLayer(): boolean {
+  if (copyFallbackUrl.value) {
+    copyFallbackUrl.value = ''
+    return true
+  }
+  if (detail.value.entry) {
+    if (detail.value.mode === 'reader') {
+      backToSummary()
+      return true
+    }
+    void closeDetailAndRestore()
+    return true
+  }
+  if (page.value === 'settings') {
+    closeSettings()
+    return true
+  }
+  return false
+}
+
+onScopeDispose(registerAppBack(popLayer))
+
 function showToast(text: string): void {
   toastText.value = text
   if (toastTimer) clearTimeout(toastTimer)
@@ -528,14 +565,57 @@ async function onSelectView(next: AppView): Promise<void> {
   if (next === 'hot') {
     activeView.value = 'hot'
     page.value = null
-    selected.value = null
-    closeHotEntry()
+    closeDetail()
     await ensureHotLoaded()
     return
   }
   activeView.value = next
-  closeHotEntry()
+  closeDetail()
   await setView(next)
+}
+
+async function openItemDetail(item: NewsItem): Promise<void> {
+  await openDetail(
+    { kind: 'item', item, origins: item.origins ?? [] },
+    {
+      savedScrollTop: feedEl.value?.scrollTop ?? 0,
+      returnFocus: { kind: 'item', itemId: item.id },
+    },
+  )
+}
+
+function openHotDetail(entry: HotEntry): void {
+  void openDetail(
+    { kind: 'hot', entry, providerName: hotProviderName.value },
+    {
+      savedScrollTop: hotEl.value?.scrollTop ?? 0,
+      returnFocus: { kind: 'hot', rank: entry.rank },
+    },
+  )
+}
+
+/**
+ * 收详情并恢复列表：滚动位置按进入前的容器还原，焦点回到触发卡片 / 榜单行。
+ * 找不到触发元素（条目被清理）时焦点落到列表容器，不掉到 body。
+ */
+async function closeDetailAndRestore(): Promise<void> {
+  const state = detail.value
+  if (!state.entry) return
+  const container = state.entry.kind === 'hot' ? hotEl.value : feedEl.value
+  const returnFocus = state.returnFocus
+  closeDetail()
+  await nextTick()
+  if (container) container.scrollTop = state.savedScrollTop
+  let target: HTMLElement | null = null
+  if (returnFocus?.kind === 'item') {
+    target =
+      rootEl.value?.querySelector<HTMLElement>(`[data-news-item="${returnFocus.itemId}"]`) ?? null
+  } else if (returnFocus?.kind === 'hot') {
+    target =
+      rootEl.value?.querySelector<HTMLElement>(`[data-news-hot-rank="${returnFocus.rank}"]`) ??
+      null
+  }
+  ;(target ?? container)?.focus()
 }
 
 async function onRefresh(): Promise<void> {
@@ -578,12 +658,12 @@ async function onAssistantFetch(): Promise<void> {
 }
 
 function openReaderSettings(): void {
-  closeItem()
+  closeDetail()
   openSettings()
 }
 
 function openHotSettings(): void {
-  closeHotEntry()
+  closeDetail()
   openSettings()
 }
 
@@ -593,15 +673,7 @@ async function onSettingsChanged(): Promise<void> {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
-  if (copyFallbackUrl.value) {
-    copyFallbackUrl.value = ''
-  } else if (hotSelected.value) {
-    closeHotEntry()
-  } else if (selected.value) {
-    closeItem()
-  } else if (page.value === 'settings') {
-    closeSettings()
-  }
+  popLayer()
 }
 
 function onVisibility(): void {

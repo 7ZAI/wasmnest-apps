@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mountApp, mountPreview, type AppMountEnv, type AppPreviewEnv } from '../entry'
-import type { NewsItem } from '../types'
+import type { NewsItem, ReaderView } from '../types'
 
 const ITEM: NewsItem = {
   id: 'i1',
@@ -174,6 +174,66 @@ function readerEnv(
   })
 }
 
+const READY_VIEW: ReaderView = {
+  itemId: 'i1',
+  state: 'ready',
+  blocks: [{ kind: 'paragraph', text: 'Reader body' }],
+  textLength: 11,
+  truncated: false,
+  stale: false,
+  archived: false,
+  fetchedAt: 1,
+  lastAttemptAt: 1,
+  errorKind: null,
+  errorDetail: null,
+}
+
+function detailEnv(
+  items: NewsItem[],
+  options: { readerEnabled?: boolean; rss?: boolean } = {},
+): AppMountEnv {
+  return mountEnv({
+    appInvoke: vi.fn(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'news.list-feed') return { items, windowHours: 24, generatedAt: 0 }
+      if (command === 'news.get-item') {
+        const item = items.find((entry) => entry.id === (args?.itemId as string)) ?? items[0]
+        return {
+          item,
+          origins: [],
+          sourceKind: options.rss ? 'rss' : item.sourceKind,
+        }
+      }
+      if (command === 'news.get-settings') {
+        return {
+          aiEnabled: false,
+          aiBaseUrl: '',
+          aiModel: '',
+          aiApiKeyTail: '',
+          aiApiKeyLen: 0,
+          readerEnabled: options.readerEnabled ?? true,
+        }
+      }
+      if (command === 'news.read-item') return { ...READY_VIEW, itemId: args?.itemId }
+      if (command === 'news.list-circles') return { circles: [] }
+      if (command === 'news.list-sources') return { sources: [] }
+      if (command === 'news.refresh-stale') {
+        return { results: [], failed: 0, newItems: 0, skipped: 0 }
+      }
+      if (command === 'news.list-credentials') return { credentials: [] }
+      if (command === 'news.list-fetch-log') return { entries: [] }
+      if (command === 'news.reader-stats') {
+        return { cachedCount: 0, cachedBytes: 0, archivedCount: 0, archivedBytes: 0 }
+      }
+      return {}
+    }) as unknown as AppMountEnv['appInvoke'],
+  })
+}
+
+function countCalls(env: AppMountEnv, command: string): number {
+  const calls = (env.appInvoke as unknown as { mock: { calls: unknown[][] } }).mock.calls
+  return calls.filter(([name]) => name === command).length
+}
+
 async function openFirstItem(root: HTMLElement): Promise<void> {
   await vi.waitFor(() => {
     expect(root.querySelector('[data-news-item="i1"]')).not.toBeNull()
@@ -220,7 +280,7 @@ describe('mountApp 契约', () => {
     root.remove()
   })
 
-  it('热榜分段：平台芯片、排名列表与详情抽屉可用', async () => {
+  it('热榜分段：平台芯片、排名列表与详情二级页可用', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
     const handle = await mountApp(root, mountEnv())
@@ -241,7 +301,7 @@ describe('mountApp 契约', () => {
     expect(root.textContent).toContain('第 1 位')
     expect(root.textContent).toContain('https://example.com/hot/1')
 
-    root.querySelector<HTMLButtonElement>('[data-news-hot-detail-close]')!.click()
+    root.querySelector<HTMLButtonElement>('[data-testid="news-hot-detail-back"]')!.click()
     await vi.waitFor(() => {
       expect(root.querySelector('[data-testid="news-hot-detail"]')).toBeNull()
     })
@@ -483,6 +543,88 @@ describe('mountApp 契约', () => {
     checkbox.dispatchEvent(new Event('change'))
     await vi.waitFor(() => {
       expect(checkbox.checked).toBe(true)
+    })
+
+    await handle.unmount()
+    root.remove()
+  })
+})
+
+describe('详情二级页行为', () => {
+  it('进入是覆盖层：列表保持挂载并 inert，返回恢复滚动与焦点且不重查列表', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const items = [ITEM, { ...ITEM, id: 'i2', title: 'Second title' }]
+    const env = detailEnv(items)
+    const handle = await mountApp(root, env)
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-news-item="i1"]')).not.toBeNull()
+    })
+    const feed = root.querySelector<HTMLElement>('[data-testid="news-feed"]')!
+    feed.scrollTop = 480
+    const card = root.querySelector<HTMLButtonElement>('[data-news-item="i1"]')!
+    const feedCallsBefore = countCalls(env, 'news.list-feed')
+
+    card.focus()
+    card.click()
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-detail"]')).not.toBeNull()
+    })
+    expect(root.querySelector('[data-testid="news-detail-heading"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="news-detail-back"]')).not.toBeNull()
+    expect(root.querySelector('.news-scrim')).toBeNull()
+    expect(root.querySelector('.news-drawer')).toBeNull()
+
+    const list = root.querySelector<HTMLElement>('[data-testid="news-feed"]')!
+    expect(list.hasAttribute('inert')).toBe(true)
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(
+        root.querySelector('[data-testid="news-detail-heading"]'),
+      )
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="news-detail-back"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-detail"]')).toBeNull()
+    })
+    const restored = root.querySelector<HTMLElement>('[data-testid="news-feed"]')!
+    expect(restored.scrollTop).toBe(480)
+    expect(restored.hasAttribute('inert')).toBe(false)
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(card)
+    })
+    expect(countCalls(env, 'news.list-feed')).toBe(feedCallsBefore)
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('Esc 分层：阅读态回摘要，再回列表', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const env = detailEnv([{ ...ITEM, sourceKind: 'rss' }], { rss: true })
+    const handle = await mountApp(root, env)
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-news-item="i1"]')).not.toBeNull()
+    })
+    root.querySelector<HTMLButtonElement>('[data-news-item="i1"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-reader"]')).not.toBeNull()
+    })
+    expect(countCalls(env, 'news.read-item')).toBe(1)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-reader"]')).toBeNull()
+    })
+    expect(root.querySelector('[data-testid="news-detail"]')).not.toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-detail"]')).toBeNull()
     })
 
     await handle.unmount()
