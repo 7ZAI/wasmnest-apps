@@ -12,6 +12,9 @@
  * 3. 业务注册表随 staging 装载哪些应用变化：只断言取值域，不写死行数。
  * 4. 探测（T19）只读：未配置时按钮必须禁用；已配置时按钮必须可点。不点它——
  *    点击会真的拨 relay，而本用例不写真实配置（见第 1 条）。
+ * 5. 移除确认框由组件单测覆盖（netConfigView.test.ts：确认 / 取消 / 失败三路径）。
+ *    本套件不写配置，未配置时没有移除入口，故不安排「入口不存在就提前 return、
+ *    断言全跳过却报绿」的用例。
  */
 
 import { browser } from '@wdio/globals'
@@ -52,9 +55,6 @@ import {
   PROBE_EMPTY,
   PROBE_UNSUPPORTED,
   REFRESH,
-  REMOVE_CONFIRM,
-  REMOVE_CONFIRM_CANCEL,
-  REMOVE_CONFIRM_OK,
   STATE_CONFIGURED,
   STATE_EMPTY,
   SYS_ENTRY_NAMES,
@@ -166,17 +166,6 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
       beforePeer,
       '非法导入不得改动当前配置',
     )
-  })
-
-  it('移除：先弹二次确认，取消不删配置', async () => {
-    // 未配置时没有移除入口；已配置时才验证确认框（本用例只走取消，不写用户配置）
-    if ((await exists(CLEAR)) === false) return
-    await click(CLEAR)
-    await waitFor(REMOVE_CONFIRM)
-    expectEqual(await visible(REMOVE_CONFIRM_OK), true, '确认框含确认按钮')
-    await click(REMOVE_CONFIRM_CANCEL)
-    expectEqual(await exists(REMOVE_CONFIRM), false, '取消关闭确认框')
-    expectEqual(await exists(STATE_CONFIGURED), true, '取消后配置仍在')
   })
 
   it('连通性：只读探测；未配置禁用 + 空态，doctor 出路常驻（不写真实配置）', async () => {
