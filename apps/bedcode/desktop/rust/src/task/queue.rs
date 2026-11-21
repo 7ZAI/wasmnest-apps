@@ -24,6 +24,8 @@
 //!
 //! SQL 一律使用参数绑定（`*_params` + `?N` 占位符），无手写转义。
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 use wasmnest_plugin_api::constants::EVENT_TASK_QUEUE_CHANGED;
 use wasmnest_plugin_api::host::{HostBus, HostEvents, HostLog, HostPluginDatabase};
@@ -32,6 +34,7 @@ use wasmnest_plugin_api::sql_params;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 use crate::task::agent;
+use crate::task::state::{in_list_fragment, RUNNING_STATUSES};
 use crate::task::yield_guard;
 
 /// waiting 态最大尝试次数（进入 waiting + 2 次重试，共 3 次机会）
@@ -99,7 +102,7 @@ pub enum RetryingVerdict {
 /// 严格大于（`>`）而非 `>=`：阈值本身是「仍可信」的上界，恰好等于阈值的那一秒
 /// 仍属可接受范围；越界需要**跨过**阈值才算断链。
 pub fn judge_retrying_stall(silent_secs: i64, timeout_secs: i64) -> RetryingVerdict {
-    if silent_secs > timeout_secs {
+    if crate::task::state::silence_exceeded(silent_secs, timeout_secs) {
         RetryingVerdict::Interrupt
     } else {
         RetryingVerdict::Wait
@@ -1421,30 +1424,31 @@ fn check_waiting_timeouts(host: &WasmHost, session_id: &str) {
 
 /// executing 态静默看门狗（scheduler-tick 周期调用）
 ///
-/// 对每个 executing 队列项，取其会话任务行的最新事件时间（event_time 缺失时
-/// 回退 started_at / created_at），距 now 超过 [`EXECUTING_SILENCE_TIMEOUT_SECS`]
-/// 即判定终态推送链断裂，复用 [`crate::task::state::interrupt_running_tasks_on_session_end`]
-/// 把运行中任务行与在途队列项一并收敛到 interrupted 并广播（语义同会话结束兜底，
-/// 但原因不同：不是会话退出，而是信号丢失）。真实执行中的 agent 每分钟级都有
-/// busy 推送推进事件时间，长任务不会被误杀。
+/// 对每个 executing 队列项，取其会话的**当前任务行**（最新非终态行），以该行
+/// 自己的最后事件时间（event_time → started_at → created_at 回退）算静默时长，
+/// 越过行阈值（`silence_timeout_secs` 覆盖，缺省
+/// [`EXECUTING_SILENCE_TIMEOUT_SECS`]）即判定终态推送链断裂。
+///
+/// **按行收敛**：只终结超时的任务行（[`crate::task::state::interrupt_task`]），
+/// 同会话其它非终态行不受牵连；该会话的在途队列项一并终结，否则队列不再推进。
+/// 真实执行中的 agent 每分钟级都有 busy 推送推进事件时间，长任务不会被误杀。
+///
 /// 票 15：与 [`send_due_clears`] 同口径——私有库查询失败冒泡为本域 Result，
 /// 供定时器回调按域计数降级（行级自愈逻辑不变）。
 pub fn check_executing_silence(host: &WasmHost, now_utc: &str) -> Result<(), String> {
     let overdue = host
         .plugin_db_query_params(
             &format!(
-                "SELECT DISTINCT q.session_id AS session_id, \
-                    (strftime('%s', ?1) - strftime('%s', ( \
-                        SELECT COALESCE(NULLIF(MAX(event_time), ''), \
-                            COALESCE(NULLIF(MAX(started_at), ''), MAX(created_at))) \
-                        FROM task_history WHERE session_id = q.session_id))) AS silent_secs \
+                "SELECT q.id AS queue_item_id, q.session_id AS session_id, t.id AS task_id, \
+                        t.silence_timeout_secs AS silence_timeout_secs, \
+                        (strftime('%s', ?1) - strftime('%s', COALESCE(NULLIF(t.event_time, ''), \
+                            NULLIF(t.started_at, ''), t.created_at))) AS silent_secs \
                  FROM task_queue q \
-                 WHERE q.status = 'executing' \
-                   AND (strftime('%s', ?1) - strftime('%s', ( \
-                        SELECT COALESCE(NULLIF(MAX(event_time), ''), \
-                            COALESCE(NULLIF(MAX(started_at), ''), MAX(created_at))) \
-                        FROM task_history WHERE session_id = q.session_id))) > {}",
-                EXECUTING_SILENCE_TIMEOUT_SECS
+                 JOIN task_history t ON t.id = ( \
+                     SELECT id FROM task_history WHERE session_id = q.session_id AND status {} \
+                     ORDER BY created_at DESC LIMIT 1) \
+                 WHERE q.status = 'executing'",
+                in_list_fragment(RUNNING_STATUSES)
             ),
             &sql_params![now_utc],
         )
@@ -1460,48 +1464,67 @@ pub fn check_executing_silence(host: &WasmHost, now_utc: &str) -> Result<(), Str
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let task_id = row
+            .get("task_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if session_id.is_empty() || task_id.is_empty() {
+            continue;
+        }
+        let row_timeout = row.get("silence_timeout_secs").and_then(|v| v.as_i64());
+        let timeout_secs = crate::task::state::effective_silence_timeout(
+            row_timeout,
+            EXECUTING_SILENCE_TIMEOUT_SECS,
+        );
         let silent_secs = row.get("silent_secs").and_then(|v| v.as_i64()).unwrap_or(0);
-        if session_id.is_empty() || silent_secs <= EXECUTING_SILENCE_TIMEOUT_SECS {
+        if !crate::task::state::silence_exceeded(silent_secs, timeout_secs) {
             continue;
         }
 
         host.log_warn(&format!(
-            "check_executing_silence: session_id={} executing task silent for {}s, terminal signal lost, interrupting",
-            session_id, silent_secs
+            "check_executing_silence: session_id={} task_id={} silent for {}s (> {}s), \
+             terminal signal lost, interrupting",
+            session_id, task_id, silent_secs, timeout_secs
         ));
-        crate::task::state::interrupt_running_tasks_on_session_end(host, &session_id);
+        crate::task::state::interrupt_task(
+            host,
+            &task_id,
+            crate::task::state::EXECUTING_STALL_INTERRUPT_REASON,
+        );
     }
     Ok(())
 }
 
 /// retrying 过渡态静默看门狗（scheduler-tick 周期调用）
 ///
-/// 逐条检查 `retrying` 任务行：以行内最后事件时间（`event_time`，缺失时回退
-/// `updated_at` / `created_at`）为准算静默时长，越过
-/// [`RETRYING_SILENCE_TIMEOUT_SECS`] 即判定 agent 的收敛信号丢失，复用
-/// [`crate::task::state::interrupt_running_tasks`] 把该会话的运行中任务行与
-/// 在途队列项一并收敛为 interrupted。
+/// 逐**行**检查 `retrying` 任务行：以行内最后事件时间（`event_time`，缺失时回退
+/// `updated_at` / `created_at`）算静默时长，越过行阈值（`silence_timeout_secs`
+/// 覆盖，缺省 [`RETRYING_SILENCE_TIMEOUT_SECS`]）即判定收敛信号丢失，按行收敛为
+/// interrupted（[`crate::task::state::interrupt_task`]）。
+///
+/// 与会话级聚合判定的差异：同一会话有多条停滞行时，逐行收敛只终结各自那一行；
+/// 首次收敛后已续跑下一项（新建 in_progress 行），后续行的 `interrupt_task` 只
+/// 命中它自己（新行不在遍历快照里），不会再误杀刚下发的任务。续跑按会话去重，
+/// 每轮每会话至多一次。
+///
+/// **收敛后必须续跑**（[`check_executing_silence`] 不续跑：那是会话已死的场景）：
+/// 会话仍在册时立即 [`try_dispatch_next`]，把队列里下一项下发——否则这一条卡住
+/// 会让整条队列跟着停摆。会话已不在册时跳过（收敛本身已完成，调度入口也会
+/// 自己判「会话不存在」返回）。
 ///
 /// 与 [`check_executing_silence`] 的分工：后者守的是「合法长任务不许被误杀」
 /// （12h），本者守的是「过渡态必须有界」——retrying 按 agent 的重试上界必然在
 /// 数分钟内收敛，长时间静默只能是推送链断了，故用短阈值。
 ///
-/// **收敛后必须续跑**（[`Self::check_executing_silence`] 不续跑：那是会话已死
-/// 的场景）：会话仍在册时立即 [`try_dispatch_next`]，把队列里下一项下发——
-/// 闭环的最后一环，否则这一条卡住会让整条队列跟着停摆。会话已不在册时跳过
-/// （收敛本身已完成，调度入口也会自己判「会话不存在」返回）。
-///
 /// 票 15：私有库查询失败冒泡为本域 Result，供定时器回调按域计数降级。
 pub fn check_retrying_silence(host: &WasmHost, now_utc: &str) -> Result<(), String> {
-    // **按会话聚合**（GROUP BY session_id）而不是逐行：收敛面是会话级的
-    //（interrupt_running_tasks 会把该会话全部非终态行一并收敛），逐行走会在同一会话
-    // 有多条停滞行时对同一会话调两次——第一次收敛后已续跑下一项（新建 in_progress 行），
-    // 第二次会把刚下发的任务一并误杀。按会话聚合后一轮 tick 每会话至多收敛一次。
     let rows = host
         .plugin_db_query_params(
-            "SELECT session_id, MAX(strftime('%s', ?1) - strftime('%s', \
-                 COALESCE(NULLIF(event_time, ''), NULLIF(updated_at, ''), created_at))) AS silent_secs \
-             FROM task_history WHERE status = 'retrying' GROUP BY session_id",
+            "SELECT id AS task_id, session_id, silence_timeout_secs, \
+                    (strftime('%s', ?1) - strftime('%s', COALESCE(NULLIF(event_time, ''), \
+                        NULLIF(updated_at, ''), created_at))) AS silent_secs \
+             FROM task_history WHERE status = 'retrying'",
             &sql_params![now_utc],
         )
         .map_err(|e| format!("query stalled retrying tasks: {}", e.message))?
@@ -1509,6 +1532,7 @@ pub fn check_retrying_silence(host: &WasmHost, now_utc: &str) -> Result<(), Stri
         .unwrap_or_default();
 
     let mut yield_counter = 0u64;
+    let mut resumed: HashSet<String> = HashSet::new();
     for row in rows {
         yield_guard(host, &mut yield_counter);
         let session_id = row
@@ -1516,31 +1540,38 @@ pub fn check_retrying_silence(host: &WasmHost, now_utc: &str) -> Result<(), Stri
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        if session_id.is_empty() {
+        let task_id = row
+            .get("task_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if session_id.is_empty() || task_id.is_empty() {
             continue;
         }
+        let row_timeout = row.get("silence_timeout_secs").and_then(|v| v.as_i64());
+        let timeout_secs = crate::task::state::effective_silence_timeout(
+            row_timeout,
+            RETRYING_SILENCE_TIMEOUT_SECS,
+        );
         let silent_secs = row.get("silent_secs").and_then(|v| v.as_i64()).unwrap_or(0);
-        if judge_retrying_stall(silent_secs, RETRYING_SILENCE_TIMEOUT_SECS)
-            != RetryingVerdict::Interrupt
-        {
+        if judge_retrying_stall(silent_secs, timeout_secs) != RetryingVerdict::Interrupt {
             continue;
         }
 
         host.log_warn(&format!(
-            "check_retrying_silence: session_id={} retrying silent for {}s (> {}s), \
+            "check_retrying_silence: session_id={} task_id={} retrying silent for {}s (> {}s), \
              terminal signal lost, converging to interrupted",
-            session_id, silent_secs, RETRYING_SILENCE_TIMEOUT_SECS
+            session_id, task_id, silent_secs, timeout_secs
         ));
-        crate::task::state::interrupt_running_tasks(
-            host,
-            &session_id,
-            RETRY_STALL_INTERRUPT_REASON,
-        );
+        if !crate::task::state::interrupt_task(host, &task_id, RETRY_STALL_INTERRUPT_REASON) {
+            continue;
+        }
         // 会话仍在册才续跑下一项（已消失时调度入口只会自己判不存在返回）
-        if crate::session::view_via_host(&session_id)
-            .ok()
-            .flatten()
-            .is_some()
+        if resumed.insert(session_id.clone())
+            && crate::session::view_via_host(&session_id)
+                .ok()
+                .flatten()
+                .is_some()
         {
             try_dispatch_next(host, &session_id);
         }
@@ -1985,7 +2016,7 @@ mod tests {
 
     /// 闭环两半都在：停滞收敛**且**继续调度下一项
     ///
-    /// 收敛面（`state::interrupt_running_tasks`）与续跑（`try_dispatch_next`）
+    /// 收敛面（行级 `state::interrupt_task`）与续跑（`try_dispatch_next`）
     /// 任缺其一都会让「任务不卡住」但「队列不推进」变成新的半闭环。两者都是宿主
     /// 编排（native 无 DB 连接），故以结构锁钉住调用形状。
     #[test]
@@ -1999,8 +2030,12 @@ mod tests {
             .next()
             .expect("watchdog body must precede the test module");
         assert!(
-            body.contains("state::interrupt_running_tasks("),
-            "停滞收敛必须走唯一收敛面 state::interrupt_running_tasks（另起一套 SQL 会与它漂移）"
+            body.contains("state::interrupt_task("),
+            "停滞收敛必须走行级收敛面 state::interrupt_task（另起一套 SQL 会与它漂移）"
+        );
+        assert!(
+            body.contains("silence_timeout_secs"),
+            "行级阈值必须参与判定（读行内覆盖值，缺省才退回常量）"
         );
         assert!(
             body.contains("RETRY_STALL_INTERRUPT_REASON"),
@@ -2013,6 +2048,38 @@ mod tests {
         assert!(
             body.contains("view_via_host(&session_id)"),
             "续跑前必须判会话是否仍在册（会话已消失时调度入口只会自己判不存在返回）"
+        );
+    }
+
+    /// executing 看门狗必须**按任务行**判定并按行收敛
+    ///
+    /// 会话级聚合判定的固有误伤面：同会话有多条非终态行时，一条静默会连带
+    /// 收敛刚下发的下一项。结构锁钉住「绑定最新非终态行 + 读行级阈值 + 行级收敛」。
+    #[test]
+    fn executing_watchdog_is_per_task_and_honors_row_timeout() {
+        let src = include_str!("queue.rs");
+        let body = src
+            .split("pub fn check_executing_silence")
+            .nth(1)
+            .expect("check_executing_silence must exist")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("watchdog body must precede the test module");
+        assert!(
+            body.contains("JOIN task_history t ON t.id = ("),
+            "必须绑定到具体任务行，不能按会话聚合（聚合会把同会话其它行一起判死）"
+        );
+        assert!(
+            body.contains("silence_timeout_secs"),
+            "必须读行级阈值覆盖（长任务可显式放宽窗口）"
+        );
+        assert!(
+            body.contains("interrupt_task("),
+            "必须走行级收敛面 interrupt_task"
+        );
+        assert!(
+            !body.contains("interrupt_running_tasks_on_session_end("),
+            "不得回退到会话级收敛（一条静默行不应连坐同会话其它行）"
         );
     }
 
@@ -2040,6 +2107,9 @@ mod tests {
 
     /// 看门狗只看 retrying 行：合法长任务（in_progress）与等待人工应答（asking）
     /// 不得被本阈值收敛
+    ///
+    /// 判定单元是**任务行**（`SELECT id AS task_id`），不是会话聚合：行级收敛只终结
+    /// 遍历快照里的那一条，续跑新建的行不在快照里，不会被同一轮的第二次命中误杀。
     #[test]
     fn retrying_watchdog_query_is_scoped_to_retrying_rows() {
         let src = include_str!("queue.rs");
@@ -2055,9 +2125,12 @@ mod tests {
             "看门狗 SQL 必须只取 retrying 行：带上 in_progress/asking 就会误杀长任务与等人工应答的任务"
         );
         assert!(
-            body.contains("GROUP BY session_id"),
-            "看门狗必须按会话聚合：逐行走会在同一会话有多条停滞行时重复收敛，\
-             第二次会把刚续跑下发的任务一并误杀"
+            body.contains("SELECT id AS task_id") && !body.contains("GROUP BY session_id"),
+            "判定必须按行：会话聚合会在一条停滞行收敛并续跑后，把刚下发的任务一起误杀"
+        );
+        assert!(
+            body.contains("silence_timeout_secs"),
+            "必须读取行级阈值覆盖（长任务可显式放宽窗口）"
         );
         assert!(
             body.contains("NULLIF(event_time, '')"),

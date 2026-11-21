@@ -850,8 +850,9 @@ pub fn on_pty_exit(pty_id: &str, reason: &str, exit_code: Option<i32>) {
     // 广播 SessionStopped（kill 请求携带的来源设备名；自然退出为空串）
     let source_device = drain_pending_stop(&session_id).unwrap_or_default();
     events::publish_stopped(&session_id, &record.name, &source_device);
-    // 任务域会话结束收尾（agent Stop hook 没机会推送终态时兜底）
-    crate::task::state::interrupt_running_tasks_on_session_end(&WasmHost, &session_id);
+    // 任务域会话结束收尾（agent Stop hook 没机会推送终态时兜底）；退出码一并
+    // 传入，让收敛原因能区分「正常退出但没报终态」与「异常退出」
+    crate::task::state::interrupt_running_tasks_on_session_end(&WasmHost, &session_id, exit_code);
     // 提交行缓冲清理（残余内容不补发，见 ADR 0001）
     line_tracker().remove_session(&session_id);
     WasmHost.log_info(&format!(

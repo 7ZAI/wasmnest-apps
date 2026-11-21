@@ -262,9 +262,63 @@ fn now_rfc3339(host: &WasmHost) -> String {
 /// 会话结束兜底的收敛原因（写入 `exit_reason`，历史页与移动端据此解释）
 pub const SESSION_END_INTERRUPT_REASON: &str = "Session ended unexpectedly (task interrupted)";
 
+/// 按进程退出码生成会话结束的收敛原因
+///
+/// 退出码是「会话确实死了」的可证实事实：`Some(0)` 说明 agent 正常退出但没来得及
+/// 推送终态（推送链掉线），非零说明进程异常终止。缺退出码（事件载荷缺失 / 主动
+/// 摘记录 / 静默看门狗）时沿用通用原因。三种原因都会写进 `exit_reason`，历史页
+/// 据此区分现场，而不是一律显示「意外结束」。
+pub fn session_end_interrupt_reason(exit_code: Option<i32>) -> String {
+    match exit_code {
+        Some(0) => "Agent exited cleanly before reporting completion (exit code 0)".to_string(),
+        Some(code) => {
+            format!("Agent exited with error code {code} before reporting completion")
+        }
+        None => SESSION_END_INTERRUPT_REASON.to_string(),
+    }
+}
+
 /// 宿主重启兜底的收敛原因（会话与 agent 进程同生命周期，随进程一并消失）
 pub const RESTART_INTERRUPT_REASON: &str =
     "Host restarted while task was running (session and agent process ended)";
+
+/// executing 静默看门狗的收敛原因（推送链断裂，不是会话退出）
+pub const EXECUTING_STALL_INTERRUPT_REASON: &str =
+    "Status stream lost: no agent event arrived within the executing silence timeout";
+
+/// 行级静默阈值的下限（秒）：短于 1 分钟的正常请求往返会把运行中任务误判为断链
+pub const SILENCE_TIMEOUT_MIN_SECS: i64 = 60;
+
+/// 行级静默阈值的上限（秒，7 天）：再长就等于关掉了看门狗
+pub const SILENCE_TIMEOUT_MAX_SECS: i64 = 7 * 24 * 3600;
+
+/// 取任务行的实际静默阈值：行内覆盖值合法则用它，否则退回看门狗默认值
+///
+/// `NULL` / 0 / 负数都按「未覆盖」处理——它们只可能来自旧库或手工写库，
+/// 不能因为一个坏值让该行永远不被看门狗收敛。
+pub fn effective_silence_timeout(row_timeout_secs: Option<i64>, default_secs: i64) -> i64 {
+    match row_timeout_secs {
+        Some(v) if v > 0 => v,
+        _ => default_secs,
+    }
+}
+
+/// 静默时长是否已越过阈值（严格大于：恰好等于阈值仍属可信范围）
+pub fn silence_exceeded(silent_secs: i64, timeout_secs: i64) -> bool {
+    silent_secs > timeout_secs
+}
+
+/// 校验外部传入的行级静默阈值：越界即拒绝（不回退成默认值静默生效）
+///
+/// 返回 `None` 表示「不接受这个值」——调用方应记 warn 并忽略该字段，
+/// 让该行继续走默认阈值，而不是写入一个会让看门狗长期不触发的值。
+pub fn normalize_silence_timeout(secs: i64) -> Option<i64> {
+    if (SILENCE_TIMEOUT_MIN_SECS..=SILENCE_TIMEOUT_MAX_SECS).contains(&secs) {
+        Some(secs)
+    } else {
+        None
+    }
+}
 
 /// **非终态**任务状态全集（会话消失 / 重试停滞 / 宿主重启时必须收敛的行）
 ///
@@ -298,6 +352,120 @@ pub fn in_list_fragment(statuses: &[&str]) -> String {
     format!("IN ({})", quoted.join(", "))
 }
 
+/// 收敛该会话的在途队列项并逐项广播
+///
+/// 队列项只按 `session_id` 归属（没有任务行外键），所以任务行无论是会话级还是
+/// 行级收敛，当前会话的在途项都必须一起终结——否则 `has_active_task` 恒真，
+/// 该会话的队列永远不再推进。
+fn interrupt_queued_items(host: &WasmHost, session_id: &str) {
+    // 下发后状态回传丢失、等待 idle 期间会话被杀等场景会残留 waiting/executing
+    // 队列项，没有终态归档将永久卡在处理中（历史数据里存在大量这类悬挂项）。
+    // 查询失败显性留痕（fail-visible）：`ok().flatten().unwrap_or_default()`
+    // 会把 Err 静默成空列表 → 队列项不收敛、悬挂且无告警。
+    let queued_ids: Vec<String> = match host.plugin_db_query_params(
+        "SELECT id FROM task_queue WHERE session_id = ?1 AND status IN ('executing', 'waiting')",
+        sql_params![session_id].as_slice(),
+    ) {
+        Ok(v) => v
+            .and_then(|arr| arr.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|row| {
+                row.get("id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect(),
+        Err(e) => {
+            host.log_error(&format!(
+                "interrupt_queued_items: 查询在途队列项失败（session_id={}）：{}",
+                session_id, e.message
+            ));
+            Vec::new()
+        }
+    };
+    if queued_ids.is_empty() {
+        return;
+    }
+    // 队列项 UPDATE 失败时 log_error 且**不广播**：广播 interrupted 而 DB 仍是
+    // executing 会让前端与真源分叉（宁可不广播也不假广播）。
+    if let Err(e) = host.plugin_db_execute_params(
+        "UPDATE task_queue SET status = 'interrupted', updated_at = datetime('now') \
+         WHERE session_id = ?1 AND status IN ('executing', 'waiting')",
+        sql_params![session_id].as_slice(),
+    ) {
+        host.log_error(&format!(
+            "interrupt_queued_items: 收敛队列项失败（session_id={}）：{}",
+            session_id, e.message
+        ));
+        return;
+    }
+    // 循环前算一次（UPDATE 后计数已定；每轮重查是 N+1 且值不会变）
+    let remaining = crate::task::queue::pending_count(host, session_id);
+    for id in &queued_ids {
+        crate::task::queue::broadcast_queue_changed(
+            host,
+            session_id,
+            remaining,
+            "interrupted",
+            Some(id),
+            Some("interrupted"),
+        );
+    }
+    host.log_info(&format!(
+        "Task convergence: interrupted {} queued task(s) for session_id={}",
+        queued_ids.len(),
+        session_id
+    ));
+}
+
+/// 该会话是否还有非终态任务行；有则返回其状态（供会话槽投影用）
+///
+/// 行级收敛只终结一条行，同会话其它行可能仍在运行——此时槽不能一律写
+/// `interrupted`，否则会话列表与移动端会把仍在跑的任务显示成已终止。
+fn session_running_status(host: &WasmHost, session_id: &str) -> Option<String> {
+    let rows = host
+        .plugin_db_query_params(
+            &format!(
+                "SELECT status FROM task_history WHERE session_id = ?1 AND status {} \
+                 ORDER BY created_at DESC LIMIT 1",
+                in_list_fragment(RUNNING_STATUSES)
+            ),
+            sql_params![session_id].as_slice(),
+        )
+        .ok()
+        .flatten()?;
+    rows.as_array()?
+        .first()?
+        .get("status")?
+        .as_str()
+        .map(str::to_string)
+}
+
+/// 任务状态变更的三通道广播 + 注解槽投影（单点收口）
+///
+/// bus 形载荷（snake_case）+ emit（camelCase）+ WS 广播，另同步会话注解槽；
+/// 广播是旁路，失败只留痕，不影响状态机推进。
+fn publish_status_change(host: &WasmHost, session_id: &str, status: &str, reason: &str) {
+    let _ = host.bus_publish(
+        EVENT_TASK_STATUS_CHANGED,
+        &serde_json::json!({
+            "session_id": session_id,
+            "task_status": status,
+        }),
+    );
+    host.emit_event(
+        EVENT_TASK_STATUS_CHANGED,
+        &serde_json::json!({
+            "session_id": session_id,
+            "taskStatus": status,
+            "taskReason": reason,
+        }),
+    );
+    broadcast_task_status(host, session_id, status, Some(reason), None);
+    publish_task_slots(host, session_id, status, Some(reason), None);
+}
+
 /// 会话结束时兜底中断仍在运行的任务（意外退出兜底）
 ///
 /// 会话意外退出（进程崩溃 / 用户强制关闭 / 直接结束会话）时，agent 的
@@ -308,23 +476,61 @@ pub fn in_list_fragment(statuses: &[&str]) -> String {
 ///
 /// 仅影响运行中状态行（in_progress / asking / retrying）：正常退出场景下 Stop hook
 /// 已推送 completed / interrupted 终态，已终态的行不受影响，此处是纯兜底。
-pub fn interrupt_running_tasks_on_session_end(host: &WasmHost, session_id: &str) {
-    interrupt_running_tasks(host, session_id, SESSION_END_INTERRUPT_REASON);
+///
+/// `exit_code` 来自 `pty:exit` 载荷（`Some(0)` 正常退出 / `Some(c)` 异常退出 /
+/// `None` 不可知）；主动摘记录、静默看门狗等没有退出事实的路径传 `None`。
+pub fn interrupt_running_tasks_on_session_end(
+    host: &WasmHost,
+    session_id: &str,
+    exit_code: Option<i32>,
+) {
+    let reason = session_end_interrupt_reason(exit_code);
+    interrupt_running_tasks(host, session_id, &reason);
 }
 
-/// 把指定会话的**运行中任务行 + 在途队列项**一并收敛到 interrupted（唯一收敛面）
+/// 会话级收敛面：把该会话**全部**运行中任务行 + 在途队列项一并收敛
 ///
-/// 三个调用方共用同一收敛面，差别只在 `reason`（写入 `exit_reason`，让历史页与
-/// 移动端能区分「会话结束 / 重试停滞 / 宿主重启」）：
+/// 调用方（差别只在 `reason`，写入 `exit_reason` 让历史页与移动端能区分现场）：
 /// - [`interrupt_running_tasks_on_session_end`]：会话退出（pty:exit 事件驱动）
-/// - [`crate::task::queue::check_retrying_silence`]：retrying 过渡态停滞看门狗
 /// - [`actions::remove_via_host`] / `restart_via_host`：会话被移除 / 重启前先收敛
 ///   （这两条路径摘记录后再杀 PTY，退出事件按「无记录 no-op」收不到，任务域
 ///   若不在摘记录前自行收敛，该会话的在途任务会永久悬挂）
 ///
+/// **静默看门狗不走这里**：它们用行级收敛面 [`interrupt_task`]，避免同会话的
+/// 一条静默行把刚下发的下一项一起杀掉。
+///
 /// 只影响非终态行：已 completed / interrupted 的行不被改写，故本函数幂等
 /// （重复调用安全，广播在「无运行中任务」时提前 return）。
 pub fn interrupt_running_tasks(host: &WasmHost, session_id: &str, reason: &str) {
+    // 收敛前先取目标行 id：输出快照按行归档（同一会话的多条在途行共享同一份
+    // 终态输出）。UPDATE 之后再查会混入历史已终态的行——它们不该被再次归档。
+    // 查询失败只告警并按空集继续：快照是现场证据，不能拦住收敛本身。
+    let running_ids: Vec<String> = match host.plugin_db_query_params(
+        &format!(
+            "SELECT id FROM task_history WHERE session_id = ?1 AND status {}",
+            in_list_fragment(RUNNING_STATUSES)
+        ),
+        sql_params![session_id].as_slice(),
+    ) {
+        Ok(rows) => rows
+            .and_then(|arr| arr.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|row| {
+                row.get("id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect(),
+        Err(e) => {
+            host.log_warn(&format!(
+                "interrupt_running_tasks: 查询待收敛任务行失败（session_id={}）：{}",
+                session_id, e.message
+            ));
+            Vec::new()
+        }
+    };
+
     // 收敛 SQL 失败必须显性留痕（fail-visible）：`unwrap_or(0)` 会把 Err 吞成
     // 「无运行中任务」走下面的提前 return——任务行照样悬挂且无任何告警，与本函数
     // 想守的「retrying 8 小时悬挂」故障同形。失败时 log_error 后返回：不广播
@@ -350,65 +556,8 @@ pub fn interrupt_running_tasks(host: &WasmHost, session_id: &str, reason: &str) 
 
     // 队列项兜底（与 task_history 独立）：下发后状态回传丢失、等待 idle 期间
     // 会话被杀等场景会残留 waiting/executing 队列项，没有终态归档将永久卡在
-    // 处理中（历史数据里存在大量这类悬挂项）。统一标 interrupted 并逐项广播
-    // （带 task_id，移动端据此把对应预设落 interrupted）
-    // 队列项查询失败也显性留痕（fail-visible）：`ok().flatten().unwrap_or_default()`
-    // 会把 Err 静默成空列表 → 队列项不收敛、悬挂且无告警。失败记 log_error 后按
-    // 空列表继续（task_history 主收敛面照常）。
-    let queued_ids: Vec<String> = match host.plugin_db_query_params(
-        "SELECT id FROM task_queue WHERE session_id = ?1 AND status IN ('executing', 'waiting')",
-        &sql_params![session_id],
-    ) {
-        Ok(v) => v
-            .and_then(|arr| arr.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|row| {
-                row.get("id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-            .collect(),
-        Err(e) => {
-            host.log_error(&format!(
-                "interrupt_running_tasks: 查询在途队列项失败（session_id={}）：{}",
-                session_id, e.message
-            ));
-            Vec::new()
-        }
-    };
-    if !queued_ids.is_empty() {
-        // 队列项 UPDATE 失败时 log_error 且**不广播**：广播 interrupted 而 DB 仍
-        // 是 executing 会让前端与真源分叉（§8 fail-visible：宁可不广播也不假广播）。
-        if let Err(e) = host.plugin_db_execute_params(
-            "UPDATE task_queue SET status = 'interrupted', updated_at = datetime('now') \
-             WHERE session_id = ?1 AND status IN ('executing', 'waiting')",
-            &sql_params![session_id],
-        ) {
-            host.log_error(&format!(
-                "interrupt_running_tasks: 收敛队列项失败（session_id={}）：{}",
-                session_id, e.message
-            ));
-        } else {
-            // 循环前算一次（UPDATE 后计数已定；每轮重查是 N+1 且值不会变）
-            let remaining = crate::task::queue::pending_count(host, session_id);
-            for id in &queued_ids {
-                crate::task::queue::broadcast_queue_changed(
-                    host,
-                    session_id,
-                    remaining,
-                    "interrupted",
-                    Some(id),
-                    Some("interrupted"),
-                );
-            }
-            host.log_info(&format!(
-                "Session ended: interrupted {} queued task(s) for session_id={}",
-                queued_ids.len(),
-                session_id
-            ));
-        }
-    }
+    // 处理中。收敛与广播逻辑见 [`interrupt_queued_items`]（行级收敛同用一份）。
+    interrupt_queued_items(host, session_id);
 
     // 无运行中任务（正常退出 / 空闲会话）无需广播 task_history 变更
     if affected <= 0 {
@@ -420,28 +569,82 @@ pub fn interrupt_running_tasks(host: &WasmHost, session_id: &str, reason: &str) 
         affected, session_id, reason
     ));
 
-    // 广播状态变更到消息总线 + 前端 UI + 移动端 WS，保证全局状态一致
-    // （websocket 业务下沉票 06：移除宿主 broadcast_sync，任务事件由本插件
-    // 经 bus + emit 双通道发布，载荷自足；票 02：WS 广播第三通道）
-    let _ = host.bus_publish(
-        EVENT_TASK_STATUS_CHANGED,
-        &serde_json::json!({
-            "session_id": session_id,
-            "task_status": "interrupted",
-        }),
-    );
-    host.emit_event(
-        EVENT_TASK_STATUS_CHANGED,
-        &serde_json::json!({
-            "session_id": session_id,
-            "taskStatus": "interrupted",
-            "taskReason": reason,
-        }),
-    );
-    broadcast_task_status(host, session_id, "interrupted", Some(reason), None);
-    // 注解槽投影：会话列表上的任务字段同步收敛到 interrupted
-    // （缺这一步，移动端会一直把已终止会话显示成运行中）
-    publish_task_slots(host, session_id, "interrupted", Some(reason), None);
+    // 终态现场归档：hook 掉线时这是唯一能解释「任务死在哪一步」的证据。
+    // 尽力而为——会话已无 PTY / 环已淘汰时跳过，不影响下面的广播。
+    crate::task::snapshot::archive_for_tasks(host, session_id, &running_ids);
+
+    // 广播状态变更到消息总线 + 前端 UI + 移动端 WS，并同步会话注解槽
+    // （缺槽投影这一步，移动端会一直把已终止会话显示成运行中）
+    publish_status_change(host, session_id, "interrupted", reason);
+}
+
+/// 只收敛**指定的单条**任务行（行级静默看门狗用）
+///
+/// 与会话级收敛面的区别：同会话的其它非终态行不受牵连。会话通常只有一个在途
+/// 任务，两者等价；多行并存（历史遗留 / 并发下发）时，行级判定避免「一条静默行
+/// 把同会话刚下发的下一项一起杀掉」——这正是会话级聚合判定的固有误伤面。
+///
+/// 队列项仍按会话收敛：队列项没有任务行外键，而当前会话若能下发下一项，说明
+/// 在途项已死，必须终结才能推进。
+///
+/// 返回 `true` 表示本条真实发生了非终态 → interrupted 的迁移（广播与快照随之
+/// 发生）；已终态 / 行不存在 / 写库失败返回 `false`，调用方据此决定是否续跑。
+pub fn interrupt_task(host: &WasmHost, task_id: &str, reason: &str) -> bool {
+    let Some(row) = host
+        .plugin_db_query_params(
+            "SELECT session_id, status FROM task_history WHERE id = ?1",
+            sql_params![task_id].as_slice(),
+        )
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_array().and_then(|a| a.first().cloned()))
+    else {
+        return false;
+    };
+    let session_id = row
+        .get("session_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let status = row.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if session_id.is_empty() || !RUNNING_STATUSES.contains(&status) {
+        return false;
+    }
+
+    let affected = match host.plugin_db_execute_params(
+        &format!(
+            "UPDATE task_history SET status = 'interrupted', exit_reason = ?1, \
+             completed_at = datetime('now'), updated_at = datetime('now') \
+             WHERE id = ?2 AND status {}",
+            in_list_fragment(RUNNING_STATUSES)
+        ),
+        sql_params![reason, task_id].as_slice(),
+    ) {
+        Ok(n) => n,
+        Err(e) => {
+            host.log_error(&format!(
+                "interrupt_task: 收敛任务行失败（task_id={} session_id={} reason={}）：{}",
+                task_id, session_id, reason, e.message
+            ));
+            return false;
+        }
+    };
+    if affected <= 0 {
+        return false;
+    }
+
+    interrupt_queued_items(host, &session_id);
+    crate::task::snapshot::archive_for_tasks(host, &session_id, &[task_id.to_string()]);
+
+    // 会话槽投影用真实聚合态：同会话还有运行行时不能把整个会话标成 interrupted
+    let aggregate =
+        session_running_status(host, &session_id).unwrap_or_else(|| "interrupted".to_string());
+    host.log_info(&format!(
+        "Task convergence: interrupted task_id={} session_id={} reason={} (session now {})",
+        task_id, session_id, reason, aggregate
+    ));
+    publish_status_change(host, &session_id, &aggregate, reason);
+    true
 }
 
 // ==================== 启动恢复（宿主重启后任务面自洽） ====================
@@ -906,6 +1109,9 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
     // 事件发生时刻（脚本 UTC 时间戳，固定宽度字符串，字典序可比）：
     // 宿主仅在 event_time >= 行内已应用事件时应用，拒绝迟到的旧事件覆盖新状态
     let event_time = body.get("event_time").and_then(|v| v.as_str());
+    // 行级静默阈值的可选覆盖：长任务可通过 hook 声明更宽的窗口。字段缺席时
+    // 保持行内现值（新行即 NULL → 看门狗默认阈值），旧脚本无需改动
+    let silence_timeout_secs = body.get("silence_timeout_secs").and_then(|v| v.as_i64());
 
     host.log_debug(&format!(
         "task-status parsed: session_id={}, status={}, reason={:?}, has_questions={}, wasmnest_sid={:?}, event_time={:?}",
@@ -1147,6 +1353,22 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
             ));
         }
 
+        // 行级静默阈值覆盖：越界值点名拒绝并保持原值，不静默写入一个
+        // 「看门狗永远不触发」的数字
+        if let Some(secs) = silence_timeout_secs {
+            match normalize_silence_timeout(secs) {
+                Some(valid) => clauses.push(format!(
+                    "silence_timeout_secs = {}",
+                    push_param(&mut params, Value::from(valid))
+                )),
+                None => host.log_warn(&format!(
+                    "task-status: ignore out-of-range silence_timeout_secs={} for session_id={} \
+                     (allowed {}..={})",
+                    secs, session_id, SILENCE_TIMEOUT_MIN_SECS, SILENCE_TIMEOUT_MAX_SECS
+                )),
+            }
+        }
+
         // 状态转换时更新时间戳（SQL 函数，无绑定参数）
         match status {
             "in_progress" => clauses.push("started_at = datetime('now')".to_string()),
@@ -1157,8 +1379,8 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
         }
         clauses.push("updated_at = datetime('now')".to_string());
 
-        // WHERE id 占位符
-        params.push(Value::String(task_id));
+        // WHERE id 占位符（task_id 在 UPDATE 之后还要用于快照归档，保留一份）
+        params.push(Value::String(task_id.clone()));
         let sql = format!(
             "UPDATE task_history SET {} WHERE id = ?{}",
             clauses.join(", "),
@@ -1172,6 +1394,17 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
                 transitioned_to_terminal = is_new_terminal && !is_current_terminal;
             }
             Err(e) => host.log_error(&format!("UPDATE task_history failed: {}", e)),
+        }
+
+        // 真实终态迁移即落输出快照：hook 的终态推送之后不会再有新的 agent 输出，
+        // 此刻的环尾就是这次运行的收尾现场。已终态行的重复确认不重抓，避免把
+        // 后续任务（同一会话）的输出误归档到旧行。
+        if transitioned_to_terminal {
+            crate::task::snapshot::archive_for_tasks(
+                host,
+                &resolved_session_id,
+                std::slice::from_ref(&task_id),
+            );
         }
     } else if status == "idle" {
         // idle 状态不创建任务记录，只存储 session 映射
@@ -2082,6 +2315,72 @@ pub fn get_session_settings(host: &WasmHost, session_id: &str) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---------- 会话结束原因（退出码可证实性） ----------
+
+    /// 退出码必须改变 `exit_reason` 的可读语义：正常退出 / 非零退出 / 不可知
+    /// 三种现场不能都落成同一句「意外结束」，否则历史页无法区分 hook 掉线与崩溃。
+    #[test]
+    fn session_end_reason_distinguishes_exit_codes() {
+        assert_eq!(
+            session_end_interrupt_reason(None),
+            SESSION_END_INTERRUPT_REASON.to_string()
+        );
+        assert_eq!(
+            session_end_interrupt_reason(Some(0)),
+            "Agent exited cleanly before reporting completion (exit code 0)"
+        );
+        let crashed = session_end_interrupt_reason(Some(137));
+        assert!(
+            crashed.contains("137"),
+            "非零退出码必须出现在原因里：{crashed}"
+        );
+        assert_ne!(crashed, session_end_interrupt_reason(None));
+        assert_ne!(crashed, session_end_interrupt_reason(Some(0)));
+    }
+
+    // ---------- 行级静默阈值（看门狗可覆盖） ----------
+
+    /// 只有正数覆盖生效：NULL / 0 / 负数只可能来自旧库或手工写库，不能因为
+    /// 一个坏值让该行永远逃过看门狗（表现为队列永久卡住）
+    #[test]
+    fn effective_silence_timeout_ignores_unusable_overrides() {
+        assert_eq!(effective_silence_timeout(None, 43_200), 43_200);
+        assert_eq!(effective_silence_timeout(Some(0), 43_200), 43_200);
+        assert_eq!(effective_silence_timeout(Some(-5), 43_200), 43_200);
+        assert_eq!(effective_silence_timeout(Some(3_600), 43_200), 3_600);
+    }
+
+    /// 外部阈值越界必须拒绝（`None`）：写入 0 或 8 天都会让看门狗事实上失效
+    #[test]
+    fn normalize_silence_timeout_rejects_out_of_range() {
+        assert_eq!(
+            normalize_silence_timeout(SILENCE_TIMEOUT_MIN_SECS),
+            Some(SILENCE_TIMEOUT_MIN_SECS)
+        );
+        assert_eq!(
+            normalize_silence_timeout(SILENCE_TIMEOUT_MAX_SECS),
+            Some(SILENCE_TIMEOUT_MAX_SECS)
+        );
+        assert_eq!(
+            normalize_silence_timeout(SILENCE_TIMEOUT_MIN_SECS - 1),
+            None
+        );
+        assert_eq!(
+            normalize_silence_timeout(SILENCE_TIMEOUT_MAX_SECS + 1),
+            None
+        );
+        assert_eq!(normalize_silence_timeout(0), None);
+        assert_eq!(normalize_silence_timeout(-1), None);
+    }
+
+    /// 阈值比较是严格大于：恰好等于阈值的那一秒仍属可信范围
+    #[test]
+    fn silence_exceeded_is_strictly_greater() {
+        assert!(!silence_exceeded(100, 100));
+        assert!(silence_exceeded(101, 100));
+        assert!(!silence_exceeded(0, 100));
+    }
 
     // ---------- 收敛面状态集（单一事实源） ----------
 

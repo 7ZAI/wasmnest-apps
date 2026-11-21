@@ -432,6 +432,8 @@ export type MessageSchema = {
   'task.log.created': string
   'task.log.started': string
   'task.log.completed': string
+  'task.log.outputSnapshot': string
+  'task.log.outputSnapshotTruncated': string
   'task.paginationNext': string
   // ==================== 行内详情 ====================
   'task.detailAgent': string

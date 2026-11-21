@@ -37,6 +37,7 @@ pub mod log;
 pub mod preset;
 pub mod queue;
 pub mod scheduled;
+pub mod snapshot;
 pub mod state;
 
 use serde::Serialize;
@@ -85,6 +86,9 @@ CREATE TABLE IF NOT EXISTS task_history (
     event_time      TEXT,
     input_tokens    INTEGER,
     output_tokens   INTEGER,
+    output_snapshot TEXT,
+    output_truncated INTEGER NOT NULL DEFAULT 0,
+    silence_timeout_secs INTEGER,
     created_at      TEXT NOT NULL,
     started_at      TEXT,
     completed_at    TEXT,
@@ -241,6 +245,21 @@ pub fn ensure_schema_via_host(host: &WasmHost) -> Result<(), String> {
             "task_config_queues",
             "agent_id",
             "ALTER TABLE task_config_queues ADD COLUMN agent_id TEXT",
+        ),
+        (
+            "task_history",
+            "output_snapshot",
+            "ALTER TABLE task_history ADD COLUMN output_snapshot TEXT",
+        ),
+        (
+            "task_history",
+            "output_truncated",
+            "ALTER TABLE task_history ADD COLUMN output_truncated INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "task_history",
+            "silence_timeout_secs",
+            "ALTER TABLE task_history ADD COLUMN silence_timeout_secs INTEGER",
         ),
     ] {
         ensure_column_if_missing(host, table, column, ddl)?;

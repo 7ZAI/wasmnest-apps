@@ -362,6 +362,8 @@ const zhCN: MessageSchema = {
   'task.log.created': '创建',
   'task.log.started': '开始',
   'task.log.completed': '完成',
+  'task.log.outputSnapshot': '终止输出快照',
+  'task.log.outputSnapshotTruncated': '输出已截断，仅保留末尾部分。',
   'task.paginationNext': '下一页',
   'task.detailAgent': 'Agent',
   'task.detailSource': '来源',
