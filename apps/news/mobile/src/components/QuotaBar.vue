@@ -77,32 +77,53 @@ const limitsLabel = computed(() => {
 </script>
 
 <style scoped>
+/* 配额是辅助信息：整体居中成一条窄栏，主行放指标、次行放上限、末行放折叠数 */
 .news-mobile-quota {
-  padding: 2px 0 8px;
-  color: var(--text-tertiary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 10px;
+  color: var(--news-text-tertiary);
   font-size: 12px;
+  text-align: center;
 }
 .news-mobile-quota-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  justify-content: center;
+  gap: 4px 10px;
   flex-wrap: wrap;
 }
 .news-mobile-quota-title {
-  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--news-bg-hover);
+  color: var(--news-text-secondary);
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
 }
 .news-mobile-quota-metric {
-  color: var(--text-secondary);
+  color: var(--news-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* 上限是次级事实，独占第二行，不与主指标抢宽度 */
 .news-mobile-quota-limits,
 .news-mobile-quota-unavailable {
-  color: var(--text-tertiary);
+  flex-basis: 100%;
+  color: var(--news-text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.news-mobile-quota-unavailable {
+  color: var(--news-warning);
 }
 .news-mobile-quota-folded {
-  margin: 4px 0 0;
-  color: var(--text-tertiary);
+  margin: 0;
+  color: var(--news-text-tertiary);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 </style>

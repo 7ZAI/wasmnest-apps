@@ -149,7 +149,7 @@ function submit(): void {
   gap: var(--news-space-2);
 }
 .news-ms-primary {
-  height: 44px;
+  min-height: 44px;
   padding: 0 var(--news-space-4);
   border: 0;
   border-radius: var(--news-radius-control);
@@ -163,7 +163,7 @@ function submit(): void {
   opacity: 0.5;
 }
 .news-ms-link {
-  min-height: 24px;
+  min-height: 32px;
   padding: 2px 0;
   border: 0;
   background: none;

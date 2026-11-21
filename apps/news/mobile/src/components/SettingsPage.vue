@@ -729,7 +729,8 @@ onMounted(async () => {
 
 <style scoped>
 .news-ms-page {
-  padding: var(--news-space-4) var(--news-space-3) 40px;
+  /* 与运行面同一内容列：窄屏固定边距，宽屏内容居中 */
+  padding: var(--news-space-4) var(--news-inline-pad) calc(40px + env(safe-area-inset-bottom, 0px));
 }
 .news-ms-toast {
   position: sticky;
@@ -744,17 +745,22 @@ onMounted(async () => {
   line-height: 1.5;
   text-align: center;
 }
+/* 标签行居中；文案放不下时换行而不是横向滚动，入口始终全部可见 */
 .news-ms-tabs {
   display: flex;
-  gap: 20px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  margin-bottom: 20px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: clamp(14px, 4vw, 20px);
+  margin: 0 0 20px;
   border-bottom: 1px solid var(--news-border);
 }
 .news-ms-tabs button {
   position: relative;
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 0;
   background: none;
   padding: var(--news-space-2) 0 12px;
@@ -845,7 +851,7 @@ onMounted(async () => {
 }
 /* 行内操作是真正的按钮：有边框、有点击区，不再是一串裸文字 */
 .news-ms-item-actions .news-ms-link {
-  min-height: 32px;
+  min-height: 40px;
   padding: 4px 8px;
   border: 1px solid var(--news-border-strong);
   border-radius: var(--news-radius-control);
@@ -854,6 +860,13 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.4;
   text-decoration: none;
+}
+/* 窄屏四枚按钮换成两列等宽，避免最后一枚被挤成半行 */
+@media (max-width: 360px) {
+  .news-ms-item-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .news-ms-item-actions .news-ms-link:active {
   background: var(--news-bg-hover);
@@ -941,7 +954,7 @@ onMounted(async () => {
   margin: var(--news-space-4) 0;
 }
 .news-ms-primary {
-  height: 44px;
+  min-height: 44px;
   padding: 0 var(--news-space-4);
   border: 0;
   border-radius: var(--news-radius-control);
@@ -961,7 +974,7 @@ onMounted(async () => {
   opacity: 0.5;
 }
 .news-ms-link {
-  min-height: 24px;
+  min-height: 32px;
   padding: 2px 0;
   border: 0;
   background: none;

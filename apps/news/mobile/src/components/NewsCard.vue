@@ -17,7 +17,7 @@
         data-mobile-news-origin-count
         data-testid="mobile-news-origin-count"
       >
-        · {{ t('news.card.sources', { count: item.originCount }) }}
+        {{ t('news.card.sources', { count: item.originCount }) }}
       </span>
       <svg
         v-if="item.favorite"
@@ -79,7 +79,8 @@ const relative = computed(() => {
 .news-mobile-card-meta {
   display: flex;
   align-items: center;
-  gap: var(--news-space-2);
+  column-gap: var(--news-space-2);
+  row-gap: 2px;
   flex-wrap: wrap;
   font-family: var(--news-font-mono);
   font-size: var(--news-text-meta);

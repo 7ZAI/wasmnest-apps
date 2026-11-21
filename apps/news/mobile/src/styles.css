@@ -1,8 +1,9 @@
 /**
  * News 插件样式（移动端，经 index.ts 以 `?inline` 注入）
  *
- * 应用外观自持：`--news-*` token 在 .news-mobile-app 作用域内声明，深 / 浅两档
- * 各一套，不写回宿主 `--mobile-*` 平台 token，也不透出壳的壁纸 / 环境光。
+ * 应用外观自持：`--news-*` token 在运行面（.news-mobile-app）与设置二级页
+ * （.news-ms-page）两个根作用域内声明，深 / 浅两档各一套，不写回宿主
+ * `--mobile-*` 平台 token，也不透出壳的壁纸 / 环境光。
  * 仍跟随宿主深浅色（html:not(.dark) 分支）。类名统一 `news-mobile-` / `news-`
  * 前缀。
  *
@@ -11,7 +12,12 @@
  * 不依赖网络加载。签名细节是来源 / 时间 kicker 前那枚 4px 的电线 tick。
  */
 
-.news-mobile-app {
+/*
+ * token 作用域同时覆盖运行面与设置二级页：设置页是宿主的整页路由，
+ * 不挂在运行面 DOM 里，只写在 .news-mobile-app 上会让设置页全部 var() 失配。
+ */
+.news-mobile-app,
+.news-ms-page {
   /* 中性阶：暖墨（深）/ 暖纸（浅），背景、卡片、描边、文字同出一阶 */
   --news-bg-page: #141310;
   --news-bg-card: #1c1a16;
@@ -32,12 +38,14 @@
   --news-danger-soft: rgb(224 133 123 / 12%);
 
   /* 排版：衬线头条 + 无衬线正文 + 等宽元信息 */
-  --news-font-body: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
-  --news-font-display: Georgia, 'Iowan Old Style', 'Songti SC', 'Noto Serif CJK SC',
-    'Source Han Serif SC', 'SimSun', serif;
-  --news-font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
-    monospace;
+  --news-font-body:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans CJK SC', system-ui, sans-serif;
+  --news-font-display:
+    Georgia, 'Iowan Old Style', 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun',
+    serif;
+  --news-font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   --news-text-meta: 11.5px;
   --news-text-body: 13px;
   --news-text-title: 15px;
@@ -52,6 +60,14 @@
   --news-space-4: 16px;
   --news-space-6: 24px;
 
+  /* 内容列：窄屏取固定边距，宽屏把内容收进居中的可读列 */
+  --news-content-max: 640px;
+  --news-gutter: clamp(16px, 4vw, 24px);
+  --news-inline-pad: max(var(--news-gutter), calc((100% - var(--news-content-max)) / 2));
+}
+
+/* 运行面：整屏纵向弹性布局；设置页不套这层（它是可滚动的整页文档） */
+.news-mobile-app {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -66,14 +82,15 @@
   -webkit-font-smoothing: antialiased;
 }
 
-html:not(.dark) .news-mobile-app {
+html:not(.dark) .news-mobile-app,
+html:not(.dark) .news-ms-page {
   --news-bg-page: #f3f1ea;
   --news-bg-card: #fbfaf6;
   --news-bg-hover: #e9e5db;
   --news-bg-input: #fbfaf6;
   --news-text-primary: #201e19;
   --news-text-secondary: #575148;
-  --news-text-tertiary: #7e7769;
+  --news-text-tertiary: #6f685c;
   --news-border: #ded9cd;
   --news-border-strong: #8d8575;
   --news-accent: #1f4e79;
@@ -86,10 +103,30 @@ html:not(.dark) .news-mobile-app {
   --news-danger-soft: rgb(172 61 51 / 9%);
 }
 
+/* 设置二级页自带整页底与排版，不依赖宿主页面底色 */
+.news-ms-page {
+  box-sizing: border-box;
+  min-height: 100%;
+  background: var(--news-bg-page);
+  color: var(--news-text-primary);
+  font-family: var(--news-font-body);
+  font-size: var(--news-text-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.news-ms-page button,
+.news-ms-page input,
+.news-ms-page textarea {
+  font-family: inherit;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .news-mobile-app *,
   .news-mobile-app *::before,
-  .news-mobile-app *::after {
+  .news-mobile-app *::after,
+  .news-ms-page *,
+  .news-ms-page *::before,
+  .news-ms-page *::after {
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
@@ -97,28 +134,35 @@ html:not(.dark) .news-mobile-app {
 }
 
 /* ==================== 顶栏 ==================== */
+/* 页标题在栏内居中，操作按钮靠右；两侧各留 92px 给两枚图标，标题过长时省略 */
 .news-mobile-header {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--news-space-2);
+  justify-content: flex-end;
+  gap: var(--news-space-1);
   flex: none;
   height: 52px;
-  padding: 0 var(--news-space-3);
-  border-bottom: 1px solid var(--news-border);
+  padding-inline: var(--news-inline-pad);
+
   background: var(--news-bg-card);
 }
-.news-mobile-header b {
+.news-mobile-title {
+  position: absolute;
+  inset-inline: calc(var(--news-inline-pad) + 92px);
+  overflow: hidden;
   font-family: var(--news-font-display);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.01em;
-}
-.news-mobile-spacer {
-  margin-inline-start: auto;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .news-mobile-icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: inline-grid;
   place-items: center;
   border: 1px solid transparent;
@@ -144,30 +188,45 @@ html:not(.dark) .news-mobile-app {
 }
 
 /* ==================== 列表 ==================== */
+/* 滚动区与页头共用同一内容列：宽屏时两边自动留白，内容始终居中 */
 .news-mobile-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--news-space-4) var(--news-space-6);
+  padding: 0 var(--news-inline-pad) calc(var(--news-space-6) + env(safe-area-inset-bottom, 0px));
+  scroll-padding-top: var(--news-space-4);
 }
+/* 视图说明居中：一行短提示 + 数据截止时间，两端语义都不抢版面 */
 .news-mobile-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 8px;
   margin: 0;
-  padding: 12px 0 var(--news-space-2);
+  padding: 14px 0 var(--news-space-2);
   font-size: 12px;
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
+  text-align: center;
   color: var(--news-text-tertiary);
 }
 .news-mobile-chips {
   display: flex;
-  gap: 20px;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  gap: 18px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   padding: 0 0 var(--news-space-2);
 }
 .news-mobile-chip {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   height: auto;
   padding: 8px 0;
   border: 0;
@@ -185,15 +244,23 @@ html:not(.dark) .news-mobile-app {
 }
 
 /* ==================== 空态 / 错误 ==================== */
+/* 空态整块居中：标题、说明、行动按钮落在中间一条窄列上 */
 .news-mobile-empty {
-  margin: 0;
-  padding: 44px 0 48px;
-  text-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--news-space-2);
+  max-width: 420px;
+  margin: 0 auto;
+  /* dvh 跟随可视视口；不认识 dvh 的运行时保留上一行 vh 取值 */
+  padding: clamp(40px, 12vh, 64px) 0;
+  padding: clamp(40px, 12dvh, 64px) 0;
+  text-align: center;
   color: var(--news-text-secondary);
 }
 .news-mobile-empty b {
   display: block;
-  margin-bottom: var(--news-space-2);
+  margin-bottom: 0;
   font-family: var(--news-font-display);
   font-size: 18px;
   font-weight: 600;
@@ -207,7 +274,8 @@ html:not(.dark) .news-mobile-app {
   color: var(--news-text-secondary);
 }
 .news-mobile-error {
-  margin: var(--news-space-3) 0;
+  max-width: 560px;
+  margin: var(--news-space-3) auto;
   padding: 12px 16px;
   border-inline-start: 3px solid var(--news-danger);
   border-radius: var(--news-radius-control);
@@ -217,12 +285,14 @@ html:not(.dark) .news-mobile-app {
   line-height: 1.6;
 }
 
-/* ==================== 底栏 ==================== */
+/* ==================== 顶部分段 ==================== */
+/* 与页头同底色拼成一个顶部块面，只在下沿留一条线分隔内容 */
 .news-mobile-tabbar {
   display: flex;
   flex: none;
-  height: 60px;
-  border-top: 1px solid var(--news-border);
+  height: 44px;
+  padding-inline: var(--news-inline-pad);
+  border-bottom: 1px solid var(--news-border);
   background: var(--news-bg-card);
 }
 .news-mobile-tab {
@@ -230,17 +300,16 @@ html:not(.dark) .news-mobile-app {
   display: grid;
   place-items: center;
   align-content: center;
-  gap: var(--news-space-1);
   border: 0;
-  border-top: 2px solid transparent;
-  padding: var(--news-space-2) 0;
+  border-bottom: 2px solid transparent;
+  padding: 0;
   background: none;
   color: var(--news-text-tertiary);
-  font-size: 12px;
+  font-size: var(--news-text-body);
   cursor: pointer;
 }
 .news-mobile-tab.on {
-  border-top-color: var(--news-accent);
+  border-bottom-color: var(--news-accent);
   color: var(--news-text-primary);
   font-weight: 600;
 }
@@ -259,36 +328,44 @@ html:not(.dark) .news-mobile-app {
   background: var(--news-bg-page);
 }
 .news-mobile-detail-head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--news-space-2);
   flex: none;
   height: 52px;
-  padding: 0 var(--news-space-2) 0 var(--news-space-1);
+  padding-inline: var(--news-inline-pad);
   border-bottom: 1px solid var(--news-border);
   background: var(--news-bg-card);
 }
-.news-mobile-detail-head b {
+.news-mobile-detail-title {
+  position: absolute;
+  inset-inline: calc(var(--news-inline-pad) + 52px);
+  overflow: hidden;
   font-family: var(--news-font-display);
   font-size: var(--news-text-title);
   font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .news-mobile-detail-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 20px var(--news-space-4) 40px;
+  padding: 20px var(--news-inline-pad) calc(40px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ==================== toast ==================== */
 .news-mobile-toast {
   position: absolute;
-  bottom: 76px;
+  bottom: calc(var(--news-space-6) + env(safe-area-inset-bottom, 0px));
   left: 50%;
   z-index: 20;
   transform: translateX(-50%);
-  max-width: calc(100% - 32px);
+  width: max-content;
+  max-width: min(calc(100% - 32px), 520px);
   padding: 8px 16px;
   border-radius: var(--news-radius-control);
   background: var(--news-text-primary);

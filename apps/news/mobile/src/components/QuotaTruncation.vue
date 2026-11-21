@@ -39,8 +39,9 @@ const text = computed(() => {
 
 <style scoped>
 .news-mobile-quota-truncated {
-  margin: 4px 0 8px;
-  color: var(--text-tertiary);
-  font-size: 12px;
+  margin: 0 0 var(--news-space-2);
+  color: var(--news-text-tertiary);
+  font-size: 11.5px;
+  text-align: center;
 }
 </style>

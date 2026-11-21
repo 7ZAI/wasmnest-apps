@@ -1,8 +1,7 @@
 <template>
   <div class="news-mobile-app" data-mobile-news-app data-testid="mobile-news-root">
     <header class="news-mobile-header">
-      <b>{{ currentTitle }}</b>
-      <span class="news-mobile-spacer"></span>
+      <b class="news-mobile-title" data-testid="mobile-news-title">{{ currentTitle }}</b>
       <button
         type="button"
         class="news-mobile-icon-btn"
@@ -47,11 +46,27 @@
         >
           <circle cx="12" cy="12" r="3" />
           <path
-            d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
           />
         </svg>
       </button>
     </header>
+
+    <nav class="news-mobile-tabbar" data-testid="mobile-news-tabbar">
+      <button
+        v-for="key in FEED_VIEWS"
+        :key="key"
+        type="button"
+        class="news-mobile-tab"
+        :class="{ on: view === key && !selected }"
+        :aria-current="view === key && !selected ? 'page' : undefined"
+        :data-mobile-news-view="key"
+        :data-testid="`mobile-news-tab-${key}`"
+        @click="onSelectView(key)"
+      >
+        {{ t(`news.view.${key}`) }}
+      </button>
+    </nav>
 
     <div
       ref="scrollEl"
@@ -204,8 +219,8 @@
           data-mobile-news-empty
           data-testid="mobile-news-empty"
         >
-<b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
-            <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
+          <b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
+          <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
           <button
             type="button"
             class="news-mobile-primary"
@@ -222,22 +237,6 @@
         </div>
       </template>
     </div>
-
-    <nav class="news-mobile-tabbar" data-testid="mobile-news-tabbar">
-      <button
-        v-for="key in FEED_VIEWS"
-        :key="key"
-        type="button"
-        class="news-mobile-tab"
-        :class="{ on: view === key && !selected }"
-        :aria-current="view === key && !selected ? 'page' : undefined"
-        :data-mobile-news-view="key"
-        :data-testid="`mobile-news-tab-${key}`"
-        @click="onSelectView(key)"
-      >
-        {{ t(`news.view.${key}`) }}
-      </button>
-    </nav>
 
     <div
       v-if="selected"
@@ -256,7 +255,7 @@
         >
           ←
         </button>
-        <b>{{ t('news.detail.title') }}</b>
+        <b class="news-mobile-detail-title">{{ t('news.detail.title') }}</b>
       </div>
       <div class="news-mobile-detail-body">
         <p class="news-d-kicker">
@@ -385,7 +384,7 @@
 
 <script setup lang="ts">
 /**
- * News 移动运行面：全屏单页 + 底部分段 + 下拉刷新 + 全屏详情浮层。
+ * News 移动运行面：全屏单页 + 顶部分段 + 下拉刷新 + 全屏详情浮层。
  *
  * 双端差异在这里显式呈现：没有宿主定时器 → 打开补抓、回到前台补抓、下拉刷新；
  * 复制走浏览器剪贴板，失败给可选中文本（不静默失败）。
@@ -453,9 +452,7 @@ const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
 
 const hintKey = computed(() => HINT_KEYS[view.value])
 const emptyKeys = computed(() => EMPTY_KEYS[view.value])
-const allFolded = computed(
-  () => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0,
-)
+const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
 const enabledSources = computed(() => sources.value.filter((source) => source.enabled))
 const currentTitle = computed(() => {
   if (view.value !== 'circles') return t(`news.view.${view.value}`)
@@ -611,16 +608,18 @@ onBeforeUnmount(() => {
   transition: height 0.12s ease-out;
 }
 .news-mobile-cutoff {
-  margin-inline-start: var(--news-space-2);
+  margin-inline-start: 0;
   font-family: var(--news-font-mono);
   color: var(--news-text-tertiary);
 }
 .news-mobile-banner {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--news-space-2);
   flex-wrap: wrap;
-  margin: var(--news-space-2) 0 var(--news-space-3);
+  max-width: 560px;
+  margin: var(--news-space-2) auto var(--news-space-3);
   padding: 12px;
   border-inline-start: 2px solid var(--news-accent);
   border-radius: var(--news-radius-control);
@@ -628,9 +627,10 @@ onBeforeUnmount(() => {
   color: var(--news-accent-ink);
   font-size: 12px;
   line-height: 1.5;
+  text-align: center;
 }
 .news-mobile-link-btn {
-  min-height: 24px;
+  min-height: 32px;
   border: 0;
   background: none;
   padding: 2px 0;
@@ -640,7 +640,8 @@ onBeforeUnmount(() => {
   text-underline-offset: 3px;
 }
 .news-mobile-status {
-  margin: var(--news-space-1) 0 var(--news-space-3);
+  max-width: 560px;
+  margin: var(--news-space-1) auto var(--news-space-3);
   padding: var(--news-space-4);
   border: 1px solid var(--news-border);
   border-radius: var(--news-radius-card);
@@ -701,10 +702,10 @@ onBeforeUnmount(() => {
   color: var(--news-danger);
 }
 .news-mobile-empty .news-mobile-primary {
-  margin-top: var(--news-space-4);
+  margin-top: var(--news-space-2);
 }
 .news-mobile-primary {
-  height: 44px;
+  min-height: 44px;
   padding: 0 var(--news-space-4);
   border: 0;
   border-radius: var(--news-radius-control);
@@ -742,7 +743,7 @@ onBeforeUnmount(() => {
 .news-d-title {
   margin: var(--news-space-3) 0;
   font-family: var(--news-font-display);
-  font-size: var(--news-text-headline);
+  font-size: clamp(19px, 5.4vw, 22px);
   line-height: 1.38;
   font-weight: 600;
   text-wrap: balance;
@@ -761,19 +762,21 @@ onBeforeUnmount(() => {
   color: var(--news-text-tertiary);
 }
 .news-d-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: var(--news-space-2);
-  flex-wrap: wrap;
-  margin-bottom: var(--news-space-4);
+  margin: var(--news-space-4) 0;
 }
 .news-d-btn {
-  min-height: 36px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--news-border-strong);
   border-radius: var(--news-radius-control);
   background: none;
   color: var(--news-text-secondary);
   font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
   cursor: pointer;
 }
 .news-d-btn:active {
@@ -843,9 +846,11 @@ onBeforeUnmount(() => {
 }
 .news-mobile-fallback {
   position: absolute;
-  inset-inline: var(--news-space-3);
-  bottom: 76px;
+  left: 50%;
+  bottom: calc(var(--news-space-6) + env(safe-area-inset-bottom, 0px));
   z-index: 20;
+  width: min(calc(100% - 2 * var(--news-space-3)), 520px);
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   gap: var(--news-space-3);
