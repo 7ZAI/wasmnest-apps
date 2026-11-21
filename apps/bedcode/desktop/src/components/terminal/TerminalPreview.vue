@@ -130,7 +130,7 @@
     <Teleport to="body">
       <div
         v-if="showRendererOverrideModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
         @click.self="cancelRendererOverride"
       >
         <div

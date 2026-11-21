@@ -461,7 +461,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     expect(toast.error).toHaveBeenCalledWith('session.error.startFailed')
     expect(toast.success).not.toHaveBeenCalled()
     // 遮罩必须撤下（否则页面永久不可交互）
-    expect(wrapper.find('[class*="bg-black/40"]').exists()).toBe(false)
+    expect(wrapper.find('[class*="bg-black/50"]').exists()).toBe(false)
     expect(closeTerminal).not.toHaveBeenCalled()
   })
 

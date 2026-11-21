@@ -1601,7 +1601,8 @@
 
 /* ==================== 弹窗（Teleport 到 body，遮罩 + 居中面板） ==================== */
 
-/* 全屏遮罩：宿主 Modal 同款背板（黑 50% + 轻微模糊），z-index 高于宿主内容 */
+/* 全屏遮罩：纯色黑 50%，z-index 高于宿主内容。
+   不加 backdrop-filter：它在 opacity 过渡期间被反复重算，WebKit 上会先出一帧浅底。 */
 .ah-modal {
   position: fixed;
   inset: 0;
@@ -1611,7 +1612,6 @@
   justify-content: center;
   padding: 24px;
   background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
 }
 
 /* 面板：复用 .ah-card 材质；内部为「头 / 体 / 脚」三段——

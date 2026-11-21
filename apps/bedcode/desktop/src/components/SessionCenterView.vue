@@ -553,7 +553,7 @@
     <Teleport to="body">
       <div
         v-if="isOperating"
-        class="fixed inset-0 bg-black/40 flex items-center justify-center z-50"
+        class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
       >
         <div
           class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] px-6 py-5 flex items-center gap-3"
@@ -583,7 +583,7 @@
       <!-- 终端窗口打开中遮罩：窗口就绪（就绪事件或 4s 兜底）后消失 -->
       <div
         v-if="isTerminalOpening"
-        class="fixed inset-0 bg-black/40 flex items-center justify-center z-50"
+        class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
       >
         <div
           class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] px-6 py-5 flex items-center gap-3"
@@ -879,6 +879,9 @@ function confirmStopSession(session: SessionDto): void {
 
 async function confirmStop(): Promise<void> {
   if (!pendingSession.value) return
+  // 先收起确认弹窗：操作遮罩与弹窗遮罩不能同时挂，
+  // 两层不同透明度的底叠在一起会显示成一块更深的色
+  showStopConfirmDialog.value = false
   isOperating.value = true
   operatingMessage.value = t('session.operating.stopping')
   try {
@@ -923,6 +926,9 @@ async function confirmDeleteSessionNow(): Promise<void> {
   const sessionId = pendingSession.value.id
   const running = isRunningStatus(pendingSession.value.status)
 
+  // 先收起确认弹窗：操作遮罩与弹窗遮罩不能同时挂，
+  // 两层不同透明度的底叠在一起会显示成一块更深的色
+  showDeleteSessionConfirmDialog.value = false
   isOperating.value = true
   operatingMessage.value = running
     ? t('session.operating.stoppingAndDeleting')

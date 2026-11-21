@@ -447,9 +447,9 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
     expect(wrapper.findAll('[data-testid="run-item"]')).toHaveLength(1)
 
-    // 用户在 CLI 里 exit → 会话终态 → 刷新后卡片消失（不自动跳别的运行）
+    // 用户在 CLI 里 exit → 宿主广播会话终态 → 工作台按事件重取运行，卡片消失（不自动跳别的运行）
     routes['run.list'] = () => ({ runs: [runRecord('r-1', 'stopped', false)] })
-    await wrapper.get('[data-testid="workbench-refresh"]').trigger('click')
+    eventHandlers.get('session:stopped')?.forEach((handler) => handler())
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid="run-item"]')).toHaveLength(0)
@@ -461,16 +461,19 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     )
   })
 
-  it('无运行：给空态与引导，主面提示先选运行；变更页签提示先选运行', async () => {
+  it('无运行：给空态与引导，主面提示先选运行；右栏默认 Git 提交图', async () => {
     routes['run.list'] = () => ({ runs: [] })
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="run-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workbench-empty"]').exists()).toBe(true)
-    // 默认文件页签不受「有无运行」影响：项目目录树照常可见
-    expect(wrapper.find('[data-testid="inspector-files"]').isVisible()).toBe(true)
-    expect(wrapper.find('[data-testid="project-file-tree"]').exists()).toBe(true)
+    // 右栏默认 Git：文件树入口已上移到工程文件主视图，检查器里不再有文件页签
+    expect(wrapper.get('[data-testid="inspector-tab-git"]').attributes('aria-selected')).toBe(
+      'true',
+    )
+    expect(wrapper.find('[data-testid="inspector-tab-files"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="inspector-files"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="inspector-tab-changes"]').trigger('click')
     expect(wrapper.find('[data-testid="inspector-empty"]').exists()).toBe(true)
@@ -550,45 +553,46 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'r-1' })
   })
 
-  it('检查器默认文件页签：读项目目录树；切到变更页签保留占位（终端/事件页签仍退役）', async () => {
+  it('检查器默认 Git 页签：读提交图；切到变更页签保留占位（文件入口已上移）', async () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
-    // 默认页签 = 文件：进工作台即按项目 id 读根目录
-    expect(commandsTo('project.file-tree')[0][1]).toMatchObject({ projectId: 'p-1' })
-    expect(wrapper.get('[data-testid="inspector-tab-files"]').attributes('aria-selected')).toBe(
+    // 默认页签 = Git：进工作台即读提交图
+    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="inspector-tab-git"]').attributes('aria-selected')).toBe(
       'true',
     )
-    const nodes = wrapper.findAll('[data-testid="file-tree-item"]')
-    expect(nodes.map((node) => node.text())).toEqual(['src', 'README.md'])
+    // 文件页签与右栏文件树都已移除；文件树主入口在工程文件主视图
+    expect(wrapper.find('[data-testid="inspector-tab-files"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="inspector-files"]').exists()).toBe(false)
 
-    // 变更页签仍只是占位；文件面板保活但不显示
+    // 变更页签仍只是占位；Git 面板保活但不显示
     await wrapper.get('[data-testid="inspector-tab-changes"]').trigger('click')
     expect(wrapper.get('[data-testid="inspector-tab-changes"]').attributes('aria-selected')).toBe(
       'true',
     )
     expect(wrapper.find('[data-testid="inspector-changes"]').exists()).toBe(true)
-    // v-show 保活：文件面板还在 DOM，但已隐藏（展开态不丢）
-    expect(wrapper.get('[data-testid="inspector-files"]').attributes('style') ?? '').toContain(
+    expect(wrapper.get('[data-testid="inspector-git"]').attributes('style') ?? '').toContain(
       'display: none',
     )
 
-    // 已退役的终端 / 事件页签不得复燃；Git 是文件旁的新提交图入口
+    // 已退役的终端 / 事件页签不得复燃
     expect(wrapper.find('[data-testid="inspector-tab-terminal"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="inspector-tab-events"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="inspector-tab-git"]').exists()).toBe(true)
-    // Git 页签未打开：不该触发一次 git 进程
-    expect(commandsTo('project.git-log')).toHaveLength(0)
     // 终端主面不受影响：仍渲染选中的运行
     expect((wrapper.findComponent(TerminalStub).props('session') as { id: string }).id).toBe('r-1')
   })
 
-  it('主视图：默认终端，可切到工程文件；选择按项目记在 KV 并卸载终端', async () => {
+  it('主视图：默认终端，可切到工程文件；选择按项目记在 KV 并卸载整块终端布局', async () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
     const switchGroup = wrapper.get('[data-testid="main-view-switch"]')
     expect(switchGroup.attributes('role')).toBe('tablist')
+    // 页头刷新按钮已移除（运行状态由会话事件驱动刷新）
+    expect(wrapper.find('[data-testid="workbench-refresh"]').exists()).toBe(false)
+    // 切换组在页头，不再占用终端子页头
+    expect(switchGroup.element.closest('.wb-toolbar')).not.toBeNull()
     expect(wrapper.get('[data-testid="main-view-terminal"]').attributes('aria-selected')).toBe(
       'true',
     )
@@ -607,6 +611,13 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.get('[data-testid="main-panel-files"]').isVisible()).toBe(true)
     expect(wrapper.find('[data-testid="main-panel-terminal"]').exists()).toBe(false)
     expect(wrapper.findComponent(TerminalStub).exists()).toBe(false)
+    // 工程文件占满整个下方：左右两栏与手柄一并让位
+    expect(wrapper.find('[data-testid="pane-runs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pane-runs-rail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pane-inspector"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pane-inspector-rail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="split-runs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="split-inspector"]').exists()).toBe(false)
     expect(storageSet).toHaveBeenCalledWith('project.workbench.mainView.p-1', 'files')
 
     await wrapper.get('[data-testid="main-view-files"]').trigger('keydown', { key: 'ArrowLeft' })
@@ -619,6 +630,9 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
       'display: none',
     )
     expect(wrapper.findComponent(TerminalStub).exists()).toBe(true)
+    // 切回终端后两栏恢复
+    expect(wrapper.find('[data-testid="pane-runs"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pane-inspector"]').exists()).toBe(true)
   })
 
   it('工程文件：左树打开多个只读标签，重复打开复用，关闭后切到相邻标签', async () => {
@@ -713,21 +727,14 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.find('[data-testid="project-file-tab-retry"]').exists()).toBe(true)
   })
 
-  it('Git 页签：打开才读提交图（项目 id + 上限），渲染分支 / 提交行 / 引用徽标', async () => {
+  it('Git 页签：默认即读提交图（项目 id + 上限），渲染分支 / 提交行 / 引用徽标', async () => {
     const wrapper = mountView(ProjectWorkbenchView)
-    await flushPromises()
-
-    await wrapper.get('[data-testid="inspector-tab-git"]').trigger('click')
     await flushPromises()
 
     expect(commandsTo('project.git-log')[0][1]).toEqual({
       projectId: 'p-1',
       limit: PROJECT_GIT_LIMIT,
     })
-    // 文件面板保活但不显示；Git 面板显示
-    expect(wrapper.get('[data-testid="inspector-files"]').attributes('style') ?? '').toContain(
-      'display: none',
-    )
     expect(wrapper.get('[data-testid="inspector-git"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="git-branch"]').text()).toBe('dev')
 
@@ -741,7 +748,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(rows[1].text()).toContain('v0.1.0')
 
     // 再切走再回来：已加载不重取（滚动位置与数据都保活）
-    await wrapper.get('[data-testid="inspector-tab-files"]').trigger('click')
+    await wrapper.get('[data-testid="inspector-tab-changes"]').trigger('click')
     await wrapper.get('[data-testid="inspector-tab-git"]').trigger('click')
     await flushPromises()
     expect(commandsTo('project.git-log')).toHaveLength(1)
@@ -770,43 +777,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(commandsTo('project.git-log')).toHaveLength(2)
   })
 
-  it('文件树：展开目录按 dirPath 懒加载；点文件打开只读查看器并按路径取内容', async () => {
-    routes['project.file-tree'] = (args: any) =>
-      args.dirPath === 'src'
-        ? { children: [{ name: 'main.ts', nodeType: 'file', path: 'src/main.ts' }] }
-        : { children: [{ name: 'src', nodeType: 'folder', path: 'src' }] }
-    routes['project.file-content'] = () => ({
-      content: 'console.log("hi")',
-      fileName: 'main.ts',
-    })
-
-    const wrapper = mountView(ProjectWorkbenchView)
-    await flushPromises()
-
-    const folder = wrapper.findAll('[data-testid="file-tree-item"]')[0]
-    await folder.trigger('click')
-    await flushPromises()
-
-    expect(commandsTo('project.file-tree')[1][1]).toMatchObject({
-      projectId: 'p-1',
-      dirPath: 'src',
-    })
-    const items = wrapper.findAll('[data-testid="file-tree-item"]')
-    expect(items.map((node) => node.text())).toEqual(['src', 'main.ts'])
-
-    await items[1].trigger('click')
-    await flushPromises()
-
-    expect(commandsTo('project.file-content')[0][1]).toEqual({
-      projectId: 'p-1',
-      filePath: 'src/main.ts',
-    })
-    expect(wrapper.get('[data-testid="project-file-viewer-name"]').text()).toBe('main.ts')
-    const viewer = wrapper.get('[data-testid="project-file-viewer"]')
-    expect(viewer.text()).toContain('console.log("hi")')
-  })
-
-  it('右栏页签偏好从 KV 读回：上次停在变更就不读文件树（避免多余授权）', async () => {
+  it('右栏页签偏好从 KV 读回：上次停在变更就不读提交图', async () => {
     storageGet.mockImplementation(async (key: string) =>
       key === 'project.workbench.inspectorTab' ? 'changes' : undefined,
     )
@@ -818,13 +789,13 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.get('[data-testid="inspector-tab-changes"]').attributes('aria-selected')).toBe(
       'true',
     )
-    expect(commandsTo('project.file-tree')).toHaveLength(0)
+    expect(commandsTo('project.git-log')).toHaveLength(0)
 
-    // 用户主动切到文件页签才取数
-    await wrapper.get('[data-testid="inspector-tab-files"]').trigger('click')
+    // 用户主动切到 Git 页签才取数
+    await wrapper.get('[data-testid="inspector-tab-git"]').trigger('click')
     await flushPromises()
-    expect(commandsTo('project.file-tree')).toHaveLength(1)
-    expect(storageSet).toHaveBeenCalledWith('project.workbench.inspectorTab', 'files')
+    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(storageSet).toHaveBeenCalledWith('project.workbench.inspectorTab', 'git')
   })
 
   it('右栏页签偏好读回 git：直接读提交图，不读文件树', async () => {

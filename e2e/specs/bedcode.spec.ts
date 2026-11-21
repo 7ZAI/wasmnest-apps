@@ -236,16 +236,15 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       await waitGone('run-tile-grid')
     }
 
-    // 右栏「文件」页签：真实宿主里按项目 workingDir 读目录（project.file-tree），
+    // 工程文件主视图：整个下方切换为「左文件树 + 右代码标签区」。
+    // 运行列表与检查器都让位；目录树按项目 workingDir 读目录（project.file-tree），
     // 点文件走 project.file-content 读出真实字节。手输目录的项目首次读树会触发
     // fs 授权，这里同真实用户一样点允许。
-    //
-    // 页签选择会持久化（工作台记住上次停留位置），用例显式切回文件页签，不依赖
-    // 宿主持久状态——上一轮停在 Git / 变更时「默认文件页签」不是必然事实。
-    await click('inspector-tab-files')
-    await waitFor('project-files')
-    expectEqual(await attr('inspector-tab-files', 'aria-selected'), 'true', '文件页签选中')
-    expectEqual(await visible('project-files'), true, '文件面板可见')
+    await click('main-view-files')
+    await waitFor('project-files-workspace')
+    expectEqual(await visible('project-files-workspace'), true, '工程文件视图可见')
+    expectEqual(await exists('pane-runs'), false, '工程文件模式让出运行列表')
+    expectEqual(await exists('pane-inspector'), false, '工程文件模式让出检查器')
     await allowFsAuthPrompts()
     await waitForCount('file-tree-item', 1)
     expectEqual(
@@ -253,37 +252,37 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       true,
       '目录树里有锚点文件',
     )
-    await waitFor('project-file-viewer')
-    await waitForText('project-file-viewer', E2E_PROJECT_FILE_TEXT)
-    expectEqual(await text('project-file-viewer-name'), E2E_PROJECT_FILE, '查看器标题 = 文件名')
-    await click('file-viewer-close')
-    await waitGone('project-file-viewer')
+    await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
+    expectEqual(await text('file-tab'), E2E_PROJECT_FILE, '标签标题 = 文件名')
 
-    // Git 页签：文件树旁的提交图。项目目录是真 git 仓库（脚本预置 seed commit），
-    // 在真实宿主里走 project.git-log 读提交并渲染提交行与当前分支。
+    // 切回终端：左右栏恢复；右栏只剩 Git / 变更（文件页签已移除）。
+    // 页签选择会持久化，显式点 Git，不依赖上一轮停留位置。
+    await click('main-view-terminal')
+    await waitFor('pane-terminal')
+    await waitFor('pane-runs')
+    await waitFor('pane-inspector')
+    expectEqual(await exists('inspector-tab-files'), false, '检查器不再有文件页签')
     await click('inspector-tab-git')
+    await waitForAttr('inspector-tab-git', 'aria-selected', 'true', 5_000)
     await waitFor('project-git')
     await waitForCount('git-commit-row', 1)
     expectEqual(await visible('inspector-git'), true, 'Git 面板可见')
-    expectEqual(await visible('project-files'), false, 'Git 页签隐藏文件面板')
     expectEqual(await exists('git-not-repo'), false, '目录是真 git 仓库')
     expectEqual((await text('git-branch')).length > 0, true, '显示当前分支')
 
-    // 页签切换：文件 ↔ 变更
+    // 页签切换：Git ↔ 变更
     //
     // 变更面板有两种形态：有选中运行 = 占位卡（inspector-changes），无运行 = 先选一条
     // 运行（inspector-empty）。本步骤只验页签切换，不能假定项目已有历史运行——
     // 全新项目（或刚清理过数据）里没有任何运行，钉死 inspector-changes 就是状态依赖。
     await click('inspector-tab-changes')
     await waitForAttr('inspector-tab-changes', 'aria-selected', 'true', 5_000)
-    expectEqual(await visible('project-files'), false, '变更页签隐藏文件面板')
+    expectEqual(await visible('inspector-git'), false, '变更页签隐藏提交图')
     expectEqual(
       (await exists('inspector-changes')) || (await exists('inspector-empty')),
       true,
       '变更面板在位（占位卡或先选运行）',
     )
-    await click('inspector-tab-files')
-    await waitFor('project-files')
 
     // 两侧面板可折叠：收起后完全不渲染（宽度还给终端），窄轨常驻当恢复入口
     await click('run-collapse')

@@ -1,8 +1,8 @@
 <template>
   <div class="h-full flex flex-col bg-[var(--bg-page)]" data-testid="project-workbench">
-    <!-- ==================== 工具栏页头：返回 + 项目身份 + 刷新 ==================== -->
+    <!-- ==================== 工具栏页头：返回 + 项目身份 + 主视图切换 ==================== -->
     <div class="wb-toolbar">
-      <!-- 左组占满剩余宽度并允许收缩：不这样做，长项目名 / 长路径会把右侧状态与刷新按钮顶出可视区 -->
+      <!-- 左组占满剩余宽度并允许收缩：不这样做，长项目名 / 长路径会把右侧状态与切换组顶出可视区 -->
       <div class="flex items-center gap-2.5 min-w-0 flex-1">
         <button
           class="w-6 h-6 shrink-0 rounded-[6px] flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
@@ -47,17 +47,39 @@
           <span class="w-1.5 h-1.5 rounded-full bg-[var(--color-success)]"></span>
           {{ t('project.workbench.activeRuns', { n: projectActiveRunCount }) }}
         </span>
-        <button class="wb-btn-ghost" data-testid="workbench-refresh" @click="refresh">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.75"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          {{ t('project.button.refresh') }}
-        </button>
+        <div
+          class="wb-main-view-switch"
+          role="tablist"
+          :aria-label="t('project.mainView.switch')"
+          data-testid="main-view-switch"
+        >
+          <button
+            id="wb-main-tab-terminal"
+            type="button"
+            class="wb-main-tab"
+            role="tab"
+            :aria-selected="mainView === 'terminal'"
+            :tabindex="mainView === 'terminal' ? 0 : -1"
+            data-testid="main-view-terminal"
+            @click="setMainView('terminal')"
+            @keydown="onMainViewKeydown"
+          >
+            {{ t('project.mainView.terminal') }}
+          </button>
+          <button
+            id="wb-main-tab-files"
+            type="button"
+            class="wb-main-tab"
+            role="tab"
+            :aria-selected="mainView === 'files'"
+            :tabindex="mainView === 'files' ? 0 : -1"
+            data-testid="main-view-files"
+            @click="setMainView('files')"
+            @keydown="onMainViewKeydown"
+          >
+            {{ t('project.mainView.files') }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -76,7 +98,7 @@
     <div v-else ref="layoutEl" class="flex-1 flex min-h-0" data-testid="workbench-layout">
       <!-- ==================== 左：运行列表 + 新建运行（宽度可拖拽；可折叠） ==================== -->
       <aside
-        v-if="!runsCollapsed"
+        v-if="mainView === 'terminal' && !runsCollapsed"
         id="wb-pane-runs"
         class="shrink-0 flex flex-col bg-[var(--bg-card)]"
         :style="{ width: `${runsWidth}px` }"
@@ -267,7 +289,7 @@
 
       <!-- 折叠后的窄轨：常驻恢复入口（不靠悬停，否则等于没有入口） -->
       <aside
-        v-else
+        v-else-if="mainView === 'terminal'"
         class="shrink-0 flex flex-col items-center bg-[var(--bg-card)] border-r border-[var(--border)]"
         :style="{ width: `${PANE_RAIL_WIDTH}px` }"
         data-testid="pane-runs-rail"
@@ -303,7 +325,7 @@
 
       <!-- 拖拽手柄：左栏 ↔ 终端主面（双击复位；键盘 ←/→ 可调；收起时不渲染） -->
       <div
-        v-if="!runsCollapsed"
+        v-if="mainView === 'terminal' && !runsCollapsed"
         class="wb-split-handle"
         :class="runsResizing && 'wb-split-handle-active'"
         role="separator"
@@ -321,42 +343,13 @@
         @keydown="onRunsHandleKeydown"
       ></div>
 
-      <!-- ==================== 中：终端 / 工程文件主面 ==================== -->
-      <section class="flex-1 min-w-0 flex flex-col relative" data-testid="pane-terminal">
+      <!-- ==================== 中：终端主面（工程文件为下方全宽视图） ==================== -->
+      <section
+        v-if="mainView === 'terminal'"
+        class="flex-1 min-w-0 flex flex-col relative"
+        data-testid="pane-terminal"
+      >
         <div class="h-10 px-3 shrink-0 flex items-center gap-2 border-b border-[var(--border)]">
-          <div
-            class="shrink-0 inline-flex items-stretch self-stretch"
-            role="tablist"
-            :aria-label="t('project.mainView.switch')"
-            data-testid="main-view-switch"
-          >
-            <button
-              id="wb-main-tab-terminal"
-              type="button"
-              class="wb-main-tab"
-              role="tab"
-              :aria-selected="mainView === 'terminal'"
-              :tabindex="mainView === 'terminal' ? 0 : -1"
-              data-testid="main-view-terminal"
-              @click="setMainView('terminal')"
-              @keydown="onMainViewKeydown"
-            >
-              {{ t('project.mainView.terminal') }}
-            </button>
-            <button
-              id="wb-main-tab-files"
-              type="button"
-              class="wb-main-tab"
-              role="tab"
-              :aria-selected="mainView === 'files'"
-              :tabindex="mainView === 'files' ? 0 : -1"
-              data-testid="main-view-files"
-              @click="setMainView('files')"
-              @keydown="onMainViewKeydown"
-            >
-              {{ t('project.mainView.files') }}
-            </button>
-          </div>
           <!-- 拼屏：主 header 只留全局信息；每条运行的标题 / 状态 / 控制都在各自格子上 -->
           <span
             v-if="mainView === 'terminal' && tileMode"
@@ -769,25 +762,11 @@
             </div>
           </template>
         </div>
-
-        <div
-          v-show="mainView === 'files'"
-          class="flex-1 min-h-0"
-          role="tabpanel"
-          aria-labelledby="wb-main-tab-files"
-          data-testid="main-panel-files"
-        >
-          <ProjectFilesWorkspace
-            :project-id="projectId"
-            :working-dir="project?.workingDir ?? ''"
-            :active="mainView === 'files'"
-          />
-        </div>
       </section>
 
       <!-- 拖拽手柄：终端主面 ↔ 右栏检查器（收起时不渲染） -->
       <div
-        v-if="!inspectorCollapsed"
+        v-if="mainView === 'terminal' && !inspectorCollapsed"
         class="wb-split-handle"
         :class="inspectorResizing && 'wb-split-handle-active'"
         role="separator"
@@ -805,9 +784,9 @@
         @keydown="onInspectorHandleKeydown"
       ></div>
 
-      <!-- ==================== 右：检查器（文件 / Git / 变更；宽度可拖拽；可折叠） ==================== -->
+      <!-- ==================== 右：检查器（Git / 变更；宽度可拖拽；可折叠） ==================== -->
       <aside
-        v-if="!inspectorCollapsed"
+        v-if="mainView === 'terminal' && !inspectorCollapsed"
         id="wb-pane-inspector"
         class="shrink-0 relative z-40 flex flex-col bg-[var(--bg-card)]"
         :style="{ width: `${inspectorWidth}px` }"
@@ -869,17 +848,7 @@
           </button>
         </div>
 
-        <!-- 文件：默认页签；v-show 保活（切到变更再回来不丢展开态 / 不重复取数） -->
-        <div v-show="inspectorTab === 'files'" class="flex-1 min-h-0" data-testid="inspector-files">
-          <ProjectFileTree
-            :project-id="projectId"
-            :working-dir="project?.workingDir ?? ''"
-            :active="inspectorTabReady && inspectorTab === 'files'"
-            @open="openFile"
-          />
-        </div>
-
-        <!-- Git：提交历史 + 分支 DAG（文件树旁的提交图；同样 v-show 保活滚动位置） -->
+        <!-- Git：提交历史 + 分支 DAG（同样 v-show 保活滚动位置） -->
         <div v-show="inspectorTab === 'git'" class="flex-1 min-h-0" data-testid="inspector-git">
           <ProjectGitGraph
             :project-id="projectId"
@@ -914,7 +883,7 @@
 
       <!-- 折叠后的窄轨：常驻恢复入口（与左侧同构，同一「侧栏」图形、不填充 = 面板收起） -->
       <aside
-        v-if="inspectorCollapsed"
+        v-if="mainView === 'terminal' && inspectorCollapsed"
         class="shrink-0 relative z-40 flex flex-col items-center bg-[var(--bg-card)] border-l border-[var(--border)]"
         :style="{ width: `${PANE_RAIL_WIDTH}px` }"
         data-testid="pane-inspector-rail"
@@ -945,15 +914,23 @@
           {{ t('project.inspector.title') }}
         </span>
       </aside>
-    </div>
 
-    <!-- 文件查看器：只读；点文件打开，关闭后保留文件页签位置 -->
-    <ProjectFileViewer
-      v-model="fileViewerOpen"
-      :project-id="projectId"
-      :path="fileViewerPath"
-      :name="fileViewerName"
-    />
+      <!-- 工程文件主视图：占满整个下方（左文件树 + 右标签代码区）。
+           用 v-show 保活标签页与文件树展开状态；终端面板走 v-if，切走即卸载。 -->
+      <div
+        v-show="mainView === 'files'"
+        class="flex-1 min-w-0 min-h-0"
+        role="tabpanel"
+        aria-labelledby="wb-main-tab-files"
+        data-testid="main-panel-files"
+      >
+        <ProjectFilesWorkspace
+          :project-id="projectId"
+          :working-dir="project?.workingDir ?? ''"
+          :active="mainView === 'files'"
+        />
+      </div>
+    </div>
 
     <!-- ==================== 新建运行：已装 agent 或纯终端（项目 → 运行） ==================== -->
     <PluginModal v-model="showAgentPicker" :title="t('project.run.pickAgent')" size="lg">
@@ -1103,11 +1080,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import PluginModal from '@/components/PluginModal.vue'
-import ProjectFileTree from '@/components/projects/ProjectFileTree.vue'
 import ProjectFilesWorkspace from '@/components/projects/ProjectFilesWorkspace.vue'
 import RunAgentSelects from '@/components/projects/RunAgentSelects.vue'
 import RunTileControls from '@/components/projects/RunTileControls.vue'
-import ProjectFileViewer from '@/components/projects/ProjectFileViewer.vue'
 import ProjectGitGraph from '@/components/projects/ProjectGitGraph.vue'
 import TerminalPreview from '@/components/terminal/TerminalPreview.vue'
 import TerminalSettingsPanel from '@/components/terminal/TerminalSettingsPanel.vue'
@@ -1439,13 +1414,13 @@ function onMainViewKeydown(event: KeyboardEvent): void {
   tabs?.[next === 'terminal' ? 0 : 1]?.focus()
 }
 
-// ==================== 右栏页签（文件 / Git / 变更） ====================
+// ==================== 右栏页签（Git / 变更） ====================
 
-type InspectorTab = 'files' | 'git' | 'changes'
+type InspectorTab = 'git' | 'changes'
 
-/** 默认落在「文件」：项目页最常查的是目录，变更是 M3 才接管的空占位 */
-const inspectorTab = ref<InspectorTab>('files')
-/** 持久化偏好读回前不触发文件树取数（避免「上次停在变更」也先弹一次授权） */
+/** 默认落在「Git」：文件树入口已上移到工程文件主视图，右栏只保留提交图与变更占位 */
+const inspectorTab = ref<InspectorTab>('git')
+/** 持久化偏好读回前不触发提交图取数（避免「上次停在变更」也先拉起一次 git 进程） */
 const inspectorTabReady = ref(false)
 /** 首帧不把默认值写回存储（只有用户操作 / 读回完成后才持久化） */
 let persistInspectorTab = false
@@ -1453,7 +1428,6 @@ let persistInspectorTab = false
 const INSPECTOR_TAB_KEY = 'project.workbench.inspectorTab'
 
 const inspectorTabs = computed<{ key: InspectorTab; label: string }[]>(() => [
-  { key: 'files', label: t('project.files.title') },
   { key: 'git', label: t('project.git.title') },
   { key: 'changes', label: t('project.inspector.changes') },
 ])
@@ -1480,11 +1454,11 @@ function onTabKeydown(event: KeyboardEvent): void {
   tabs?.[next]?.focus()
 }
 
-/** 读回上次停留的页签；读失败 / 值非法按默认「文件」处理 */
+/** 读回上次停留的页签；读失败 / 值非法（含已移除的 files）按默认「Git」处理 */
 async function loadInspectorTab(): Promise<void> {
   try {
     const raw = await context.storage.get(INSPECTOR_TAB_KEY)
-    if (raw === 'files' || raw === 'git' || raw === 'changes') inspectorTab.value = raw
+    if (raw === 'git' || raw === 'changes') inspectorTab.value = raw
   } catch (e) {
     console.warn('[Project Workbench] read inspector tab failed:', e)
   } finally {
@@ -1500,21 +1474,6 @@ watch(inspectorTab, (tab) => {
     console.warn('[Project Workbench] persist inspector tab failed:', e)
   })
 })
-
-// ==================== 文件查看器 ====================
-
-const fileViewerOpen = ref(false)
-const fileViewerPath = ref('')
-const fileViewerName = ref('')
-
-function openFile(name: string, path: string): void {
-  fileViewerName.value = name
-  fileViewerPath.value = path
-  fileViewerOpen.value = true
-}
-
-// 注：不监听「项目变化后收起文件查看器」——一个工作台实例恒属一个项目
-// （KeepAlive 按 fullPath 分实例），不存在「同一实例换项目」这条路径。
 
 // ==================== 三栏宽度（可拖拽） ====================
 
@@ -1998,21 +1957,6 @@ async function refreshRuns(): Promise<void> {
   }
 }
 
-async function refresh(): Promise<void> {
-  try {
-    const all = crossProject.value
-    await Promise.all([
-      all ? loadRuns() : loadRuns(projectId.value),
-      loadProject(projectId.value),
-      loadAgents(),
-      all ? loadProjectNames() : Promise.resolve(),
-    ])
-    toast.info(t('project.toast.refreshed'))
-  } catch (e) {
-    toast.error(resolvePluginErrorText(context, e, 'project.error.loadFailed'))
-  }
-}
-
 // ==================== 运行编排 ====================
 
 function selectRun(runId: string): void {
@@ -2168,17 +2112,23 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/**
- * 拖拽手柄：6px 命中区 + 居中 1px 分隔线
- *
- * 命中区比视觉线宽得多是刻意的：1px 的线鼠标根本抓不住，而视觉上 6px 的粗线又会
- * 把三栏切得很碎。`touch-action: none` 让触屏拖拽不被滚动/缩放手势抢走。
- */
-.wb-main-tab {
-  position: relative;
+/* 页头主视图切换：分段控件，与右侧状态区同一行；不占终端子页头的高度 */
+.wb-main-view-switch {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-page);
+}
+
+.wb-main-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
   padding: 0 0.625rem;
+  border-radius: 6px;
   color: var(--text-secondary);
   font-size: calc(11.5px * var(--ui-scale));
   transition:
@@ -2192,13 +2142,7 @@ onUnmounted(() => {
 
 .wb-main-tab[aria-selected='true'] {
   color: var(--text-primary);
-}
-
-.wb-main-tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  border-bottom: 2px solid var(--color-primary);
+  background: var(--bg-hover);
 }
 
 .wb-main-tab:focus-visible {
@@ -2206,6 +2150,12 @@ onUnmounted(() => {
   outline-offset: -2px;
 }
 
+/**
+ * 拖拽手柄：6px 命中区 + 居中 1px 分隔线
+ *
+ * 命中区比视觉线宽得多是刻意的：1px 的线鼠标根本抓不住，而视觉上 6px 的粗线又会
+ * 把三栏切得很碎。`touch-action: none` 让触屏拖拽不被滚动/缩放手势抢走。
+ */
 .wb-split-handle {
   position: relative;
   flex: 0 0 6px;

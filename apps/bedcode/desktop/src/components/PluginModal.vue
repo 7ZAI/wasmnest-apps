@@ -6,8 +6,9 @@
         class="fixed inset-0 z-50 flex items-center justify-center p-4"
         @click.self="closeOnBackdrop && close()"
       >
-        <!-- Backdrop（safe-stack：overlay 层 z-50 + blur） -->
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
+        <!-- Backdrop：纯色遮罩，不做背景模糊——WebKit 在 opacity 过渡期间
+             重算 backdrop-filter 会先出一帧浅色底，看起来像闪了两次遮罩 -->
+        <div class="absolute inset-0 bg-black/50"></div>
 
         <!-- Modal Content -->
         <div
@@ -141,7 +142,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown, true))
 <style scoped>
 .modal-enter-active,
 .modal-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease;
+}
+
+.modal-enter-active > div:last-child,
+.modal-leave-active > div:last-child {
+  transition: transform 0.2s ease;
 }
 
 .modal-enter-from,
@@ -151,6 +157,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown, true))
 
 .modal-enter-from > div:last-child,
 .modal-leave-to > div:last-child {
-  transform: scale(0.95);
+  transform: scale(0.98);
 }
 </style>
