@@ -21,11 +21,13 @@ const en: MessageSchema = {
   'assistant.vault.unlocked': 'Unlocked',
   'assistant.vault.locked': 'Locked',
   'assistant.vault.loading': 'Working…',
-  'assistant.vault.setupDesc': 'First run: set a passphrase. It is used for local encryption only and never uploaded; remember it — it cannot be recovered if lost.',
+  'assistant.vault.setupDesc':
+    'First run: set a passphrase. It is used for local encryption only and never uploaded; remember it — it cannot be recovered if lost.',
   'assistant.vault.password': 'Passphrase',
   'assistant.vault.passwordConfirm': 'Confirm passphrase',
   'assistant.vault.setup': 'Set passphrase',
-  'assistant.vault.unlockDesc': 'Enter your passphrase to unlock. Conversations and memory are only visible when unlocked.',
+  'assistant.vault.unlockDesc':
+    'Enter your passphrase to unlock. Conversations and memory are only visible when unlocked.',
   'assistant.vault.unlock': 'Unlock',
   'assistant.vault.lock': 'Lock',
   'assistant.vault.changePassword': 'Change passphrase',
@@ -33,13 +35,16 @@ const en: MessageSchema = {
   'assistant.vault.newPassword': 'New passphrase',
   'assistant.vault.passwordTooShort': 'Passphrase must be at least 4 characters',
   'assistant.vault.passwordMismatch': 'The two passphrase entries do not match',
-  'assistant.vault.errorRuntime': 'Plugin runtime error — the passphrase was not saved. Retry, or reopen Nest if it keeps failing.',
+  'assistant.vault.errorRuntime':
+    'Plugin runtime error — the passphrase was not saved. Retry, or reopen Nest if it keeps failing.',
   'assistant.vault.errorNotRunning': 'The Nest plugin is not running. Reopen Nest and try again.',
   'assistant.vault.errorUnknown': 'Operation failed',
 
   // ==================== Conversation (ticket 08) ====================
-  'assistant.chat.empty': 'Nest is a system assistant, not a person. Say something to start, or configure a provider in settings first.',
-  'assistant.chat.placeholder': 'Say something…',
+  'assistant.chat.empty':
+    'Nest is a system assistant, not a person. Say something to start, or configure a provider in settings first.',
+  'assistant.chat.placeholder': 'Message Nest…',
+  'assistant.chat.inputLabel': 'Message input',
   'assistant.chat.send': 'Send',
   'assistant.chat.stop': 'Stop',
   'assistant.chat.retry': 'Retry',
@@ -88,15 +93,17 @@ const en: MessageSchema = {
   'assistant.settings.default': 'Default',
   'assistant.settings.noProviders': 'No provider yet — add one before chatting.',
   'assistant.settings.fieldsRequired': 'Name, base URL and model are all required',
-  'assistant.settings.privacyHint': 'Conversations are sent to your chosen provider. Keys stay in the local vault and are never uploaded.',
-
+  'assistant.settings.privacyHint':
+    'Conversations are sent to your chosen provider. Keys stay in the local vault and are never uploaded.',
 
   // ==================== Memory management (ticket 12) ====================
   'assistant.memory.title': 'Memory',
-  'assistant.memory.subtitle': 'Everything Nest remembers lives here: viewable, editable, deletable — nothing works in the dark.',
+  'assistant.memory.subtitle':
+    'Everything Nest remembers lives here: viewable, editable, deletable — nothing works in the dark.',
   'assistant.memory.memorySwitch': 'Memory',
   'assistant.memory.extractSwitch': 'Auto-extract each turn',
-  'assistant.memory.switchHint': 'When memory is off, nothing is written and nothing is retrieved; existing data is kept, and the model neither reads nor writes memory.',
+  'assistant.memory.switchHint':
+    'When memory is off, nothing is written and nothing is retrieved; existing data is kept, and the model neither reads nor writes memory.',
   'assistant.memory.tabConfirmed': 'Confirmed',
   'assistant.memory.tabPending': 'Pending',
   'assistant.memory.tabRejected': 'Rejected',
@@ -105,7 +112,8 @@ const en: MessageSchema = {
   'assistant.memory.scopeApp': 'App',
   'assistant.memory.scopeConversation': 'Conversation',
   'assistant.memory.filterApp': 'Filter by app (app-scope id)',
-  'assistant.memory.inboxHint': 'Pending inbox: things Nest wants to remember but that are not confirmed by you yet. Only confirmed items become long-term memory.',
+  'assistant.memory.inboxHint':
+    'Pending inbox: things Nest wants to remember but that are not confirmed by you yet. Only confirmed items become long-term memory.',
   'assistant.memory.key': 'Key',
   'assistant.memory.save': 'Save',
   'assistant.memory.confirm': 'Confirm',
@@ -145,7 +153,8 @@ const en: MessageSchema = {
 
   // ==================== Audit (ticket 13) ====================
   'assistant.audit.title': 'Audit',
-  'assistant.audit.subtitle': 'One row per tool call: tool, target app, risk and decision. Digests only — never raw arguments or results.',
+  'assistant.audit.subtitle':
+    'One row per tool call: tool, target app, risk and decision. Digests only — never raw arguments or results.',
   'assistant.audit.command': 'Command',
   'assistant.audit.risk': 'Risk',
   'assistant.audit.decisionAllowed': 'Allowed',
@@ -156,11 +165,14 @@ const en: MessageSchema = {
   'assistant.audit.clearDone': 'Audit cleared',
   // ==================== First-run non-human declaration (ticket 11) ====================
   'assistant.notice.title': 'About Nest',
-  'assistant.notice.body': 'Nest is a system-level personal assistant: it is software, not a person — no body, no feelings, no consciousness. It does not replace real human relationships or professional help. It can keep you company, listen, and help you drive other apps on your device. You can turn it off anytime in settings.',
+  'assistant.notice.body':
+    'Nest is a system-level personal assistant: it is software, not a person — no body, no feelings, no consciousness. It does not replace real human relationships or professional help. It can keep you company, listen, and help you drive other apps on your device. You can turn it off anytime in settings.',
   'assistant.notice.dismiss': 'Got it',
 
+  'assistant.memory.chip': 'Memory',
   'assistant.memory.injectTitle': 'Memories included this turn',
-  'assistant.memory.injectHint': 'These memories are sent with this request to the model. View or delete them in the memory page.',
+  'assistant.memory.injectHint':
+    'These memories are sent with this request to the model. View or delete them in the memory page.',
   'assistant.memory.notice': 'Memory was not extracted this turn',
 }
 

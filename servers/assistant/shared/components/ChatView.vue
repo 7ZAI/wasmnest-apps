@@ -54,7 +54,7 @@ const props = defineProps<{
   subscribe: (event: string, handler: (payload: unknown) => void) => () => void
   t: (key: string) => string
   lang: 'zh-CN' | 'en'
-/**
+  /**
    * 建库时的 Argon2id 档位：缺省走 Rust 默认（m=32 MiB / t=3 / p=1）。
    * 移动入口显式传同一档位，避免低端机在派生时长时间卡顿。
    */
@@ -191,6 +191,20 @@ const streaming = computed(() => {
 const messages = computed(() => {
   void sessionEpoch.value
   return session?.messages ?? []
+})
+/** 本轮注入的记忆清单：跟随会话实例刷新，供输入区折叠展示 */
+const currentMemoryFacts = computed(() => {
+  void sessionEpoch.value
+  return session?.currentMemoryFacts ?? []
+})
+/** 输入区左侧的供应商入口：默认供应商优先，缺省取第一个 */
+const activeModelLabel = computed(() => {
+  const provider = providers.value.find((item) => item.isDefault) ?? providers.value[0]
+  if (!provider) return ''
+  const name = provider.name.trim()
+  const model = provider.model.trim()
+  if (name && model) return `${name} · ${model}`
+  return name || model
 })
 
 /** 形象状态只从界面已有状态派生，不新增后端字段 */
@@ -586,7 +600,13 @@ onBeforeUnmount(() => {
 <template>
   <div ref="rootRef" class="nest-chat nest-app">
     <!-- 保险库门：未建库 / 未解锁先走 VaultView（票 07） -->
-    <VaultView v-if="!vaultReady" :invoke="invoke" :t="t" :kdf-params="kdfParams" @changed="checkVault" />
+    <VaultView
+      v-if="!vaultReady"
+      :invoke="invoke"
+      :t="t"
+      :kdf-params="kdfParams"
+      @changed="checkVault"
+    />
 
     <template v-else-if="viewMode === 'full'">
       <div class="nest-chat__body" data-testid="nest-chat">
@@ -607,18 +627,8 @@ onBeforeUnmount(() => {
           @click="sidebarOpen = false"
         ></div>
         <!-- 记忆管理页（票 12）：覆盖式浮层，关闭回对话 -->
-        <MemoryView
-          v-if="showMemory"
-          :invoke="invoke"
-          :t="t"
-          @close="showMemory = false"
-        />
-        <AuditView
-          v-if="showAudit"
-          :invoke="invoke"
-          :t="t"
-          @close="showAudit = false"
-        />
+        <MemoryView v-if="showMemory" :invoke="invoke" :t="t" @close="showMemory = false" />
+        <AuditView v-if="showAudit" :invoke="invoke" :t="t" @close="showAudit = false" />
         <!-- 会话列表侧栏 -->
         <aside
           v-if="!showSettings"
@@ -626,7 +636,12 @@ onBeforeUnmount(() => {
           :class="{ 'nest-chat__sidebar--open': sidebarOpen }"
           data-testid="nest-sidebar"
         >
-          <button type="button" class="nest-chat__new" data-testid="nest-new-conversation" @click="onNewConversation">
+          <button
+            type="button"
+            class="nest-chat__new"
+            data-testid="nest-new-conversation"
+            @click="onNewConversation"
+          >
             + {{ t('assistant.chat.newTask') }}
           </button>
           <ul class="nest-chat__conversations">
@@ -646,7 +661,18 @@ onBeforeUnmount(() => {
                   v-if="c.id === DEFAULT_COMPANION_ID"
                   class="nest-chat__companion-mark"
                   :title="t('assistant.chat.defaultCompanion')"
-                >🔒</span>
+                >
+                  <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                    <path
+                      d="M8 4h8l-1.2 5.2L18 12v1H6v-1l3.2-2.8L8 4zm4 9v7"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linejoin="round"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </span>
                 {{ c.title }}
               </span>
               <input
@@ -665,7 +691,9 @@ onBeforeUnmount(() => {
                   class="nest-chat__action"
                   :title="t('assistant.chat.rename')"
                   @click="startRename(c.id, c.title)"
-                >✎</button>
+                >
+                  ✎
+                </button>
                 <button
                   v-if="c.id !== DEFAULT_COMPANION_ID"
                   type="button"
@@ -673,7 +701,9 @@ onBeforeUnmount(() => {
                   :title="t('assistant.chat.archive')"
                   data-testid="nest-archive-conversation"
                   @click="onArchive(c.id)"
-                >✕</button>
+                >
+                  ✕
+                </button>
               </span>
             </li>
           </ul>
@@ -686,7 +716,9 @@ onBeforeUnmount(() => {
             data-testid="nest-archived-toggle"
             @click="showArchived = !showArchived"
           >
-            {{ t('assistant.chat.archived') }}（{{ archivedConversations.length }}）{{ showArchived ? '▾' : '▸' }}
+            {{ t('assistant.chat.archived') }}（{{ archivedConversations.length }}）{{
+              showArchived ? '▾' : '▸'
+            }}
           </button>
           <ul v-if="showArchived" class="nest-chat__archived">
             <li
@@ -694,19 +726,39 @@ onBeforeUnmount(() => {
               :key="'archived-' + c.id"
               class="nest-chat__archived-item"
             >
-              <span class="nest-chat__conversation-title" @click="onRestore(c.id)">{{ c.title }}</span>
+              <span class="nest-chat__conversation-title" @click="onRestore(c.id)">{{
+                c.title
+              }}</span>
               <button
                 type="button"
                 class="nest-chat__action"
                 :title="t('assistant.chat.restore')"
                 data-testid="nest-restore-conversation"
                 @click="onRestore(c.id)"
-              >↺</button>
+              >
+                ↺
+              </button>
             </li>
           </ul>
 
-          <button type="button" class="nest-chat__settings-btn" data-testid="nest-open-settings" @click="showSettings = true">
-            ⚙ {{ t('assistant.settings.title') }}
+          <button
+            type="button"
+            class="nest-chat__settings-btn"
+            data-testid="nest-open-settings"
+            @click="showSettings = true"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M4 7h10M18 7h2M4 17h2M10 17h10"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
+              <circle cx="8" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
+            </svg>
+            {{ t('assistant.settings.title') }}
           </button>
           <button
             type="button"
@@ -714,7 +766,16 @@ onBeforeUnmount(() => {
             data-testid="nest-open-memory"
             @click="showMemory = true"
           >
-            🧠 {{ t('assistant.memory.title') }}
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M6.5 4.5h11v15l-5.5-3.2-5.5 3.2v-15z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+            </svg>
+            {{ t('assistant.memory.title') }}
           </button>
           <button
             type="button"
@@ -722,7 +783,19 @@ onBeforeUnmount(() => {
             data-testid="nest-open-audit"
             @click="showAudit = true"
           >
-            📋 {{ t('assistant.audit.title') }}
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M9 6h11M9 12h11M9 18h11"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="4.5" cy="6" r="1.2" fill="currentColor" />
+              <circle cx="4.5" cy="12" r="1.2" fill="currentColor" />
+              <circle cx="4.5" cy="18" r="1.2" fill="currentColor" />
+            </svg>
+            {{ t('assistant.audit.title') }}
           </button>
           <button
             v-if="interactiveFloat"
@@ -731,7 +804,29 @@ onBeforeUnmount(() => {
             data-testid="nest-collapse-to-float"
             @click="collapseToFloat"
           >
-            ◱ {{ t('assistant.float.collapse') }}
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <rect
+                x="3.5"
+                y="5"
+                width="17"
+                height="14"
+                rx="2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              />
+              <rect
+                x="12"
+                y="11"
+                width="6.5"
+                height="6"
+                rx="1"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              />
+            </svg>
+            {{ t('assistant.float.collapse') }}
           </button>
         </aside>
 
@@ -759,34 +854,17 @@ onBeforeUnmount(() => {
           >
             {{ t('assistant.memory.notice') }}
           </div>
-          <!-- 票 14：本轮注入记忆清单（可展开，用户能看到实际发出的内容） -->
-          <details
-            v-if="(session?.currentMemoryFacts ?? []).length > 0"
-            class="nest-inject"
-            data-testid="nest-memory-inject"
-          >
-            <summary>
-              {{ t('assistant.memory.injectTitle') }}（{{ (session?.currentMemoryFacts ?? []).length }}）
-            </summary>
-            <ul class="nest-inject__list">
-              <li v-for="f in session?.currentMemoryFacts ?? []" :key="f.id" class="nest-inject__item">
-                <strong>{{ f.key }}</strong>：{{ f.value }}
-              </li>
-            </ul>
-            <p class="nest-inject__hint">{{ t('assistant.memory.injectHint') }}</p>
-          </details>
-          <ToolCards
-            :cards="session?.toolCards ?? []"
-            :t="t"
-            @confirm="onToolConfirm"
-          />
+          <ToolCards :cards="session?.toolCards ?? []" :t="t" @confirm="onToolConfirm" />
           <Composer
             :streaming="streaming"
             :error-message="composerError"
+            :model-label="activeModelLabel"
+            :memory-facts="currentMemoryFacts"
             :t="t"
             @send="onSend"
             @stop="onStop"
             @stop-and-lock="onStopAndLock"
+            @open-settings="showSettings = true"
           />
         </main>
 
@@ -918,7 +996,10 @@ onBeforeUnmount(() => {
 }
 
 .nest-chat__companion-mark {
-  font-size: 11px;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--nest-muted);
 }
 
 .nest-chat__conversation-actions {
@@ -1014,6 +1095,10 @@ onBeforeUnmount(() => {
   color: var(--nest-text);
 }
 
+.nest-chat__settings-btn svg {
+  flex-shrink: 0;
+}
+
 .nest-chat__main {
   flex: 1;
   display: flex;
@@ -1021,48 +1106,20 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* 票 14：记忆注入清单与提取提示 */
+/* 记忆提取失败提示：与输入区同宽居中，不抢输入卡的主视觉 */
 .nest-memory-notice {
-  margin: 8px 16px 0;
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 800px;
+  margin: 8px auto 0;
   padding: 8px 12px;
-  border: 1px solid #d97706;
-  border-radius: 8px;
-  color: #fbbf24;
-  font-size: 12px;
-}
-
-.nest-inject {
-  margin: 8px 16px 0;
-  border: 1px solid var(--nest-border);
-  border-radius: 8px;
-  background: var(--nest-surface-2);
-  font-size: 12px;
-}
-
-.nest-inject summary {
-  cursor: pointer;
-  padding: 8px 12px;
+  border: 1px solid var(--nest-warn);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.1);
   color: var(--nest-muted);
+  font-size: var(--nest-font-sm);
 }
 
-.nest-inject__list {
-  list-style: none;
-  margin: 0;
-  padding: 0 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.nest-inject__item {
-  color: var(--nest-text);
-  word-break: break-word;
-}
-
-.nest-inject__hint {
-  margin: 6px 12px 10px;
-  color: var(--nest-muted);
-}
 @media (max-width: 760px) {
   .nest-chat__sidebar {
     position: absolute;

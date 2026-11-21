@@ -21,7 +21,8 @@ const zhCN: MessageSchema = {
   'assistant.vault.unlocked': '已解锁',
   'assistant.vault.locked': '已锁定',
   'assistant.vault.loading': '处理中…',
-  'assistant.vault.setupDesc': '首次使用：设置一个口令。口令只用于本地加密，不会上传；请记住它，丢失无法找回。',
+  'assistant.vault.setupDesc':
+    '首次使用：设置一个口令。口令只用于本地加密，不会上传；请记住它，丢失无法找回。',
   'assistant.vault.password': '口令',
   'assistant.vault.passwordConfirm': '确认口令',
   'assistant.vault.setup': '设置口令',
@@ -33,13 +34,15 @@ const zhCN: MessageSchema = {
   'assistant.vault.newPassword': '新口令',
   'assistant.vault.passwordTooShort': '口令至少 4 位',
   'assistant.vault.passwordMismatch': '两次输入的口令不一致',
-  'assistant.vault.errorRuntime': '插件运行时错误，口令未保存。请重试；若持续失败，请重新打开 Nest。',
+  'assistant.vault.errorRuntime':
+    '插件运行时错误，口令未保存。请重试；若持续失败，请重新打开 Nest。',
   'assistant.vault.errorNotRunning': 'Nest 插件未运行，请重新进入后再试。',
   'assistant.vault.errorUnknown': '操作失败',
 
   // ==================== 对话主链路（票 08） ====================
   'assistant.chat.empty': 'Nest 是系统助手，不是人。说点什么开始，或先去设置配置供应商。',
-  'assistant.chat.placeholder': '说点什么…',
+  'assistant.chat.placeholder': '给 Nest 发消息…',
+  'assistant.chat.inputLabel': '消息输入',
   'assistant.chat.send': '发送',
   'assistant.chat.stop': '停止',
   'assistant.chat.retry': '重试',
@@ -88,15 +91,16 @@ const zhCN: MessageSchema = {
   'assistant.settings.default': '默认',
   'assistant.settings.noProviders': '还没有供应商，添加一个后才能对话。',
   'assistant.settings.fieldsRequired': '名称、接口地址与模型都不能为空',
-  'assistant.settings.privacyHint': '会话内容会发送给你选择的供应商；密钥只存本地保险库，不会上传。',
-
+  'assistant.settings.privacyHint':
+    '会话内容会发送给你选择的供应商；密钥只存本地保险库，不会上传。',
 
   // ==================== 记忆管理（票 12） ====================
   'assistant.memory.title': '记忆',
   'assistant.memory.subtitle': 'Nest 记住的东西都在这里：可查、可改、可删，没有一条在暗处生效。',
   'assistant.memory.memorySwitch': '记忆功能',
   'assistant.memory.extractSwitch': '每轮自动提取',
-  'assistant.memory.switchHint': '关闭记忆后不再写入、不再参与检索，已有数据保留；关闭后模型将不再主动读取或写入记忆。',
+  'assistant.memory.switchHint':
+    '关闭记忆后不再写入、不再参与检索，已有数据保留；关闭后模型将不再主动读取或写入记忆。',
   'assistant.memory.tabConfirmed': '已确认',
   'assistant.memory.tabPending': '待确认',
   'assistant.memory.tabRejected': '已拒绝',
@@ -105,7 +109,8 @@ const zhCN: MessageSchema = {
   'assistant.memory.scopeApp': '应用',
   'assistant.memory.scopeConversation': '会话',
   'assistant.memory.filterApp': '按应用过滤（应用作用域 id）',
-  'assistant.memory.inboxHint': '待确认收件箱：Nest 想记住但尚未经你确认的条目，确认后才会成为长期记忆。',
+  'assistant.memory.inboxHint':
+    '待确认收件箱：Nest 想记住但尚未经你确认的条目，确认后才会成为长期记忆。',
   'assistant.memory.key': '条目名',
   'assistant.memory.save': '保存',
   'assistant.memory.confirm': '确认',
@@ -145,7 +150,8 @@ const zhCN: MessageSchema = {
 
   // ==================== 审计（票 13） ====================
   'assistant.audit.title': '审计',
-  'assistant.audit.subtitle': '每次工具调用一行：工具、目标应用、风险与决定。只存摘要，不存参数与结果原文。',
+  'assistant.audit.subtitle':
+    '每次工具调用一行：工具、目标应用、风险与决定。只存摘要，不存参数与结果原文。',
   'assistant.audit.command': '命令',
   'assistant.audit.risk': '风险',
   'assistant.audit.decisionAllowed': '已放行',
@@ -156,9 +162,11 @@ const zhCN: MessageSchema = {
   'assistant.audit.clearDone': '审计已清空',
   // ==================== 首次使用非人声明（票 11） ====================
   'assistant.notice.title': '关于 Nest',
-  'assistant.notice.body': 'Nest 是系统级个人助手，是软件、不是人：没有身体、情感与意识，不替代真实的人际关系，也不替代专业帮助。它可以陪伴、倾听，并帮你调度设备上的其他应用。你可以随时在设置中关闭它。',
+  'assistant.notice.body':
+    'Nest 是系统级个人助手，是软件、不是人：没有身体、情感与意识，不替代真实的人际关系，也不替代专业帮助。它可以陪伴、倾听，并帮你调度设备上的其他应用。你可以随时在设置中关闭它。',
   'assistant.notice.dismiss': '我知道了',
 
+  'assistant.memory.chip': '记忆',
   'assistant.memory.injectTitle': '本次会带上这些记忆',
   'assistant.memory.injectHint': '这些记忆会随本次请求发送给模型；可在记忆页查看或删除。',
   'assistant.memory.notice': '本轮未提取记忆',

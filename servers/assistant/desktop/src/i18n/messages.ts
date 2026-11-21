@@ -49,6 +49,7 @@ export type MessageSchema = {
   // ==================== 对话主链路（票 08） ====================
   'assistant.chat.empty': string
   'assistant.chat.placeholder': string
+  'assistant.chat.inputLabel': string
   'assistant.chat.send': string
   'assistant.chat.stop': string
   'assistant.chat.retry': string
@@ -56,8 +57,8 @@ export type MessageSchema = {
   'assistant.chat.error': string
   'assistant.chat.stopped': string
   'assistant.chat.newConversation': string
-  'assistant.chat.newTask': string,
-  'assistant.chat.toggleSidebar': string,
+  'assistant.chat.newTask': string
+  'assistant.chat.toggleSidebar': string
   'assistant.float.title': string
   'assistant.float.open': string
   'assistant.float.close': string
@@ -65,21 +66,21 @@ export type MessageSchema = {
   'assistant.float.collapse': string
   'assistant.float.locked': string
   'assistant.float.unlock': string
-  'assistant.chat.taskTitle': string,
-  'assistant.chat.defaultCompanion': string,
-  'assistant.chat.archived': string,
-  'assistant.chat.archive': string,
-  'assistant.chat.restore': string,
-  'assistant.chat.rename': string,
+  'assistant.chat.taskTitle': string
+  'assistant.chat.defaultCompanion': string
+  'assistant.chat.archived': string
+  'assistant.chat.archive': string
+  'assistant.chat.restore': string
+  'assistant.chat.rename': string
 
   // ==================== 设置（票 08） ====================
   'assistant.settings.title': string
   'assistant.settings.close': string
   'assistant.settings.providers': string
-  'assistant.settings.apiStyle': string,
-  'assistant.settings.styleOpenai': string,
-  'assistant.settings.styleAnthropic': string,
-  'assistant.settings.styleGemini': string,
+  'assistant.settings.apiStyle': string
+  'assistant.settings.styleOpenai': string
+  'assistant.settings.styleAnthropic': string
+  'assistant.settings.styleGemini': string
   'assistant.settings.addProvider': string
   'assistant.settings.editProvider': string
   'assistant.settings.edit': string
@@ -98,7 +99,6 @@ export type MessageSchema = {
   'assistant.settings.noProviders': string
   'assistant.settings.fieldsRequired': string
   'assistant.settings.privacyHint': string
-
 
   // ==================== 记忆管理（票 12） ====================
   'assistant.memory.title': string
@@ -163,7 +163,8 @@ export type MessageSchema = {
   'assistant.audit.clear': string
   'assistant.audit.clearConfirm': string
   'assistant.audit.clearDone': string
-'assistant.memory.injectTitle': string
+  'assistant.memory.chip': string
+  'assistant.memory.injectTitle': string
   'assistant.memory.injectHint': string
   'assistant.memory.notice': string
   // 首次使用非人声明（spec §5.5；locale 已有文案，schema 必须同步，

@@ -132,3 +132,50 @@
 | 移动端真机 | ⏭ 未跑 | 移动端本期不启用浮球（`interactiveFloat` 缺省 false），共享组件改动需真机回归 |
 | 动效与真实流式 | ⏭ 未验 | 预览用 mock 流式与静态状态；真实 provider / 权限 / 加密链路需真实宿主 |
 | 图片 / 语音 / 附件 | ⏭ 不做 | 本期非目标，未引入 |
+
+---
+
+## 6. 2026-11-21 输入区对齐 chat-demo（本地预览实测）
+
+### 6.1 变更范围
+
+- **输入区**：由「单行胶囊 + 外置发送」改为整卡结构（24px 圆角、上下两段）：上部无边框自适应文本框（2 行起，最高 200px），下部功能行放当前供应商 / 模型、本轮记忆清单、发送 / 停止；发送键为卡片内圆形主按钮，流式时变停止键。
+- **交互**：点击卡片空白聚焦；`Enter` 发送、`Shift+Enter` 换行；输入法组字中的 `Enter` 与 Safari 的 `keyCode 229` 不发送；流式进行中仍可继续输入下一条草稿。
+- **记忆清单**：原先占整行的「本次会带上这些记忆」折叠条移入输入卡功能行，展开为输入卡上方的浮层，不打断消息区布局。
+- **侧栏**：底部入口与默认陪伴标记由 emoji 换为内联 SVG（设置 / 记忆 / 审计 / 收起浮球 / 置顶）。
+- **消息区**：会话装载 / 切换后自动落到最新消息，小窗不再从顶部开始。
+- **移动端**：补齐共享界面缺失的 i18n key（记忆 / 工具 / 审计 / 首次使用声明），使移动端共享组件不再显示原始 key。
+- **未动**：口令保险库门（`VaultView`）与流式「停止并锁定」保留；口令门的产品移除口径待确认后单独实施。
+
+### 6.2 预览截图（1440×900）
+
+截图位于 `.arts/assistant-composer-20261121/`（本地未跟踪）：
+
+| 状态 | 文件 | 关键实测 |
+| --- | --- | --- |
+| 改前 · 对话页浅色 | `before-chat-light.png` | 输入为单行胶囊，发送键外置；记忆清单占整行 |
+| 改后 · 对话页浅色 | `after-chat-light.png` | 输入卡 800×约 108px；功能行含模型 / 记忆胶囊；圆形发送键 |
+| 改后 · 对话页深色 | `after-chat-dark.png` | 卡片 / 浮层使用同一 token 层，无浅色残留 |
+| 多行草稿 | `typed-light.png` / `typed-dark.png` | 卡片随内容增高；发送键启用；焦点描边可见 |
+| 流式态 | `streaming-light.png` | 发送键变红色停止键；锁定按钮为次级图标 |
+| 记忆浮层 | `memory-open-light.png` / `memory-open-dark.png` | 功能行胶囊展开为上方浮层，含 key / value 与发送提示 |
+| 小窗 | `panel-light.png` | 380px 宽仍保留整卡结构；消息区落底，不遮挡最后一条 |
+
+### 6.3 本轮已跑命令
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| 桌面单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **207 passed**（22 文件；新增 Composer 6 例） |
+| 移动单测 | `pnpm run test:run`（`servers/assistant/mobile`） | **6 passed**（3 文件） |
+| 双端类型检查 | `pnpm exec vue-tsc --noEmit` | **0 error** |
+| 助手 lint | `pnpm exec eslint servers/assistant --ext .ts,.vue` | **0 error** |
+| 桌面前端构建 | `pnpm run build:frontend`（`servers/assistant/desktop`） | **绿**，`dist/index.js` 371.61 kB（gzip 108.36 kB） |
+| 预览截图 / 探针 | `node scripts/capture-preview.mjs ...` | **绿**，见 §6.2 |
+
+### 6.4 未跑项
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主目验 | ⏭ 未跑 | 预览使用 mock 命令与本地事件总线；真实宿主需匹配 `host-runtime.lock.json` |
+| 移动真机目验 | ⏭ 未跑 | 共享输入区在移动端复用，本轮只跑移动单测与类型检查 |
+| 真实 provider 流式 | ⏭ 未跑 | 预览 mock 流式只验证光标的增量渲染 |
