@@ -73,6 +73,20 @@ function progressNow(model: ModelInfo): number {
   return service.modelStatuses[model.id]?.downloadedBytes ?? 0
 }
 
+const jobNoSpeech = computed(() => service.job.value?.error?.kind === 'no-speech')
+
+const jobStateLabel = computed(() => {
+  if (!service.job.value) return ''
+  return jobNoSpeech.value ? t('jobNoSpeech') : stateLabel(service.job.value.state)
+})
+
+const jobStateClass = computed(() => {
+  if (jobNoSpeech.value) return 'speech-badge-muted'
+  const state = service.job.value?.state
+  if (state === 'completed') return 'speech-badge-ok'
+  return state === 'failed' ? 'speech-badge-bad' : ''
+})
+
 function stateLabel(state: string): string {
   switch (state) {
     case 'completed':
@@ -111,8 +125,18 @@ function recordTime(ts: number): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
 }
 
+function isNoSpeech(kind?: string | null): boolean {
+  return kind === 'no-speech'
+}
+
 function recordError(record: { errorKind?: string | null }): string {
-  return record.errorKind ?? '—'
+  if (!record.errorKind) return '—'
+  return isNoSpeech(record.errorKind) ? t('recordNoSpeech') : record.errorKind
+}
+
+function recordCellClass(record: { errorKind?: string | null }): string {
+  if (!record.errorKind) return ''
+  return isNoSpeech(record.errorKind) ? 'speech-record-muted' : 'speech-record-error'
 }
 
 function onRemove(modelId: string): void {
@@ -449,8 +473,8 @@ onMounted(() => {
 
         <div v-if="service.job.value" class="mt-3 flex flex-col gap-2" data-testid="speech-job">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="speech-badge" :class="service.job.value.state === 'completed' ? 'speech-badge-ok' : service.job.value.state === 'failed' ? 'speech-badge-bad' : ''">
-              {{ stateLabel(service.job.value.state) }}
+            <span class="speech-badge" :class="jobStateClass">
+              {{ jobStateLabel }}
             </span>
             <span class="speech-badge">{{ channelLabel(service.job.value.channel) }}</span>
             <span class="speech-badge">{{ service.job.value.modelId }}</span>
@@ -465,8 +489,17 @@ onMounted(() => {
               {{ t('cancelJob') }}
             </button>
           </div>
-          <p v-if="service.job.value.error" class="speech-alert">
-            {{ t('error') }}: {{ service.job.value.error.kind }} — {{ service.job.value.error.message }}
+          <p
+            v-if="service.job.value.error"
+            class="speech-alert"
+            :class="{ 'speech-alert-muted': jobNoSpeech }"
+            :role="jobNoSpeech ? 'status' : 'alert'"
+            :data-testid="jobNoSpeech ? 'speech-job-no-speech' : 'speech-job-error'"
+          >
+            <template v-if="jobNoSpeech">{{ t('noSpeechHint') }}</template>
+            <template v-else>
+              {{ t('error') }}: {{ service.job.value.error.kind }} — {{ service.job.value.error.message }}
+            </template>
           </p>
           <div class="speech-result" data-testid="speech-result">
             {{ service.job.value.text || t('noResult') }}
@@ -526,13 +559,14 @@ onMounted(() => {
                   <span class="speech-cell-label">{{ t('recordChars') }}</span>
                   <span class="speech-cell-value">{{ record.textChars }}</span>
                 </td>
-                <td :class="record.errorKind ? 'speech-record-error' : ''">
+                <td :class="recordCellClass(record)">
                   <span class="speech-cell-label">{{ t('recordElapsed') }}</span>
                   <span class="speech-cell-value">
                     {{ (record.elapsedMs / 1000).toFixed(1) }} {{ t('seconds') }}
                     <span
                       v-if="record.errorKind"
                       class="speech-record-error-kind"
+                      :class="{ 'speech-record-muted-kind': isNoSpeech(record.errorKind) }"
                       :title="recordError(record)"
                     >
                       {{ recordError(record) }}

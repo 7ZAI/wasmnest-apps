@@ -93,6 +93,16 @@ describe('speech entry contract', () => {
               elapsedMs: 2400,
               errorKind: 'model-not-installed',
             },
+            {
+              id: 'r2',
+              createdAt: 1700000001000,
+              channel: 'local',
+              modelId: 'small',
+              audioBytes: 2048,
+              textChars: 0,
+              elapsedMs: 1200,
+              errorKind: 'no-speech',
+            },
           ]
         default:
           return null
@@ -110,7 +120,68 @@ describe('speech entry contract', () => {
     expect(records?.textContent).toContain('时间')
     expect(records?.textContent).toContain('字节')
     expect(records?.textContent).toContain('model-not-installed')
+    expect(records?.textContent).toContain('未检测到语音')
+    expect(records?.textContent).not.toContain('no-speech')
     expect(records?.textContent).not.toContain('elapsed')
+
+    const rows = records?.querySelectorAll('tbody tr') ?? []
+    expect(rows[0]?.lastElementChild?.classList.contains('speech-record-error')).toBe(true)
+    expect(rows[1]?.lastElementChild?.classList.contains('speech-record-muted')).toBe(true)
+    expect(rows[1]?.lastElementChild?.classList.contains('speech-record-error')).toBe(false)
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('labels a no-speech job as a neutral outcome instead of a failure', async () => {
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings, hasKey: false }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [{ channel: 'local', available: true }] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { streamId: 'audio-test' }
+        case 'speech.capture-stop':
+          return { jobId: 'j1', channel: 'local', modelId: 'small', state: 'running' }
+        case 'speech.job-result':
+          return {
+            jobId: 'j1',
+            state: 'failed',
+            channel: 'local',
+            modelId: 'small',
+            elapsedMs: 1200,
+            error: { kind: 'no-speech', message: 'no speech detected' },
+          }
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-stop"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    const job = root.querySelector('[data-testid="speech-job"]')
+    expect(job?.textContent).toContain('未检测到语音')
+    expect(job?.textContent).not.toContain('失败')
+    expect(job?.textContent).not.toContain('no-speech')
+
+    const noSpeech = root.querySelector('[data-testid="speech-job-no-speech"]')
+    expect(noSpeech?.textContent).toContain('请靠近麦克风')
+    expect(noSpeech?.getAttribute('role')).toBe('status')
 
     await handle.unmount()
     root.remove()

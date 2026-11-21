@@ -138,6 +138,11 @@
   border-color: color-mix(in srgb, var(--color-danger-ink) 40%, var(--border));
 }
 
+.speech-badge-muted {
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+}
+
 .speech-radio-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -217,6 +222,12 @@
   overflow-wrap: anywhere;
 }
 
+.speech-alert-muted {
+  border-color: var(--border);
+  color: var(--text-secondary);
+  background: var(--bg-page);
+}
+
 .speech-ok {
   color: var(--color-success-ink);
   font-size: calc(12px * var(--ui-scale));
@@ -281,6 +292,10 @@
   color: var(--color-danger-ink);
 }
 
+.speech-record-muted {
+  color: var(--text-secondary);
+}
+
 .speech-record-error-kind {
   display: block;
   margin-top: 2px;
@@ -288,6 +303,10 @@
   font-size: calc(11px * var(--ui-scale));
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.speech-record-muted-kind {
+  color: var(--text-secondary);
 }
 
 .speech-record-error .speech-cell-label {
