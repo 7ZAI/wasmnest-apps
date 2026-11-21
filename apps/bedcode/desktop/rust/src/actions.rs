@@ -461,7 +461,12 @@ pub fn restart_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Va
     // 「无记录 no-op」收不到（会话结束兜底 `on_pty_exit` 不会触发），若不在此
     // 收敛，被重启会话的在途任务行（in_progress / asking / retrying）与在途队列项
     // 会永久悬挂，把该会话的队列堵死。
-    crate::task::state::interrupt_running_tasks_on_session_end(&WasmHost, &request.session_id);
+    // 主动重启没有退出事实（旧 PTY 由本路径杀掉），退出码传 `None`。
+    crate::task::state::interrupt_running_tasks_on_session_end(
+        &WasmHost,
+        &request.session_id,
+        None,
+    );
     crate::session::note_removed(&request.session_id)?;
     crate::session::events::publish_removed(&request.session_id, &name, "");
     if let Some(old_pty) = record.pty_id.as_deref() {
@@ -544,7 +549,12 @@ pub fn remove_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Val
     // 任务域先收敛（与 `restart_via_host` 同口径）：摘记录后退出事件收不到，
     // 在途任务行 / 队列项若不在此收敛会永久悬挂。pending 项不受影响——摘记录
     // 不改队列，待该会话不再可达时由启动恢复统一终结。
-    crate::task::state::interrupt_running_tasks_on_session_end(&WasmHost, &request.session_id);
+    // 主动移除同样没有退出事实，退出码传 `None`。
+    crate::task::state::interrupt_running_tasks_on_session_end(
+        &WasmHost,
+        &request.session_id,
+        None,
+    );
     crate::session::note_removed(&request.session_id)?;
     if let Some(old_pty) = record.pty_id.as_deref() {
         if let Err(e) = WasmHost.pty_kill(old_pty) {

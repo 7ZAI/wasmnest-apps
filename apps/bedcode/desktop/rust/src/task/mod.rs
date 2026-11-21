@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS task_history (
     event_time      TEXT,
     input_tokens    INTEGER,
     output_tokens   INTEGER,
+    silence_timeout_secs INTEGER,
     created_at      TEXT NOT NULL,
     started_at      TEXT,
     completed_at    TEXT,
@@ -241,6 +242,11 @@ pub fn ensure_schema_via_host(host: &WasmHost) -> Result<(), String> {
             "task_config_queues",
             "agent_id",
             "ALTER TABLE task_config_queues ADD COLUMN agent_id TEXT",
+        ),
+        (
+            "task_history",
+            "silence_timeout_secs",
+            "ALTER TABLE task_history ADD COLUMN silence_timeout_secs INTEGER",
         ),
     ] {
         ensure_column_if_missing(host, table, column, ddl)?;
