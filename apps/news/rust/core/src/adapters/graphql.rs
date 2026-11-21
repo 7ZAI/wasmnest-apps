@@ -131,6 +131,7 @@ pub fn parse_x(body: &str, base_url: &str, _now_ms: i64) -> Result<Vec<RawItem>,
             url,
             published_at,
             summary: clean_summary(text),
+            content: None,
             author: handle.map(|h| h.to_string()),
             lang: legacy
                 .get("lang")
@@ -185,6 +186,7 @@ pub fn parse_ig(body: &str, base_url: &str, _now_ms: i64) -> Result<Vec<RawItem>
             url: format!("https://www.instagram.com/p/{code}/"),
             published_at: Some(taken_at * 1000),
             summary,
+            content: None,
             author: username.map(|u| u.to_string()),
             lang: None,
             source_title: Some("Instagram".to_string()),

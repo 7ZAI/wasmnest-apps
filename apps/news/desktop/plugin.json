@@ -70,6 +70,14 @@
         "title": "List credentials"
       },
       {
+        "id": "news.list-hot-providers",
+        "title": "List hot-board providers"
+      },
+      {
+        "id": "news.get-hot-board",
+        "title": "Get a platform hot board"
+      },
+      {
         "id": "news.refresh-all",
         "title": "Refresh all sources"
       },

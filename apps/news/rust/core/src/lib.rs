@@ -21,6 +21,7 @@
 //! | [`schedule`] | 补抓阈值、手动防抖、失败退避 |
 //! | [`store`] | 表结构、迁移、读写语句 |
 //! | [`engine`] | 抓取编排与视图装配 |
+//! | [`hot`] | 平台热榜的请求、解析与点时刻快照 |
 //! | [`reader`] | 正文策略、HTML 抽取与阅读编排 |
 //! | [`summary`] | AI 摘要的请求构造与长度约束 |
 
@@ -30,6 +31,7 @@ pub mod datetime;
 pub mod dedup;
 pub mod domain;
 pub mod engine;
+pub mod hot;
 pub mod ports;
 pub mod quota;
 pub mod reader;

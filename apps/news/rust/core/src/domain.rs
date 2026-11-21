@@ -564,6 +564,12 @@ pub struct RawItem {
     pub published_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// 订阅流自带的正文 HTML（`content:encoded` 或足够长的描述）。
+    ///
+    /// 只在入库时抽取成结构化块，不进入列表 wire；抽不出来就保持 `None`，
+    /// 阅读入口仍可按需抓原文。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -587,6 +593,8 @@ pub mod error_kind {
     pub const HTTP_STATUS: &str = "http.status";
     /// 凭据失效。
     pub const AUTH_EXPIRED: &str = "auth.expired";
+    /// 需要先配置凭据（尚未提供，或凭据缺少该平台必需的字段）。
+    pub const AUTH_REQUIRED: &str = "auth.required";
     /// 响应不是可识别的订阅流。
     pub const PARSE_NO_FEED: &str = "parse.no_feed";
     /// 源结构变化。

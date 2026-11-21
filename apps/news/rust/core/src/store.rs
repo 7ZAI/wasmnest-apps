@@ -8,11 +8,12 @@ use crate::domain::{
     error_kind, Circle, ClearMode, ClearedStats, ContentBlock, CredentialSummary, FetchLogEntry,
     Item, Origin, ReaderState, ReaderStats, Settings, Source, SourceState, UNGROUPED_CIRCLE_ID,
 };
+use crate::hot::HotEntry;
 use crate::ports::{PortError, Ports};
 use serde_json::{json, Value};
 
 /// 当前 schema 版本（写入 `meta.schema_version`）。
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 /// 条目保留天数（非收藏）。
 pub const RETENTION_DAYS: i64 = 30;
 /// 每源抓取日志保留行数。
@@ -153,6 +154,14 @@ const SCHEMA: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_sources_circle  ON sources(circle_id)",
     "CREATE INDEX IF NOT EXISTS idx_fetchlog_source ON fetch_log(source_id, started_at)",
     "CREATE INDEX IF NOT EXISTS idx_fetchlog_started ON fetch_log(started_at)",
+    "CREATE TABLE IF NOT EXISTS hot_board (
+        provider TEXT PRIMARY KEY,
+        entries_json TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        failed_at INTEGER,
+        error_kind TEXT,
+        error_detail TEXT
+    )",
     "CREATE TABLE IF NOT EXISTS item_content (
         item_id TEXT PRIMARY KEY,
         state TEXT NOT NULL,
@@ -991,6 +1000,15 @@ pub fn load_favorite_flags(p: &Ports<'_>) -> Result<Vec<String>, PortError> {
     Ok(rows.iter().filter_map(|row| text(row, "item_id")).collect())
 }
 
+/// 单条是否已收藏（订阅流正文落库时决定是否直接归档）。
+pub fn is_favorite(p: &Ports<'_>, item_id: &str) -> Result<bool, PortError> {
+    let rows = p.db.query_params(
+        "SELECT 1 AS hit FROM item_state WHERE item_id = ?1 AND favorited_at IS NOT NULL",
+        &[json!(item_id)],
+    )?;
+    Ok(!rows.is_empty())
+}
+
 // ==================== 正文副本 ====================
 
 /// `item_content` 的一行（`blocks` 已解析；失败行 blocks 为空）。
@@ -1059,6 +1077,53 @@ pub fn load_content(p: &Ports<'_>, item_id: &str) -> Result<Option<ContentRow>, 
     }))
 }
 
+/// 正文成功写入 SQL。
+///
+/// 宿主 execute 会拒绝首 / 末 token 是事务控制词的语句；`CASE … END` 必须留在
+/// 语句中间，末尾保留普通赋值，否则会被误判为裸 `END`。
+const SAVE_READY_CONTENT_SQL: &str = "INSERT INTO item_content
+        (item_id, state, blocks_json, text_length, bytes, fetched_at,
+         last_attempt_at, last_attempt_kind, error_kind, error_detail,
+         truncated, archived)
+     VALUES (?1, 'ready', ?2, ?3, ?4, ?5, ?5, NULL, NULL, NULL, ?6, ?7)
+     ON CONFLICT(item_id) DO UPDATE SET
+        archived = CASE
+            WHEN item_content.archived = 1 OR excluded.archived = 1 THEN 1
+            ELSE 0
+        END,
+        state = 'ready',
+        blocks_json = excluded.blocks_json,
+        text_length = excluded.text_length,
+        bytes = excluded.bytes,
+        fetched_at = excluded.fetched_at,
+        last_attempt_at = excluded.last_attempt_at,
+        last_attempt_kind = NULL,
+        error_kind = NULL,
+        error_detail = NULL,
+        truncated = excluded.truncated";
+
+/// 正文失败写入 SQL（末尾同样是普通赋值）。
+const SAVE_FAILED_CONTENT_SQL: &str = "INSERT INTO item_content
+        (item_id, state, blocks_json, text_length, bytes, fetched_at,
+         last_attempt_at, last_attempt_kind, error_kind, error_detail,
+         truncated, archived)
+     VALUES (?1, 'failed', NULL, 0, 0, ?2, ?2, ?3, ?3, ?4, 0, 0)
+     ON CONFLICT(item_id) DO UPDATE SET
+        fetched_at = CASE
+            WHEN item_content.state = 'failed' THEN excluded.fetched_at
+            ELSE item_content.fetched_at
+        END,
+        error_kind = CASE
+            WHEN item_content.state = 'failed' THEN excluded.error_kind
+            ELSE item_content.error_kind
+        END,
+        error_detail = CASE
+            WHEN item_content.state = 'failed' THEN excluded.error_detail
+            ELSE item_content.error_detail
+        END,
+        last_attempt_at = excluded.last_attempt_at,
+        last_attempt_kind = excluded.last_attempt_kind";
+
 /// 写一条成功的正文副本；`bytes` 与 `text_length` 由块序列计算，返回写入字节数。
 pub fn save_ready_content(
     p: &Ports<'_>,
@@ -1077,26 +1142,7 @@ pub fn save_ready_content(
         .sum::<usize>()
         .min(u32::MAX as usize) as u32;
     p.db.execute_params(
-        "INSERT INTO item_content
-            (item_id, state, blocks_json, text_length, bytes, fetched_at,
-             last_attempt_at, last_attempt_kind, error_kind, error_detail,
-             truncated, archived)
-         VALUES (?1, 'ready', ?2, ?3, ?4, ?5, ?5, NULL, NULL, NULL, ?6, ?7)
-         ON CONFLICT(item_id) DO UPDATE SET
-            state = 'ready',
-            blocks_json = excluded.blocks_json,
-            text_length = excluded.text_length,
-            bytes = excluded.bytes,
-            fetched_at = excluded.fetched_at,
-            last_attempt_at = excluded.last_attempt_at,
-            last_attempt_kind = NULL,
-            error_kind = NULL,
-            error_detail = NULL,
-            truncated = excluded.truncated,
-            archived = CASE
-                WHEN item_content.archived = 1 OR excluded.archived = 1 THEN 1
-                ELSE 0
-            END",
+        SAVE_READY_CONTENT_SQL,
         &[
             json!(item_id),
             json!(blocks_json),
@@ -1119,26 +1165,7 @@ pub fn save_failed_content(
     attempt_at: i64,
 ) -> Result<(), PortError> {
     p.db.execute_params(
-        "INSERT INTO item_content
-            (item_id, state, blocks_json, text_length, bytes, fetched_at,
-             last_attempt_at, last_attempt_kind, error_kind, error_detail,
-             truncated, archived)
-         VALUES (?1, 'failed', NULL, 0, 0, ?2, ?2, ?3, ?3, ?4, 0, 0)
-         ON CONFLICT(item_id) DO UPDATE SET
-            fetched_at = CASE
-                WHEN item_content.state = 'failed' THEN excluded.fetched_at
-                ELSE item_content.fetched_at
-            END,
-            last_attempt_at = excluded.last_attempt_at,
-            last_attempt_kind = excluded.last_attempt_kind,
-            error_kind = CASE
-                WHEN item_content.state = 'failed' THEN excluded.error_kind
-                ELSE item_content.error_kind
-            END,
-            error_detail = CASE
-                WHEN item_content.state = 'failed' THEN excluded.error_detail
-                ELSE item_content.error_detail
-            END",
+        SAVE_FAILED_CONTENT_SQL,
         &[
             json!(item_id),
             json!(attempt_at),
@@ -1362,6 +1389,29 @@ pub fn load_credential_secret(
     Ok(Some(serde_json::from_str(&raw).unwrap_or_default()))
 }
 
+/// 已保存凭据的 kind 集合（热榜平台据此判断「是否配置过登录态」）。
+pub fn credential_kinds(p: &Ports<'_>) -> Result<Vec<String>, PortError> {
+    let rows = p.db.query("SELECT DISTINCT kind FROM credentials ORDER BY kind")?;
+    Ok(rows.iter().filter_map(|row| text(row, "kind")).collect())
+}
+
+/// 按 kind 取最近更新的凭据明文（热榜平台不绑定具体 source）。
+pub fn load_credential_secret_by_kind(
+    p: &Ports<'_>,
+    kind: &str,
+) -> Result<Option<crate::adapters::AuthSecret>, PortError> {
+    let rows = p.db.query_params(
+        "SELECT secret_json FROM credentials WHERE kind = ?1
+         ORDER BY updated_at DESC, id DESC LIMIT 1",
+        &[json!(kind)],
+    )?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let raw = text(row, "secret_json").unwrap_or_default();
+    Ok(Some(serde_json::from_str(&raw).unwrap_or_default()))
+}
+
 /// 保存凭据（插入或覆盖）。
 pub fn save_credential(
     p: &Ports<'_>,
@@ -1398,116 +1448,388 @@ pub fn delete_credential(p: &Ports<'_>, id: &str, now_ms: i64) -> Result<(), Por
     Ok(())
 }
 
-// ==================== 默认数据 ====================
+// ==================== 热榜快照 ====================
 
-/// 是否已经播种过默认源。
-pub fn defaults_seeded(p: &Ports<'_>) -> Result<bool, PortError> {
-    Ok(meta_get(p, "seeded")?.as_deref() == Some("1"))
+/// 一个平台的最近快照与失败状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HotBoardRow {
+    pub provider: String,
+    pub entries: Vec<HotEntry>,
+    pub fetched_at: i64,
+    pub failed_at: Option<i64>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
 }
 
-/// 播种默认圈子与内置源（只在首次激活时执行）。
+/// 读取平台快照；无记录返回 `None`。
+pub fn load_hot_board(p: &Ports<'_>, provider: &str) -> Result<Option<HotBoardRow>, PortError> {
+    let rows = p.db.query_params(
+        "SELECT provider, entries_json, fetched_at, failed_at, error_kind, error_detail
+         FROM hot_board WHERE provider = ?1",
+        &[json!(provider)],
+    )?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let raw = text(&row, "entries_json").unwrap_or_else(|| "[]".to_string());
+    let entries: Vec<HotEntry> = serde_json::from_str(&raw).map_err(|error| {
+        PortError::with_detail(
+            error_kind::STORAGE_FAILED,
+            format!("hot board {provider} entries are not valid JSON: {error}"),
+        )
+    })?;
+    Ok(Some(HotBoardRow {
+        provider: text(&row, "provider").unwrap_or_else(|| provider.to_string()),
+        entries,
+        fetched_at: int(&row, "fetched_at").unwrap_or(0),
+        failed_at: int(&row, "failed_at"),
+        error_kind: text(&row, "error_kind").filter(|value| !value.is_empty()),
+        error_detail: text(&row, "error_detail").filter(|value| !value.is_empty()),
+    }))
+}
+
+/// 覆盖平台快照并清除失败状态。
+pub fn save_hot_board_success(
+    p: &Ports<'_>,
+    provider: &str,
+    entries: &[HotEntry],
+    now_ms: i64,
+) -> Result<(), PortError> {
+    let raw = serde_json::to_string(entries).map_err(|error| {
+        PortError::with_detail(
+            error_kind::STORAGE_FAILED,
+            format!("hot board {provider} entries serialize failed: {error}"),
+        )
+    })?;
+    p.db.execute_params(
+        "INSERT OR REPLACE INTO hot_board
+            (provider, entries_json, fetched_at, failed_at, error_kind, error_detail)
+         VALUES (?1, ?2, ?3, NULL, NULL, NULL)",
+        &[json!(provider), json!(raw), json!(now_ms)],
+    )?;
+    Ok(())
+}
+
+/// 记录一次失败；保留旧快照，只更新失败状态。
+pub fn save_hot_board_failure(
+    p: &Ports<'_>,
+    provider: &str,
+    now_ms: i64,
+    kind: &str,
+    detail: &str,
+) -> Result<(), PortError> {
+    let updated = p.db.execute_params(
+        "UPDATE hot_board SET failed_at = ?2, error_kind = ?3, error_detail = ?4
+         WHERE provider = ?1",
+        &[json!(provider), json!(now_ms), json!(kind), json!(detail)],
+    )?;
+    if updated == 0 {
+        p.db.execute_params(
+            "INSERT INTO hot_board
+                (provider, entries_json, fetched_at, failed_at, error_kind, error_detail)
+             VALUES (?1, '[]', 0, ?2, ?3, ?4)",
+            &[json!(provider), json!(now_ms), json!(kind), json!(detail)],
+        )?;
+    }
+    Ok(())
+}
+
+// ==================== 默认数据 ====================
+
+/// 默认数据版本；新增内置圈子或源时递增。
+const SEED_VERSION: i64 = 3;
+
+/// 版本 2 新增的内置圈子与源：升级时只补这些，不复活用户删掉的旧默认项。
+const SEED_V2_CIRCLES: [&str; 1] = ["circle-china"];
+const SEED_V2_SOURCES: [&str; 4] = ["src-chinanews", "src-jiemian", "src-ithome", "src-sspai"];
+
+/// 版本 3 新增的中文源；只补当前仍在更新的订阅流。
+const SEED_V3_SOURCES: [&str; 5] = [
+    "src-36kr",
+    "src-tmtpost",
+    "src-ifanr",
+    "src-qbitai",
+    "src-infoq-cn",
+];
+
+fn seed_version(p: &Ports<'_>) -> Result<i64, PortError> {
+    Ok(meta_get(p, "seeded")?
+        .and_then(|raw| raw.parse::<i64>().ok())
+        .unwrap_or(0))
+}
+
+/// 是否已经播种到当前版本。
+pub fn defaults_seeded(p: &Ports<'_>) -> Result<bool, PortError> {
+    Ok(seed_version(p)? >= SEED_VERSION)
+}
+
+/// 播种默认圈子与内置源：首次激活全量播种，版本升级只补新增项。
 pub fn seed_defaults(p: &Ports<'_>, now_ms: i64) -> Result<bool, PortError> {
-    if defaults_seeded(p)? {
+    let version = seed_version(p)?;
+    if version >= SEED_VERSION {
         return Ok(false);
     }
     let circles = default_circles();
-    for (order, (id, name)) in circles.iter().enumerate() {
-        insert_circle(p, id, name, 1.0, order as i64, now_ms)?;
+    if version == 0 {
+        for (order, (id, name)) in circles.iter().enumerate() {
+            insert_circle(p, id, name, 1.0, order as i64, now_ms)?;
+        }
+        for source in default_sources() {
+            insert_source(
+                p,
+                source.id,
+                source.name,
+                source.kind,
+                source.url,
+                default_circle_id(source.circle),
+                source.weight,
+                None,
+                now_ms,
+            )?;
+        }
+    } else {
+        let add_v2 = version < 2;
+        let add_v3 = version < 3;
+        if add_v2 {
+            for (order, (id, name)) in circles.iter().enumerate() {
+                if SEED_V2_CIRCLES.contains(id) && !circle_exists(p, id)? {
+                    insert_circle(p, id, name, 1.0, order as i64, now_ms)?;
+                }
+            }
+        }
+        for source in default_sources() {
+            let is_v2 = SEED_V2_SOURCES.contains(&source.id);
+            let is_v3 = SEED_V3_SOURCES.contains(&source.id);
+            if !((is_v2 && add_v2) || (is_v3 && add_v3)) {
+                continue;
+            }
+            if source_exists(p, source.id)? || source_url_exists(p, source.url)? {
+                continue;
+            }
+            insert_source(
+                p,
+                source.id,
+                source.name,
+                source.kind,
+                source.url,
+                default_circle_id(source.circle),
+                source.weight,
+                None,
+                now_ms,
+            )?;
+        }
     }
-    for source in default_sources() {
-        let circle_id = match source.3 {
-            "tech" => Some(circles[0].0),
-            "world" => Some(circles[1].0),
-            _ => None,
-        };
-        insert_source(
-            p, source.0, source.1, source.2, source.4, circle_id, 1.0, None, now_ms,
-        )?;
-    }
-    meta_set(p, "seeded", "1")?;
+    meta_set(p, "seeded", &SEED_VERSION.to_string())?;
     Ok(true)
+}
+
+/// 圈子键 → 内置圈子 id。
+fn default_circle_id(key: &str) -> Option<&'static str> {
+    match key {
+        "tech" => Some("circle-tech"),
+        "world" => Some("circle-world"),
+        "china" => Some("circle-china"),
+        _ => None,
+    }
+}
+
+fn circle_exists(p: &Ports<'_>, id: &str) -> Result<bool, PortError> {
+    Ok(!p
+        .db
+        .query_params("SELECT id FROM circles WHERE id = ?1", &[json!(id)])?
+        .is_empty())
+}
+
+fn source_exists(p: &Ports<'_>, id: &str) -> Result<bool, PortError> {
+    Ok(!p
+        .db
+        .query_params("SELECT id FROM sources WHERE id = ?1", &[json!(id)])?
+        .is_empty())
+}
+
+/// 地址已存在（用户手动加过同一订阅流）时不再补种。
+fn source_url_exists(p: &Ports<'_>, url: &str) -> Result<bool, PortError> {
+    Ok(!p
+        .db
+        .query_params("SELECT id FROM sources WHERE url = ?1", &[json!(url)])?
+        .is_empty())
 }
 
 /// 默认圈子（id, 名称）。
 pub fn default_circles() -> Vec<(&'static str, &'static str)> {
-    vec![("circle-tech", "科技"), ("circle-world", "国际")]
+    // 国内优先：新装用户的圈子筛选顺序与「中文为主」的默认内容一致。
+    vec![
+        ("circle-china", "国内"),
+        ("circle-tech", "科技"),
+        ("circle-world", "国际"),
+    ]
 }
 
-/// 默认源：(id, 名称, kind, 圈子键, 地址)。
+/// 内置源定义。
+#[derive(Debug, Clone, Copy)]
+pub struct DefaultSource {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: &'static str,
+    /// 圈子键（`tech` / `world` / `china`），不是圈子 id。
+    pub circle: &'static str,
+    pub url: &'static str,
+    /// 首次播种权重。中文源高于国际源，让新装的「今日」以中文内容为主；
+    /// 升级只影响新增源，不改变用户已经调过的权重。
+    pub weight: f64,
+}
+
+/// 默认源列表。
 ///
-/// Reuters 已停止公开 RSS，国际新闻改用 The Guardian World；YouTube 用三个
-/// 公开频道 id（频道页地址由适配器归一成 feeds 地址）。
-pub fn default_sources() -> Vec<(
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-)> {
+/// 只预置当前仍在更新的原生订阅流。中文源权重高于国际源，且 36氪 / 钛媒体 /
+/// 爱范儿在订阅流里自带较长正文，`content:encoded` 或长 HTML 描述会直接落成
+/// 本机正文；其余中文源仍可按需抓原文。
+pub fn default_sources() -> Vec<DefaultSource> {
     vec![
-        (
-            "src-hn-top",
-            "Hacker News Top",
-            "hn",
-            "tech",
-            "https://hacker-news.firebaseio.com/v0/topstories.json",
-        ),
-        (
-            "src-github-trending",
-            "GitHub Trending",
-            "github-trending",
-            "tech",
-            "https://github.com/trending",
-        ),
-        (
-            "src-reddit-worldnews",
-            "Reddit r/worldnews",
-            "reddit",
-            "world",
-            "https://www.reddit.com/r/worldnews/hot.json",
-        ),
-        (
-            "src-bbc-world",
-            "BBC World",
-            "rss",
-            "world",
-            "https://feeds.bbci.co.uk/news/world/rss.xml",
-        ),
-        (
-            "src-verge",
-            "The Verge",
-            "rss",
-            "tech",
-            "https://www.theverge.com/rss/index.xml",
-        ),
-        (
-            "src-guardian-world",
-            "The Guardian World",
-            "rss",
-            "world",
-            "https://www.theguardian.com/world/rss",
-        ),
-        (
-            "src-yt-kurzgesagt",
-            "Kurzgesagt",
-            "youtube-rss",
-            "tech",
-            "https://www.youtube.com/channel/UCsXVk37bltHxD1rDPwtNM8Q",
-        ),
-        (
-            "src-yt-veritasium",
-            "Veritasium",
-            "youtube-rss",
-            "tech",
-            "https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA",
-        ),
-        (
-            "src-yt-ted",
-            "TED",
-            "youtube-rss",
-            "tech",
-            "https://www.youtube.com/channel/UCAuUUnT6oDeKwE6v1NGQxug",
-        ),
+        DefaultSource {
+            id: "src-hn-top",
+            name: "Hacker News Top",
+            kind: "hn",
+            circle: "tech",
+            url: "https://hacker-news.firebaseio.com/v0/topstories.json",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-github-trending",
+            name: "GitHub Trending",
+            kind: "github-trending",
+            circle: "tech",
+            url: "https://github.com/trending",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-reddit-worldnews",
+            name: "Reddit r/worldnews",
+            kind: "reddit",
+            circle: "world",
+            url: "https://www.reddit.com/r/worldnews/hot.json",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-bbc-world",
+            name: "BBC World",
+            kind: "rss",
+            circle: "world",
+            url: "https://feeds.bbci.co.uk/news/world/rss.xml",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-verge",
+            name: "The Verge",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.theverge.com/rss/index.xml",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-guardian-world",
+            name: "The Guardian World",
+            kind: "rss",
+            circle: "world",
+            url: "https://www.theguardian.com/world/rss",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-yt-kurzgesagt",
+            name: "Kurzgesagt",
+            kind: "youtube-rss",
+            circle: "tech",
+            url: "https://www.youtube.com/channel/UCsXVk37bltHxD1rDPwtNM8Q",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-yt-veritasium",
+            name: "Veritasium",
+            kind: "youtube-rss",
+            circle: "tech",
+            url: "https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-yt-ted",
+            name: "TED",
+            kind: "youtube-rss",
+            circle: "tech",
+            url: "https://www.youtube.com/channel/UCAuUUnT6oDeKwE6v1NGQxug",
+            weight: 1.0,
+        },
+        DefaultSource {
+            id: "src-chinanews",
+            name: "中国新闻网",
+            kind: "rss",
+            circle: "china",
+            url: "https://www.chinanews.com.cn/rss/scroll-news.xml",
+            weight: 1.3,
+        },
+        DefaultSource {
+            id: "src-jiemian",
+            name: "界面新闻",
+            kind: "rss",
+            circle: "china",
+            url: "https://a.jiemian.com/index.php?m=article&a=rss",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-ithome",
+            name: "IT之家",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.ithome.com/rss/",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-sspai",
+            name: "少数派",
+            kind: "rss",
+            circle: "tech",
+            url: "https://sspai.com/feed",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-36kr",
+            name: "36氪",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.36kr.com/feed",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-tmtpost",
+            name: "钛媒体",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.tmtpost.com/rss.xml",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-ifanr",
+            name: "爱范儿",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.ifanr.com/feed",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-qbitai",
+            name: "量子位",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.qbitai.com/feed",
+            weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-infoq-cn",
+            name: "InfoQ 中国",
+            kind: "rss",
+            circle: "tech",
+            url: "https://www.infoq.cn/feed",
+            weight: 1.1,
+        },
     ]
 }
 
@@ -1572,6 +1894,7 @@ mod tests {
             "settings",
             "fetch_log",
             "item_content",
+            "hot_board",
         ] {
             assert!(
                 joined.contains(&format!("CREATE TABLE IF NOT EXISTS {table}")),
@@ -1748,8 +2071,32 @@ mod tests {
     }
 
     #[test]
+    fn content_upserts_do_not_trip_host_transaction_guard() {
+        // 宿主按首 / 末 token 拒绝裸事务控制；CASE … END 不能落在语句末尾。
+        for sql in [SAVE_READY_CONTENT_SQL, SAVE_FAILED_CONTENT_SQL] {
+            let first = sql
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let last = sql
+                .split_whitespace()
+                .next_back()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            for token in [first, last] {
+                assert!(
+                    !["begin", "commit", "end", "rollback", "savepoint", "release"]
+                        .contains(&token.as_str()),
+                    "SQL 首 / 末 token 不能是事务控制词：{token}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn default_sources_cover_all_documented_kinds_except_experimental() {
-        let kinds: Vec<&str> = default_sources().iter().map(|s| s.2).collect();
+        let kinds: Vec<&str> = default_sources().iter().map(|s| s.kind).collect();
         for kind in ["hn", "reddit", "github-trending", "rss", "youtube-rss"] {
             assert!(kinds.contains(&kind), "缺默认源种类 {kind}");
         }
@@ -1762,7 +2109,149 @@ mod tests {
     #[test]
     fn default_circles_have_stable_ids() {
         let ids: Vec<&str> = default_circles().iter().map(|c| c.0).collect();
-        assert_eq!(ids, vec!["circle-tech", "circle-world"]);
+        assert_eq!(ids, vec!["circle-china", "circle-tech", "circle-world"]);
+    }
+
+    #[test]
+    fn fresh_seed_includes_chinese_sources_and_domestic_circle() {
+        let test = crate::test_support::TestPorts::new(0);
+        let p = test.ports();
+        migrate(&p).expect("schema migrates");
+        assert!(seed_defaults(&p, 1_000).expect("seeds"));
+
+        let sources = load_sources(&p).expect("sources load");
+        for id in SEED_V2_SOURCES.iter().chain(SEED_V3_SOURCES.iter()) {
+            assert!(
+                sources.iter().any(|source| source.id == *id),
+                "缺中文默认源 {id}"
+            );
+        }
+        let chinanews = sources
+            .iter()
+            .find(|source| source.id == "src-chinanews")
+            .expect("chinanews seeded");
+        let bbc = sources
+            .iter()
+            .find(|source| source.id == "src-bbc-world")
+            .expect("bbc seeded");
+        assert!(
+            chinanews.weight > bbc.weight,
+            "新装默认权重应让中文源排在国际源之前"
+        );
+        let domestic = load_circles(&p)
+            .expect("circles load")
+            .into_iter()
+            .find(|circle| circle.id == "circle-china")
+            .expect("domestic circle exists");
+        assert_eq!(domestic.name, "国内");
+        assert!(defaults_seeded(&p).expect("version check"));
+        assert!(
+            !seed_defaults(&p, 2_000).expect("idempotent"),
+            "已到当前版本不再播种"
+        );
+    }
+
+    #[test]
+    fn version_one_upgrade_adds_only_new_defaults() {
+        let test = crate::test_support::TestPorts::new(0);
+        let p = test.ports();
+        migrate(&p).expect("schema migrates");
+        insert_circle(&p, "circle-tech", "科技", 1.0, 0, 0).expect("old circle");
+        insert_source(
+            &p,
+            "src-bbc-world",
+            "BBC World",
+            "rss",
+            "https://feeds.bbci.co.uk/news/world/rss.xml",
+            None,
+            1.0,
+            None,
+            0,
+        )
+        .expect("old source");
+        meta_set(&p, "seeded", "1").expect("old version");
+
+        assert!(seed_defaults(&p, 1_000).expect("upgrade seeds"));
+
+        let sources = load_sources(&p).expect("sources load");
+        assert!(sources.iter().any(|source| source.id == "src-chinanews"));
+        assert!(sources.iter().any(|source| source.id == "src-jiemian"));
+        for id in SEED_V3_SOURCES {
+            assert!(
+                sources.iter().any(|source| source.id == id),
+                "v1 直升 v3 应补齐中文源 {id}"
+            );
+        }
+        assert!(
+            !sources.iter().any(|source| source.id == "src-verge"),
+            "升级不复活用户已删除的旧默认源"
+        );
+        assert!(load_circles(&p)
+            .expect("circles load")
+            .iter()
+            .any(|circle| circle.id == "circle-china"));
+        assert!(defaults_seeded(&p).expect("version check"));
+    }
+
+    #[test]
+    fn version_two_upgrade_adds_only_v3_sources() {
+        let test = crate::test_support::TestPorts::new(0);
+        let p = test.ports();
+        migrate(&p).expect("schema migrates");
+        insert_circle(&p, "circle-china", "国内", 1.0, 0, 0).expect("old circle");
+        meta_set(&p, "seeded", "2").expect("v2 version");
+
+        assert!(seed_defaults(&p, 1_000).expect("upgrade seeds"));
+
+        let sources = load_sources(&p).expect("sources load");
+        for id in SEED_V3_SOURCES {
+            assert!(
+                sources.iter().any(|source| source.id == id),
+                "v2 升 v3 缺中文源 {id}"
+            );
+        }
+        assert!(
+            !sources.iter().any(|source| source.id == "src-hn-top"),
+            "升级不得复活 v1 默认源"
+        );
+        assert!(defaults_seeded(&p).expect("version check"));
+    }
+
+    #[test]
+    fn upgrade_skips_chinese_source_when_url_already_present() {
+        let test = crate::test_support::TestPorts::new(0);
+        let p = test.ports();
+        migrate(&p).expect("schema migrates");
+        insert_circle(&p, "circle-tech", "科技", 1.0, 0, 0).expect("old circle");
+        insert_source(
+            &p,
+            "src-user-sspai",
+            "我订阅的少数派",
+            "rss",
+            "https://sspai.com/feed",
+            None,
+            1.0,
+            None,
+            0,
+        )
+        .expect("user source");
+        meta_set(&p, "seeded", "1").expect("old version");
+
+        assert!(seed_defaults(&p, 1_000).expect("upgrade seeds"));
+
+        let sources = load_sources(&p).expect("sources load");
+        assert_eq!(
+            sources
+                .iter()
+                .filter(|source| source.url == "https://sspai.com/feed")
+                .count(),
+            1,
+            "同一订阅流不重复补种"
+        );
+        assert!(
+            sources.iter().any(|source| source.id == "src-ithome"),
+            "其它中文源仍补齐"
+        );
     }
 
     #[test]
@@ -1821,7 +2310,7 @@ mod tests {
         }
 
         #[test]
-        fn migration_runs_twice_and_records_version_three() {
+        fn migration_runs_twice_and_records_current_version() {
             let test = ports(0);
             let p = test.ports();
             migrate(&p).expect("second migrate is idempotent");
@@ -1829,7 +2318,7 @@ mod tests {
                 meta_get(&p, "schema_version")
                     .expect("version reads")
                     .as_deref(),
-                Some("3")
+                Some("4")
             );
         }
 

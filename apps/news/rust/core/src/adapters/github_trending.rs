@@ -58,6 +58,7 @@ pub fn parse(body: &str, _base_url: &str) -> Result<Vec<RawItem>, AdapterError> 
             url: format!("https://github.com/{repo}"),
             published_at: None,
             summary,
+            content: None,
             author: None,
             lang: None,
             source_title: Some("GitHub Trending".to_string()),

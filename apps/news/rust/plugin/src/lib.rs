@@ -25,6 +25,7 @@ use wasmnest_news_core::domain::{
     error_kind, ClearMode, FeedQuery, FeedView, QuotaStatus, SettingsPatch,
 };
 use wasmnest_news_core::engine::{self, RefreshRequest};
+use wasmnest_news_core::hot;
 use wasmnest_news_core::ports::{PortError, Ports, QuotaHold, QuotaSection};
 use wasmnest_news_core::reader;
 use wasmnest_news_core::schedule;
@@ -189,6 +190,14 @@ impl WasmPlugin for NewsPlugin {
                     return Err(to_anyhow(err));
                 }
             }
+            // 移动端不开放阅读面：把存储门也关掉，避免 RSS 全文在后台占用本机空间。
+            // 桌面用户仍可在设置里自由开关。
+            if platform == Platform::Mobile {
+                if let Err(err) = store::setting_set(p, "reader.enabled", "0") {
+                    p.log
+                        .log_warn(&format!("news: mobile reader gate not persisted: {err}"));
+                }
+            }
             // 定时器：移动端没有宿主定时器，端口显性 unsupported（属预期，不记错误）
             match p
                 .schedule
@@ -241,13 +250,16 @@ fn normalize_settings_patch(patch: &mut SettingsPatch, platform: Option<Platform
     }
 }
 
-fn is_reader_command(name: &str) -> bool {
+/// 只在桌面开放的命令：移动端宿主没有对应界面 / 定时器语境，调用一律按未知命令拒绝。
+fn is_desktop_only_command(name: &str) -> bool {
     matches!(
         name,
         "news.read-item"
             | "news.archive-item-content"
             | "news.reader-stats"
             | "news.clear-reader-cache"
+            | "news.list-hot-providers"
+            | "news.get-hot-board"
     )
 }
 
@@ -257,7 +269,7 @@ fn dispatch(
     args: serde_json::Value,
     platform: Option<Platform>,
 ) -> anyhow::Result<serde_json::Value> {
-    if platform == Some(Platform::Mobile) && is_reader_command(name) {
+    if platform == Some(Platform::Mobile) && is_desktop_only_command(name) {
         return Err(anyhow::anyhow!("unknown command: {name}"));
     }
     match name {
@@ -276,7 +288,16 @@ fn dispatch(
             let now = resolve_now(&args, p)?;
             match engine::item_detail(p, &item_id, now).map_err(to_anyhow)? {
                 Some((item, origins)) => {
-                    Ok(serde_json::json!({ "item": item, "origins": origins }))
+                    let sources = store::load_sources(p).map_err(to_anyhow)?;
+                    let source_kind = sources
+                        .iter()
+                        .find(|source| source.id == item.source_id)
+                        .map(|source| source.kind.clone());
+                    Ok(serde_json::json!({
+                        "item": item,
+                        "origins": origins,
+                        "sourceKind": source_kind,
+                    }))
                 }
                 None => Ok(serde_json::Value::Null),
             }
@@ -318,6 +339,23 @@ fn dispatch(
             }),
             "list-credentials",
         ),
+        "news.list-hot-providers" => json(
+            serde_json::json!({ "providers": hot::providers(p).map_err(to_anyhow)? }),
+            "list-hot-providers",
+        ),
+        "news.get-hot-board" => {
+            let hint = explicit_now(&args);
+            let provider = arg_str(&args, "provider")?;
+            let force = args
+                .get("force")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let now = resolve_now_hint(hint, p)?;
+            json(
+                hot::board(p, &provider, force, now).map_err(to_anyhow)?,
+                "get-hot-board",
+            )
+        }
 
         "news.quota-status" => {
             let hint = explicit_now(&args);
@@ -647,8 +685,8 @@ mod tests {
         let desktop = NewsPlugin::manifest();
         assert_eq!(
             desktop.contributes.commands.len(),
-            34,
-            "桌面命令面应为 33 条既有 + quota-status"
+            36,
+            "桌面命令面应为 33 条既有 + quota-status + 两条热榜命令"
         );
 
         let mobile: serde_json::Value =

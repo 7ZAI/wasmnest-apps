@@ -68,15 +68,24 @@ impl Entry {
         if value.is_empty() {
             return;
         }
+        // 摘要 / 正文可能被 XML 事件拆成多段（尤其嵌套标签时），逐段追加；
+        // 标题 / 链接等单值字段仍只取第一次出现的值。
         let slot = match field {
-            Field::Title => &mut self.title,
-            Field::Link => &mut self.link,
             Field::Summary => &mut self.summary,
             Field::Content => &mut self.content,
+            Field::Title => &mut self.title,
+            Field::Link => &mut self.link,
             Field::Published => &mut self.published,
             Field::Updated => &mut self.updated,
             Field::Author => &mut self.author,
         };
+        if matches!(field, Field::Summary | Field::Content) {
+            match slot {
+                Some(existing) => existing.push_str(value),
+                None => *slot = Some(value.to_string()),
+            }
+            return;
+        }
         if slot.is_none() {
             *slot = Some(value.to_string());
         }
@@ -99,11 +108,20 @@ impl Entry {
             .as_deref()
             .and_then(clean_summary)
             .or_else(|| self.content.as_deref().and_then(clean_summary));
+        // 正文来源：content:encoded 优先；否则把足够长的 HTML 描述当正文。
+        // 短描述只进摘要，不冒充正文。
+        let content = self.content.clone().or_else(|| {
+            self.summary
+                .as_deref()
+                .filter(|raw| looks_like_article_html(raw))
+                .map(str::to_string)
+        });
         Some(RawItem {
             title: title.clone(),
             url,
             published_at,
             summary,
+            content,
             author: self.author.map(|a| a.trim().to_string()),
             lang: None,
             source_title: Some(title),
@@ -247,6 +265,17 @@ fn raw_name(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).to_ascii_lowercase()
 }
 
+/// 描述字段是否像「整篇正文」而不是一句摘要。
+///
+/// 判据刻意保守：至少 400 字符且带段落 / 标题类标签。这样 36氪这类把全文
+/// 放在 `<description>` 里的源能吃满正文，而普通 200 字摘要不会被误当正文。
+fn looks_like_article_html(raw: &str) -> bool {
+    raw.chars().count() >= 400
+        && ["<p", "<div", "<h1", "<h2", "<h3", "<br"]
+            .iter()
+            .any(|tag| raw.contains(tag))
+}
+
 fn field_for(name: &str, parent: &str) -> Option<Field> {
     // 命名空间前缀任意（`dc:creator` / `content:encoded`），按限定名的尾段识别
     let local = name.rsplit(':').next().unwrap_or(name);
@@ -322,6 +351,7 @@ mod tests {
         assert_eq!(items[0].url, "https://example.com/a?utm_source=rss");
         assert_eq!(items[0].summary.as_deref(), Some("Hello world"));
         assert_eq!(items[0].author.as_deref(), Some("Alice"));
+        assert!(items[0].content.is_none(), "短描述只进摘要，不冒充正文");
         assert_eq!(
             items[0].published_at,
             crate::datetime::parse_rfc3339("2026-11-10T13:00:00Z")
@@ -333,7 +363,35 @@ mod tests {
         let items = parse(RSS, "https://example.com/feed.xml").unwrap();
         assert_eq!(items[1].url, "https://example.com/relative/b");
         assert_eq!(items[1].summary.as_deref(), Some("Full body text"));
+        assert_eq!(
+            items[1].content.as_deref(),
+            Some("Full body text"),
+            "content:encoded 同时进正文"
+        );
         assert_eq!(items[1].published_at, None, "无发布时间不猜");
+    }
+
+    #[test]
+    fn long_html_description_is_treated_as_article_content() {
+        let description = format!("<p>{}</p><p>第二段</p>", "正文".repeat(250));
+        let body = format!(
+            r#"<rss version="2.0"><channel><item>
+              <title>长文</title>
+              <link>https://example.com/long</link>
+              <description><![CDATA[{description}]]></description>
+            </item></channel></rss>"#
+        );
+        let items = parse(&body, "https://example.com/feed.xml").unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].content.is_some(), "长 HTML 描述应保留为正文");
+        assert!(
+            items[0].content.as_deref().unwrap().contains("第二段"),
+            "正文不能被 500 字摘要截断"
+        );
+        assert!(
+            items[0].summary.as_deref().unwrap().chars().count() <= 500,
+            "摘要仍按列表上限截断"
+        );
     }
 
     #[test]

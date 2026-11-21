@@ -105,6 +105,7 @@ pub fn parse_item_detail(body: &str, _now_ms: i64) -> Result<Vec<RawItem>, Adapt
             .get("text")
             .and_then(|v| v.as_str())
             .and_then(crate::urlutil::clean_summary),
+        content: None,
         author,
         lang: None,
         source_title: Some("Hacker News".to_string()),

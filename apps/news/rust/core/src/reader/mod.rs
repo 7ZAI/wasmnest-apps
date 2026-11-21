@@ -18,6 +18,9 @@ use extract::{ExtractError, ExtractedContent};
 
 const READER_ACCEPT: &str = "text/html, application/xhtml+xml;q=0.9, */*;q=0.8";
 
+/// 订阅流正文的原始 HTML 上限；超过则交给按需阅读器，不在抓取期解析大块 HTML。
+const MAX_FEED_CONTENT_BYTES: usize = 512 * 1024;
+
 /// 读取或抓取一条正文。
 pub fn read_item(
     p: &Ports<'_>,
@@ -77,6 +80,61 @@ pub fn archive_item_content(
         Ok(content) => store_success(p, &item, content, true, now_ms),
         Err(failure) => record_failure(p, item_id, existing, failure, now_ms),
     }
+}
+
+/// 把订阅流自带的全文落成本机正文。
+///
+/// 这是抓取链路的旁路：只在还没有 `ready` 正文时写入；解析失败、容量不足都
+/// 返回 `Ok(false)`，不把整个源标失败——用户仍可点「阅读全文」按需抓原文。
+pub fn ingest_feed_content(
+    p: &Ports<'_>,
+    item_id: &str,
+    title: &str,
+    html: &str,
+    archived: bool,
+    now_ms: i64,
+) -> Result<bool, PortError> {
+    if html.trim().is_empty() || html.len() > MAX_FEED_CONTENT_BYTES {
+        return Ok(false);
+    }
+    if let Some(row) = store::load_content(p, item_id)? {
+        if row.state == ReaderState::Ready {
+            return Ok(false);
+        }
+    }
+    let document = if html.contains("<body") || html.contains("<html") {
+        html.to_string()
+    } else {
+        format!("<body>{html}</body>")
+    };
+    let Ok(content) = extract::extract(&document, title) else {
+        return Ok(false);
+    };
+    if content.text_length == 0 {
+        return Ok(false);
+    }
+    let limit = policy::STORAGE_SOFT_LIMIT_BYTES;
+    let room_for_others = limit.saturating_sub(content.bytes);
+    let total_after_evict =
+        store::evict_oldest_unarchived_except(p, room_for_others, Some(item_id))?;
+    if total_after_evict.saturating_add(content.bytes) > limit {
+        return Ok(false);
+    }
+    let saved = store::save_ready_content(
+        p,
+        item_id,
+        &content.blocks,
+        now_ms,
+        content.truncated,
+        archived,
+    )?;
+    if saved != content.bytes {
+        return Err(PortError::with_detail(
+            error_kind::EXTRACT_FAILED,
+            "stored feed content byte length differs from extracted content",
+        ));
+    }
+    Ok(true)
 }
 
 /// 设置页用量；不依赖阅读开关。
@@ -872,6 +930,79 @@ mod tests {
         let stats = reader_stats(&test.ports()).expect("stats");
         assert_eq!(stats.cached_count, 1);
         assert!(stats.cached_bytes > 0);
+    }
+
+    #[test]
+    fn feed_full_text_is_cached_and_read_without_network() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        let html = format!("<p>{}</p><p>订阅流第二段</p>", "正文".repeat(100));
+        assert!(
+            ingest_feed_content(&test.ports(), "item-1", "Item title", &html, false, NOW)
+                .expect("feed content ingests")
+        );
+
+        let view = read_item(&test.ports(), "item-1", false, NOW).expect("cached read");
+        assert_eq!(view.state, ReaderState::Ready);
+        assert!(view
+            .blocks
+            .iter()
+            .any(|block| block.text.contains("订阅流第二段")));
+        assert_eq!(test.fetch.calls(), 0, "有订阅流正文时不应再出网");
+    }
+
+    #[test]
+    fn feed_content_does_not_overwrite_existing_ready_content() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        let existing = blocks();
+        store::save_ready_content(&test.ports(), "item-1", &existing, NOW, false, false)
+            .expect("existing content saves");
+
+        let html = format!("<p>{}</p>", "新的订阅流正文".repeat(80));
+        assert!(
+            !ingest_feed_content(&test.ports(), "item-1", "Item title", &html, false, NOW)
+                .expect("ingest checks")
+        );
+        let row = store::load_content(&test.ports(), "item-1")
+            .expect("loads")
+            .expect("row exists");
+        assert_eq!(row.blocks, existing);
+    }
+
+    #[test]
+    fn short_feed_content_is_ignored() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        assert!(!ingest_feed_content(
+            &test.ports(),
+            "item-1",
+            "Item title",
+            "<p>太短</p>",
+            false,
+            NOW
+        )
+        .expect("short content checks"));
+        assert!(store::load_content(&test.ports(), "item-1")
+            .expect("loads")
+            .is_none());
+    }
+
+    #[test]
+    fn favorite_feed_content_is_archived_immediately() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", true);
+        let html = format!("<p>{}</p>", "收藏正文".repeat(80));
+        assert!(
+            ingest_feed_content(&test.ports(), "item-1", "Item title", &html, true, NOW)
+                .expect("feed content ingests")
+        );
+        assert!(
+            store::load_content(&test.ports(), "item-1")
+                .expect("loads")
+                .expect("row exists")
+                .archived
+        );
     }
 
     #[test]

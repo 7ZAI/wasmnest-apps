@@ -133,6 +133,7 @@ pub fn parse(body: &str, base_url: &str, _now_ms: i64) -> Result<Vec<RawItem>, A
             url,
             published_at,
             summary,
+            content: None,
             author,
             lang: None,
             source_title: subreddit.map(|s| format!("r/{s}")),

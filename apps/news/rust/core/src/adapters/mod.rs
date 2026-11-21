@@ -101,6 +101,22 @@ impl AdapterError {
         }
     }
 
+    /// 需要用户先配置凭据（或凭据缺少平台必需字段）。
+    pub fn auth_required(detail: impl Into<String>) -> Self {
+        Self {
+            kind: error_kind::AUTH_REQUIRED,
+            detail: detail.into(),
+        }
+    }
+
+    /// 平台拒绝当前凭据。
+    pub fn auth_expired(detail: impl Into<String>) -> Self {
+        Self {
+            kind: error_kind::AUTH_EXPIRED,
+            detail: detail.into(),
+        }
+    }
+
     /// 分类码。
     pub fn kind(&self) -> &'static str {
         self.kind

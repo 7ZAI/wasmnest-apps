@@ -12,6 +12,7 @@ use crate::domain::{
 };
 use crate::ports::{PortError, Ports};
 use crate::quota;
+use crate::reader;
 use crate::schedule;
 use crate::store;
 use crate::summary;
@@ -706,6 +707,10 @@ fn store_items(
     now_ms: i64,
 ) -> Result<(u32, u32), PortError> {
     // 同源历史：指纹表 + (条目, 原始地址) 表（同一源同一地址只记一条归属）
+    // 阅读开关关闭时不在抓取期保存正文：尊重用户对本地正文存储的选择。
+    let cache_content = store::load_settings(p)
+        .map(|settings| settings.reader_enabled)
+        .unwrap_or(false);
     let recent =
         store::load_source_recent(p, &source.id, now_ms - store::RETENTION_DAYS * 86_400_000)?;
     let mut same_source: Vec<ExistingItem> = Vec::with_capacity(recent.len());
@@ -791,6 +796,9 @@ fn store_items(
                     )?;
                     known_origins.insert(key);
                 }
+                if cache_content {
+                    cache_feed_content(p, &item_id, &candidate.raw, now_ms);
+                }
                 known_ids.insert(item_id);
             }
             Decision::New => {
@@ -868,6 +876,9 @@ fn store_items(
             candidate.raw.source_title.as_deref(),
             candidate.raw.published_at,
         )?;
+        if cache_content {
+            cache_feed_content(p, &candidate.id, &candidate.raw, now_ms);
+        }
         inserted += 1;
     }
     if dropped > 0 {
@@ -877,6 +888,19 @@ fn store_items(
         ));
     }
     Ok((inserted, dropped))
+}
+
+/// 把订阅流自带的全文落成本机正文；失败只留痕，不把源标失败。
+fn cache_feed_content(p: &Ports<'_>, item_id: &str, raw: &RawItem, now_ms: i64) {
+    let Some(html) = raw.content.as_deref() else {
+        return;
+    };
+    let archived = store::is_favorite(p, item_id).unwrap_or(false);
+    if let Err(error) = reader::ingest_feed_content(p, item_id, &raw.title, html, archived, now_ms)
+    {
+        p.log
+            .log_warn(&format!("news: {item_id} feed content not cached: {error}"));
+    }
 }
 
 // ==================== 已读 / 收藏 / 复制 ====================
@@ -1302,6 +1326,7 @@ mod tests {
             url: format!("https://example.com/{id}"),
             published_at: Some(1_000),
             summary: None,
+            content: None,
             author: None,
             lang: None,
             source_title: None,
@@ -1549,6 +1574,47 @@ mod tests {
         let (inserted, dropped) = store_items(&p, &source, &raws, now).expect("items store");
         assert_eq!((inserted, dropped), (1, 0));
         assert_eq!(store::count_new_since(&p, 0).expect("count reads"), 1);
+    }
+
+    #[test]
+    fn store_items_skips_feed_content_when_reader_disabled() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        store::setting_set(&p, "reader.enabled", "0").expect("reader setting writes");
+        let source = seeded_source(&p, "s1", None, 1.0);
+        let mut item = raw("with-content");
+        item.content = Some(format!("<p>{}</p>", "订阅流正文".repeat(100)));
+
+        let (inserted, dropped) = store_items(&p, &source, &[item], now).expect("items store");
+        assert_eq!((inserted, dropped), (1, 0));
+        let item_id = urlutil::item_id("https://example.com/with-content");
+        assert!(store::load_content(&p, &item_id)
+            .expect("content loads")
+            .is_none());
+    }
+
+    #[test]
+    fn store_items_caches_feed_content_for_new_items() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        let mut item = raw("with-content");
+        item.content = Some(format!("<p>{}</p>", "订阅流正文".repeat(100)));
+
+        let (inserted, dropped) = store_items(&p, &source, &[item], now).expect("items store");
+        assert_eq!((inserted, dropped), (1, 0));
+
+        let item_id = urlutil::item_id("https://example.com/with-content");
+        let row = store::load_content(&p, &item_id)
+            .expect("content loads")
+            .expect("content row exists");
+        assert_eq!(row.state, crate::domain::ReaderState::Ready);
+        assert!(row
+            .blocks
+            .iter()
+            .any(|block| block.text.contains("订阅流正文")));
     }
 
     #[test]
