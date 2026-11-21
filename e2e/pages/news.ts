@@ -30,8 +30,8 @@ export const APP_NAME = 'News'
 /** 插件 id（产物目录名 / 宿主诊断里的 id） */
 export const PLUGIN_ID = 'com.wasmnest.news'
 
-/** 四段视图 key（与 `FEED_VIEWS` 同序） */
-export const VIEW_KEYS = ['today', 'circles', 'realtime', 'saved'] as const
+/** 五段主视图 key（与 `APP_VIEWS` 同序；`hot` 只在桌面出现） */
+export const VIEW_KEYS = ['today', 'circles', 'realtime', 'saved', 'hot'] as const
 export type ViewKey = (typeof VIEW_KEYS)[number]
 
 /** 视图分段按钮（`role="tab"` + `aria-selected` 是选中态判据） */
@@ -50,6 +50,17 @@ export async function isViewSelected(key: ViewKey): Promise<boolean> {
   return (await attr(viewTab(key), 'aria-selected')) === 'true'
 }
 
+/** 热榜平台芯片（`news-hot-provider-<id>`） */
+export function hotProviderChip(id: string): string {
+  return `news-hot-provider-${id}`
+}
+
+/** 切到热榜并等主区挂载；取数是否成功由调用方按列表 / 失败两分支断言 */
+export async function openTrending(): Promise<void> {
+  await switchView('hot')
+  await waitFor('news-hot')
+}
+
 /**
  * 首屏补抓会为每个内置源各弹一次宿主网络授权询问（每源最多等 30s）
  *
@@ -59,7 +70,7 @@ export async function isViewSelected(key: ViewKey): Promise<boolean> {
  *
  * @returns 实际拒掉的弹窗数
  */
-export async function drainNetworkPrompts(max = 12, idleMs = 1_200): Promise<number> {
+export async function drainNetworkPrompts(max = 40, idleMs = 1_200): Promise<number> {
   let denied = 0
   let lastSeen = Date.now()
   while (denied < max) {
@@ -290,6 +301,7 @@ export async function pickSelectOption(candidates: string[]): Promise<void> {
  */
 export async function addRssSource(name: string, url: string): Promise<string> {
   await click('news-add-source')
+  await waitFor('news-source-dialog')
   await waitFor('news-source-form')
   await typeInto('news-source-name', name)
   await openSelect('news-source-kind')
@@ -297,6 +309,7 @@ export async function addRssSource(name: string, url: string): Promise<string> {
   await typeInto('news-source-url', url)
   await click('news-source-save')
   await waitGone('news-source-form')
+  await waitGone('news-source-dialog')
   return waitForSource(name)
 }
 
@@ -325,11 +338,13 @@ export async function waitForCircle(name: string, timeout = 10_000): Promise<str
 /** 新增圈子（名称唯一性由后端 + 表单双重校验） */
 export async function addCircle(name: string, weight = 1): Promise<string> {
   await click('news-add-circle')
+  await waitFor('news-circle-dialog')
   await waitFor('news-circle-form')
   await typeInto('news-circle-name', name)
   await typeInto('news-circle-weight', String(weight))
   await click('news-circle-save')
   await waitGone('news-circle-form')
+  await waitGone('news-circle-dialog')
   return waitForCircle(name)
 }
 

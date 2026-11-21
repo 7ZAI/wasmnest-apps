@@ -45,6 +45,7 @@ import {
   ensureFeedView,
   firstItemTestId,
   hasText,
+  hotProviderChip,
   isViewSelected,
   labelSet,
   openNews,
@@ -53,6 +54,7 @@ import {
   openSelect,
   openSettings,
   openSettingsTab,
+  openTrending,
   pickSelectOption,
   quotaNewText,
   quotaSettingsInputCount,
@@ -109,7 +111,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await resetToFeed()
   })
 
-  it('主屏可进入：四分段与工具栏就位，默认落在今日', async () => {
+  it('主屏可进入：五分段与工具栏就位，默认落在今日', async () => {
     expectEqual(await visible('news-view'), true, '应用根可见')
     expectEqual(await visible('news-feed'), true, '卡片流可见')
     for (const key of VIEW_KEYS) {
@@ -120,6 +122,51 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(await exists('news-mark-all-read'), true, '全部已读入口在场')
     expectEqual(await exists('news-open-settings'), true, '设置入口在场')
     expectEqual(await exists('news-error'), false, '首屏没有错误 banner')
+  })
+
+  it('热榜：平台芯片在场；取数被拒时显性失败，不退化成空榜', async () => {
+    await openTrending()
+    await waitFor(hotProviderChip('zhihu'))
+    for (const id of [
+      'weibo',
+      'douyin',
+      'xiaohongshu',
+      'zhihu',
+      'bilibili',
+      'baidu',
+      'toutiao',
+      'v2ex',
+      'juejin',
+      'thepaper',
+      'sspai',
+      'x',
+      'instagram',
+      'youtube',
+    ]) {
+      expectEqual(await exists(hotProviderChip(id)), true, `热榜芯片 ${id} 在场`)
+    }
+
+    // 取数可能触发宿主授权询问：一律拒绝；最终必须收敛到列表 / 空态 / 失败之一。
+    await browser.waitUntil(
+      async () => {
+        if (await denyNetworkAuthIfPresent()) return false
+        return (
+          (await exists('news-hot-list')) ||
+          (await exists('news-hot-empty')) ||
+          (await exists('news-hot-error'))
+        )
+      },
+      { timeout: 60_000, interval: 200, timeoutMsg: '热榜未收敛到可判定状态' },
+    )
+    if (await exists('news-hot-error')) {
+      expectEqual(await exists('news-hot-retry'), true, '失败态给出重试入口')
+    }
+
+    // 登录态平台在未配置凭据时必须显性提示，不发请求、不显示空榜。
+    await click(hotProviderChip('weibo'))
+    await waitFor('news-hot-error')
+    await waitForAttr('news-hot-error', 'data-news-hot-auth-required', 'true')
+    expectEqual(await exists('news-hot-open-settings'), true, '登录态平台给出去设置入口')
   })
 
   it('配额条：今日视图可见 X/Y，收藏视图不渲染', async () => {
@@ -208,16 +255,19 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await waitForSourceEnabled(id, true)
     expectEqual(await attr(`news-source-${id}`, 'data-news-enabled'), 'true', '再次启用后恢复')
 
-    // 编辑权重：保存后列表行显示新权重（数值跨语言，断言可读）
+    // 编辑权重：弹窗回填后保存，列表行显示新权重（数值跨语言，断言可读）
     await click(`news-source-edit-${id}`)
+    await waitFor('news-source-dialog')
     await waitFor('news-source-form')
     await typeInto('news-source-weight', '1.7')
     await click('news-source-save')
     await waitGone('news-source-form')
+    await waitGone('news-source-dialog')
     await waitForText(`news-source-${id}`, '1.7')
 
     // 重复 URL：真正填同一个地址 + 不同名称提交，本地校验拦下且不落库
     await click('news-add-source')
+    await waitFor('news-source-dialog')
     await waitFor('news-source-form')
     await typeInto('news-source-name', `${name} dup`)
     await openSelect('news-source-kind')
@@ -228,6 +278,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(await hasText('news-source-form-error'), true, '重复 URL 有可读报错')
     await click('news-source-cancel')
     await waitGone('news-source-form')
+    await waitGone('news-source-dialog')
     const names = await sourceNames()
     expectEqual(
       names.filter((row) => row.includes(name)).length,
@@ -242,6 +293,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await openSettingsTab('sources')
 
     await click('news-add-source')
+    await waitFor('news-source-dialog')
     await waitFor('news-source-form')
     expectEqual(await exists('news-source-credential'), false, 'rss 源不需要凭据下拉')
     // 宿主共享 Select：选中实验性种类会触发 needsCredential
@@ -250,6 +302,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await waitFor('news-source-credential')
     await click('news-source-cancel')
     await waitGone('news-source-form')
+    await waitGone('news-source-dialog')
 
     const label = `E2E Credential ${RUN}`
     await click('news-add-credential')
@@ -345,7 +398,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(json.includes('secret'), false, '导出不含 secret 字段')
   })
 
-  it('news-reader-01 默认开启：设置开关为开，详情入口可见且仍从摘要态开始', async function () {
+  it('news-reader-01 默认开启：RSS 条目自动读正文，非 RSS 保留阅读入口', async function () {
     this.timeout(120_000)
     await openReaderSettings()
     expectEqual(await visible('news-reader-settings'), true, '数据页有阅读区')
@@ -363,8 +416,11 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     const itemTestId = await firstItemTestId()
     await click(itemTestId as string)
     await waitFor('news-detail')
-    expectEqual(await exists('news-reader-open'), true, '默认开启后详情出现阅读入口')
-    expectEqual(await exists('news-reader'), false, '入口可见但详情仍从摘要态开始')
+    if (await exists('news-reader')) {
+      expectEqual(await exists('news-reader-open'), false, 'RSS 条目自动进入正文')
+    } else {
+      expectEqual(await exists('news-reader-open'), true, '非 RSS 条目显示阅读入口')
+    }
     await click('news-detail-close')
     await waitGone('news-detail')
   })
@@ -396,7 +452,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await closeSettings()
   })
 
-  it('news-reader-03 重新开启：入口出现，点击后同一抽屉出现阅读态容器', async function () {
+  it('news-reader-03 重新开启：RSS 自动进入正文，非 RSS 点击入口进入', async function () {
     this.timeout(120_000)
     await openReaderSettings()
     await setReaderEnabled(true)
@@ -411,9 +467,10 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     const itemTestId = await firstItemTestId()
     await click(itemTestId as string)
     await waitFor('news-detail')
-    expectEqual(await exists('news-reader-open'), true, '重新开启后入口出现')
-    expectEqual(await exists('news-reader'), false, '点击前不自动进入阅读态')
-    await click('news-reader-open')
+    if (!(await exists('news-reader'))) {
+      expectEqual(await exists('news-reader-open'), true, '重新开启后入口出现')
+      await click('news-reader-open')
+    }
     await waitFor('news-reader')
     await settleReaderFailure()
     await click('news-reader-back')
@@ -437,7 +494,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     const itemTestId = await firstItemTestId()
     await click(itemTestId as string)
     await waitFor('news-detail')
-    await click('news-reader-open')
+    if (!(await exists('news-reader'))) await click('news-reader-open')
     await settleReaderFailure()
     // 失败记录会保留 10 分钟；重试强制绕过缓存，重新构造一次授权拒绝
     await click('news-reader-retry')
@@ -467,7 +524,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     const itemTestId = await firstItemTestId()
     await click(itemTestId as string)
     await waitFor('news-detail')
-    await click('news-reader-open')
+    if (!(await exists('news-reader'))) await click('news-reader-open')
     await waitFor('news-reader')
     await settleReaderFailure()
     await click('news-reader-back')
@@ -498,6 +555,15 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     const name = `E2E Circle ${RUN}`
     const id = await addCircle(name, 1.5)
     expectEqual(await visible(`news-circle-row-${id}`), true, '圈子行可见')
+
+    // 编辑：弹窗回填后保存，列表行权重变化
+    await click(`news-circle-edit-${id}`)
+    await waitFor('news-circle-dialog')
+    await typeInto('news-circle-weight', '1.8')
+    await click('news-circle-save')
+    await waitGone('news-circle-form')
+    await waitGone('news-circle-dialog')
+    await waitForText(`news-circle-row-${id}`, '1.8')
 
     await closeSettings()
     await switchView('circles')

@@ -4,7 +4,7 @@
  * 跑法（应用仓根；需 debug APK + 真机，见 docs/E2E.md §11）：
  *   node scripts/e2e-mobile.mjs --app news
  *
- * 覆盖的是「移动运行面」这一层：全屏单页、底部分段、宿主二级页设置与系统返回逐级、
+ * 覆盖的是「移动运行面」这一层：全屏单页、顶部分段、宿主二级页设置与系统返回逐级、
  * 详情浮层返回、下拉刷新手势、窄屏无横向溢出。真实抓取 / 授权询问分支 / 剪贴板
  * 回退属于真实网络与系统行为，按 `docs/verification/news.md` 的 F-09 / F-15 人工验证。
  *
@@ -86,18 +86,18 @@ describe('News（真机 · 移动宿主运行面）', () => {
     }
   })
 
-  it('应用在真宿主里挂载：全屏运行面与四段底栏就位', async function () {
+  it('应用在真宿主里挂载：全屏运行面与四段顶栏就位', async function () {
     this.timeout(120_000)
     expectEqual(await phone().visible(ROOT), true, '运行面可见')
     expectEqual(await phone().visible(FEED), true, '卡片流容器可见')
     for (const key of ['today', 'circles', 'realtime', 'saved']) {
-      expectEqual(await phone().visible(tab(key)), true, `底栏分段 ${key} 可见`)
+      expectEqual(await phone().visible(tab(key)), true, `顶栏分段 ${key} 可见`)
     }
     expectEqual(await phone().attr(tab('today'), 'aria-current'), 'page', '默认落在今日')
     expectEqual(await phone().visible('[data-testid="mobile-news-settings"]'), true, '设置入口可见')
   })
 
-  it('底部分段切换：aria-current 随点击推进，实时视图出源状态条', async function () {
+  it('顶部分段切换：aria-current 随点击推进，实时视图出源状态条', async function () {
     this.timeout(120_000)
     await phone().tap(tab('realtime'))
     await phone().waitForAttr(tab('realtime'), 'aria-current', 'page', 15_000)
