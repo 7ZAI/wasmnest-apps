@@ -100,8 +100,7 @@ pub fn read_task_log(host: &WasmHost, task_id: &str) -> anyhow::Result<Value> {
     let row = host
         .plugin_db_query_params(
             "SELECT id, description, status, agent, source, session_id, claude_sid, \
-                    working_dir, exit_reason, output_snapshot, output_truncated, \
-                    created_at, started_at, completed_at, \
+                    working_dir, exit_reason, created_at, started_at, completed_at, \
                     input_tokens, output_tokens \
              FROM task_history WHERE id = ?1",
             &sql_params![task_id],

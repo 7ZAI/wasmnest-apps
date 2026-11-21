@@ -371,8 +371,6 @@ const en: MessageSchema = {
   'task.log.created': 'Created',
   'task.log.started': 'Started',
   'task.log.completed': 'Completed',
-  'task.log.outputSnapshot': 'Final output snapshot',
-  'task.log.outputSnapshotTruncated': 'Output truncated; only the tail is kept.',
   'task.paginationNext': 'Next',
   'task.detailAgent': 'Agent',
   'task.detailSource': 'Source',

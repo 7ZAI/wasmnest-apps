@@ -51,10 +51,6 @@ interface TaskRecord {
   completed_at: string | null
   input_tokens: number | null
   output_tokens: number | null
-  /** 终态收敛时归档的屏幕尾部输出（仅详情查询返回；列表查询不取全文） */
-  output_snapshot?: string | null
-  /** 快照是否不完整（环淘汰 / 行数上限） */
-  output_truncated?: number | null
 }
 
 /**
@@ -1087,13 +1083,6 @@ const canResumeTask = computed(() => !!logDetail.value?.adapter && !!logDetail.v
 /** 恢复按钮的提示：不可恢复时说明原因，不留一个点了没反应的按钮 */
 const resumeTaskTip = computed(() =>
   canResumeTask.value ? t('task.log.resumeTip') : t('task.log.resumeUnavailable'),
-)
-
-/** 终态输出快照（详情查询返回；空串表示没有可展示内容） */
-const outputSnapshot = computed(() => logDetail.value?.task?.output_snapshot?.trim() ?? '')
-/** 快照是否不完整：环淘汰或行数上限 */
-const outputSnapshotTruncated = computed(
-  () => (logDetail.value?.task?.output_truncated ?? 0) !== 0,
 )
 
 /** 分类原因 → 文案（三种「看不到内容」的成因各不相同，文案也不合并） */
@@ -2571,36 +2560,6 @@ function onConfigQueueLiveChanged() {
                 </div>
               </div>
 
-              <!-- 终态输出快照：hook 终态推送丢失时，这是失败现场的唯一证据。
-                   原生 details 折叠，不占版面，且页内查找命中时浏览器会自动展开 -->
-              <details
-                v-if="outputSnapshot"
-                class="ah-card ah-lg-snapshot"
-                data-testid="task-log-output-snapshot"
-              >
-                <summary class="ah-lg-snapshot-summary">
-                  <svg
-                    class="ah-lg-snapshot-chev"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M9 5l7 7-7 7"
-                    />
-                  </svg>
-                  <span>{{ t('task.log.outputSnapshot') }}</span>
-                </summary>
-                <pre class="ah-lg-snapshot-body">{{ outputSnapshot }}</pre>
-                <p v-if="outputSnapshotTruncated" class="ah-lg-snapshot-note">
-                  {{ t('task.log.outputSnapshotTruncated') }}
-                </p>
-              </details>
-
               <!-- 取数中 -->
               <div v-if="logLoading" class="ah-card ah-lg-events" data-testid="task-log-loading">
                 <div class="ah-st-empty">{{ t('task.log.loading') }}</div>
@@ -3148,59 +3107,5 @@ function onConfigQueueLiveChanged() {
 .task-list-enter-from {
   opacity: 0;
   transform: translateX(-16px);
-}
-
-/*
- * 终态输出快照：等宽文本 + 限高滚动。展开状态由 details[open] 驱动（无 JS），
- * summary 自身就是可聚焦的键盘操作点。
- */
-.ah-lg-snapshot {
-  padding: 0;
-  overflow: hidden;
-}
-.ah-lg-snapshot-summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  font-size: calc(12px * var(--ui-scale));
-  color: var(--text-secondary);
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-.ah-lg-snapshot-summary::-webkit-details-marker {
-  display: none;
-}
-.ah-lg-snapshot-summary:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-.ah-lg-snapshot-chev {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  transition: transform 0.15s ease;
-}
-.ah-lg-snapshot[open] .ah-lg-snapshot-chev {
-  transform: rotate(90deg);
-}
-.ah-lg-snapshot-body {
-  margin: 0;
-  padding: 0 16px 10px;
-  max-height: 320px;
-  overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: calc(11.5px * var(--ui-scale));
-  line-height: 1.5;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.ah-lg-snapshot-note {
-  margin: 0;
-  padding: 0 16px 10px;
-  font-size: calc(11px * var(--ui-scale));
-  color: var(--text-tertiary);
 }
 </style>

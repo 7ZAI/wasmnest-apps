@@ -718,11 +718,8 @@ pub fn on_client_message(
 /// 每次 1 字节（10 MiB 环约 13 次），不必为拿一个偏移把整个环拉一遍。
 ///
 /// 返回 `None` = 探测失败（宿主错误 / 溢出），调用方放弃裁剪、按原样从游标回放。
-///
-/// 任务终态的输出快照归档（`task::snapshot`）也用它定位环尾：两处共用同一套
-/// 「fetch 边界二分」，避免各自实现一套容易漂移的探测逻辑。
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn probe_producer(pty_id: &str, cursor: u64) -> Option<u64> {
+fn probe_producer(pty_id: &str, cursor: u64) -> Option<u64> {
     let has_data = |offset: u64| -> Option<bool> {
         WasmHost
             .pty_ring_fetch(pty_id, offset, 1)

@@ -502,35 +502,6 @@ pub fn interrupt_running_tasks_on_session_end(
 /// 只影响非终态行：已 completed / interrupted 的行不被改写，故本函数幂等
 /// （重复调用安全，广播在「无运行中任务」时提前 return）。
 pub fn interrupt_running_tasks(host: &WasmHost, session_id: &str, reason: &str) {
-    // 收敛前先取目标行 id：输出快照按行归档（同一会话的多条在途行共享同一份
-    // 终态输出）。UPDATE 之后再查会混入历史已终态的行——它们不该被再次归档。
-    // 查询失败只告警并按空集继续：快照是现场证据，不能拦住收敛本身。
-    let running_ids: Vec<String> = match host.plugin_db_query_params(
-        &format!(
-            "SELECT id FROM task_history WHERE session_id = ?1 AND status {}",
-            in_list_fragment(RUNNING_STATUSES)
-        ),
-        sql_params![session_id].as_slice(),
-    ) {
-        Ok(rows) => rows
-            .and_then(|arr| arr.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|row| {
-                row.get("id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-            .collect(),
-        Err(e) => {
-            host.log_warn(&format!(
-                "interrupt_running_tasks: 查询待收敛任务行失败（session_id={}）：{}",
-                session_id, e.message
-            ));
-            Vec::new()
-        }
-    };
-
     // 收敛 SQL 失败必须显性留痕（fail-visible）：`unwrap_or(0)` 会把 Err 吞成
     // 「无运行中任务」走下面的提前 return——任务行照样悬挂且无任何告警，与本函数
     // 想守的「retrying 8 小时悬挂」故障同形。失败时 log_error 后返回：不广播
@@ -568,10 +539,6 @@ pub fn interrupt_running_tasks(host: &WasmHost, session_id: &str, reason: &str) 
         "Task convergence: interrupted {} running task(s) for session_id={} reason={}",
         affected, session_id, reason
     ));
-
-    // 终态现场归档：hook 掉线时这是唯一能解释「任务死在哪一步」的证据。
-    // 尽力而为——会话已无 PTY / 环已淘汰时跳过，不影响下面的广播。
-    crate::task::snapshot::archive_for_tasks(host, session_id, &running_ids);
 
     // 广播状态变更到消息总线 + 前端 UI + 移动端 WS，并同步会话注解槽
     // （缺槽投影这一步，移动端会一直把已终止会话显示成运行中）
@@ -634,7 +601,6 @@ pub fn interrupt_task(host: &WasmHost, task_id: &str, reason: &str) -> bool {
     }
 
     interrupt_queued_items(host, &session_id);
-    crate::task::snapshot::archive_for_tasks(host, &session_id, &[task_id.to_string()]);
 
     // 会话槽投影用真实聚合态：同会话还有运行行时不能把整个会话标成 interrupted
     let aggregate =
@@ -1396,16 +1362,6 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
             Err(e) => host.log_error(&format!("UPDATE task_history failed: {}", e)),
         }
 
-        // 真实终态迁移即落输出快照：hook 的终态推送之后不会再有新的 agent 输出，
-        // 此刻的环尾就是这次运行的收尾现场。已终态行的重复确认不重抓，避免把
-        // 后续任务（同一会话）的输出误归档到旧行。
-        if transitioned_to_terminal {
-            crate::task::snapshot::archive_for_tasks(
-                host,
-                &resolved_session_id,
-                std::slice::from_ref(&task_id),
-            );
-        }
     } else if status == "idle" {
         // idle 状态不创建任务记录，只存储 session 映射
         // SessionStart 时还没有任务，映射关系在 task_session_mapping 表中维护
