@@ -42,7 +42,6 @@ function toggle(row: WanPolicyRow): void {
         {{ allowedCount }} / {{ rows.length }}
       </span>
     </div>
-    <p class="nc-hint">{{ t('wan.desc') }}</p>
 
     <p v-if="errorText" class="nc-error" role="alert" data-testid="net-config-wan-error">
       {{ t('error.body', { message: errorText }) }}

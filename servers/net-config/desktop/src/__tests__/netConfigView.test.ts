@@ -12,7 +12,7 @@
  * - R7 业务注册表：只列自注册业务（宿主清单仅补显示名）、逐业务开关（switch 控件）、显示更新时间。
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import i18n from '@/i18n'
 import type { NetConfigContext } from '@/appContext'
@@ -211,6 +211,27 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+// 确认弹层经 Teleport 挂到 body：每个用例后清掉，避免残留节点串扰后续断言
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+const CLEAR = '[data-testid="net-config-import-clear"]'
+const REMOVE_CONFIRM = '[data-testid="net-config-remove-confirm"]'
+const REMOVE_CANCEL = '[data-testid="net-config-remove-confirm-cancel"]'
+const REMOVE_OK = '[data-testid="net-config-remove-confirm-ok"]'
+
+/** 点移除并走完二次确认（不经过确认框的调用不算数） */
+async function removeWithConfirm(wrapper: VueWrapper): Promise<void> {
+  await wrapper.get(CLEAR).trigger('click')
+  await flushPromises()
+  expect(document.body.querySelector(REMOVE_CONFIRM)).not.toBeNull()
+  const ok = document.body.querySelector(REMOVE_OK) as HTMLElement | null
+  expect(ok).not.toBeNull()
+  ok!.click()
+  await flushPromises()
+}
+
 describe('R1 当前配置展示', () => {
   it('未配置时显示空态，不渲染配置摘要', async () => {
     const wrapper = await mountView(makeHarness({ relay: null }))
@@ -365,24 +386,39 @@ describe('R4 / R5 导入与移除', () => {
     expect(wrapper.find('[data-testid="net-config-import-ok"]').exists()).toBe(false)
   })
 
-  it('显式移除才调用删除命令并回到空态', async () => {
+  it('显式移除经二次确认才调用删除命令并回到空态', async () => {
     const harness = makeHarness({ relay: stored() })
     const wrapper = await mountView(harness)
     expect(wrapper.find('[data-testid="net-config-current"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="net-config-import-clear"]').trigger('click')
-    await flushPromises()
+    await removeWithConfirm(wrapper)
     expect(harness.calls.some((c) => c.command === 'net-config.relay.clear')).toBe(true)
     expect(wrapper.find('[data-testid="net-config-current"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="net-config-state-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="net-config-relay-cleared"]').exists()).toBe(true)
   })
 
+  it('点移除先弹确认框，取消不写存储、配置保留', async () => {
+    const harness = makeHarness({ relay: stored() })
+    const wrapper = await mountView(harness)
+
+    await wrapper.get(CLEAR).trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector(REMOVE_CONFIRM)).not.toBeNull()
+
+    const cancel = document.body.querySelector(REMOVE_CANCEL) as HTMLElement | null
+    expect(cancel).not.toBeNull()
+    cancel!.click()
+    await flushPromises()
+    expect(document.body.querySelector(REMOVE_CONFIRM)).toBeNull()
+    expect(harness.calls.some((c) => c.command === 'net-config.relay.clear')).toBe(false)
+    expect(wrapper.find('[data-testid="net-config-current"]').exists()).toBe(true)
+  })
+
   it('移除失败保留配置并显性报错（用「移除失败」语义，不是保存失败）', async () => {
     const harness = makeHarness({ relay: stored(), clearError: new Error('locked') })
     const wrapper = await mountView(harness)
-    await wrapper.get('[data-testid="net-config-import-clear"]').trigger('click')
-    await flushPromises()
+    await removeWithConfirm(wrapper)
     expect(wrapper.find('[data-testid="net-config-current"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="net-config-relay-cleared"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="net-config-import-error"]').text()).toContain(
@@ -481,8 +517,7 @@ describe('R6 连通性探测（T19：只读、只测已保存地址）', () => {
     await flushPromises()
     expect(wrapper.find(RESULT).exists()).toBe(true)
 
-    await wrapper.get('[data-testid="net-config-import-clear"]').trigger('click')
-    await flushPromises()
+    await removeWithConfirm(wrapper)
     expect(wrapper.find(RESULT).exists()).toBe(false)
     expect(wrapper.get(BUTTON).attributes('disabled')).toBeDefined()
   })

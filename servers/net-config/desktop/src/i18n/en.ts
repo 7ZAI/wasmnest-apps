@@ -3,8 +3,6 @@ import type { MessageSchema } from './messages'
 /** Network Config (English; keys mirror `MessageSchema`) */
 const en: MessageSchema = {
   title: 'Network',
-  subtitle:
-    'Import your self-hosted relay once here and every cross-network app reuses it; this page also manages which apps may expose over WAN.',
   refresh: 'Refresh',
   'error.body': 'Failed to read: {message}',
 
@@ -35,14 +33,17 @@ const en: MessageSchema = {
   'relay.current.sourceJson': 'print-addrs JSON',
   'relay.current.sourceText': 'print-addrs text',
   'relay.import.clear': 'Remove',
+  'relay.import.removeConfirmTitle': 'Remove relay configuration?',
+  'relay.import.removeConfirmBody':
+    'This device will stop storing this relay address and cross-network connections that rely on it will drop. Re-import to restore it.',
+  'relay.import.removeConfirmCancel': 'Cancel',
+  'relay.import.removeConfirmOk': 'Remove',
   'relay.import.cleared': 'Relay address removed',
   'relay.import.clearFailed': 'Remove failed: please retry',
   'relay.import.loadFailed':
     'The stored relay configuration cannot be parsed (old version or manual edit). It was not cleared automatically; import again or remove it explicitly.',
 
   'relay.deploy.title': 'Generate deploy commands',
-  'relay.deploy.desc':
-    'Pick a deployment mode and run the commands on your Linux server; the first run must init the identity (losing it changes the PeerId and every client has to re-import).',
   'relay.deploy.advertise': 'Public host / IP',
   'relay.deploy.advertisePlaceholder': 'relay.example.com',
   'relay.deploy.port': 'Public port',
@@ -57,10 +58,6 @@ const en: MessageSchema = {
   'relay.deploy.copyFailed': 'Copy failed: select the generated text manually',
   'relay.deploy.download': 'Download compose',
   'relay.deploy.downloadFailed': 'Download is unavailable here: copy the text and save it manually',
-  'relay.deploy.imageHint':
-    'Image comes from {repo}; pin it by digest for production deployments.',
-  'relay.deploy.noCreds':
-    'The output contains no enrollment token or server credentials; create tokens server-side with wasmnest-relay token create and deliver them out of band.',
   'relay.deploy.invalidAdvertise':
     'Invalid public host / IP: only domain names or IP literals, without paths or spaces',
   'relay.deploy.invalidPort': 'Invalid port: must be an integer between 1 and 65535',
@@ -68,8 +65,6 @@ const en: MessageSchema = {
     'Invalid image version: only Docker tag characters (letters / digits / _ . -)',
 
   'relay.import.title': 'Import relay addresses',
-  'relay.import.desc':
-    'Paste wasmnest-relay print-addrs --json, the plain-text print-addrs output (one address per line plus peerId metadata), or a list of addresses. A QR code carries the same JSON: paste its text here.',
   'relay.import.placeholder':
     'Paste print-addrs --json output, or one multiaddr per line (e.g. /dns4/relay.example.com/tcp/4001/p2p/12D3KooW…)',
   'relay.import.submit': 'Import and save',
@@ -102,16 +97,12 @@ const en: MessageSchema = {
   'relay.error.crypto': 'WebCrypto is unavailable here; the PeerId fingerprint cannot be recomputed',
 
   'relay.probe.title': 'Connectivity check',
-  'relay.probe.desc':
-    'Probes the saved relay address once: TCP handshake + Noise identity check + ping round trip. Read-only — no reservation, no exposed port.',
   'relay.probe.action': 'Check connectivity',
   'relay.probe.running': 'Checking…',
   'relay.probe.ok': 'Handshake succeeded',
   'relay.probe.empty': 'Import a relay address before checking.',
   'relay.probe.unsupported':
     'This host does not expose the relay probe primitive (older host / not rebuilt). The page will not fake it; use the server-side self-check below.',
-  'relay.probe.publicHint':
-    'Public reachability must be tested from another network; doctor reports it as unknown instead of claiming local success means public availability.',
   'relay.probe.resultAddr': 'Probed address',
   'relay.probe.resultPeerId': 'PeerId seen in handshake',
   'relay.probe.resultRtt': 'RTT',
@@ -130,8 +121,6 @@ const en: MessageSchema = {
   'relay.probe.errorUnknown': 'Probe failed (unrecognized error code — see detail below).',
 
   'wan.title': 'App WAN registry',
-  'wan.desc':
-    'Decide per app whether it may hold a relay reservation; turning it off stops new reservations at the next configuration (existing reservations are not revoked immediately) and leaves the LAN entry untouched. The list only contains apps that self-registered for WAN access; shared addresses do not imply WAN access.',
   'wan.empty': 'No app has registered for WAN access yet; apps appear here after they self-register.',
   'wan.switchLabel': 'WAN access',
   'wan.state.allowed': 'Allowed',

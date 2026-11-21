@@ -8,7 +8,6 @@
 export type MessageSchema = {
   // ==================== 页面 ====================
   title: string
-  subtitle: string
   refresh: string
   'error.body': string
 
@@ -40,13 +39,16 @@ export type MessageSchema = {
   'relay.current.sourceJson': string
   'relay.current.sourceText': string
   'relay.import.clear': string
+  'relay.import.removeConfirmTitle': string
+  'relay.import.removeConfirmBody': string
+  'relay.import.removeConfirmCancel': string
+  'relay.import.removeConfirmOk': string
   'relay.import.cleared': string
   'relay.import.clearFailed': string
   'relay.import.loadFailed': string
 
   // ==================== 部署文本 ====================
   'relay.deploy.title': string
-  'relay.deploy.desc': string
   'relay.deploy.advertise': string
   'relay.deploy.advertisePlaceholder': string
   'relay.deploy.port': string
@@ -60,15 +62,12 @@ export type MessageSchema = {
   'relay.deploy.copyFailed': string
   'relay.deploy.download': string
   'relay.deploy.downloadFailed': string
-  'relay.deploy.imageHint': string
-  'relay.deploy.noCreds': string
   'relay.deploy.invalidAdvertise': string
   'relay.deploy.invalidPort': string
   'relay.deploy.invalidTag': string
 
   // ==================== 导入 ====================
   'relay.import.title': string
-  'relay.import.desc': string
   'relay.import.placeholder': string
   'relay.import.submit': string
   'relay.import.success': string
@@ -95,13 +94,11 @@ export type MessageSchema = {
 
   // ==================== 连通性探测 ====================
   'relay.probe.title': string
-  'relay.probe.desc': string
   'relay.probe.action': string
   'relay.probe.running': string
   'relay.probe.ok': string
   'relay.probe.empty': string
   'relay.probe.unsupported': string
-  'relay.probe.publicHint': string
   'relay.probe.resultAddr': string
   'relay.probe.resultPeerId': string
   'relay.probe.resultRtt': string
@@ -118,7 +115,6 @@ export type MessageSchema = {
 
   // ==================== 业务注册表 ====================
   'wan.title': string
-  'wan.desc': string
   'wan.empty': string
   'wan.switchLabel': string
   'wan.state.allowed': string

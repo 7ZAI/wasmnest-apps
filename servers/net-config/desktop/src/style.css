@@ -84,12 +84,6 @@
   letter-spacing: -0.01em;
 }
 
-.nc-sub {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-  font-size: calc(13px * var(--ui-scale));
-}
-
 .nc-refresh {
   margin-top: 4px;
 }
@@ -557,11 +551,6 @@
   cursor: default;
 }
 
-.nc-btn-primary {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-
 .nc-btn-danger {
   color: var(--color-danger-ink);
 }
@@ -770,14 +759,59 @@
   transform: translateY(1px);
 }
 
-.nc-btn-primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+/* ==================== 移除确认弹层 ==================== */
+
+.nc-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.45);
+  overscroll-behavior: contain;
+}
+
+.nc-confirm-sheet {
+  width: min(420px, 100%);
+  padding: 22px;
+  border: 1px solid var(--border, var(--bg-hover));
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
+}
+
+.nc-confirm-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nc-confirm-body {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: calc(12.5px * var(--ui-scale));
+  line-height: 1.6;
+}
+
+.nc-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.nc-confirm-danger {
+  border-color: var(--color-danger-ink);
+  background: var(--color-danger-ink);
   color: var(--color-primary-contrast, var(--bg-card));
 }
 
-.nc-btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, var(--color-primary));
+.nc-confirm-danger:hover:not(:disabled) {
+  opacity: 0.9;
 }
 
 .nc-topbar {

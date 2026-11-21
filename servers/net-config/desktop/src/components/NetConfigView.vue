@@ -14,7 +14,7 @@
  * - 导入非法 / 保存失败 → 明确原因，不显示「已保存」假象；
  * - 连通性探测在宿主未装配时按钮禁用 + 服务器侧自检出路，不伪造可用。
  */
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, ref } from 'vue'
 import type { NetConfigContext } from '@/appContext'
 import { useRelayConfig } from '@/composables/useRelayConfig'
 import { useRelayProbe } from '@/composables/useRelayProbe'
@@ -22,7 +22,6 @@ import { effectiveAllowWan, useWanPolicy } from '@/composables/useWanPolicy'
 import {
   RELAY_DEFAULT_PORT,
   RELAY_DEFAULT_VERSION,
-  RELAY_IMAGE_REPO,
   buildRelayDeployText,
   type RelayDeployMode,
 } from '@/relay/relayDeploy'
@@ -169,6 +168,34 @@ async function removeConfig(): Promise<void> {
   }
 }
 
+/** 移除是不可逆写操作：先二次确认，取消或 Escape 一律不调用清除命令 */
+const confirmRemoveOpen = ref(false)
+const removeTrigger = ref<HTMLButtonElement | null>(null)
+const removeCancelBtn = ref<HTMLButtonElement | null>(null)
+
+function openRemoveConfirm(): void {
+  if (relay.busy.value) return
+  confirmRemoveOpen.value = true
+  // 破坏性确认的初始焦点落在安全动作上，避免误触回车直接删除
+  void nextTick(() => removeCancelBtn.value?.focus())
+}
+
+function closeRemoveConfirm(): void {
+  confirmRemoveOpen.value = false
+  void nextTick(() => removeTrigger.value?.focus())
+}
+
+async function confirmRemove(): Promise<void> {
+  closeRemoveConfirm()
+  await removeConfig()
+}
+
+function onRemoveDialogKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  closeRemoveConfirm()
+}
+
 // ==================== 业务注册表 ====================
 
 async function loadWan(): Promise<void> {
@@ -249,7 +276,6 @@ onMounted(async () => {
         </span>
         <div class="nc-heading">
           <h1 class="nc-title">{{ t('title') }}</h1>
-          <p class="nc-sub">{{ t('subtitle') }}</p>
         </div>
         <button
           class="nc-btn nc-refresh"
@@ -387,10 +413,11 @@ onMounted(async () => {
 
         <div v-if="relay.config.value" class="nc-actions">
           <button
+            ref="removeTrigger"
             class="nc-btn nc-btn-danger"
             data-testid="net-config-import-clear"
             :disabled="relay.busy.value"
-            @click="removeConfig"
+            @click="openRemoveConfirm"
           >
             {{ t('relay.import.clear') }}
           </button>
@@ -426,8 +453,6 @@ onMounted(async () => {
             </svg>
           </summary>
           <div class="nc-disclosure-body">
-        <p class="nc-hint">{{ t('relay.deploy.desc') }}</p>
-
         <div class="nc-grid">
           <label class="nc-field">
             <span class="nc-dt">{{ t('relay.deploy.advertise') }}</span>
@@ -517,8 +542,6 @@ onMounted(async () => {
           </div>
         </template>
 
-        <p class="nc-hint">{{ t('relay.deploy.imageHint', { repo: RELAY_IMAGE_REPO }) }}</p>
-        <p class="nc-hint">{{ t('relay.deploy.noCreds') }}</p>
           </div>
         </details>
       </section>
@@ -533,8 +556,6 @@ onMounted(async () => {
             </svg>
           </summary>
           <div class="nc-disclosure-body">
-        <p class="nc-hint">{{ t('relay.import.desc') }}</p>
-
         <textarea
           v-model="importText"
           class="nc-input nc-textarea"
@@ -545,7 +566,7 @@ onMounted(async () => {
 
         <div class="nc-actions">
           <button
-            class="nc-btn nc-btn-primary"
+            class="nc-btn"
             data-testid="net-config-import-submit"
             :disabled="relay.busy.value || !importText.trim()"
             @click="submitImport"
@@ -575,8 +596,6 @@ onMounted(async () => {
             </svg>
           </summary>
           <div class="nc-disclosure-body">
-        <p class="nc-hint">{{ t('relay.probe.desc') }}</p>
-
         <div class="nc-actions">
           <button
             class="nc-btn"
@@ -634,12 +653,50 @@ onMounted(async () => {
           {{ t('relay.probe.unsupported') }}
         </p>
         <pre class="nc-pre" data-testid="net-config-probe-doctor">{{ doctorCommand }}</pre>
-        <p class="nc-hint">{{ t('relay.probe.publicHint') }}</p>
           </div>
         </details>
       </section>
         </div>
       </div>
     </main>
+
+    <Teleport to="body">
+      <div
+        v-if="confirmRemoveOpen"
+        class="nc-confirm-overlay"
+        data-testid="net-config-remove-confirm"
+        @click.self="closeRemoveConfirm"
+        @keydown="onRemoveDialogKeydown"
+      >
+        <div
+          class="nc-confirm-sheet"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('relay.import.removeConfirmTitle')"
+          data-testid="net-config-remove-confirm-dialog"
+        >
+          <h2 class="nc-confirm-title">{{ t('relay.import.removeConfirmTitle') }}</h2>
+          <p class="nc-confirm-body">{{ t('relay.import.removeConfirmBody') }}</p>
+          <div class="nc-confirm-actions">
+            <button
+              ref="removeCancelBtn"
+              class="nc-btn"
+              data-testid="net-config-remove-confirm-cancel"
+              @click="closeRemoveConfirm"
+            >
+              {{ t('relay.import.removeConfirmCancel') }}
+            </button>
+            <button
+              class="nc-btn nc-confirm-danger"
+              data-testid="net-config-remove-confirm-ok"
+              :disabled="relay.busy.value"
+              @click="confirmRemove"
+            >
+              {{ t('relay.import.removeConfirmOk') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

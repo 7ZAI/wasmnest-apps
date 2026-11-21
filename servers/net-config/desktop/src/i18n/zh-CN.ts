@@ -3,7 +3,6 @@ import type { MessageSchema } from './messages'
 /** 网络配置中心（简体中文；key 与 `MessageSchema` 一一对应） */
 const zhCN: MessageSchema = {
   title: '网络配置',
-  subtitle: '自建 relay 的地址在这里导入一次，所有需要跨网的应用共用；页面同时管理「哪些业务允许走外网」。',
   refresh: '刷新',
   'error.body': '读取失败：{message}',
 
@@ -34,14 +33,17 @@ const zhCN: MessageSchema = {
   'relay.current.sourceJson': 'print-addrs JSON',
   'relay.current.sourceText': 'print-addrs 文本',
   'relay.import.clear': '移除',
+  'relay.import.removeConfirmTitle': '确认移除中继配置？',
+  'relay.import.removeConfirmBody':
+    '移除后本机不再保存这套中继地址，依赖它的跨网连接会断开；如需恢复请重新导入。',
+  'relay.import.removeConfirmCancel': '取消',
+  'relay.import.removeConfirmOk': '确认移除',
   'relay.import.cleared': '已移除中转地址',
   'relay.import.clearFailed': '移除失败：请重试',
   'relay.import.loadFailed':
     '已保存的中转配置无法解析（可能来自旧版本或被手工改坏）；未自动清除，请重新导入或显式移除。',
 
   'relay.deploy.title': '生成部署命令',
-  'relay.deploy.desc':
-    '选择一种部署方式，把生成的命令复制到你的 Linux 服务器执行；首次必须先 init 生成身份（身份丢失 = PeerId 变化 = 所有客户端要重新导入）。',
   'relay.deploy.advertise': '对外域名 / IP',
   'relay.deploy.advertisePlaceholder': 'relay.example.com',
   'relay.deploy.port': '对外端口',
@@ -55,16 +57,11 @@ const zhCN: MessageSchema = {
   'relay.deploy.copyFailed': '复制失败：请手动选择生成的文本',
   'relay.deploy.download': '下载 compose',
   'relay.deploy.downloadFailed': '当前环境不支持下载：请复制文本自行保存',
-  'relay.deploy.imageHint': '镜像来自 {repo}；生产环境建议把 image 换成 digest 钉住的形式。',
-  'relay.deploy.noCreds':
-    '生成结果不含 enrollment token 与任何服务器凭据；token 请在服务器侧用 wasmnest-relay token create 单独生成并带外交付。',
   'relay.deploy.invalidAdvertise': '对外域名 / IP 不合法：只接受域名或 IP 字面量，不含路径与空格',
   'relay.deploy.invalidPort': '端口不合法：必须是 1–65535 的整数',
   'relay.deploy.invalidTag': '镜像版本不合法：只接受 Docker 标签字符（字母 / 数字 / _ . -）',
 
   'relay.import.title': '导入 relay 地址',
-  'relay.import.desc':
-    '粘贴 wasmnest-relay print-addrs --json 的 JSON、print-addrs 文本（每行一个地址 + peerId 元数据）或多地址；二维码内容就是这份 JSON，扫码后把文本贴进来即可。',
   'relay.import.placeholder':
     '粘贴 print-addrs --json 的 JSON，或每行一个 multiaddr（如 /dns4/relay.example.com/tcp/4001/p2p/12D3KooW…）',
   'relay.import.submit': '导入并保存',
@@ -91,16 +88,12 @@ const zhCN: MessageSchema = {
   'relay.error.crypto': '当前环境不支持 WebCrypto，无法本地复算 PeerId 指纹',
 
   'relay.probe.title': '检测连通性',
-  'relay.probe.desc':
-    '对「已保存」的中继地址做一次探测：TCP 握手 + Noise 身份校验 + ping 往返。只读，不建立预留、不开放任何端口。',
   'relay.probe.action': '检测连通性',
   'relay.probe.running': '正在检测…',
   'relay.probe.ok': '握手成功',
   'relay.probe.empty': '先导入中转地址再检测。',
   'relay.probe.unsupported':
     '当前宿主未装配 relay 探测原语（旧宿主 / 未重新打包），本页不伪造可用；下面的服务器侧自检是替代路径。',
-  'relay.probe.publicHint':
-    '公网可达性需要从另一台网络实测；doctor 会如实标 unknown，不会把本机可连说成公网可用。',
   'relay.probe.resultAddr': '实际探测地址',
   'relay.probe.resultPeerId': '握手实测 PeerId',
   'relay.probe.resultRtt': 'RTT',
@@ -117,8 +110,6 @@ const zhCN: MessageSchema = {
   'relay.probe.errorUnknown': '探测失败（未识别的错误码，明细见下）。',
 
   'wan.title': '业务外网注册表',
-  'wan.desc':
-    '逐业务决定是否允许建立中继预留；关闭后该业务下次配置时不再建立预留（已有预留不会立即撤销），LAN 入口不受影响。列表仅收录自注册外网接入的业务，地址共享 ≠ 允许被外网访问。',
   'wan.empty': '还没有应用注册外网接入；应用自注册后会出现在这里。',
   'wan.switchLabel': '外网访问',
   'wan.state.allowed': '允许',

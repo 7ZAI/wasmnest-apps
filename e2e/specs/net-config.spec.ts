@@ -52,6 +52,9 @@ import {
   PROBE_EMPTY,
   PROBE_UNSUPPORTED,
   REFRESH,
+  REMOVE_CONFIRM,
+  REMOVE_CONFIRM_CANCEL,
+  REMOVE_CONFIRM_OK,
   STATE_CONFIGURED,
   STATE_EMPTY,
   SYS_ENTRY_NAMES,
@@ -163,6 +166,17 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
       beforePeer,
       '非法导入不得改动当前配置',
     )
+  })
+
+  it('移除：先弹二次确认，取消不删配置', async () => {
+    // 未配置时没有移除入口；已配置时才验证确认框（本用例只走取消，不写用户配置）
+    if ((await exists(CLEAR)) === false) return
+    await click(CLEAR)
+    await waitFor(REMOVE_CONFIRM)
+    expectEqual(await visible(REMOVE_CONFIRM_OK), true, '确认框含确认按钮')
+    await click(REMOVE_CONFIRM_CANCEL)
+    expectEqual(await exists(REMOVE_CONFIRM), false, '取消关闭确认框')
+    expectEqual(await exists(STATE_CONFIGURED), true, '取消后配置仍在')
   })
 
   it('连通性：只读探测；未配置禁用 + 空态，doctor 出路常驻（不写真实配置）', async () => {
