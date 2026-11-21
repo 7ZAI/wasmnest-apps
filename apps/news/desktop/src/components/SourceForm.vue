@@ -13,6 +13,7 @@
           type="text"
           maxlength="80"
           :disabled="busy"
+          data-autofocus
           data-news-source-name
           data-testid="news-source-name"
         />
@@ -128,7 +129,7 @@
  * 控件口径：下拉一律用宿主共享 Select（原生 `<select>` 不吃 token、不吃
  * `--ui-scale`，且与宿主主题脱钩）；权重用本应用的步进器（0.1 步进）。
  */
-import { computed, inject, ref } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import Select from '@binblink/wasmnest-plugin-sdk-desktop/ui'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { CredentialSummary, NewsCircle } from '../types'
@@ -156,6 +157,24 @@ const weight = ref(props.draft.weight)
 const circleId = ref(props.draft.circleId ?? '')
 const authId = ref(props.draft.authId ?? '')
 const error = ref('')
+
+/**
+ * 表单实例可能被复用（新增后直接编辑另一条、或弹窗不重建时切换目标），
+ * 只靠初始化读 props 会让字段停在上一份草稿上。草稿对象引用变化即整份重置，
+ * 用户在当前草稿里的输入不会改动 props，因此不会被误清。
+ */
+watch(
+  () => props.draft,
+  (draft) => {
+    name.value = draft.name
+    kind.value = draft.kind
+    url.value = draft.url
+    weight.value = draft.weight
+    circleId.value = draft.circleId ?? ''
+    authId.value = draft.authId ?? ''
+    error.value = ''
+  },
+)
 
 const needsCredential = computed(() =>
   (EXPERIMENTAL_KINDS as readonly string[]).includes(kind.value),
@@ -239,8 +258,6 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 0 18px;
-  border-bottom: 1px solid var(--border);
 }
 .news-form-grid {
   display: grid;

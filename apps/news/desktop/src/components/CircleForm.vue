@@ -13,6 +13,7 @@
           type="text"
           maxlength="40"
           :disabled="busy"
+          data-autofocus
           data-news-circle-name
           data-testid="news-circle-name"
         />
@@ -65,7 +66,7 @@
 
 <script setup lang="ts">
 /** 圈子表单（新建 / 编辑）：名称必填、同名拒绝、权重夹取到 0.5–2.0。 */
-import { inject, ref } from 'vue'
+import { inject, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { clampWeight } from '../utils/format'
 import WeightField from './WeightField.vue'
@@ -87,6 +88,25 @@ const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key,
 const name = ref(props.initialName)
 const weight = ref(props.initialWeight)
 const error = ref('')
+
+/**
+ * 表单实例可能被复用（新增后直接编辑另一条、或弹窗不重建时切换目标），
+ * 只靠初始化读 props 会让字段停在上一份草稿上。名称 / 权重变化即重置对应字段，
+ * 用户在当前草稿里的输入不会改动 props，因此不会被误清。
+ */
+watch(
+  () => props.initialName,
+  (value) => {
+    name.value = value
+    error.value = ''
+  },
+)
+watch(
+  () => props.initialWeight,
+  (value) => {
+    weight.value = value
+  },
+)
 
 function submit(): void {
   error.value = ''
@@ -118,8 +138,6 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 0 18px;
-  border-bottom: 1px solid var(--border);
 }
 .news-form-grid {
   display: grid;

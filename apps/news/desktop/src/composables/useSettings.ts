@@ -33,6 +33,13 @@ export interface SourceDraft {
   authId?: string | null
 }
 
+/** 新建 / 更新圈子的提交形状（与 Rust `CircleInput` 对齐）。 */
+export interface CircleDraft {
+  id?: string
+  name: string
+  weight: number
+}
+
 /** 凭据提交形状。 */
 export interface CredentialDraft {
   id?: string

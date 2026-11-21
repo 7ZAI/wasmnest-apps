@@ -255,12 +255,29 @@ async function retryReader(): Promise<void> {
   readerRef.value?.focus()
 }
 
+/**
+ * RSS 条目打开即读正文：订阅流自带正文时命中缓存，没有则按需抓原文。
+ *
+ * 只对 `rss` 生效；HN / Reddit / 榜单等条目仍保持摘要优先。每条只自动打开
+ * 一次——用户返回摘要后不会被再弹回阅读态。
+ */
+let lastItemId = ''
+let autoOpened = false
+
 watch(
-  () => props.item.id,
-  () => {
-    mode.value = 'summary'
-    resetReader()
+  () => [props.item.id, props.item.sourceKind, props.readerEnabled] as const,
+  async ([id, sourceKind, readerEnabled]) => {
+    if (id !== lastItemId) {
+      lastItemId = id
+      autoOpened = false
+      mode.value = 'summary'
+      resetReader()
+    }
+    if (autoOpened || !readerEnabled || sourceKind !== 'rss') return
+    autoOpened = true
+    await openReader()
   },
+  { immediate: true },
 )
 
 watch(

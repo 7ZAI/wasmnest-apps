@@ -65,6 +65,7 @@
         />
       </label>
     </div>
+    <p class="news-form-note">{{ t('news.settings.credentials.hint') }}</p>
     <p
       v-if="error"
       class="news-form-error"
@@ -122,9 +123,16 @@ const csrfToken = ref('')
 const error = ref('')
 
 const kindOptions = computed(() => [
+  { value: 'weibo', label: t('news.settings.sources.kind.weibo') },
+  { value: 'douyin', label: t('news.settings.sources.kind.douyin') },
+  { value: 'xiaohongshu', label: t('news.settings.sources.kind.xiaohongshu') },
+  { value: 'youtube', label: t('news.settings.sources.kind.youtube') },
   { value: 'x-graphql', label: t('news.settings.sources.kind.x-graphql') },
   { value: 'ig-graphql', label: t('news.settings.sources.kind.ig-graphql') },
 ])
+
+/** 这些平台只认浏览器登录 Cookie；Bearer 不能代替 session。 */
+const cookieOnlyKinds = ['weibo', 'douyin', 'xiaohongshu', 'youtube']
 
 function submit(): void {
   error.value = ''
@@ -134,6 +142,10 @@ function submit(): void {
   }
   if (!cookie.value.trim() && !bearer.value.trim()) {
     error.value = t('news.settings.credentials.secretRequired')
+    return
+  }
+  if (cookieOnlyKinds.includes(kind.value) && !cookie.value.trim()) {
+    error.value = t('news.settings.credentials.cookieRequired')
     return
   }
   emit('submit', {

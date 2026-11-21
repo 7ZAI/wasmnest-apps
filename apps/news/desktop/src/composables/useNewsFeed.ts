@@ -22,8 +22,6 @@ import type {
 } from '../types'
 import { parseError, type NewsError } from '../utils/errors'
 
-export const FEED_VIEWS: readonly FeedView[] = ['today', 'circles', 'realtime', 'saved']
-
 export type CopyResult = 'copied' | 'fallback'
 
 export interface NewsFeedController {
@@ -238,9 +236,13 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
       const detail = (await context.commands.execute('news.get-item', {
         itemId: item.id,
         nowMs: nowMs(),
-      })) as { item: NewsItem; origins: NewsOrigin[] } | null
+      })) as {
+        item: NewsItem
+        origins: NewsOrigin[]
+        sourceKind?: string
+      } | null
       if (detail) {
-        selected.value = detail.item
+        selected.value = { ...detail.item, sourceKind: detail.sourceKind }
         origins.value = detail.origins ?? []
       }
     } catch {

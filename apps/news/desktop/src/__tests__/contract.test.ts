@@ -32,6 +32,27 @@ function mountEnv(overrides: Partial<AppMountEnv> = {}): AppMountEnv {
       }
       if (command === 'news.list-credentials') return { credentials: [] }
       if (command === 'news.list-fetch-log') return { entries: [] }
+      if (command === 'news.list-hot-providers') {
+        return {
+          providers: [
+            { id: 'zhihu', requiresAuth: false, available: true },
+            { id: 'v2ex', requiresAuth: false, available: true },
+            { id: 'weibo', requiresAuth: true, available: false },
+          ],
+        }
+      }
+      if (command === 'news.get-hot-board') {
+        return {
+          provider: 'zhihu',
+          state: 'ready',
+          fetchedAt: 1_700_000_000_000,
+          stale: false,
+          entries: [
+            { rank: 1, title: '热榜一', url: 'https://example.com/hot/1', metric: '10 万热度' },
+            { rank: 2, title: '热榜二', url: 'https://example.com/hot/2', summary: '热榜摘要' },
+          ],
+        }
+      }
       if (command === 'news.get-settings') {
         return {
           aiEnabled: false,
@@ -54,6 +75,52 @@ function mountEnv(overrides: Partial<AppMountEnv> = {}): AppMountEnv {
     theme: 'light',
     initialRoute: '/',
     ...overrides,
+  }
+}
+
+/** 热榜失败分支：其余命令走默认桩，只替换 get-hot-board 的返回。 */
+function hotBoardEnv(board: Record<string, unknown>): AppMountEnv {
+  const base = mountEnv()
+  const baseInvoke = base.appInvoke
+  return {
+    ...base,
+    appInvoke: vi.fn(async (command: string, ...args: unknown[]) => {
+      if (command === 'news.get-hot-board') return board
+      return baseInvoke(command, ...args)
+    }) as unknown as AppMountEnv['appInvoke'],
+  }
+}
+
+/** 只有 weibo 返回 auth.required，其余平台返回空快照（避免初始平台误导断言）。 */
+function authBoardEnv(): AppMountEnv {
+  const base = mountEnv()
+  const baseInvoke = base.appInvoke
+  return {
+    ...base,
+    appInvoke: vi.fn(async (command: string, ...args: unknown[]) => {
+      if (command === 'news.get-hot-board') {
+        const payload = args[0] as { provider?: string } | undefined
+        if (payload?.provider === 'weibo') {
+          return {
+            provider: 'weibo',
+            state: 'failed',
+            entries: [],
+            fetchedAt: 0,
+            stale: false,
+            errorKind: 'auth.required',
+            errorDetail: 'add a weibo credential in settings',
+          }
+        }
+        return {
+          provider: payload?.provider ?? 'zhihu',
+          state: 'ready',
+          entries: [],
+          fetchedAt: 1,
+          stale: false,
+        }
+      }
+      return baseInvoke(command, ...args)
+    }) as unknown as AppMountEnv['appInvoke'],
   }
 }
 
@@ -132,16 +199,17 @@ function previewEnv(): AppPreviewEnv {
 }
 
 describe('mountApp 契约', () => {
-  it('挂载后渲染四段入口，卸载后清空 DOM', async () => {
+  it('挂载后渲染五段入口（含热榜），卸载后清空 DOM', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
     const handle = await mountApp(root, mountEnv())
 
     await vi.waitFor(() => {
-      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(4)
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
     })
     expect(root.querySelector('[data-news-view="saved"]')?.textContent).toContain('收藏')
+    expect(root.querySelector('[data-news-view="hot"]')?.textContent).toContain('热榜')
 
     await vi.waitFor(() => {
       expect(root.querySelector('[data-news-empty]')).not.toBeNull()
@@ -149,6 +217,86 @@ describe('mountApp 契约', () => {
 
     await handle.unmount()
     expect(root.innerHTML).toBe('')
+    root.remove()
+  })
+
+  it('热榜分段：平台芯片、排名列表与详情抽屉可用', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(root, mountEnv())
+
+    root.querySelector<HTMLButtonElement>('[data-news-view="hot"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-hot"]')).not.toBeNull()
+      expect(root.querySelector('[data-testid="news-hot-list"]')).not.toBeNull()
+    })
+    expect(root.textContent).toContain('知乎热榜')
+    expect(root.textContent).toContain('热榜一')
+    expect(root.textContent).toContain('10 万热度')
+
+    root.querySelector<HTMLButtonElement>('[data-news-hot-rank="1"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-hot-detail"]')).not.toBeNull()
+    })
+    expect(root.textContent).toContain('第 1 位')
+    expect(root.textContent).toContain('https://example.com/hot/1')
+
+    root.querySelector<HTMLButtonElement>('[data-news-hot-detail-close]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-hot-detail"]')).toBeNull()
+    })
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('未配置登录凭据的平台显示 auth.required 与去设置', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(root, authBoardEnv())
+
+    root.querySelector<HTMLButtonElement>('[data-news-view="hot"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-hot-provider-weibo"]')).not.toBeNull()
+    })
+    root.querySelector<HTMLButtonElement>('[data-testid="news-hot-provider-weibo"]')!.click()
+    await vi.waitFor(() => {
+      const el = root.querySelector('[data-testid="news-hot-error"]')
+      expect(el?.getAttribute('data-news-hot-auth-required')).toBe('true')
+    })
+    const error = root.querySelector('[data-testid="news-hot-error"]')
+    expect(error?.getAttribute('data-news-hot-auth-required')).toBe('true')
+    expect(root.querySelector('[data-testid="news-hot-open-settings"]')).not.toBeNull()
+    expect(root.textContent).toContain('需要先配置该平台的登录凭据')
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('热榜失败时显示分类与重试，不退化成空榜', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const env = hotBoardEnv({
+      provider: 'zhihu',
+      state: 'failed',
+      entries: [],
+      fetchedAt: 0,
+      stale: false,
+      errorKind: 'net.denied',
+      errorDetail: 'denied by user',
+    })
+    const handle = await mountApp(root, env)
+
+    root.querySelector<HTMLButtonElement>('[data-news-view="hot"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-hot-error"]')).not.toBeNull()
+    })
+    const text = root.textContent ?? ''
+    expect(text).toContain('未授权访问该域名')
+    expect(text).toContain('重试')
+    expect(root.querySelector('[data-testid="news-hot-empty"]')).toBeNull()
+
+    await handle.unmount()
     root.remove()
   })
 
@@ -235,17 +383,18 @@ describe('mountApp 契约', () => {
     root.remove()
   })
 
-  it('英文 locale 下四段与空态走英文，无中文残留', async () => {
+  it('英文 locale 下五段与空态走英文，无中文残留', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
     const handle = await mountApp(root, mountEnv({ locale: 'en' }))
     await vi.waitFor(() => {
-      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(4)
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
     })
     const text = root.textContent ?? ''
     expect(text).toContain('Today')
     expect(text).toContain('Saved')
+    expect(text).toContain('Trending')
     expect(text).not.toContain('收藏')
 
     await handle.unmount()

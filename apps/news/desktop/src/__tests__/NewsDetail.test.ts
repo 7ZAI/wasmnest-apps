@@ -34,7 +34,9 @@ const READY: ReaderView = {
   errorDetail: null,
 }
 
-function context(execute: (command: string, args?: Record<string, unknown>) => unknown): PluginContext {
+function context(
+  execute: (command: string, args?: Record<string, unknown>) => unknown,
+): PluginContext {
   return {
     i18n: { t: (key: string) => key, getI18n: () => ({}) },
     commands: { execute: vi.fn(execute) },
@@ -51,9 +53,10 @@ function context(execute: (command: string, args?: Record<string, unknown>) => u
 function mountDetail(
   readerEnabled: boolean,
   execute: (command: string, args?: Record<string, unknown>) => unknown = () => READY,
+  item: NewsItem = ITEM,
 ): ReturnType<typeof mount> {
   return mount(NewsDetail, {
-    props: { item: ITEM, origins: [], now: 10, readerEnabled },
+    props: { item, origins: [], now: 10, readerEnabled },
     global: { provide: { pluginContext: context(execute) } },
   })
 }
@@ -66,9 +69,7 @@ describe('NewsDetail reader entry', () => {
   })
 
   it('开关开启时点阅读全文切到阅读态并加载正文', async () => {
-    const execute = vi.fn(
-      async (_command: string, _args?: Record<string, unknown>) => READY,
-    )
+    const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
     const wrapper = mountDetail(true, execute)
     const button = wrapper.get('[data-testid="news-reader-open"]')
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(false)
@@ -79,6 +80,26 @@ describe('NewsDetail reader entry', () => {
     expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(true)
     expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Reader body')
+  })
+
+  it('RSS 条目打开后自动进入正文并读缓存', async () => {
+    const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
+    const wrapper = mountDetail(true, execute, { ...ITEM, sourceKind: 'rss' })
+    await flushPromises()
+
+    expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(true)
+    expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Reader body')
+  })
+
+  it('读开关关闭时 RSS 条目仍停在摘要态', async () => {
+    const execute = vi.fn(async (_command: string, _args?: Record<string, unknown>) => READY)
+    const wrapper = mountDetail(false, execute, { ...ITEM, sourceKind: 'rss' })
+    await flushPromises()
+
+    expect(execute.mock.calls.some(([command]) => command === 'news.read-item')).toBe(false)
+    expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="news-copy"]').exists()).toBe(true)
   })
 
   it('授权失败时转发去设置事件', async () => {

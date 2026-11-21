@@ -50,8 +50,11 @@ div.fixed > ul {
 }
 
 /* ==================== 顶栏（文字分段 + 下划线） ==================== */
+/* 三列网格：左右两侧的槽位等宽，四段导航才能相对整条顶栏真正居中，
+   而不是被右侧工具按钮挤偏。 */
 .news-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 18px;
   flex: none;
@@ -62,9 +65,17 @@ div.fixed > ul {
   border-bottom: 0;
 }
 .news-seg {
+  grid-column: 2;
   display: flex;
   gap: 18px;
   align-self: stretch;
+  justify-self: center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.news-seg::-webkit-scrollbar {
+  display: none;
 }
 .news-seg button {
   position: relative;
@@ -100,10 +111,11 @@ div.fixed > ul {
   outline-offset: 2px;
 }
 .news-tools {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-inline-start: auto;
 }
 .news-icon-btn {
   width: 32px;
@@ -142,6 +154,16 @@ div.fixed > ul {
 /* 详情抽屉打开时列表让位：内容不被抽屉盖住、也不被裁成半句 */
 .news-app.has-drawer .news-feed {
   padding-inline-end: calc(var(--news-drawer-width) + 24px);
+}
+.news-hot-page {
+  padding: 16px 24px 56px;
+}
+.news-app.has-drawer .news-hot-page {
+  padding-inline-end: calc(var(--news-drawer-width) + 24px);
+}
+.news-hot-page .hot-board {
+  max-width: 760px;
+  margin: 0 auto;
 }
 .news-feed-inner {
   max-width: 680px;
@@ -348,6 +370,7 @@ div.fixed > ul {
 
 @media (max-width: 720px) {
   .news-top {
+    gap: 10px;
     padding: 0 12px;
   }
   .news-feed {

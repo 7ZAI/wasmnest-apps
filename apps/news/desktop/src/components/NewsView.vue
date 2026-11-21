@@ -1,14 +1,18 @@
 <template>
-  <div class="news-app" :class="{ 'has-drawer': !!selected }" data-testid="news-view">
+  <div
+    class="news-app"
+    :class="{ 'has-drawer': !!selected || !!hotSelected }"
+    data-testid="news-view"
+  >
     <header class="news-top">
       <div class="news-seg" role="tablist" aria-label="news">
         <button
-          v-for="key in FEED_VIEWS"
+          v-for="key in APP_VIEWS"
           :key="key"
           type="button"
           role="tab"
-          :class="{ on: view === key && !page && !selected }"
-          :aria-selected="view === key && !page && !selected"
+          :class="{ on: activeView === key && !page && !selected && !hotSelected }"
+          :aria-selected="activeView === key && !page && !selected && !hotSelected"
           :data-news-view="key"
           :data-testid="`news-view-${key}`"
           @click="onSelectView(key)"
@@ -20,8 +24,8 @@
         <button
           type="button"
           class="news-icon-btn"
-          :disabled="refreshing"
-          :title="refreshing ? t('news.toolbar.refreshing') : t('news.toolbar.refresh')"
+          :disabled="busyRefreshing"
+          :title="busyRefreshing ? t('news.toolbar.refreshing') : t('news.toolbar.refresh')"
           :aria-label="t('news.toolbar.refresh')"
           data-news-refresh
           data-testid="news-refresh"
@@ -29,7 +33,7 @@
         >
           <svg
             class="news-ic"
-            :class="{ spinning: refreshing }"
+            :class="{ spinning: busyRefreshing }"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -43,6 +47,7 @@
           </svg>
         </button>
         <button
+          v-if="!isHot"
           type="button"
           class="news-icon-btn"
           :title="t('news.toolbar.markAllRead')"
@@ -86,7 +91,7 @@
           >
             <circle cx="12" cy="12" r="3" />
             <path
-              d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
             />
           </svg>
         </button>
@@ -109,6 +114,20 @@
         @close="closeSettings"
         @changed="onSettingsChanged"
         @toast="showToast"
+      />
+    </main>
+
+    <main v-else-if="isHot" class="news-page news-hot-page" data-news-hot data-testid="news-hot">
+      <HotBoardPanel
+        :providers="hotProviders"
+        :provider="hotProvider"
+        :board="hotBoard"
+        :loading="hotLoading"
+        :error="hotError"
+        @select="selectHotProvider"
+        @refresh="refreshHot"
+        @open="openHotEntry"
+        @open-settings="openHotSettings"
       />
     </main>
 
@@ -287,6 +306,25 @@
       </div>
     </main>
 
+    <template v-if="hotSelected">
+      <button
+        type="button"
+        class="news-scrim"
+        :aria-label="t('news.toolbar.close')"
+        data-news-hot-scrim
+        data-testid="news-hot-scrim"
+        @click="closeHotEntry"
+      ></button>
+      <div class="news-drawer" data-news-hot-drawer data-testid="news-hot-drawer">
+        <HotDetail
+          :item="hotSelected"
+          :provider-name="hotProviderName"
+          @copy="copyLink"
+          @close="closeHotEntry"
+        />
+      </div>
+    </template>
+
     <template v-if="selected">
       <button
         type="button"
@@ -340,7 +378,7 @@
 
 <script setup lang="ts">
 /**
- * News 桌面主界面：今日 / 圈子 / 实时 / 收藏四段 + 详情抽屉 + 设置页。
+ * News 桌面主界面：今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 详情抽屉 + 设置页。
  *
  * 数据经 `useNewsFeed` 走插件命令面；空态给「去添加源」，失败给 banner 与源状态，
  * 复制失败给可选中文本——三条都是「不静默」的落点。
@@ -349,12 +387,15 @@ import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsCard from './NewsCard.vue'
 import NewsDetail from './NewsDetail.vue'
+import HotBoardPanel from './HotBoardPanel.vue'
+import HotDetail from './HotDetail.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import StatusBar from './StatusBar.vue'
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
-import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
-import { UNGROUPED_CIRCLE_ID, type FeedView } from '../types'
+import { bootstrapNewsFeed, useNewsFeed } from '../composables/useNewsFeed'
+import { useHotBoard } from '../composables/useHotBoard'
+import { UNGROUPED_CIRCLE_ID, type AppView, type FeedView } from '../types'
 import { clockLabel } from '../utils/format'
 import { errorText as errorTextOf } from '../utils/errors'
 
@@ -411,6 +452,31 @@ const {
   tickNow,
 } = controller
 
+/** 桌面主视图顺序：四段信息流 + 平台热榜。 */
+const APP_VIEWS: readonly AppView[] = ['today', 'circles', 'realtime', 'saved', 'hot']
+const activeView = ref<AppView>('today')
+const isHot = computed(() => activeView.value === 'hot')
+
+const {
+  providers: hotProviders,
+  provider: hotProvider,
+  board: hotBoard,
+  loading: hotLoading,
+  error: hotError,
+  selected: hotSelected,
+  ensureLoaded: ensureHotLoaded,
+  selectProvider: selectHotProvider,
+  refresh: refreshHot,
+  openEntry: openHotEntry,
+  closeEntry: closeHotEntry,
+} = useHotBoard(context)
+
+const hotProviderName = computed(() => {
+  if (!hotProvider.value) return ''
+  return t(`news.hot.provider.${hotProvider.value}`)
+})
+const busyRefreshing = computed(() => refreshing.value || (isHot.value && hotLoading.value))
+
 const readerEntryEnabled = computed(() => readerSettingsReady.value && readerEnabled.value)
 
 const HINT_KEYS: Record<FeedView, string> = {
@@ -458,11 +524,25 @@ function showToast(text: string): void {
   }, 2600)
 }
 
-function onSelectView(next: FeedView): void {
-  void setView(next)
+async function onSelectView(next: AppView): Promise<void> {
+  if (next === 'hot') {
+    activeView.value = 'hot'
+    page.value = null
+    selected.value = null
+    closeHotEntry()
+    await ensureHotLoaded()
+    return
+  }
+  activeView.value = next
+  closeHotEntry()
+  await setView(next)
 }
 
 async function onRefresh(): Promise<void> {
+  if (isHot.value) {
+    await refreshHot()
+    return
+  }
   const outcome = await refresh()
   if (!outcome) return
   if (outcome.blocked) {
@@ -502,6 +582,11 @@ function openReaderSettings(): void {
   openSettings()
 }
 
+function openHotSettings(): void {
+  closeHotEntry()
+  openSettings()
+}
+
 async function onSettingsChanged(): Promise<void> {
   await Promise.all([loadCircles(), loadSources(), load(), loadSettings()])
 }
@@ -510,6 +595,8 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   if (copyFallbackUrl.value) {
     copyFallbackUrl.value = ''
+  } else if (hotSelected.value) {
+    closeHotEntry()
   } else if (selected.value) {
     closeItem()
   } else if (page.value === 'settings') {

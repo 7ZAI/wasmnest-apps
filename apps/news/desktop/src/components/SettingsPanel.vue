@@ -14,7 +14,12 @@
       </button>
     </header>
 
-    <nav class="news-tabs" role="tablist">
+    <nav
+      class="news-tabs"
+      role="tablist"
+      aria-orientation="vertical"
+      :aria-label="t('news.settings.title')"
+    >
       <button
         v-for="item in TABS"
         :key="item"
@@ -52,8 +57,7 @@
           </button>
         </div>
 
-        <SourceForm
-          v-if="sourceDraft"
+        <SourceDialog
           :draft="sourceDraft"
           :circles="circleList"
           :credentials="credentialList"
@@ -146,6 +150,7 @@
                 class="news-link-btn"
                 data-news-source-edit
                 :data-testid="`news-source-edit-${source.id}`"
+                :disabled="busy"
                 @click="openSourceDraft(draftOf(source))"
               >
                 {{ t('news.settings.sources.edit') }}
@@ -254,11 +259,8 @@
           </button>
         </div>
 
-        <CircleForm
-          v-if="circleDraft"
-          :id="circleDraft.id"
-          :initial-name="circleDraft.name"
-          :initial-weight="circleDraft.weight"
+        <CircleDialog
+          :draft="circleDraft"
           :existing-names="circleList.map((circle) => circle.name)"
           :busy="busy"
           @submit="saveCircle"
@@ -455,11 +457,7 @@
         data-news-pane="data"
         data-testid="news-settings-pane-data"
       >
-        <section
-          class="news-subsection"
-          data-news-quota-settings
-          data-testid="news-quota-settings"
-        >
+        <section class="news-subsection" data-news-quota-settings data-testid="news-quota-settings">
           <h3>{{ t('news.quota.title') }}</h3>
           <p
             v-if="props.quotaStatusError"
@@ -528,7 +526,9 @@
             ·
             {{
               t('news.settings.reader.bytes', {
-                bytes: bytesLabel((readerStats?.cachedBytes ?? 0) + (readerStats?.archivedBytes ?? 0)),
+                bytes: bytesLabel(
+                  (readerStats?.cachedBytes ?? 0) + (readerStats?.archivedBytes ?? 0),
+                ),
               })
             }}
           </p>
@@ -673,13 +673,13 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { NewsSource } from '../types'
-import type { CredentialDraft, SourceDraft } from '../composables/useSettings'
+import type { CircleDraft, CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
 import { QUOTA_LIMITS_DISPLAY, type QuotaStatus } from '../types'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
 import { errorKindText, parseError } from '../utils/errors'
-import SourceForm from './SourceForm.vue'
-import CircleForm from './CircleForm.vue'
+import SourceDialog from './SourceDialog.vue'
+import CircleDialog from './CircleDialog.vue'
 import CredentialForm from './CredentialForm.vue'
 
 const props = defineProps<{
@@ -732,7 +732,7 @@ const {
 } = useSettings(context, props.invokeHost)
 
 const sourceDraft = ref<SourceDraft | null>(null)
-const circleDraft = ref<{ id?: string; name: string; weight: number } | null>(null)
+const circleDraft = ref<CircleDraft | null>(null)
 const credentialDraft = ref<CredentialDraft | null>(null)
 
 const aiEnabled = ref(false)
@@ -853,7 +853,7 @@ async function retry(sourceId: string): Promise<void> {
   }
 }
 
-async function saveCircle(draft: { id?: string; name: string; weight: number }): Promise<void> {
+async function saveCircle(draft: CircleDraft): Promise<void> {
   try {
     if (draft.id) await updateCircle(draft.id, draft.name, draft.weight)
     else await addCircle(draft.name, draft.weight)
@@ -1009,24 +1009,26 @@ onMounted(async () => {
     aiEnabled.value = current.aiEnabled
     aiBaseUrl.value = current.aiBaseUrl
     aiModel.value = current.aiModel
-
   }
   await loadAutostart()
 })
 </script>
 
 <style scoped>
+/* 页头通栏，页签在左列、内容在右列：网格直接铺在外层，
+   不需要再包一层布局容器 */
 .news-settings {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
 .news-settings-head {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
   height: 52px;
   padding: 0 24px;
   /* 与顶栏同一块面（--bg-sidebar）：设置页头与页签是同一层，不再各压一条横线 */
@@ -1053,49 +1055,61 @@ onMounted(async () => {
 .news-settings-head .news-icon-btn:hover {
   color: var(--text-primary);
 }
+/* 竖排页签：整列可滚动，选中态用底色 + 左侧竖条，
+   不靠颜色单独区分 */
 .news-tabs {
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
-  gap: 18px;
-  flex: none;
-  padding: 0 24px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 12px;
+  overflow-y: auto;
   background: var(--bg-sidebar);
-  border-bottom: 0;
 }
 .news-tabs button {
   position: relative;
-  height: 40px;
+  width: 100%;
+  height: 34px;
   border: 0;
+  border-radius: var(--radius-button, 8px);
   background: none;
-  padding: 0 1px;
+  padding: 0 10px;
   color: var(--text-secondary);
   font-size: var(--font-size-body, 13px);
   font-weight: 500;
+  text-align: start;
   cursor: pointer;
 }
 .news-tabs button:hover {
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 .news-tabs button.on {
+  background: var(--bg-hover);
   color: var(--text-primary);
   font-weight: 600;
 }
-.news-tabs button.on::after {
+.news-tabs button.on::before {
   content: '';
   position: absolute;
-  inset-inline: 0;
-  bottom: -1px;
-  height: 2px;
+  inset-inline-start: 0;
+  inset-block: 7px;
+  width: 2px;
+  border-radius: 1px;
   background: var(--color-info);
 }
 .news-settings-body {
-  flex: 1;
+  grid-column: 2;
+  grid-row: 2;
   min-height: 0;
   overflow: auto;
-  padding: 16px 24px 48px;
+  padding: 20px 24px 48px;
 }
-/* 内容区限宽：设置项按行阅读，过宽的行长会拖垮扫读 */
+/* 内容区限宽后整体居中：设置项按行阅读，过宽的行长会拖垮扫读 */
 .news-settings-body > * {
   max-width: 760px;
+  margin-inline: auto;
 }
 .news-section-head {
   display: flex;
@@ -1338,7 +1352,7 @@ onMounted(async () => {
   margin-bottom: 4px;
 }
 .news-error {
-  margin: 0 0 12px;
+  margin: 0 auto 12px;
   padding: 10px 12px;
   border-radius: var(--radius-card, 10px);
   background: var(--color-danger-light);
@@ -1346,10 +1360,17 @@ onMounted(async () => {
   font-size: var(--font-size-label, 12px);
 }
 @media (max-width: 720px) {
-  .news-settings-head,
-  .news-tabs,
-  .news-settings-body {
+  .news-settings {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+  .news-settings-head {
     padding-inline: 12px;
+  }
+  .news-tabs {
+    padding: 12px 8px;
+  }
+  .news-settings-body {
+    padding: 14px 12px 36px;
   }
   .news-form-grid {
     grid-template-columns: minmax(0, 1fr);
