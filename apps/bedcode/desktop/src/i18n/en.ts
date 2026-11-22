@@ -77,6 +77,10 @@ const en: MessageSchema = {
   'session.terminal.bgImageRemove': 'Remove',
   'session.terminal.bgImageOpacity': 'Image Opacity',
   'session.terminal.bgImageSetFailed': 'Failed to set background image',
+  'session.terminal.copySelection': 'Copy Selection',
+  'session.terminal.selectAll': 'Select All',
+  'session.terminal.selectionCopied': 'Selection copied',
+  'session.terminal.selectionCopyFailed': 'Copy failed: clipboard unavailable',
   'session.terminal.rendererOverrideTitle': 'Override Terminal Size',
   'session.terminal.rendererOverrideBody':
     'The {renderer} end is currently rendering output. Override its size?\nThe {renderer} end display will be misformatted after override.',

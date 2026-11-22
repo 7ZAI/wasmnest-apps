@@ -76,6 +76,10 @@ const zhCN: MessageSchema = {
   'session.terminal.bgImageRemove': '移除',
   'session.terminal.bgImageOpacity': '图片不透明度',
   'session.terminal.bgImageSetFailed': '设置背景图片失败',
+  'session.terminal.copySelection': '复制选中内容',
+  'session.terminal.selectAll': '全选',
+  'session.terminal.selectionCopied': '已复制选中内容',
+  'session.terminal.selectionCopyFailed': '复制失败：剪贴板不可用',
   'session.terminal.rendererOverrideTitle': '覆盖终端尺寸',
   'session.terminal.rendererOverrideBody':
     '当前{renderer}端正在渲染输出，是否覆盖它的尺寸？\n覆盖后{renderer}端显示格式将错乱。',

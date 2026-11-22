@@ -82,6 +82,10 @@ export type MessageSchema = {
   'session.terminal.bgImageRemove': string
   'session.terminal.bgImageOpacity': string
   'session.terminal.bgImageSetFailed': string
+  'session.terminal.copySelection': string
+  'session.terminal.selectAll': string
+  'session.terminal.selectionCopied': string
+  'session.terminal.selectionCopyFailed': string
   'session.terminal.rendererOverrideTitle': string
   'session.terminal.rendererOverrideBody': string
   'session.terminal.rendererOverrideCancel': string

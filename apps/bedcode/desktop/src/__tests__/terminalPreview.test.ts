@@ -42,11 +42,12 @@ import type { TerminalSettingsAccessor } from '../composables/terminal/useTermin
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { SessionInfo } from '../composables/terminal/model'
 import { OUTPUT_PULL_MAX_FAILURES } from '../utils/terminal/terminalPullPolicy'
+import { toast } from 'vue-sonner'
 
 // ==================== mock 边界 ====================
 
 vi.mock('vue-sonner', () => ({
-  toast: { warning: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: { warning: vi.fn(), error: vi.fn(), info: vi.fn(), success: vi.fn() },
 }))
 vi.mock('@tauri-apps/plugin-os', () => ({
   platform: () => 'windows',
@@ -258,6 +259,62 @@ function pressKey(target: VueWrapper, keyCode: number, key = 'a'): void {
   Object.defineProperty(ev, 'keyCode', { get: () => keyCode })
   Object.defineProperty(ev, 'which', { get: () => keyCode })
   textarea.dispatchEvent(ev)
+}
+
+/** 派发带 Ctrl 的 C 键（选区复制的快捷键路径） */
+function pressCopyChord(target: VueWrapper): void {
+  const textarea = target.element.querySelector('.xterm-helper-textarea')
+  if (!textarea) throw new Error('xterm helper textarea not found')
+  const ev = new KeyboardEvent('keydown', {
+    key: 'c',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  })
+  Object.defineProperty(ev, 'keyCode', { get: () => 67 })
+  Object.defineProperty(ev, 'which', { get: () => 67 })
+  textarea.dispatchEvent(ev)
+}
+
+/** 挂载 running 会话并输出一段文本，等待 xterm 渲染完成 */
+async function mountWithOutput(text: string): Promise<TestContext> {
+  const context = makeContext()
+  const bytes = Array.from(new TextEncoder().encode(text))
+  context.__setPullResponses([{ data: bytes, nextOffset: bytes.length, truncated: false }])
+  wrapper = mount(TerminalPreview, {
+    props: { session: makeRunningSession() },
+    global: {
+      provide: {
+        pluginContext: context,
+        [TERMINAL_HOST_CAPABILITIES_KEY]: caps,
+      },
+    },
+    attachTo: document.body,
+  })
+  await vi.waitFor(
+    () => expect(renderedRowsText(wrapper!)).toContain(text.split('\r\n')[0]),
+    { timeout: 3000 },
+  )
+  return context
+}
+
+/** 经 E2E 句柄制造选区（画布文本无法用 DOM 鼠标事件稳定模拟） */
+function selectTerminalText(col: number, row: number, length: number): void {
+  const e2e = window as unknown as {
+    __bedcodeTerminalSelect?: (c: number, r: number, l: number) => void
+  }
+  if (!e2e.__bedcodeTerminalSelect) throw new Error('E2E terminal select handle not installed')
+  e2e.__bedcodeTerminalSelect(col, row, length)
+}
+
+/** 安装剪贴板桩，返回 writeText 监视函数 */
+function stubClipboard(): { writeText: ReturnType<typeof vi.fn> } {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  })
+  return { writeText }
 }
 
 /** 某命令的调用次数 */
@@ -1023,5 +1080,76 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
     wrapper = null
     context.__emitEvent('session:output-available', { sessionId: 'sess-1' })
     expect(countCalls(context, 'session.output.pull')).toBe(before + 1)
+  })
+
+  it('Ctrl+C 有选区：复制选区并给成功反馈，不向 PTY 发中断', async () => {
+    const context = await mountWithOutput('hello terminal\r\nworld')
+    selectTerminalText(0, 0, 5)
+    const { writeText } = stubClipboard()
+    const before = countCalls(context, 'session.input')
+
+    pressCopyChord(wrapper!)
+    await flushAsync()
+
+    expect(writeText).toHaveBeenCalledWith('hello')
+    expect(toast.success).toHaveBeenCalledWith('session.terminal.selectionCopied')
+    expect(countCalls(context, 'session.input')).toBe(before)
+  })
+
+  it('Ctrl+C 无选区：仍向 PTY 发送中断，不触碰剪贴板', async () => {
+    const context = await mountRunning()
+    const { writeText } = stubClipboard()
+
+    pressCopyChord(wrapper!)
+    await flushAsync()
+
+    expect(writeText).not.toHaveBeenCalled()
+    expect(context.commands.execute).toHaveBeenCalledWith(
+      'session.input',
+      expect.objectContaining({ data: '\x03' }),
+    )
+  })
+
+  it('右键输出区：菜单出现，选区非空时复制写入剪贴板并关闭菜单', async () => {
+    await mountWithOutput('hello terminal\r\nworld')
+    selectTerminalText(0, 0, 5)
+    const { writeText } = stubClipboard()
+
+    const host = terminalHost(wrapper!)
+    host.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 80,
+      }),
+    )
+    await nextTick()
+
+    const menu = document.querySelector(
+      '[data-testid="terminal-context-menu"]',
+    ) as HTMLElement | null
+    expect(menu).toBeTruthy()
+    const copyButton = menu!.querySelector(
+      '[data-testid="terminal-context-copy"]',
+    ) as HTMLButtonElement
+    expect(copyButton.disabled).toBe(false)
+    copyButton.click()
+    await flushAsync()
+
+    expect(writeText).toHaveBeenCalledWith('hello')
+    expect(toast.success).toHaveBeenCalledWith('session.terminal.selectionCopied')
+    expect(document.querySelector('[data-testid="terminal-context-menu"]')).toBeNull()
+  })
+
+  it('剪贴板不可用时：复制给出显性失败反馈，不静默吞错', async () => {
+    await mountWithOutput('hello terminal\r\nworld')
+    selectTerminalText(0, 0, 5)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+
+    pressCopyChord(wrapper!)
+    await flushAsync()
+
+    expect(toast.error).toHaveBeenCalledWith('session.terminal.selectionCopyFailed')
   })
 })

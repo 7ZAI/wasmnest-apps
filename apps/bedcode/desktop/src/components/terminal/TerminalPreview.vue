@@ -169,6 +169,37 @@
         </div>
       </div>
     </Teleport>
+
+    <!-- 终端输出区右键菜单：xterm 用画布渲染，浏览器原生文本菜单不适用，
+         复制 / 全选入口由本组件提供。Teleport 到 body 避免被终端区的
+         overflow:hidden 裁切；坐标按视口固定定位并在打开时收进窗口内。 -->
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.visible"
+        class="fixed z-40 min-w-[132px] rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-xl"
+        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        data-testid="terminal-context-menu"
+        @click.stop
+      >
+        <button
+          type="button"
+          class="wb-btn-ghost !h-7 w-full !justify-start !px-2 text-[calc(12px*var(--ui-scale))]"
+          :disabled="!contextMenu.hasSelection"
+          data-testid="terminal-context-copy"
+          @click="copyFromContextMenu"
+        >
+          {{ t('session.terminal.copySelection') }}
+        </button>
+        <button
+          type="button"
+          class="wb-btn-ghost !h-7 w-full !justify-start !px-2 text-[calc(12px*var(--ui-scale))]"
+          data-testid="terminal-context-select-all"
+          @click="selectAllFromContextMenu"
+        >
+          {{ t('session.terminal.selectAll') }}
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -200,6 +231,7 @@
  * 测试 + 01/02 各域单测为准）。
  */
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
+import { toast } from 'vue-sonner'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -275,6 +307,82 @@ const context = inject<PluginContext>('pluginContext')!
  * 查无此 key → 界面直接显示 key 原文（2026-09-26 修复）。
  */
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
+
+// ==================== 选区复制与右键菜单 ====================
+
+interface TerminalContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  hasSelection: boolean
+}
+
+const TERMINAL_CONTEXT_MENU_WIDTH = 132
+const TERMINAL_CONTEXT_MENU_HEIGHT = 76
+
+const contextMenu = ref<TerminalContextMenuState>({
+  visible: false,
+  x: 0,
+  y: 0,
+  hasSelection: false,
+})
+
+/** 右键瞬间锁定的选区文本：持续输出可能清掉选区，菜单点击时以此兜底 */
+let contextMenuText = ''
+
+/** 统一复制出口：成功与失败都给可见反馈；缺少 clipboard 在 try 内抛错走失败分支 */
+async function copyTerminalText(text: string): Promise<void> {
+  if (!text) return
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(text)
+    toast.success(t('session.terminal.selectionCopied'))
+  } catch {
+    toast.error(t('session.terminal.selectionCopyFailed'))
+  }
+}
+
+function closeContextMenu(): void {
+  contextMenu.value.visible = false
+  contextMenuText = ''
+}
+
+function onTerminalContextMenu(event: MouseEvent): void {
+  event.preventDefault()
+  const selected = kernel.terminalRef.value?.getSelection() ?? ''
+  contextMenuText = selected
+  contextMenu.value = {
+    visible: true,
+    x: Math.max(0, Math.min(event.clientX, window.innerWidth - TERMINAL_CONTEXT_MENU_WIDTH)),
+    y: Math.max(0, Math.min(event.clientY, window.innerHeight - TERMINAL_CONTEXT_MENU_HEIGHT)),
+    hasSelection: !!selected,
+  }
+}
+
+/** 点击菜单外部关闭；右键按下交给 onTerminalContextMenu，避免刚打开就被关掉 */
+function onDocumentMouseDown(event: MouseEvent): void {
+  if (!contextMenu.value.visible || event.button === 2) return
+  const menu = document.querySelector('[data-testid="terminal-context-menu"]')
+  if (menu?.contains(event.target as Node)) return
+  closeContextMenu()
+}
+
+function onDocumentKeyDownForMenu(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && contextMenu.value.visible) closeContextMenu()
+}
+
+async function copyFromContextMenu(): Promise<void> {
+  const text = kernel.terminalRef.value?.getSelection() || contextMenuText
+  closeContextMenu()
+  await copyTerminalText(text)
+}
+
+function selectAllFromContextMenu(): void {
+  kernel.terminalRef.value?.selectAll()
+  closeContextMenu()
+  kernel.terminalRef.value?.focus()
+}
+
 // 终端宿主能力（宿主插件窗口注入；dev-shell/vitest 回退内存版）
 const caps = useTerminalHostCapabilities() ?? createFallbackHostCapabilities()
 
@@ -886,6 +994,23 @@ function initTerminal() {
 
   terminal.open(terminalHostRef.value)
 
+  // 选区复制在 keydown 阶段裁决：xterm 的 triggerDataEvent 先 fire onUserInput，
+  // SelectionService 据此立刻清空选区，等 onData 再读 hasSelection 永远是 false，
+  // Ctrl+C 会被当成 SIGINT 发进 PTY。这里在选区尚存时拦截，返回 false 阻止 xterm
+  // 继续处理（不清选区、不发 \x03）；无选区时放行，Ctrl+C 仍照常发送中断。
+  terminal.attachCustomKeyEventHandler((event: KeyboardEvent) => {
+    if (event.type !== 'keydown' || event.isComposing) return true
+    const isCopy =
+      (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c'
+    if (!isCopy) return true
+    const selected = terminal.getSelection()
+    if (!selected) return true
+    event.preventDefault()
+    void copyTerminalText(selected)
+    terminal.clearSelection()
+    return false
+  })
+
   // E2E oracle：WebGL 画布读不到字节，暴露只读 buffer 句柄供真实宿主用例断言
   // 「终端有真实输出」；句柄只读，不参与渲染与交互。
   e2eBufferHandle = () => {
@@ -896,8 +1021,13 @@ function initTerminal() {
     }
     return lines.join('\n')
   }
-  const e2eWindow = window as unknown as { __bedcodeTerminalText?: () => string }
+  const e2eWindow = window as unknown as {
+    __bedcodeTerminalText?: () => string
+    __bedcodeTerminalSelect?: (col: number, row: number, length: number) => void
+  }
   e2eWindow.__bedcodeTerminalText = e2eBufferHandle
+  // 真实宿主 E2E 需要在画布上制造选区来验证复制链路，走 xterm 公开 API 而非模拟鼠标。
+  e2eWindow.__bedcodeTerminalSelect = (col, row, length) => terminal.select(col, row, length)
 
   // 渲染器初始化：按 decideRenderer 决策加载 WebGL（或保持 DOM）并同步
   // DOM 层光标状态（DOM 渲染器下 webglAddon 为 null，后续分支天然跳过）
@@ -1002,6 +1132,11 @@ function initTerminal() {
   }
   terminalHostRef.value.addEventListener('wheel', wheelHandler, { passive: false })
 
+  // 右键菜单与其关闭路径（点击外部 / Esc）
+  terminalHostRef.value.addEventListener('contextmenu', onTerminalContextMenu)
+  document.addEventListener('mousedown', onDocumentMouseDown)
+  document.addEventListener('keydown', onDocumentKeyDownForMenu)
+
   // 键盘输入
   terminal.onData((data: string) => {
     if (!props.session) return
@@ -1012,7 +1147,8 @@ function initTerminal() {
       return
     }
 
-    // 有选区时 Ctrl+C 仅复制（VS Code 终端行为），不向 PTY 发送中断
+    // 有选区时 Ctrl+C 仅复制（兜底）：正常路径已在 keydown 阶段拦截；若某些
+    // WebView 未派发 custom key 事件，这里再挡一次，不向 PTY 发送中断。
     if (data === '\x03' && hasSelection) {
       const sel = kernel.terminalRef.value?.getSelection()
       if (sel) {
@@ -1139,6 +1275,15 @@ onUnmounted(() => {
     terminalHostRef.value.removeEventListener('wheel', wheelHandler)
     wheelHandler = null
   }
+
+  // 清理右键菜单监听与 E2E 选区句柄
+  terminalHostRef.value?.removeEventListener('contextmenu', onTerminalContextMenu)
+  document.removeEventListener('mousedown', onDocumentMouseDown)
+  document.removeEventListener('keydown', onDocumentKeyDownForMenu)
+  const e2eWindowForCleanup = window as unknown as {
+    __bedcodeTerminalSelect?: (col: number, row: number, length: number) => void
+  }
+  delete e2eWindowForCleanup.__bedcodeTerminalSelect
 
   // 清理写入队列（未 flush 的数据仍存于服务端环形，重开窗口可恢复）与回放补刷定时器
   pipeline.dispose()
