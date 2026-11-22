@@ -1,5 +1,5 @@
 <template>
-  <div :class="variant === 'panel' ? 'h-full min-h-0' : ''">
+  <div :class="variant === 'panel' ? 'h-full min-h-0' : ''" :style="codeStyle">
     <div
       v-if="isLoading"
       class="flex items-center justify-center gap-2"
@@ -61,9 +61,19 @@
           : 'max-h-[58vh] overflow-auto rounded-input border border-[var(--border)] bg-[var(--bg-page)]'
       "
       :data-testid="`${testIdPrefix}-content`"
+      :data-scroll="testIdPrefix"
     >
+      <div
+        v-if="highlightNotice"
+        class="wb-code-notice"
+        role="status"
+        :data-testid="`${testIdPrefix}-highlight-notice`"
+      >
+        {{ highlightNotice }}
+      </div>
       <div class="flex min-w-max items-stretch">
         <pre
+          v-if="showLineNumbers"
           class="wb-code wb-code-gutter shrink-0 select-none text-[var(--text-tertiary)]"
           :style="{ width: gutterWidth }"
           aria-hidden="true"
@@ -71,20 +81,26 @@
         <div
           v-if="highlightedHtml"
           class="wb-code wb-code-host"
+          :class="wordWrap && 'wb-code--wrap'"
           :data-testid="`${testIdPrefix}-highlighted`"
           v-html="highlightedHtml"
         ></div>
-        <pre v-else class="wb-code wb-code-body"><code>{{ content }}</code></pre>
+        <pre
+          v-else
+          class="wb-code wb-code-body"
+          :class="wordWrap && 'wb-code--wrap'"
+        ><code>{{ content }}</code></pre>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import type { HighlightState } from '@/composables/useFileContentCache'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     isLoading: boolean
     hasError: boolean
@@ -95,9 +111,29 @@ withDefaults(
     gutterWidth: string
     variant?: 'modal' | 'panel'
     testIdPrefix?: string
+    showLineNumbers?: boolean
+    wordWrap?: boolean
+    fontSize?: number
+    tabSize?: 2 | 4 | 8
+    highlightState?: HighlightState
+    highlightNotice?: string
   }>(),
-  { variant: 'modal', testIdPrefix: 'project-file-viewer' },
+  {
+    variant: 'modal',
+    testIdPrefix: 'project-file-viewer',
+    showLineNumbers: true,
+    wordWrap: false,
+    fontSize: 12,
+    tabSize: 4,
+    highlightState: 'on',
+    highlightNotice: '',
+  },
 )
+
+const codeStyle = computed(() => ({
+  '--code-font-size': `${props.fontSize}px`,
+  '--code-tab-size': `${props.tabSize}`,
+}))
 
 const emit = defineEmits<{
   retry: []
@@ -111,9 +147,26 @@ const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, par
 .wb-code {
   margin: 0;
   font-family: 'Fira Code', 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
-  font-size: calc(12px * var(--ui-scale));
+  font-size: calc(var(--code-font-size, 12px) * var(--ui-scale));
   line-height: 1.6;
-  tab-size: 4;
+  tab-size: var(--code-tab-size, 4);
+}
+
+.wb-code--wrap,
+.wb-code--wrap :deep(.shiki),
+.wb-code--wrap :deep(code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wb-code-notice {
+  position: sticky;
+  left: 0;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .wb-code-gutter {

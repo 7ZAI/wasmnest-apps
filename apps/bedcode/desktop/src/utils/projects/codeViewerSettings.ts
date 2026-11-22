@@ -1,0 +1,111 @@
+/**
+ * 代码显示设置的 schema 与清洗
+ *
+ * KV 里的历史值可能是旧版本、被手工改坏或双重 JSON 编码。读取一律经过这里：
+ * 合法字段保留，非法字段收敛到默认值并只记录字段名（不记值），保证界面不会因为
+ * 一条脏数据而崩溃或显示异常字号。
+ */
+
+import { isCodeThemeId, type CodeThemeId } from './codeThemes'
+
+export const CODE_SETTINGS_KEY = 'project.codeViewer.settings'
+export const CODE_SETTINGS_SCHEMA_VERSION = 1
+export const FONT_SIZE_MIN = 10
+export const FONT_SIZE_MAX = 20
+export const TAB_SIZE_CHOICES = [2, 4, 8] as const
+
+export type TabSize = (typeof TAB_SIZE_CHOICES)[number]
+
+export interface CodeViewerSettings {
+  schemaVersion: typeof CODE_SETTINGS_SCHEMA_VERSION
+  themeId: CodeThemeId
+  fontSize: number
+  tabSize: TabSize
+  wordWrap: boolean
+  lineNumbers: boolean
+  highlight: boolean
+}
+
+export const DEFAULT_CODE_VIEWER_SETTINGS: CodeViewerSettings = Object.freeze({
+  schemaVersion: CODE_SETTINGS_SCHEMA_VERSION,
+  themeId: 'auto',
+  fontSize: 12,
+  tabSize: 4,
+  wordWrap: false,
+  lineNumbers: true,
+  highlight: true,
+})
+
+export interface SanitizeResult {
+  settings: CodeViewerSettings
+  /** 被补默认或收敛的字段名，仅用于日志 */
+  repaired: readonly string[]
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseRaw(raw: unknown): Record<string, unknown> | null {
+  let candidate = raw
+  if (typeof candidate === 'string') {
+    try {
+      candidate = JSON.parse(candidate)
+    } catch {
+      return null
+    }
+  }
+  return isPlainObject(candidate) ? candidate : null
+}
+
+/** 清洗任意来源的设置值；非对象 / 解析失败返回全默认 */
+export function sanitizeCodeViewerSettings(raw: unknown): SanitizeResult {
+  const record = parseRaw(raw)
+  if (!record) {
+    return { settings: { ...DEFAULT_CODE_VIEWER_SETTINGS }, repaired: ['root'] }
+  }
+
+  const repaired: string[] = []
+  const version = record.schemaVersion
+  if (typeof version === 'number' && version > CODE_SETTINGS_SCHEMA_VERSION) {
+    return { settings: { ...DEFAULT_CODE_VIEWER_SETTINGS }, repaired: ['schemaVersion'] }
+  }
+
+  const settings: CodeViewerSettings = { ...DEFAULT_CODE_VIEWER_SETTINGS }
+
+  if (isCodeThemeId(record.themeId)) {
+    settings.themeId = record.themeId
+  } else if (record.themeId !== undefined) {
+    repaired.push('themeId')
+  }
+
+  const fontSize = record.fontSize
+  if (
+    typeof fontSize === 'number' &&
+    Number.isInteger(fontSize) &&
+    fontSize >= FONT_SIZE_MIN &&
+    fontSize <= FONT_SIZE_MAX
+  ) {
+    settings.fontSize = fontSize
+  } else if (fontSize !== undefined) {
+    repaired.push('fontSize')
+  }
+
+  const tabSize = record.tabSize
+  if (tabSize === 2 || tabSize === 4 || tabSize === 8) {
+    settings.tabSize = tabSize
+  } else if (tabSize !== undefined) {
+    repaired.push('tabSize')
+  }
+
+  for (const key of ['wordWrap', 'lineNumbers', 'highlight'] as const) {
+    const value = record[key]
+    if (typeof value === 'boolean') {
+      settings[key] = value
+    } else if (value !== undefined) {
+      repaired.push(key)
+    }
+  }
+
+  return { settings, repaired }
+}

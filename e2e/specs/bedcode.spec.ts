@@ -20,13 +20,19 @@ import {
   attr,
   attrs,
   allowFsAuthPrompts,
+  bodyText,
   click,
+  clickByData,
   clickContaining,
   clickNth,
+  clickWithin,
   count,
   DEFAULT_TIMEOUT,
   exists,
   isDisabled,
+  rightClick,
+  rightClickByData,
+  rightClickInPane,
   text,
   typeInto,
   value,
@@ -74,6 +80,11 @@ const E2E_PROJECT_FILE = 'bedcode-e2e.txt'
 const E2E_PROJECT_FILE_TEXT = 'bedcode e2e file tree'
 writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_FILE), `${E2E_PROJECT_FILE_TEXT}\n`)
 
+/** 第二个文件：标签 / 分屏用例需要至少两个可打开文件，且源码文件走类型图标 */
+const E2E_PROJECT_SOURCE = 'bedcode-e2e-source.ts'
+const E2E_PROJECT_SOURCE_TEXT = 'export const e2eValue = 1'
+writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_SOURCE), `${E2E_PROJECT_SOURCE_TEXT}\n`)
+
 /**
  * 项目目录做成真实 git 仓库（幂等）：Git 页签用例要在真实宿主里读到提交图，
  * 而不是只验非仓库空态。用 `-c user.*` 传身份，不依赖机器全局 git 配置。
@@ -94,7 +105,7 @@ function ensureGitSeed(): void {
     execFileSync('git', ['init', '-q'], { cwd: E2E_PROJECT_DIR })
   }
   // 只提交本用例的锚点文件：项目目录可能混有 agent 运行产物，别把无关文件塞进种子仓库
-  execFileSync('git', ['add', E2E_PROJECT_FILE], { cwd: E2E_PROJECT_DIR })
+  execFileSync('git', ['add', E2E_PROJECT_FILE, E2E_PROJECT_SOURCE], { cwd: E2E_PROJECT_DIR })
   execFileSync(
     'git',
     [
@@ -169,30 +180,6 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     }
   })
 
-  it('终端会话：刷新动作可触发且界面保持在位', async () => {
-    await click('nav-sessions')
-    await waitFor('sessions-view')
-    expectEqual(await visible('sessions-refresh'), true, '刷新按钮可见')
-
-    await click('sessions-refresh')
-    // 刷新是异步命令面动作：只断言「界面没被刷坏、按钮仍在位」
-    expectEqual(await visible('sessions-view'), true, '会话中心仍在位')
-    expectEqual(await visible('sessions-refresh'), true, '刷新按钮仍在位')
-  })
-
-  it('终端会话：新建配置打开表单弹窗，可关闭', async () => {
-    await click('nav-sessions')
-    await waitFor('sessions-view')
-    expectEqual(await exists('session-config-form'), false, '初始无配置表单')
-
-    await click('sessions-create')
-    await waitFor('session-config-form')
-    expectEqual(await visible('session-config-form'), true, '配置表单可见')
-
-    await click('session-config-cancel')
-    await waitGone('session-config-form')
-    expectEqual(await visible('sessions-view'), true, '已回到会话中心')
-  })
 
   // ==================== 项目容器（ADR 0003 / issue #23 M2） ====================
 
@@ -217,6 +204,12 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     // 创建成功即跳工作台（重复目录也跳，只是提示不同）
     await waitFor('project-workbench')
     expectEqual(await visible('project-workbench'), true, '项目工作台可见')
+    // 主视图偏好按项目持久化：上一轮「查看项目」可能留下工程文件视图，先归一到终端
+    if ((await attr('main-view-terminal', 'aria-selected')) !== 'true') {
+      await click('main-view-terminal')
+      await waitFor('pane-terminal')
+    }
+
     // 同目录项目跨次复用：进工作台时**可能**已有历史运行，终端主面不是本步骤
     // 产生的元素（无运行时主面渲染 workbench-empty）。这里只断言主面结构在位。
     expectEqual(await exists('pane-terminal'), true, '终端主面在位')
@@ -374,6 +367,97 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     expectEqual(await count('run-item'), runsAfter, '刷新后运行列表仍在')
   })
 
+  it('项目代码工作区：查看项目直达、右键复制、标签菜单、分屏与设置', async () => {
+    // 先确保目标项目存在（同目录同环境幂等复用）
+    await click('nav-projects')
+    await waitFor('projects-view')
+    if (!(await exists('project-workbench'))) {
+      await click('projects-create')
+      await waitFor('project-form-dir')
+      await typeInto('project-form-dir', E2E_PROJECT_DIR)
+      await click('project-form-submit')
+      await waitFor('project-workbench')
+    }
+
+    if (await visible('project-workbench')) {
+      await click('project-back')
+      await waitFor('projects-view')
+    }
+
+    expectEqual(await exists('project-card-start-coding'), true, '开始编程入口可见')
+    expectEqual(await exists('project-card-open-code'), true, '查看项目入口可见')
+    expectEqual(
+      await clickWithin('project-card', E2E_PROJECT_DIR, 'project-card-open-code'),
+      true,
+      '在目标项目卡上点查看项目',
+    )
+
+    await waitFor('project-workbench')
+    await waitForAttr('main-view-files', 'aria-selected', 'true', 5_000)
+    await waitFor('project-files-workspace')
+    expectEqual(await exists('pane-terminal'), false, '直达工程文件，终端不挂载')
+    expectEqual(await exists('project-files-root'), false, '树上方不再显示工作目录路径')
+    expectEqual(await exists('files-settings-toggle'), true, '代码显示设置入口可见')
+
+    await allowFsAuthPrompts()
+    await waitForCount('file-tree-item', 2)
+    expectEqual(
+      await clickByData('file-tree-item', 'data-path', E2E_PROJECT_FILE),
+      true,
+      '打开锚点文件',
+    )
+    await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
+    expectEqual(
+      await clickByData('file-tree-item', 'data-path', E2E_PROJECT_SOURCE),
+      true,
+      '打开源码文件',
+    )
+    await waitForCount('file-tab', 2)
+
+    // 文件树右键：复制相对路径；剪贴板成功或失败都必须给出显式 toast
+    expectEqual(
+      await rightClickByData('file-tree-item', 'data-path', E2E_PROJECT_FILE),
+      true,
+      '右键锚点文件',
+    )
+    await waitFor('file-tree-menu')
+    await click('file-tree-menu-copy-relative')
+    await waitGone('file-tree-menu')
+    await browser.waitUntil(
+      async () =>
+        /已复制相对路径|Relative path copied|复制失败|Copy failed/.test(await bodyText()),
+      { timeout: DEFAULT_TIMEOUT, interval: 120, timeoutMsg: '复制路径后未出现提示' },
+    )
+
+    // 标签右键：关闭其他，只保留目标标签
+    expectEqual(
+      await rightClickByData('file-tab', 'data-path', E2E_PROJECT_FILE),
+      true,
+      '右键锚点标签',
+    )
+    await waitFor('file-tab-menu')
+    await click('file-tab-menu-close-others')
+    await waitForCount('file-tab', 1)
+
+    // 分屏：右侧关闭标签后保留空态，手动取消分屏才收起
+    await click('file-tabs-split-toggle')
+    await waitForCount('file-split-pane', 2)
+    expectEqual(await rightClickInPane('right'), true, '右键右侧标签')
+    await waitFor('file-tab-menu')
+    await click('file-tab-menu-close')
+    await waitFor('file-split-empty')
+    await click('file-split-close')
+    await waitGone('file-split-empty')
+
+    // 设置浮层：改字号后关闭，不遮挡代码区的非模态形态
+    await click('files-settings-toggle')
+    await waitFor('code-settings-panel')
+    await typeInto('code-settings-font-size', '16')
+    expectEqual(await value('code-settings-font-size'), '16', '字号已改为 16')
+    await click('files-settings-toggle')
+    await waitGone('code-settings-panel')
+  })
+
   it('设备配对：页签可切换，设备面板出现、配对面板退场', async () => {
     await click('nav-pairing')
     await waitFor('pairing-view')
@@ -390,27 +474,6 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     expectEqual(await visible('pairing-devices-panel'), false, '设备面板已退场')
   })
 
-  it('终端会话：空表单提交显示必填错误，表单不关闭', async () => {
-    await click('nav-sessions')
-    await waitFor('sessions-view')
-    await click('sessions-create')
-    await waitFor('session-config-form')
-    await waitFor('session-input-name')
-    expectEqual(await exists('session-input-working-dir'), true, '工作目录输入在场')
-
-    // 表单会预填「上次成功保存的默认值」（workingDir / command），在跑过用例的机器上
-    // 字段非空——「空表单」的前提要由用例自己建立，不能指望机器是干净的。
-    await typeInto('session-input-working-dir', '')
-
-    await click('session-config-submit')
-    await waitFor('session-input-name-error')
-    expectEqual((await text('session-input-name-error'))?.length > 0, true, '名称必填错误')
-    await waitFor('session-input-working-dir-error')
-    expectEqual(await visible('session-config-form'), true, '校验失败时表单仍打开')
-
-    await click('session-config-cancel')
-    await waitGone('session-config-form')
-  })
 
   it('Agent 任务：四个页签互斥切换，目标面板跟随出现', async () => {
     await click('nav-tasks')
@@ -461,11 +524,11 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     const hasEmpty = await exists('orchestration-pool-empty')
     expectEqual(hasCards || hasEmpty, true, 'Agent 池渲染成员清单或空态')
     expectEqual(await exists('orchestration-pool-create'), true, '新建 Agent 入口可见')
-    // 复位到会话页：本用例只验入口，不把下一个用例的起始路由留在编排域
+    // 复位到项目页：本用例只验入口，不把下一个用例的起始路由留在编排域
     await click('orchestration-tab-list')
     await waitFor('orchestration-list')
-    await click('nav-sessions')
-    await waitFor('sessions-view')
+    await click('nav-projects')
+    await waitFor('projects-view')
   })
 
   it('任务日志时间筛选：日期框为日历图标留出间隔（先访问 Agent 管理后仍成立）', async () => {

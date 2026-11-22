@@ -8,202 +8,230 @@
         :project-id="projectId"
         :working-dir="workingDir"
         :active="active"
-        @open="openTab"
+        :settings-open="settingsOpen"
+        @open="onTreeOpen"
+        @settings-toggle="toggleSettings"
+        @copy-path="onCopyPath"
       />
     </div>
 
-    <div class="min-w-0 min-h-0 flex-1 flex flex-col">
-      <template v-if="tabs.length > 0">
-        <div
-          class="h-9 shrink-0 flex items-stretch border-b border-[var(--border)] bg-[var(--bg-card)]"
-        >
-          <div
-            ref="tabListEl"
-            class="wb-file-tabs min-w-0 flex-1 flex items-stretch overflow-x-auto"
-            role="tablist"
-            :aria-label="t('project.files.tabs')"
-          >
-            <div
-              v-for="(tab, index) in tabs"
-              :id="tabId(index)"
-              :key="tab.path"
-              class="wb-file-tab"
-              role="tab"
-              :aria-selected="tab.path === activePath"
-              :tabindex="tab.path === activePath ? 0 : -1"
-              :title="tab.path"
-              :data-path="tab.path"
-              data-testid="file-tab"
-              @click="activateTab(tab.path)"
-              @keydown="onTabKeydown($event, index)"
-              @keydown.enter.prevent="activateTab(tab.path)"
-              @keydown.space.prevent="activateTab(tab.path)"
-            >
-              <span class="min-w-0 truncate">{{ tab.name }}</span>
-              <button
-                type="button"
-                class="wb-file-tab-close"
-                :title="t('project.files.closeTab', { name: tab.name })"
-                :aria-label="t('project.files.closeTab', { name: tab.name })"
-                data-testid="file-tab-close"
-                @click.stop="closeTab(tab.path)"
-                @keydown.stop
-              >
-                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="1.75"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex-1 min-h-0 relative">
-          <div
-            v-for="(tab, index) in tabs"
-            :id="panelId(index)"
-            :key="tab.path"
-            class="absolute inset-0"
-            role="tabpanel"
-            :aria-labelledby="tabId(index)"
-            :hidden="tab.path !== activePath"
-            data-testid="file-tab-panel"
-          >
-            <ProjectFileTabPane
-              :project-id="projectId"
-              :path="tab.path"
-              :active="tab.path === activePath"
-            />
-          </div>
-        </div>
-      </template>
-
+    <div ref="codeAreaEl" class="min-w-0 min-h-0 flex-1 flex flex-col">
       <div
-        v-else
-        class="flex-1 min-h-0 flex flex-col items-center justify-center px-6 text-center"
-        data-testid="project-files-empty"
+        v-if="splitNarrow"
+        class="wb-split-narrow shrink-0"
+        role="status"
+        data-testid="file-split-narrow-hint"
       >
-        <p class="text-[calc(12px*var(--ui-scale))] text-[var(--text-primary)]">
-          {{ t('project.files.openHint') }}
-        </p>
-        <p
-          class="mt-1 text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] leading-relaxed"
-        >
-          {{ t('project.files.openHintDetail') }}
-        </p>
+        {{ t('project.files.splitNarrowHint') }}
+      </div>
+
+      <div class="flex-1 min-h-0 grid" :class="state.split ? 'grid-cols-2' : 'grid-cols-1'">
+        <ProjectFilePane
+          class="min-w-0 min-h-0"
+          :class="state.split ? 'border-r border-[var(--border-strong)]' : ''"
+          pane="left"
+          :tabs="state.left.tabs"
+          :active-path="state.left.activePath"
+          :active="state.activePane === 'left'"
+          :visible="active"
+          :project-id="projectId"
+          :working-dir="workingDir"
+          :split="state.split"
+          :can-split="canSplit"
+          :cache="cache"
+          @activate="activate"
+          @close="close"
+          @close-others="closeOthers"
+          @close-right="closeRight"
+          @close-all="closeAll"
+          @copy-path="onCopyPath"
+          @open-right="openInRight"
+          @split-toggle="toggleSplit"
+          @merge-split="mergeSplit"
+          @focus-pane="focusPane"
+        />
+
+        <ProjectFilePane
+          v-if="state.split"
+          class="min-w-0 min-h-0"
+          pane="right"
+          :tabs="state.right.tabs"
+          :active-path="state.right.activePath"
+          :active="state.activePane === 'right'"
+          :visible="active"
+          :project-id="projectId"
+          :working-dir="workingDir"
+          :split="state.split"
+          :can-split="canSplit"
+          :cache="cache"
+          @activate="activate"
+          @close="close"
+          @close-others="closeOthers"
+          @close-right="closeRight"
+          @close-all="closeAll"
+          @copy-path="onCopyPath"
+          @open-right="openInRight"
+          @split-toggle="toggleSplit"
+          @merge-split="mergeSplit"
+          @focus-pane="focusPane"
+        />
       </div>
     </div>
+
+    <CodeSettingsPanel
+      :open="settingsOpen"
+      :anchor-rect="settingsAnchor"
+      :working-dir="workingDir"
+      :settings="codeSettings.settings.value"
+      @close="settingsOpen = false"
+      @patch="codeSettings.patch"
+      @reset="codeSettings.resetToDefaults"
+    />
+
+    <ContextMenu
+      :open="!!menu.active.value"
+      :x="menu.active.value?.x ?? 0"
+      :y="menu.active.value?.y ?? 0"
+      :label="menu.active.value?.label ?? ''"
+      :items="menu.active.value?.items ?? []"
+      :estimated-width="menu.active.value?.estimated.width ?? 180"
+      :test-id="menu.active.value?.testId ?? 'context-menu'"
+      @close="menu.close"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { inject, nextTick, ref, watch } from 'vue'
+/**
+ * 工程文件视图
+ *
+ * 左文件树 + 右侧一或两个代码区。标签、分屏与活动侧全部由 `useFileTabPanes`
+ * 持有；复制路径与菜单关闭统一在本组件收口。主视图切换时由父级 `v-show` 保活，
+ * 不卸载已加载的目录与标签。
+ */
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import ContextMenu from '@/components/ui/ContextMenu.vue'
+import CodeSettingsPanel from '@/components/projects/CodeSettingsPanel.vue'
+import { useContextMenu } from '@/composables/useContextMenu'
+import { useCodeViewerSettings } from '@/composables/useCodeViewerSettings'
+import { useFileContentCache } from '@/composables/useFileContentCache'
+import { useFileTabPanes } from '@/composables/useFileTabPanes'
+import { joinAbsolutePath } from '@/utils/projects/absolutePath'
 import ProjectFileTree from './ProjectFileTree.vue'
-import ProjectFileTabPane from './ProjectFileTabPane.vue'
-
-interface FileTab {
-  name: string
-  path: string
-}
+import ProjectFilePane from './ProjectFilePane.vue'
 
 const props = defineProps<{
   projectId: string
   workingDir: string
   active: boolean
+  /** 仅测试用：直接指定代码区宽度，缺省走真实测量 */
+  splitContainerWidth?: number
 }>()
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const tabs = ref<FileTab[]>([])
-const activePath = ref('')
-const tabListEl = ref<HTMLElement | null>(null)
+const {
+  state,
+  open,
+  openInRight,
+  toggleSplit,
+  mergeSplit,
+  activate,
+  close,
+  closeOthers,
+  closeRight,
+  closeAll,
+  focusPane,
+  reset,
+} = useFileTabPanes({ projectId: computed(() => props.projectId) })
 
-function tabId(index: number): string {
-  return `wb-file-tab-${index}`
+const cache = useFileContentCache(
+  context,
+  computed(() => props.projectId),
+)
+
+function onTreeOpen(name: string, path: string): void {
+  open({ name: name || path.split('/').pop() || path, path })
 }
 
-function panelId(index: number): string {
-  return `wb-file-tab-panel-${index}`
-}
+const menu = useContextMenu()
+const codeSettings = useCodeViewerSettings(context)
+const settingsOpen = ref(false)
+const settingsAnchor = ref<DOMRect | null>(null)
 
-function activateTab(path: string): void {
-  if (!tabs.value.some((tab) => tab.path === path)) return
-  activePath.value = path
-}
-
-function openTab(name: string, path: string): void {
-  if (!path) return
-  if (!tabs.value.some((tab) => tab.path === path)) {
-    tabs.value.push({ name: name || path.split('/').pop() || path, path })
+function toggleSettings(): void {
+  if (!settingsOpen.value) {
+    const anchor = document.querySelector('[data-testid="files-settings-toggle"]')
+    settingsAnchor.value = anchor ? anchor.getBoundingClientRect() : null
+    void codeSettings.ensureLoaded()
   }
-  activePath.value = path
+  settingsOpen.value = !settingsOpen.value
 }
 
-function closeTab(path: string): void {
-  const index = tabs.value.findIndex((tab) => tab.path === path)
-  if (index < 0) return
-  const wasActive = activePath.value === path
-  tabs.value.splice(index, 1)
-  if (!wasActive && tabs.value.length > 0) {
-    void focusActiveTab()
+/** 复制路径统一在这里收口：相对路径直接用节点路径，绝对路径结合项目目录拼接 */
+async function onCopyPath(kind: 'relative' | 'absolute', path: string): Promise<void> {
+  const text = kind === 'relative' ? path : joinAbsolutePath(props.workingDir, path)
+  if (!text) {
+    toast.error(t('project.files.copyFailed'))
     return
   }
-  activePath.value = tabs.value[index]?.path ?? tabs.value[index - 1]?.path ?? ''
-  if (activePath.value) void focusActiveTab()
-}
-
-async function revealActiveTab(): Promise<void> {
-  await nextTick()
-  const el = tabListEl.value?.querySelector<HTMLElement>(
-    '[data-testid="file-tab"][aria-selected="true"]',
-  )
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(text)
+    toast.success(
+      t(kind === 'relative' ? 'project.files.copiedRelative' : 'project.files.copiedAbsolute'),
+    )
+  } catch (e) {
+    // 只记错误类型，不把路径明文写进日志
+    console.error('[Project Files] copy path failed:', e)
+    toast.error(t('project.files.copyFailed'))
   }
 }
 
-async function focusActiveTab(): Promise<void> {
-  await nextTick()
-  const el = tabListEl.value?.querySelector<HTMLElement>(
-    '[data-testid="file-tab"][aria-selected="true"]',
-  )
-  el?.focus()
-}
+// ==================== 分屏宽度门禁 ====================
 
-function onTabKeydown(event: KeyboardEvent, index: number): void {
-  if (event.target !== event.currentTarget) return
-  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
-  if (!keys.includes(event.key)) return
-  event.preventDefault()
-  let next = index
-  if (event.key === 'ArrowLeft') next = (index - 1 + tabs.value.length) % tabs.value.length
-  else if (event.key === 'ArrowRight') next = (index + 1) % tabs.value.length
-  else if (event.key === 'Home') next = 0
-  else if (event.key === 'End') next = tabs.value.length - 1
-  const target = tabs.value[next]
-  if (!target) return
-  activateTab(target.path)
-  void nextTick().then(() => {
-    const nodes = tabListEl.value?.querySelectorAll<HTMLElement>('[data-testid="file-tab"]')
-    nodes?.[next]?.focus()
-  })
-}
+const codeAreaEl = ref<HTMLElement | null>(null)
+/** 首帧先视为足够宽，真实测量在挂载后一帧内完成，避免窄提示闪一下 */
+const measuredWidth = ref(Number.POSITIVE_INFINITY)
+let resizeObserver: ResizeObserver | null = null
 
-watch(activePath, () => {
-  void revealActiveTab()
+onMounted(() => {
+  void codeSettings.ensureLoaded()
+  const el = codeAreaEl.value
+  if (!el) return
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width
+      if (typeof width === 'number') measuredWidth.value = width
+    })
+    resizeObserver.observe(el)
+  }
+  const width = el.getBoundingClientRect().width
+  if (width > 0) measuredWidth.value = width
 })
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  menu.close()
+  cache.clear()
+  void codeSettings.flush()
+})
+
+const containerWidth = computed(() => props.splitContainerWidth ?? measuredWidth.value)
+const canSplit = computed(() => containerWidth.value >= 640)
+const splitNarrow = computed(() => state.value.split && !canSplit.value)
 
 watch(
   () => props.projectId,
   () => {
-    tabs.value = []
-    activePath.value = ''
+    reset()
+    cache.clear()
+    menu.close()
+    settingsOpen.value = false
   },
 )
 </script>
@@ -213,68 +241,11 @@ watch(
   width: clamp(160px, 26%, 280px);
 }
 
-.wb-file-tabs {
-  scrollbar-width: thin;
-  scroll-padding-inline: 0.5rem;
-}
-
-.wb-file-tab {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex: 0 0 auto;
-  max-width: 14rem;
-  height: 100%;
-  padding: 0 0.375rem 0 0.75rem;
+.wb-split-narrow {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
   color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
-  font-size: calc(11.5px * var(--ui-scale));
-}
-
-.wb-file-tab:hover {
-  background: var(--bg-hover);
-}
-
-.wb-file-tab[aria-selected='true'] {
-  color: var(--text-primary);
-  background: var(--bg-page);
-}
-
-.wb-file-tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  border-bottom: 2px solid var(--color-primary);
-}
-
-.wb-file-tab:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
-.wb-file-tab-close {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex-shrink: 0;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-tertiary);
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.wb-file-tab-close:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.wb-file-tab-close:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
+  background: var(--bg-card);
+  font-size: calc(11px * var(--ui-scale));
 }
 </style>

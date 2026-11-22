@@ -24,44 +24,11 @@
 import { createHighlighterCore } from 'shiki/core'
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
 import type { HighlighterCore } from 'shiki/core'
+import { getLangByFilename } from './projects/fileKinds'
 
-// ==================== 语言映射 ====================
-
-/** 扩展名 → shiki 语言 id（与移动端同一张表） */
-const EXT_LANG_MAP: Record<string, string> = {
-  // Top 20 programming languages
-  rs: 'rust', ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
-  py: 'python', java: 'java', go: 'go', c: 'c', h: 'c',
-  cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp',
-  cs: 'csharp', rb: 'ruby', php: 'php', swift: 'swift',
-  kt: 'kotlin', kts: 'kotlin', scala: 'scala', dart: 'dart',
-  lua: 'lua', r: 'r',
-  // Web & Frontend
-  vue: 'vue', svelte: 'svelte', css: 'css', scss: 'scss',
-  less: 'less', html: 'html',
-  // Data & Config
-  json: 'json', toml: 'toml', yaml: 'yaml', yml: 'yaml',
-  xml: 'xml', ini: 'ini', env: 'ini',
-  // Shell & Scripting
-  sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript',
-  fish: 'shellscript', ps1: 'powershell',
-  // Markup & Docs
-  md: 'markdown', mdx: 'mdx',
-  // Database
-  sql: 'sql',
-  // Other common formats
-  graphql: 'graphql', gql: 'graphql', dockerfile: 'dockerfile',
-  makefile: 'makefile', cmake: 'cmake', nix: 'nix', zig: 'zig',
-  asm: 'asm', elixir: 'elixir', ex: 'elixir', exs: 'elixir',
-  haskell: 'haskell', hs: 'haskell', erlang: 'erlang', erl: 'erlang',
-  clojure: 'clojure', clj: 'clojure',
-}
-
-/** 根据文件名取 shiki 语言 id；未知扩展名返回 null（调用方按纯文本渲染） */
-export function getLangByFilename(filename: string): string | null {
-  const ext = filename.split('.').pop()?.toLowerCase() || ''
-  return EXT_LANG_MAP[ext] ?? null
-}
+// 语言映射与文件树图标共用一份注册表（见 `projects/fileKinds.ts`）。这里保留
+// 同名导出，调用方无需感知映射表的落点。
+export { getLangByFilename }
 
 // ==================== 静态语言 / 主题模块 ====================
 // 用静态 import 而不是动态拼路径：Vite 需要在构建期就能解析到模块
@@ -113,8 +80,12 @@ import langErlang from '@shikijs/langs/erlang'
 import langClojure from '@shikijs/langs/clojure'
 import langSvelte from '@shikijs/langs/svelte'
 import langLess from '@shikijs/langs/less'
-import themeVitesseDark from '@shikijs/themes/vitesse-dark'
-import themeVitesseLight from '@shikijs/themes/vitesse-light'
+import {
+  isCodeThemeId,
+  resolveThemeModules,
+  resolveThemePair,
+  type CodeThemeId,
+} from './projects/codeThemes'
 
 /** shiki 语言模块（`{ default: LanguageRegistration[] }`，展开后交给 core） */
 const LANG_MODULES = [
@@ -130,21 +101,31 @@ const LANG_MODULES = [
   langZig, langAsm, langElixir, langHaskell, langErlang, langClojure,
 ]
 
-const THEMES = { light: 'vitesse-light', dark: 'vitesse-dark' }
-
 // ==================== 高亮器单例 ====================
 
 let highlighterPromise: Promise<HighlighterCore> | null = null
+/** 已注册进单例的主题选项；auto / vitesse 在创建时注册 */
+const loadedThemeOptions = new Set<CodeThemeId>(['auto', 'vitesse'])
 
 function ensureHighlighter(): Promise<HighlighterCore> {
   if (!highlighterPromise) {
+    const defaultThemes = resolveThemeModules('auto')
     highlighterPromise = createHighlighterCore({
-      themes: [themeVitesseLight, themeVitesseDark],
+      themes: [defaultThemes.light, defaultThemes.dark],
       langs: LANG_MODULES.map((mod: any) => mod.default ?? mod),
       engine: createOnigurumaEngine(import('shiki/wasm')),
     })
   }
   return highlighterPromise
+}
+
+/** 按需把显式主题注册进单例；注册失败上抛由调用方降级 */
+async function ensureTheme(highlighter: HighlighterCore, themeId: CodeThemeId): Promise<void> {
+  if (loadedThemeOptions.has(themeId)) return
+  const modules = resolveThemeModules(themeId)
+  const themes = modules.light === modules.dark ? [modules.light] : [modules.light, modules.dark]
+  await highlighter.loadTheme(...themes)
+  loadedThemeOptions.add(themeId)
 }
 
 // ==================== 对外接口 ====================
@@ -156,31 +137,66 @@ function ensureHighlighter(): Promise<HighlighterCore> {
  */
 export const MAX_HIGHLIGHT_CHARS = 200_000
 
+export interface HighlightOptions {
+  themeId: CodeThemeId
+  highlight: boolean
+  maxChars?: number
+}
+
 export type HighlightResult =
-  | { status: 'highlighted'; html: string }
-  | { status: 'too-large' }
-  | { status: 'unsupported' }
+  | { status: 'highlighted'; html: string; signature: string }
+  | { status: 'too-large'; signature: string }
+  | { status: 'unsupported'; signature: string }
+  | { status: 'disabled'; signature: string }
+  | { status: 'failed'; signature: string }
+
+/** 稳定的 32 位内容哈希（FNV-1a），只用于判断缓存是否可复用 */
+function hashContent(content: string): number {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < content.length; index += 1) {
+    hash ^= content.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+/** 高亮结果签名：主题、内容长度与内容哈希同时变化才算失效 */
+export function highlightSignature(content: string, themeId: CodeThemeId): string {
+  const pair = resolveThemePair(themeId)
+  return `${themeId}|${pair.light}>${pair.dark}|${content.length}|${hashContent(content)}`
+}
 
 /**
  * 把文件内容渲染成 shiki HTML（双主题 token）。
  *
- * 失败一律上抛给调用方降级纯文本——高亮是增强项，不能因为着色失败让文件
- * 变得不可读。
+ * 失败一律降级为 `failed`，由调用方显示纯文本——高亮是增强项，不能因为着色
+ * 失败让文件变得不可读。关闭高亮时直接返回 `disabled`，不初始化高亮器。
  */
 export async function highlightFileContent(
   content: string,
   filename: string,
+  options: Partial<HighlightOptions> = {},
 ): Promise<HighlightResult> {
-  const lang = getLangByFilename(filename)
-  if (!lang) return { status: 'unsupported' }
-  if (content.length > MAX_HIGHLIGHT_CHARS) return { status: 'too-large' }
+  const themeId = isCodeThemeId(options.themeId) ? options.themeId : 'auto'
+  const maxChars = options.maxChars ?? MAX_HIGHLIGHT_CHARS
+  const signature = highlightSignature(content, themeId)
 
-  const highlighter = await ensureHighlighter()
-  const html = highlighter.codeToHtml(content, {
-    lang,
-    themes: THEMES,
-    // 输出 --shiki-light / --shiki-dark 两套 CSS 变量，深浅色由 CSS 切换
-    defaultColor: false,
-  })
-  return { status: 'highlighted', html }
+  const lang = getLangByFilename(filename)
+  if (!lang) return { status: 'unsupported', signature }
+  if (options.highlight === false) return { status: 'disabled', signature }
+  if (content.length > maxChars) return { status: 'too-large', signature }
+
+  try {
+    const highlighter = await ensureHighlighter()
+    await ensureTheme(highlighter, themeId)
+    const html = highlighter.codeToHtml(content, {
+      lang,
+      themes: resolveThemePair(themeId),
+      // 输出 --shiki-light / --shiki-dark 两套 CSS 变量，深浅色由 CSS 切换
+      defaultColor: false,
+    })
+    return { status: 'highlighted', html, signature }
+  } catch {
+    return { status: 'failed', signature }
+  }
 }
