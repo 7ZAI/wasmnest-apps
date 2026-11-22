@@ -240,7 +240,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  provide,
+  ref,
+  watch,
+} from 'vue'
 import ArchiveList from './components/ArchiveList.vue'
 import CodeEditor from './components/CodeEditor.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
@@ -263,6 +272,7 @@ import {
   shouldAutoInsert,
 } from './composables/useTimeDivider'
 import { useWorkingContext } from './composables/useWorkingContext'
+import { registerAppBack } from './backRequest'
 import {
   SCRATCH_NOTE_ID,
   type ArchiveDetail,
@@ -304,6 +314,29 @@ const archiveConfirm = ref(false)
 const archiving = ref(false)
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
+
+// 平台返回键：确认框 → 设置 → 归档只读面；笔记主界面是根页面，交平台回主屏
+onScopeDispose(
+  registerAppBack(() => {
+    if (deleteTarget.value) {
+      deleteTarget.value = null
+      return true
+    }
+    if (archiveConfirm.value) {
+      archiveConfirm.value = false
+      return true
+    }
+    if (showSettings.value) {
+      showSettings.value = false
+      return true
+    }
+    if (archiveView.value) {
+      closeArchive()
+      return true
+    }
+    return false
+  }),
+)
 
 const sidebarTabs: { value: SidebarTab; label: string }[] = [
   { value: 'notes', label: 'tabNotes' },

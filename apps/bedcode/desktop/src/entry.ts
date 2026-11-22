@@ -25,6 +25,7 @@ import i18n, { MESSAGE_NAMESPACE } from './i18n'
 import { initFrontendLogger, logger } from './utils/frontendLogger'
 import { createAppContext } from './appContext'
 import { useToast } from './composables/useToast'
+import { registerAppBack, requestAppBack } from './backRequest'
 
 // ==================== 挂载契约（宿主 useAppMount 同形声明） ====================
 
@@ -86,6 +87,30 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /**
+   * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
+   * 应用内退一页返回 true；应用根页面返回 false，交平台兜底回平台主页面。
+   */
+  back?(): boolean
+}
+
+/**
+ * 应用内返回：二级页回父页，一级页（应用根）交平台
+ *
+ * 路由层级是应用自己的导航语义（`/projects` → `/projects/:id`、
+ * `/orchestrations` → `/orchestrations/:id`）；宿主不解释，只在入口被问一次。
+ */
+function backInApp(): boolean {
+  const path = router.currentRoute.value.path
+  if (/^\/projects\/[^/]+/.test(path)) {
+    void router.push('/projects')
+    return true
+  }
+  if (/^\/orchestrations\/[^/]+/.test(path)) {
+    void router.push('/orchestrations')
+    return true
+  }
+  return false
 }
 
 // ==================== 预览契约（宿主 useAppMount 同形声明；drift 锁 L5 钉住） ====================
@@ -203,10 +228,13 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
 
   app.mount(root)
   vueApp = app
+  // 平台返回键 → 应用内返回分发（重挂载时注销旧处理器，避免叠加）
+  const unregisterBack = registerAppBack(backInApp)
   logger.log(`[AppMount] mounted (appId=${env.appId}, locale=${env.locale})`)
 
   return {
     async unmount() {
+      unregisterBack()
       routeReporting = false
       try {
         await router.push(DEFAULT_ROUTE).catch(() => undefined)
@@ -219,6 +247,7 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
       }
       logger.log(`[AppMount] unmounted (appId=${env.appId})`)
     },
+    back: () => requestAppBack(),
     setRoute(route: string) {
       if (!route || route === '/') return
       void router.push(route).catch((e) => {

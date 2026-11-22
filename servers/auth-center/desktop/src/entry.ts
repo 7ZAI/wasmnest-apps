@@ -41,6 +41,11 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /**
+   * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
+   * 本服务单页，没有应用内二级面，不实现 = 平台兜底直接回主页面。
+   */
+  back?(): boolean
 }
 
 // ==================== 预览契约（宿主 useAppMount 同形声明；drift 锁 L5 钉住） ====================

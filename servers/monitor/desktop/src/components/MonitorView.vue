@@ -6,7 +6,16 @@
  * 指标不可读时显示明确错误与重试，有旧数据时保留并标记「已过期」，
  * 不用空表冒充「没有插件」。
  */
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  ref,
+  watch,
+} from 'vue'
 import type { MonitorAppContext } from '../appContext'
 import type { MonitorPanelHandle } from '../entry'
 import type { AlertSettings, MonitorPanelRegistration, PluginRow } from '../types'
@@ -26,6 +35,7 @@ import {
 } from '../utils/format'
 import { hostProcessOf } from '../utils/process'
 import { topMemoryConsumers } from '../utils/platform'
+import { registerAppBack } from '../backRequest'
 import i18n from '../i18n'
 import AlertPanel from './AlertPanel.vue'
 import HostProcessPanel from './HostProcessPanel.vue'
@@ -299,6 +309,15 @@ async function showPage(panel: MonitorPanelRegistration | null): Promise<void> {
   }
   await mountPanel(panel)
 }
+
+// 平台返回键：自定义面板页先回监控主页（卸载面板实例）；主页是根页面，交平台回主屏
+onScopeDispose(
+  registerAppBack(() => {
+    if (activePanelKey.value === null) return false
+    void showPage(null)
+    return true
+  }),
+)
 
 watch(
   panels,

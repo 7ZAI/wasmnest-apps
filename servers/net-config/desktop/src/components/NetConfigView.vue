@@ -14,7 +14,7 @@
  * - 导入非法 / 保存失败 → 明确原因，不显示「已保存」假象；
  * - 连通性探测在宿主未装配时按钮禁用 + 服务器侧自检出路，不伪造可用。
  */
-import { computed, inject, nextTick, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onScopeDispose, ref } from 'vue'
 import type { NetConfigContext } from '@/appContext'
 import { useRelayConfig } from '@/composables/useRelayConfig'
 import { useRelayProbe } from '@/composables/useRelayProbe'
@@ -26,6 +26,7 @@ import {
   type RelayDeployMode,
 } from '@/relay/relayDeploy'
 import { parseRelayImport, type RelayImportErrorKey } from '@/relay/relayImport'
+import { registerAppBack } from '@/backRequest'
 import WanPolicyCard from './WanPolicyCard.vue'
 
 const context = inject<NetConfigContext>('pluginContext')!
@@ -195,6 +196,15 @@ function onRemoveDialogKeydown(event: KeyboardEvent): void {
   event.stopPropagation()
   closeRemoveConfirm()
 }
+
+// 平台返回键：不可逆移除确认框先关（与 Escape 同一动作）；配置主界面交平台回主屏
+onScopeDispose(
+  registerAppBack(() => {
+    if (!confirmRemoveOpen.value) return false
+    closeRemoveConfirm()
+    return true
+  }),
+)
 
 // ==================== 业务注册表 ====================
 

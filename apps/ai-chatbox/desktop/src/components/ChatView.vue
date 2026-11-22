@@ -251,13 +251,14 @@
 /**
  * AI Chatbox 侧边栏面板 — 对话列表 + 消息流 + 输入区 + 供应商配置
  */
-import { ref, computed, watch, nextTick, onMounted, inject } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onScopeDispose, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ChatMessage from './ChatMessage.vue'
 import ChatInput from './ChatInput.vue'
 import ConversationList from './ConversationList.vue'
 import ProviderConfigPage from './ProviderConfigPage.vue'
 import Select from '@binblink/wasmnest-plugin-sdk-desktop/ui'
+import { registerAppBack } from '../backRequest'
 import { modelKey, useAiConfig } from '../composables/useAiConfig'
 import { useAiChat } from '../composables/useAiChat'
 import { usePluginConfig } from '../composables/usePluginConfig'
@@ -320,6 +321,15 @@ function openConfigPage(view: 'settings' | 'templates'): void {
   configInitialView.value = view
   showConfigPage.value = true
 }
+
+// 平台返回键：先退出应用内二级面（配置页）；对话主界面是根页面，交平台回主屏
+onScopeDispose(
+  registerAppBack(() => {
+    if (!showConfigPage.value) return false
+    showConfigPage.value = false
+    return true
+  }),
+)
 
 /** 对话列表折叠态（persist 到插件 storage，跨会话记忆） */
 const sidebarCollapsed = ref(false)

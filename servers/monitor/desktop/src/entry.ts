@@ -10,6 +10,7 @@ import MonitorView from './components/MonitorView.vue'
 import PreviewCard from './preview/PreviewCard.vue'
 import i18n from './i18n'
 import { createAppContext } from './appContext'
+import { requestAppBack } from './backRequest'
 import './style.css'
 
 // ==================== 挂载契约（宿主 useAppMount 同形声明） ====================
@@ -64,6 +65,11 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /**
+   * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
+   * 应用内退一页返回 true；应用根页面返回 false，交平台兜底回平台主页面。
+   */
+  back?(): boolean
 }
 
 // ==================== 预览契约（宿主 useAppMount 同形声明；drift 锁 L5 钉住） ====================
@@ -110,6 +116,7 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
         vueApp = null
       }
     },
+    back: () => requestAppBack(),
     setLocale(locale: string) {
       if (locale === 'en' || locale === 'zh-CN') i18n.global.locale.value = locale
     },

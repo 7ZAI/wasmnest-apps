@@ -7,7 +7,7 @@
  * 发送 = 系统选择器多选直发；接收 = 浏览勾选拉取；设备列表由
  * devices-changed 事件驱动。
  */
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, inject, onMounted, onUnmounted, onScopeDispose } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import RemoteFileTable from './RemoteFileTable.vue'
 import TaskPanel from './TaskPanel.vue'
@@ -15,6 +15,7 @@ import SettingsPanel from './SettingsPanel.vue'
 import PeerDevicesPanel from './PeerDevicesPanel.vue'
 import BatchRequestDialog from './BatchRequestDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import { registerAppBack } from '../backRequest'
 
 import { useTasks } from '../composables/useTasks'
 import { useReceiving } from '../composables/useReceiving'
@@ -406,6 +407,33 @@ function handleClearHistoryConfirm(): void {
   showClearHistoryConfirm.value = false
   void clearHistoryEntries()
 }
+
+// 平台返回键：先收应用内弹层 / 面板，再逐级退目录；根清单层交平台回主屏
+onScopeDispose(
+  registerAppBack(() => {
+    if (showClearHistoryConfirm.value) {
+      showClearHistoryConfirm.value = false
+      return true
+    }
+    if (showSettings.value) {
+      showSettings.value = false
+      return true
+    }
+    if (queueVisible.value) {
+      queueVisible.value = false
+      return true
+    }
+    if (devPanelOpen.value) {
+      devPanelOpen.value = false
+      return true
+    }
+    if (fs.currentRoot.value) {
+      void fs.up()
+      return true
+    }
+    return false
+  }),
+)
 </script>
 
 <template>
