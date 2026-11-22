@@ -173,8 +173,21 @@
 
             <!-- 卡片底部操作 -->
             <div class="mt-3 pt-3 border-t border-[var(--border)] flex items-center gap-2">
-              <button class="wb-btn-primary" @click.stop="enterProject(project)">
+              <button
+                class="wb-btn-primary"
+                data-testid="project-card-start-coding"
+                :title="t('project.button.open.tooltip')"
+                @click.stop="enterProject(project)"
+              >
                 {{ t('project.button.open') }}
+              </button>
+              <button
+                class="wb-btn-ghost"
+                data-testid="project-card-open-code"
+                :title="t('project.button.openCode.tooltip')"
+                @click.stop="openCodeWorkspace(project)"
+              >
+                {{ t('project.button.openCode') }}
               </button>
               <span class="flex-1"></span>
               <button
@@ -275,7 +288,7 @@
  * 环境已有项目时不报错，直接带你进那条既有项目（用户故事 02）。
  *
  * 取数与编排全在 `useProjects`（只走命令通道）；本视图只做渲染、弹窗与提示。
- * 进入项目走 `router.push('/projects/:id')`——「打开」这件事由项目域记录时间戳，
+ * 打开项目走 `router.push('/projects/:id')`——「打开」这件事由项目域记录时间戳，
  * 列表排序据此变化，因此创建工作台前先 `project.open`（等一次 lastOpenedAt 刷新）。
  */
 import { inject, onActivated, onMounted, onUnmounted, ref } from 'vue'
@@ -286,6 +299,7 @@ import PluginModal from '@/components/PluginModal.vue'
 import TextInput from '@/components/TextInput.vue'
 import ProjectForm, { type ProjectFormData } from './ProjectForm.vue'
 import { resolvePluginErrorText } from '@/utils/pluginError'
+import { requestMainView } from '@/utils/projects/pendingMainView'
 import {
   envBadge,
   relativeTimeSpec,
@@ -393,15 +407,40 @@ async function createFromForm(data: ProjectFormData): Promise<void> {
 /**
  * 进入工作台：先记一次「打开」（刷新 lastOpenedAt，列表排序随之变化），再导航
  *
- * 记时间戳失败不阻断导航：用户点的是「进项目」，不是「更新统计」——进不去比
- * 统计旧一分钟严重得多。
+ * 打开失败不再导航：项目可能已被移除，落到工作台的「项目不存在」空态不如留在
+ * 列表页给出可重试的提示，也避免把一次失败写成「最近打开」。
  */
 async function enterProject(project: ProjectView): Promise<void> {
   try {
     await openProject(project.id)
   } catch (e) {
-    console.error('[Projects] open failed (navigating anyway):', e)
+    console.error('[Projects] open failed:', e)
+    toast.error(resolvePluginErrorText(context, e, 'project.error.openFailed'))
+    return
   }
+  await router.push(`/projects/${project.id}`)
+}
+
+/**
+ * 查看项目：直达工程文件视图
+ *
+ * 先写主视图偏好，再递一次性内存意图。偏好写失败不影响直达；意图保证首帧就是
+ * 工程文件，工作台消费后会再补写一次偏好。
+ */
+async function openCodeWorkspace(project: ProjectView): Promise<void> {
+  try {
+    await openProject(project.id)
+  } catch (e) {
+    console.error('[Projects] open code workspace failed:', e)
+    toast.error(resolvePluginErrorText(context, e, 'project.error.openFailed'))
+    return
+  }
+  try {
+    await context.storage.set(`project.workbench.mainView.${project.id}`, 'files')
+  } catch (e) {
+    console.warn('[Projects] persist main view failed:', e)
+  }
+  requestMainView(project.id, 'files')
   await router.push(`/projects/${project.id}`)
 }
 

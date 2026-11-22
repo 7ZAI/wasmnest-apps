@@ -1277,6 +1277,9 @@ export type MessageSchema = {
   'project.button.remove': string
   'project.button.browse': string
   'project.button.open': string
+  'project.button.openCode': string
+  'project.button.open.tooltip': string
+  'project.button.openCode.tooltip': string
 
   // 空态
   'project.empty.noProjects': string
@@ -1320,6 +1323,7 @@ export type MessageSchema = {
   'project.error.createFailed': string
   'project.error.renameFailed': string
   'project.error.removeFailed': string
+  'project.error.openFailed': string
   'project.error.notFound': string
 
   // 相对时间
@@ -1435,6 +1439,27 @@ export type MessageSchema = {
   'project.files.openHint': string
   'project.files.openHintDetail': string
   'project.files.closeTab': string
+  'project.files.ariaLabel': string
+  'project.files.settings': string
+  'project.files.splitToggle': string
+  'project.files.splitActive': string
+  'project.files.splitUnavailable': string
+  'project.files.splitNarrowHint': string
+  'project.files.paneEmpty': string
+  'project.files.paneEmptyHint': string
+  'project.files.menuCopyRelative': string
+  'project.files.menuCopyAbsolute': string
+  'project.files.copiedRelative': string
+  'project.files.copiedAbsolute': string
+  'project.files.copyFailed': string
+  'project.files.absoluteDisabledHint': string
+  'project.files.menuClose': string
+  'project.files.menuCloseOthers': string
+  'project.files.menuCloseRight': string
+  'project.files.menuCloseAll': string
+  'project.files.menuOpenRight': string
+  'project.files.onlyTabHint': string
+  'project.files.noTabRightHint': string
   'project.fileViewer.loading': string
   'project.fileViewer.loadFailed': string
   'project.fileViewer.empty': string
@@ -1442,7 +1467,29 @@ export type MessageSchema = {
   'project.fileViewer.copyPath': string
   'project.fileViewer.copied': string
   'project.fileViewer.highlightSkipped': string
+  'project.fileViewer.highlightOff': string
+  'project.fileViewer.highlightFailed': string
   'project.fileViewer.close': string
+
+  // 代码显示设置（工程文件视图的浮动设置面板）
+  'project.codeSettings.title': string
+  'project.codeSettings.theme': string
+  'project.codeSettings.themeAuto': string
+  'project.codeSettings.themeVitesse': string
+  'project.codeSettings.themeGithub': string
+  'project.codeSettings.themeOne': string
+  'project.codeSettings.themeSolarized': string
+  'project.codeSettings.themeMonokai': string
+  'project.codeSettings.themeNord': string
+  'project.codeSettings.fontSize': string
+  'project.codeSettings.tabSize': string
+  'project.codeSettings.wordWrap': string
+  'project.codeSettings.lineNumbers': string
+  'project.codeSettings.highlight': string
+  'project.codeSettings.reset': string
+  'project.codeSettings.workdir': string
+  'project.codeSettings.saveFailed': string
+  'project.codeSettings.themeUnavailable': string
 
   // ==================== Agent 编排 ====================
   'orchestration.sidebar.title': string

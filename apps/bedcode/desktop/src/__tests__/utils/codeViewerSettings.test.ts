@@ -1,0 +1,95 @@
+/**
+ * 代码显示设置清洗：缺字段补默认、非法值收敛、版本演进、错误输入
+ */
+import { describe, it, expect } from 'vitest'
+import {
+  DEFAULT_CODE_VIEWER_SETTINGS,
+  sanitizeCodeViewerSettings,
+} from '@/utils/projects/codeViewerSettings'
+
+describe('sanitizeCodeViewerSettings', () => {
+  it('合法值原样保留', () => {
+    const result = sanitizeCodeViewerSettings({
+      schemaVersion: 1,
+      themeId: 'github',
+      fontSize: 16,
+      tabSize: 8,
+      wordWrap: true,
+      lineNumbers: false,
+      highlight: false,
+    })
+    expect(result.settings).toEqual({
+      schemaVersion: 1,
+      themeId: 'github',
+      fontSize: 16,
+      tabSize: 8,
+      wordWrap: true,
+      lineNumbers: false,
+      highlight: false,
+    })
+    expect(result.repaired).toEqual([])
+  })
+
+  it('缺字段补默认', () => {
+    const result = sanitizeCodeViewerSettings({ themeId: 'nord' })
+    expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS, themeId: 'nord' })
+    expect(result.repaired).toEqual([])
+  })
+
+  it('非法类型与越界值收敛，并记录字段名', () => {
+    const result = sanitizeCodeViewerSettings({
+      themeId: 'unknown',
+      fontSize: 999,
+      tabSize: 3,
+      wordWrap: 'yes',
+      lineNumbers: 1,
+      highlight: null,
+    })
+    expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
+    expect(result.repaired).toEqual([
+      'themeId',
+      'fontSize',
+      'tabSize',
+      'wordWrap',
+      'lineNumbers',
+      'highlight',
+    ])
+  })
+
+  it('字号允许边界 10 与 20', () => {
+    expect(sanitizeCodeViewerSettings({ fontSize: 10 }).settings.fontSize).toBe(10)
+    expect(sanitizeCodeViewerSettings({ fontSize: 20 }).settings.fontSize).toBe(20)
+  })
+
+  it('非对象 / null / 解析失败的字符串返回全默认', () => {
+    for (const raw of [null, 42, [], 'not-json', true]) {
+      const result = sanitizeCodeViewerSettings(raw)
+      expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
+      expect(result.repaired).toEqual(['root'])
+    }
+  })
+
+  it('历史双重编码的 JSON 字符串仍能恢复', () => {
+    const payload = JSON.stringify({ themeId: 'one', fontSize: 14 })
+    const result = sanitizeCodeViewerSettings(payload)
+    expect(result.settings.themeId).toBe('one')
+    expect(result.settings.fontSize).toBe(14)
+  })
+
+  it('未来版本不猜测语义，整体回默认并记录版本字段', () => {
+    const result = sanitizeCodeViewerSettings({
+      schemaVersion: 99,
+      themeId: 'github',
+      fontSize: 18,
+    })
+    expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
+    expect(result.repaired).toEqual(['schemaVersion'])
+  })
+
+  it('默认设置被冻结，不会被调用方改写', () => {
+    expect(Object.isFrozen(DEFAULT_CODE_VIEWER_SETTINGS)).toBe(true)
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.themeId).toBe('auto')
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.fontSize).toBe(12)
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.tabSize).toBe(4)
+  })
+})

@@ -1069,6 +1069,7 @@ import {
   computed,
   inject,
   nextTick,
+  onActivated,
   onMounted,
   onUnmounted,
   reactive,
@@ -1110,6 +1111,7 @@ import {
   TERMINAL_FONT_SIZE_SELECT_OPTIONS,
 } from '@/utils/terminal/terminalThemes'
 import { taskModalSessionId, taskModalVisible } from '@/state'
+import { takeMainViewIntent, type MainView } from '@/utils/projects/pendingMainView'
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
@@ -1360,16 +1362,17 @@ function setTileScope(scope: 'project' | 'all'): void {
 
 // ==================== 主视图（终端 / 工程文件） ====================
 
-type MainView = 'terminal' | 'files'
-
 const MAIN_VIEW_KEY_PREFIX = 'project.workbench.mainView.'
-const mainView = ref<MainView>('terminal')
+/** 列表页「查看项目」的一次性意图优先于 KV 偏好，保证首帧不闪终端 */
+const initialMainViewIntent = takeMainViewIntent(projectId.value)
+const mainView = ref<MainView>(initialMainViewIntent ?? 'terminal')
 let mainViewLoadSeq = 0
-let mainViewUserSet = false
+let mainViewUserSet = initialMainViewIntent !== null
 
 async function loadMainView(pid: string): Promise<void> {
+  // 意图已经指定视图时不读回偏好，避免异步结果覆盖首帧
+  if (mainViewUserSet) return
   const seq = ++mainViewLoadSeq
-  mainViewUserSet = false
   mainView.value = 'terminal'
   if (!pid) return
   try {
@@ -2095,6 +2098,18 @@ onMounted(async () => {
     context.events.on('session:stopped', refreshOnEvent),
     context.events.on('session:removed', refreshOnEvent),
   ]
+})
+
+/**
+ * KeepAlive 返回同一项目时再消费一次意图：列表页可能在本实例被缓存期间再次点
+ * 「查看项目」，此时不会重新执行 setup，只能靠激活钩子切换主视图并补写偏好。
+ */
+onActivated(() => {
+  const intent = takeMainViewIntent(projectId.value)
+  if (!intent) return
+  mainView.value = intent
+  mainViewUserSet = true
+  persistMainView()
 })
 
 onUnmounted(() => {

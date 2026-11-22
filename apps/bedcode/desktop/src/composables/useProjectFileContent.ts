@@ -4,19 +4,38 @@
  * 读文件走 `project.file-content`（后端复用 file_browse 的 2MB 上限、越界与
  * 二进制判定）；错误显性展示，不用空正文冒充「文件是空的」。
  *
+ * 传入内容缓存时，同路径的读取会在多个标签 / 分屏两侧之间复用；未传缓存时
+ * 仍逐次读取，保持旧组件的调用契约。
+ *
  * 高亮是渐进增强：正文先以纯文本出现，高亮完成后原地替换；超大 / 未知语言 /
- * 高亮失败都退回纯文本，不阻断阅读。
+ * 高亮失败都退回纯文本，不阻断阅读。主题或高亮开关变化时只重算着色，不重读文件。
  */
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { useProjectFiles } from '@/composables/useProjectFiles'
+import type {
+  CachedFileEntry,
+  FileContentCache,
+  HighlightState,
+} from '@/composables/useFileContentCache'
+import type { CodeViewerSettings } from '@/utils/projects/codeViewerSettings'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 import { logger } from '@/utils/frontendLogger'
+
+function mapHighlightState(status: string): HighlightState {
+  if (status === 'highlighted') return 'on'
+  if (status === 'too-large') return 'too-large'
+  if (status === 'unsupported') return 'unsupported'
+  if (status === 'disabled') return 'off'
+  return 'failed'
+}
 
 export function useProjectFileContent(
   context: PluginContext,
   projectId: Ref<string>,
   path: Ref<string>,
+  cache?: FileContentCache,
+  codeSettings?: { readonly value: Pick<CodeViewerSettings, 'themeId' | 'highlight'> },
 ) {
   const { readFile } = useProjectFiles(context, projectId)
 
@@ -26,7 +45,9 @@ export function useProjectFileContent(
   const fileName = ref('')
   const highlightedHtml = ref('')
   const highlightTooLarge = ref(false)
+  const highlightState = ref<HighlightState>('on')
   let loadSeq = 0
+  let highlightSeq = 0
 
   const errorText = computed(() =>
     resolvePluginErrorText(context, error.value, 'project.fileViewer.loadFailed'),
@@ -40,18 +61,35 @@ export function useProjectFileContent(
     () => `calc(${Math.max(2, String(lineCount.value).length)}ch + 1.5rem)`,
   )
 
+  function acceptEntry(entry: CachedFileEntry, seq: number): boolean {
+    if (seq !== loadSeq) return false
+    content.value = entry.content
+    fileName.value = entry.fileName
+    return true
+  }
+
   async function applyHighlight(seq: number, text: string, file: string): Promise<void> {
+    const themeId = codeSettings?.value.themeId ?? 'auto'
+    const highlight = codeSettings?.value.highlight ?? true
+    const mySeq = ++highlightSeq
     try {
       const { highlightFileContent } = await import('@/utils/codeHighlight')
-      const result = await highlightFileContent(text, file)
-      if (seq !== loadSeq) return
+      const result = await highlightFileContent(text, file, { themeId, highlight })
+      if (mySeq !== highlightSeq || seq !== loadSeq) return
+
+      highlightedHtml.value = ''
+      highlightState.value = mapHighlightState(result.status)
+      highlightTooLarge.value = result.status === 'too-large'
+
       if (result.status === 'highlighted') {
         highlightedHtml.value = result.html
-      } else if (result.status === 'too-large') {
-        highlightTooLarge.value = true
+        cache?.setHighlight(path.value, result.signature, result.html)
+      } else if (result.status === 'too-large' || result.status === 'unsupported') {
+        cache?.setHighlightState(path.value, highlightState.value)
       }
     } catch (e) {
-      if (seq !== loadSeq) return
+      if (mySeq !== highlightSeq || seq !== loadSeq) return
+      highlightState.value = 'failed'
       logger.warn('[Project File] syntax highlight failed, falling back to plain text:', e)
     }
   }
@@ -66,12 +104,29 @@ export function useProjectFileContent(
     fileName.value = ''
     highlightedHtml.value = ''
     highlightTooLarge.value = false
+    highlightState.value = 'on'
     try {
-      const result = await readFile(filePath)
-      if (seq !== loadSeq) return
-      content.value = result.content
-      fileName.value = result.fileName
-      void applyHighlight(seq, result.content, result.fileName)
+      let entry: CachedFileEntry
+      if (cache) {
+        const cached = cache.get(filePath)
+        entry = cached ?? (await cache.ensureLoaded(filePath))
+      } else {
+        const file = await readFile(filePath)
+        entry = {
+          content: file.content,
+          fileName: file.fileName,
+          highlight: null,
+          highlightState: 'on',
+        }
+      }
+      if (!acceptEntry(entry, seq)) return
+
+      if (entry.highlight) {
+        highlightedHtml.value = entry.highlight.html
+        highlightState.value = entry.highlightState
+      } else {
+        void applyHighlight(seq, entry.content, entry.fileName)
+      }
     } catch (e) {
       if (seq !== loadSeq) return
       logger.error('[Project File] read file failed:', e)
@@ -85,6 +140,16 @@ export function useProjectFileContent(
     loadSeq += 1
   }
 
+  if (codeSettings) {
+    watch(
+      () => [codeSettings.value.themeId, codeSettings.value.highlight] as const,
+      () => {
+        if (!content.value) return
+        void applyHighlight(loadSeq, content.value, fileName.value)
+      },
+    )
+  }
+
   return {
     isLoading,
     error,
@@ -93,6 +158,7 @@ export function useProjectFileContent(
     fileName,
     highlightedHtml,
     highlightTooLarge,
+    highlightState,
     lineCount,
     lineNumbers,
     gutterWidth,

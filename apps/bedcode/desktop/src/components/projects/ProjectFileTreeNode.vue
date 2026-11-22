@@ -1,7 +1,9 @@
 <template>
   <div class="wb-tree-node">
     <div
+      ref="rowEl"
       class="wb-tree-row"
+      :class="{ 'wb-tree-row--context': isContextTarget }"
       :style="{ paddingLeft: `${depth * 14 + 6}px` }"
       role="treeitem"
       :aria-level="depth + 1"
@@ -11,9 +13,10 @@
       data-testid="file-tree-item"
       :data-node-type="node.type"
       :data-path="node.path"
+      :data-context-target="isContextTarget ? 'true' : undefined"
       @click="activate"
-      @keydown.enter.prevent="activate"
-      @keydown.space.prevent="activate"
+      @keydown="onKeydown"
+      @contextmenu.prevent="openMenu"
     >
       <!-- 展开箭头（文件夹）/ 占位（文件）：保证同层名称左对齐 -->
       <span class="w-3 h-3 shrink-0 flex items-center justify-center text-[var(--text-tertiary)]">
@@ -66,20 +69,7 @@
           d="M2.25 6.75A2.25 2.25 0 014.5 4.5h4.19c.6 0 1.17.24 1.59.66l1.06 1.06c.42.42.99.66 1.59.66h4.57a2.25 2.25 0 012.25 2.25v7.5a2.25 2.25 0 01-2.25 2.25H4.5a2.25 2.25 0 01-2.25-2.25V6.75z"
         />
       </svg>
-      <svg
-        v-else
-        class="w-3.5 h-3.5 shrink-0 text-[var(--text-tertiary)]"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="1.5"
-          d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5A3.375 3.375 0 0010.125 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
-        />
-      </svg>
+      <FileTypeIcon v-else :name="node.name" />
 
       <span
         class="min-w-0 flex-1 truncate text-[calc(12px*var(--ui-scale))]"
@@ -98,8 +88,10 @@
         :key="child.path || child.name"
         :node="child"
         :depth="depth + 1"
+        :context-target-path="contextTargetPath"
         @toggle="(target) => emit('toggle', target)"
         @open="(name, path) => emit('open', name, path)"
+        @menu="(payload) => emit('menu', payload)"
       />
     </div>
   </div>
@@ -114,6 +106,8 @@
  * 文件树要能全程键盘走完（ui-ux-pro-max「Keyboard Navigation」：焦点可见、
  * 顺序与视觉一致）。
  */
+import FileTypeIcon from './FileTypeIcon.vue'
+import { computed, ref } from 'vue'
 import type { ProjectFileNode } from '@/composables/useProjectFiles'
 
 defineOptions({ name: 'ProjectFileTreeNode' })
@@ -121,12 +115,21 @@ defineOptions({ name: 'ProjectFileTreeNode' })
 const props = defineProps<{
   node: ProjectFileNode
   depth: number
+  /** 当前右键目标路径（整棵树共享，用于高亮操作对象） */
+  contextTargetPath?: string
 }>()
 
 const emit = defineEmits<{
   toggle: [node: ProjectFileNode]
   open: [name: string, path: string]
+  menu: [payload: { x: number; y: number; node: ProjectFileNode; target: HTMLElement | null }]
 }>()
+
+const rowEl = ref<HTMLElement | null>(null)
+const isContextTarget = computed(
+  () =>
+    !!props.contextTargetPath && props.contextTargetPath === (props.node.path || props.node.name),
+)
 
 function activate(): void {
   if (props.node.type === 'folder') {
@@ -134,6 +137,34 @@ function activate(): void {
     return
   }
   emit('open', props.node.name, props.node.path || props.node.name)
+}
+
+function openMenu(event: MouseEvent): void {
+  emit('menu', {
+    x: event.clientX,
+    y: event.clientY,
+    node: props.node,
+    target: rowEl.value,
+  })
+}
+
+/** Shift+F10 / 菜单键打开同一菜单；Enter / Space 仍是展开或打开 */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    const rect = rowEl.value?.getBoundingClientRect()
+    emit('menu', {
+      x: rect ? rect.left + 24 : 0,
+      y: rect ? rect.bottom : 0,
+      node: props.node,
+      target: rowEl.value,
+    })
+    return
+  }
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    activate()
+  }
 }
 </script>
 
@@ -152,6 +183,11 @@ function activate(): void {
 
 .wb-tree-row:hover {
   background: var(--bg-hover);
+}
+
+.wb-tree-row--context {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--color-primary);
 }
 
 .wb-tree-row:focus-visible {

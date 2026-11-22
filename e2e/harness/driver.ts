@@ -463,6 +463,123 @@ export function clickContaining(testid: string, needle: string): Promise<boolean
 }
 
 /**
+ * 在文本包含 needle 的容器内点击指定 testid 的后代
+ *
+ * 用于「项目卡里的次级按钮」这类场景：卡片有多个同 testid 实例，必须先按路径
+ * 找到目标卡片，再点卡片内的动作按钮。
+ */
+export function clickWithin(
+  containerTestid: string,
+  needle: string,
+  targetTestid: string,
+): Promise<boolean> {
+  return browser.execute(
+    (c: string, n: string, t: string) => {
+      const containers = Array.from(
+        document.querySelectorAll(`[data-testid="${c}"]`),
+      ) as HTMLElement[]
+      const container = containers.find((el) => (el.textContent || '').includes(n))
+      const target = container?.querySelector(`[data-testid="${t}"]`) as HTMLElement | null
+      if (!target) return false
+      target.click()
+      return true
+    },
+    containerTestid,
+    needle,
+    targetTestid,
+  )
+}
+
+/**
+ * 在元素上派发右键菜单事件
+ *
+ * WebDriver 的 `element.click({ button: 'right' })` 在 WebKitWebDriver 下不稳定，
+ * 这里直接派发 `contextmenu`（应用只监听这个事件），坐标取元素左上角附近。
+ */
+export function rightClick(testid: string): Promise<boolean> {
+  return browser.execute((t: string) => {
+    const el = document.querySelector(`[data-testid="${t}"]`) as HTMLElement | null
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    el.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: rect.left + Math.min(24, Math.max(1, rect.width / 2)),
+        clientY: rect.top + Math.min(16, Math.max(1, rect.height / 2)),
+      }),
+    )
+    return true
+  }, testid)
+}
+
+/** 右键同 testid 里某属性等于 value 的元素（列表按业务键定位） */
+export function rightClickByData(testid: string, name: string, expected: string): Promise<boolean> {
+  return browser.execute(
+    (t: string, n: string, v: string) => {
+      const el = document.querySelector(
+        `[data-testid="${t}"][${n}="${CSS.escape(v)}"]`,
+      ) as HTMLElement | null
+      if (!el) return false
+      const rect = el.getBoundingClientRect()
+      el.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: rect.left + Math.min(24, Math.max(1, rect.width / 2)),
+          clientY: rect.top + Math.min(16, Math.max(1, rect.height / 2)),
+        }),
+      )
+      return true
+    },
+    testid,
+    name,
+    expected,
+  )
+}
+
+/** 右键某个分屏侧的第一个标签（标签菜单作用于触发侧） */
+export function rightClickInPane(pane: string): Promise<boolean> {
+  return browser.execute((p: string) => {
+    const el = document.querySelector(
+      `[data-testid="file-split-pane"][data-pane="${p}"] [data-testid="file-tab"]`,
+    ) as HTMLElement | null
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    el.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: rect.left + Math.min(24, Math.max(1, rect.width / 2)),
+        clientY: rect.top + Math.min(16, Math.max(1, rect.height / 2)),
+      }),
+    )
+    return true
+  }, pane)
+}
+
+/** 聚焦元素后按 Shift+F10 打开右键菜单（键盘可达路径） */
+export function contextMenuKey(testid: string): Promise<boolean> {
+  return browser.execute((t: string) => {
+    const el = document.querySelector(`[data-testid="${t}"]`) as HTMLElement | null
+    if (!el) return false
+    el.focus()
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'F10',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    return true
+  }, testid)
+}
+
+/**
  * 终端真实字节（经 app 暴露的只读 xterm buffer 句柄；WebGL 画布读不到 DOM 文本）
  *
  * 句柄由 `TerminalPreview.vue` 在建立终端时挂到 `window.__bedcodeTerminalText`，

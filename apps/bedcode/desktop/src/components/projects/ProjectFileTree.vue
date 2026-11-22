@@ -1,17 +1,11 @@
 <template>
   <div class="flex flex-col h-full min-h-0" data-testid="project-files">
-    <!-- 根目录 + 动作：路径是唯一的「这棵树从哪来」提示，窄栏用截断 + title 兜底 -->
+    <!-- 动作区：树上方不显示工作目录路径，目录信息收进代码显示设置 -->
     <div
       class="h-8 px-2 shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
       data-testid="project-files-toolbar"
     >
-      <span
-        class="min-w-0 flex-1 truncate wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
-        :title="workingDir"
-        data-testid="project-files-root"
-      >
-        {{ workingDir }}
-      </span>
+      <span class="flex-1"></span>
       <button
         class="wb-tree-action"
         :title="t('project.files.refresh')"
@@ -41,6 +35,30 @@
             stroke-linejoin="round"
             stroke-width="1.75"
             d="M5 15l7-7 7 7"
+          />
+        </svg>
+      </button>
+      <button
+        class="wb-tree-action"
+        :title="t('project.files.settings')"
+        :aria-label="t('project.files.settings')"
+        :aria-expanded="settingsOpen ? 'true' : 'false'"
+        aria-controls="files-code-settings"
+        data-testid="files-settings-toggle"
+        @click="emit('settings-toggle')"
+      >
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.6"
+            d="M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z"
+          />
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.6"
+            d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1.03 1.56V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.11-1.56 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.56-1.03H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 8.86a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001.03-1.56V3a2 2 0 114 0v.09A1.7 1.7 0 0015.14 4.6a1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9c.34.6.94 1 1.56 1.03H21a2 2 0 110 4h-.09A1.7 1.7 0 0019.4 15z"
           />
         </svg>
       </button>
@@ -99,7 +117,7 @@
       v-else
       class="flex-1 min-h-0 overflow-y-auto px-1 py-1"
       role="tree"
-      :aria-label="t('project.files.title')"
+      :aria-label="t('project.files.ariaLabel')"
       data-testid="project-file-tree"
     >
       <ProjectFileTreeNode
@@ -107,8 +125,10 @@
         :key="node.path || node.name"
         :node="node"
         :depth="0"
+        :context-target-path="menuTargetPath"
         @toggle="onToggle"
         @open="(name, path) => emit('open', name, path)"
+        @menu="onNodeMenu"
       />
     </div>
   </div>
@@ -122,11 +142,13 @@
  * 取数——也就不在用户没看到文件树时弹 fs 授权框。树状态留在本组件：页签切换
  * 用 `v-show` 保活，不因一次切走就丢掉展开态与已加载的子目录。
  */
-import { computed, inject, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ProjectFileTreeNode from './ProjectFileTreeNode.vue'
-import { useProjectFiles } from '@/composables/useProjectFiles'
+import { useProjectFiles, type ProjectFileNode } from '@/composables/useProjectFiles'
+import { useContextMenu, type ContextMenuItem } from '@/composables/useContextMenu'
+import { joinAbsolutePath } from '@/utils/projects/absolutePath'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 
 const props = defineProps<{
@@ -134,10 +156,14 @@ const props = defineProps<{
   workingDir: string
   /** 当前页签是否可见：不可见不取数 */
   active: boolean
+  /** 代码显示设置浮层是否展开（驱动齿轮的 aria-expanded） */
+  settingsOpen?: boolean
 }>()
 
 const emit = defineEmits<{
   open: [name: string, path: string]
+  'settings-toggle': []
+  'copy-path': [kind: 'relative' | 'absolute', path: string]
 }>()
 
 const context = inject<PluginContext>('pluginContext')!
@@ -172,6 +198,57 @@ watch(
 
 function reload(): void {
   void loadRoot(true)
+}
+
+// ==================== 右键菜单 ====================
+
+const menu = useContextMenu()
+/** 当前右键目标（关闭菜单后清除高亮） */
+const menuTargetPath = ref('')
+
+watch(
+  () => menu.active.value,
+  (active) => {
+    if (!active) menuTargetPath.value = ''
+  },
+)
+
+function onNodeMenu(payload: {
+  x: number
+  y: number
+  node: ProjectFileNode
+  target: HTMLElement | null
+}): void {
+  const path = payload.node.path || payload.node.name
+  menuTargetPath.value = path
+  const absolute = joinAbsolutePath(props.workingDir, path)
+  const items: ContextMenuItem[] = [
+    {
+      id: 'copy-relative',
+      label: t('project.files.menuCopyRelative'),
+      testId: 'file-tree-menu-copy-relative',
+      disabled: !path,
+      onSelect: () => emit('copy-path', 'relative', path),
+    },
+    {
+      id: 'copy-absolute',
+      label: t('project.files.menuCopyAbsolute'),
+      testId: 'file-tree-menu-copy-absolute',
+      disabled: absolute === null,
+      disabledHint: t('project.files.absoluteDisabledHint'),
+      onSelect: () => emit('copy-path', 'absolute', path),
+    },
+  ]
+
+  menu.open({
+    x: payload.x,
+    y: payload.y,
+    label: t('project.files.ariaLabel'),
+    testId: 'file-tree-menu',
+    items,
+    estimated: { width: 168, height: 76 },
+    restoreFocus: () => payload.target?.focus(),
+  })
 }
 
 async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {

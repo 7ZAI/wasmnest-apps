@@ -65,6 +65,7 @@ import * as routerMock from 'vue-router'
 import ProjectListView from '@/views/projects/ProjectListView.vue'
 import ProjectWorkbenchView from '@/views/projects/ProjectWorkbenchView.vue'
 import { PROJECT_GIT_LIMIT } from '@/composables/useProjectGit'
+import { clearMainViewIntent, requestMainView } from '@/utils/projects/pendingMainView'
 
 /** 全局响应式路由桩（真实 vue-router 注入 currentRoute 的语义） */
 const routeMock = (
@@ -266,6 +267,7 @@ const commandsTo = (id: string) => execute.mock.calls.filter((call) => call[0] =
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearMainViewIntent()
   // clearAllMocks 只清调用记录，不清实现：storage 默认「读不到」每个用例都重设
   storageGet.mockImplementation(async () => undefined)
   eventHandlers.clear()
@@ -403,6 +405,59 @@ describe('ProjectListView（项目列表）', () => {
 
     expect(toastError).toHaveBeenCalled()
     expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('卡片双入口：开始编程 / 查看项目，各带 title 提示', async () => {
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    const start = wrapper.get('[data-testid="project-card-start-coding"]')
+    const code = wrapper.get('[data-testid="project-card-open-code"]')
+    expect(start.text()).toBe('project.button.open')
+    expect(code.text()).toBe('project.button.openCode')
+    expect(start.attributes('title')).toBe('project.button.open.tooltip')
+    expect(code.attributes('title')).toBe('project.button.openCode.tooltip')
+  })
+
+  it('查看项目：记一次打开、写回工程文件偏好并导航', async () => {
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="project-card-open-code"]').trigger('click')
+    await flushPromises()
+
+    expect(commandsTo('project.open')[0][1]).toEqual({ id: 'p-1' })
+    expect(storageSet).toHaveBeenCalledWith('project.workbench.mainView.p-1', 'files')
+    expect(pushMock).toHaveBeenCalledWith('/projects/p-1')
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('查看项目失败：提示错误且不导航', async () => {
+    routes['project.open'] = () => {
+      throw new Error('project not found')
+    }
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="project-card-open-code"]').trigger('click')
+    await flushPromises()
+
+    expect(toastError).toHaveBeenCalled()
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('开始编程失败：同样提示错误且不导航', async () => {
+    routes['project.open'] = () => {
+      throw new Error('project not found')
+    }
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="project-card-start-coding"]').trigger('click')
+    await flushPromises()
+
+    expect(toastError).toHaveBeenCalled()
+    expect(pushMock).not.toHaveBeenCalled()
   })
 })
 
@@ -583,6 +638,37 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect((wrapper.findComponent(TerminalStub).props('session') as { id: string }).id).toBe('r-1')
   })
 
+  it('查看项目意图：首帧直接落在工程文件，终端不挂载且 KV 不覆盖意图', async () => {
+    requestMainView('p-1', 'files')
+    storageGet.mockImplementation(async (key: string) =>
+      key === 'project.workbench.mainView.p-1' ? 'terminal' : undefined,
+    )
+    const wrapper = mountView(ProjectWorkbenchView)
+
+    // 不等待异步：挂载当帧就必须是工程文件，终端组件不挂载
+    expect(wrapper.get('[data-testid="main-view-files"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="main-panel-files"]').isVisible()).toBe(true)
+    expect(wrapper.findComponent(TerminalStub).exists()).toBe(false)
+
+    await flushPromises()
+    // 偏好读回的 terminal 不得覆盖一次性意图
+    expect(wrapper.get('[data-testid="main-view-files"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.findComponent(TerminalStub).exists()).toBe(false)
+  })
+
+  it('查看项目意图：KV 读失败仍落在工程文件', async () => {
+    requestMainView('p-1', 'files')
+    storageGet.mockImplementation(async (key: string) => {
+      if (key === 'project.workbench.mainView.p-1') throw new Error('storage failed')
+      return undefined
+    })
+    const wrapper = mountView(ProjectWorkbenchView)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="main-view-files"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="main-panel-terminal"]').exists()).toBe(false)
+  })
+
   it('主视图：默认终端，可切到工程文件；选择按项目记在 KV 并卸载整块终端布局', async () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
@@ -679,10 +765,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(tabs.map((tab) => tab.attributes('data-path'))).toEqual(['src/main.ts', 'README.md'])
     expect(tabs[1].attributes('aria-selected')).toBe('true')
 
+    // 每侧只渲染激活标签的面板，切换是在同一位置替换内容
     const panels = wrapper.findAll('[data-testid="file-tab-panel"]')
-    expect(panels[0].attributes('hidden')).toBe('')
-    expect(panels[1].attributes('hidden')).toBeUndefined()
-    expect(panels[1].get('[data-testid="project-file-tab-content"]').text()).toContain(
+    expect(panels).toHaveLength(1)
+    expect(panels[0].get('[data-testid="project-file-tab-content"]').text()).toContain(
       '// README.md',
     )
 
@@ -695,6 +781,12 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
     tabs = wrapper.findAll('[data-testid="file-tab"]')
     expect(tabs[0].attributes('aria-selected')).toBe('true')
+    // 切回已打开文件命中会话缓存，不重复读文件
+    expect(wrapper.findAll('[data-testid="file-tab-panel"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="project-file-tab-content"]').text()).toContain(
+      '// src/main.ts',
+    )
+    expect(commandsTo('project.file-content')).toHaveLength(2)
 
     await tabs[0].get('[data-testid="file-tab-close"]').trigger('click')
     await flushPromises()
