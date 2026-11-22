@@ -63,8 +63,9 @@ trait NetConfigApi {
     #[api("relay-adopt")]
     fn relay_adopt(config: Value) -> Result<Value, String>;
 
+    /// 参数与中心 `wan-register` 一致：只登记自身，`note` 留空由中心写缺省值。
     #[api("wan-register")]
-    fn wan_register(plugin_id: String) -> Result<Value, String>;
+    fn wan_register(plugin_id: String, note: Option<String>) -> Result<Value, String>;
 }
 
 /// 解析后的中继配置（中心优先，缓存兜底）
@@ -341,7 +342,7 @@ impl RelayCenterHost for WasmCenterHost {
     fn register_wan(&self, plugin_id: &str) -> Result<Value, String> {
         NetConfigApiClient::new(NET_CONFIG_ID)
             .with_timeout(CALL_TIMEOUT_MS)
-            .wan_register(plugin_id.to_string())
+            .wan_register(plugin_id.to_string(), None)
             .map_err(|e| e.to_string())
     }
 

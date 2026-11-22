@@ -57,8 +57,10 @@ pub(crate) trait NetConfigApi {
     fn relay_config() -> Result<Value, String>;
 
     /// 把本业务自注册进中心 WAN 注册表 → `{registered, reason?, entry}`
+    ///
+    /// 参数与中心 `wan-register` 一致：只登记自身，`note` 留空由中心写缺省值。
     #[api("wan-register")]
-    fn wan_register(plugin_id: String) -> Result<Value, String>;
+    fn wan_register(plugin_id: String, note: Option<String>) -> Result<Value, String>;
 }
 
 /// 中心 relay 配置读面（native 单测注入假实现）
@@ -79,7 +81,7 @@ pub(crate) fn register_wan(platform: Platform) -> Result<Value, String> {
     }
     NetConfigApiClient::new(NET_CONFIG_ID)
         .with_timeout(CALL_TIMEOUT_MS)
-        .wan_register(crate::peer::PLUGIN_ID.to_string())
+        .wan_register(crate::peer::PLUGIN_ID.to_string(), None)
         .map_err(|e| e.to_string())
 }
 
