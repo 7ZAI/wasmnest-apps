@@ -1,6 +1,5 @@
 # wasmnest-apps
 
-**WasmNest 应用仓 —— 业务语义的唯一主场。**
 
 WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、终端、文件传输、AI、Agent 管理等产品能力全部住在这里，以 **wasm 应用** 的形式独立构建，再由宿主按权限装载。产品应用（`apps/`）与服务型 wasm（`servers/`：认证中心、运行监控、网络配置等内部业务）同构共存于本仓，由同一套工程枚举与构建编排覆盖。
 
@@ -45,7 +44,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 
 ### wasm 应用模型
 
-宿主（桌面 / Android）只承载机制与安全闸门：会话、终端、文件传输、AI、Agent 管理等**产品能力全部在应用仓**，以 wasm 应用形式独立构建，由宿主按权限装载。应用只依赖平台仓 SDK 包，**零宿主源码 import**；宿主前端同样不 import 应用源码，只在运行时装载产物。
+
 
 ### 双端应用形态
 
@@ -190,7 +189,7 @@ pnpm run dev:host
 - 应用自己的业务真源（私有库 / KV / 登记表）由应用自持，不推给宿主内核。
 - 前端不得直连网络 / 文件 / 导航原语；资源访问一律经 SDK 与宿主权限闸门。
 - 新增 / 改名 / 停用应用或服务时，除本仓提交外还必须同步平台仓的注册表、路由表、锁清单与 `release-manifest.json`（`servers/` 工程的条目带 `group: 'servers'`；完整清单见 [`AGENTS.md`](AGENTS.md) §6）。
-- 平台仓有锁读取本仓源码：`hostAppBoundaryLock`（逐字校验八个桌面 `entry.ts`，含 `servers/{auth-center,net-config,monitor,speech}`）、`tailwindContentCoverage`（原 i18n drift 锁已于 2026-10-27 退役）。改对应面之前先读锁。
+- 平台仓有锁读取本仓源码：`hostAppBoundaryLock`（逐字校验八个桌面 `entry.ts`，含 `servers/{auth-center,net-config,monitor,speech}`）、`tailwindContentCoverage`。改对应面之前先读锁。
 
 ## 文档
 
