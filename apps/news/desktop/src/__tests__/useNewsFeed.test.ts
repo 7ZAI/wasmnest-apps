@@ -247,6 +247,36 @@ describe('useNewsFeed', () => {
     )
   })
 
+  it('热榜详情并入同一 detail，不叠加第二层', async () => {
+    const { context: ctx, calls } = context((command) => {
+      if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
+      if (command === 'news.get-item') return { item: item(), origins: [] }
+      return {}
+    })
+    const controller = useNewsFeed(ctx)
+    await controller.load()
+
+    await controller.openDetail(
+      {
+        kind: 'hot',
+        entry: { rank: 1, title: '热榜条目', url: 'https://example.com/hot' },
+        providerName: '知乎',
+      },
+      { savedScrollTop: 0, returnFocus: { kind: 'hot', rank: 1 } },
+    )
+
+    expect(controller.detail.value.entry?.kind).toBe('hot')
+    expect(controller.detail.value.mode).toBe('summary')
+    expect(controller.detail.value.returnFocus).toEqual({ kind: 'hot', rank: 1 })
+    expect(calls.some((call) => call.command === 'news.get-item')).toBe(false)
+    expect(calls.some((call) => call.command === 'news.mark-read')).toBe(false)
+
+    await controller.openItem(controller.items.value[0])
+
+    expect(controller.detail.value.entry?.kind).toBe('item')
+    expect(controller.detail.value.returnFocus).toEqual({ kind: 'item', itemId: 'i1' })
+  })
+
   it('enterReader / backToSummary 切换详情模式', async () => {
     const { context: ctx } = context((command) => {
       if (command === 'news.list-feed') return { items: [item()], windowHours: 24, generatedAt: 1 }
