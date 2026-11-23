@@ -43,6 +43,8 @@ pub mod run_bridge;
 pub mod scheduled;
 pub mod state;
 
+pub mod command;
+
 use serde::Serialize;
 use serde_json::Value;
 use wasmnest_plugin_api::host::{ConfigKey, HostConfig, HostLog, HostPluginDatabase};
@@ -505,14 +507,8 @@ pub fn tick_via_host(host: &WasmHost, now_utc: &str) -> serde_json::Value {
 /// 不是实现写法——函数搬家 / 重命名调用仍成立。
 #[test]
 fn activate_runs_both_restart_recoveries() {
-    let src = include_str!("../lib.rs");
-    let body = src
-        .split("fn activate() -> anyhow::Result<()> {")
-        .nth(1)
-        .expect("activate body must exist")
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap();
+    let src = include_str!("../plugin/activation.rs");
+    let body = src;
     assert!(
         body.contains("state::recover_running_tasks_on_restart("),
         "activate 缺任务域启动恢复：上一进程遗留的运行中/重试中任务行与在途队列项会永久悬挂"

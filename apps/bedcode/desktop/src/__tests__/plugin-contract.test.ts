@@ -184,7 +184,7 @@ describe('C1 工程身份五处一致', () => {
     expect(manifest.api).toContain('com.wasmnest.bedcode.consent-decide')
     // manifest.api 与 Rust trait 的 `#[api(...)]` 声明同源（宏在编译期比对，
     // 此处守「源码在但清单漏项」这一侧，避免宿主按旧清单调用）
-    const apiDeclarations = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/lib.rs'), 'utf-8')
+    const apiDeclarations = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/contract/mod.rs'), 'utf-8')
     for (const api of manifest.api as string[]) {
       const short = api.replace('com.wasmnest.bedcode.', '')
       expect(apiDeclarations, `trait 缺 #[api("${short}")]`).toContain(`#[api("${short}")]`)
@@ -192,6 +192,45 @@ describe('C1 工程身份五处一致', () => {
     // 命令面声明与后端 dispatch 分支同源（缺 declaration 的命名）
     expect(manifest.contributes.commands.map((c: { id: string }) => c.id)).toEqual([
       'session.status',
+      'session.trust.list',
+      'session.trust.revoke',
+      'session.consent.decide',
+      'session.config.list',
+      'session.config.upsert',
+      'session.config.delete',
+      'session.create',
+      'session.close',
+      'session.list',
+      'session.get',
+      'session.input',
+      'session.environment.wsl-distros',
+      'session.action.restart',
+      'session.action.remove',
+      'session.action.rename',
+      'session.action.resize',
+      'session.output.pull',
+      'session.output.ack',
+      'session.output.watermarks',
+      'session.annotate',
+      'session.devices.connect-list',
+      'session.devices.paired-list',
+      'session.devices.revoke',
+      'session.devices.history-list',
+      'session.devices.history-clear',
+      'session.pairing.generate',
+      'session.pairing.status',
+      'session.pairing.clear',
+      'session.qr.generate',
+      'session.qr.info',
+      'session.qr.clear',
+      'session.tunnel.prepare',
+      'session.tunnel.status',
+      'session.tunnel.unexpose',
+      'session.network.info',
+      'session.settings.ttl.get',
+      'session.settings.ttl.set',
+      'session.auth.rotate-key',
+      'session.auth.center-status',
       'session.task.scheduler-tick',
       'session.task.cleanup-project-hooks',
       'session.task.get-status',
@@ -204,14 +243,19 @@ describe('C1 工程身份五处一致', () => {
       'session.task.session-settings',
       'session.task.supported-agents',
       'session.task.session-configs',
+      'session.task.config-queues-list',
+      'session.task.config-queue-start',
+      'session.task.config-queue-set-auto',
       'session.task.targets',
       'session.task.preset-list',
       'session.task.preset-create',
       'session.task.preset-delete',
       'session.task.preset-update',
       'session.task.preset-enqueue',
+      'session.task.preset-enqueue-queue',
       'session.task.queue-list',
       'session.task.queue-add',
+      'session.task.create-and-enqueue',
       'session.task.queue-cancel',
       'session.task.queue-remove',
       'session.task.queue-clear',
@@ -642,27 +686,31 @@ describe('C5 静态侧边栏菜单表与设置分组表（D3/D4）', () => {
 })
 
 describe('C6 前端调用面与后端/文案同源（票 17）', () => {
-  const rustDispatch = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/lib.rs'), 'utf-8')
-  // Agent 管理域（原 agent-hub 并入）：`agent.*` 臂在 hub/mod.rs 路由（缩进 8 空格）
-  const hubDispatch = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/hub/mod.rs'), 'utf-8')
-  /** Rust `invoke_command` 的匹配臂（含宿主桥接与调试臂，非仅 manifest 声明面） */
-  const rustArms = new Set(
-    [
-      ...rustDispatch.matchAll(/^\s{12}"([\w.-]+)"\s*=>/gm),
-      ...hubDispatch.matchAll(/^\s{8}"([\w.-]+)"\s*=>/gm),
-    ].map((m) => m[1]),
-  )
+  // 分派实现已按域下沉到 dispatch/*，不再能靠单个文件的缩进正则解析。单一真源
+  // 改为 command_surface 的命令常量；解析失败必须显性报错，不得空集通过。
+  const surfaceIds = new Set<string>()
+  const surfaceDir = resolve(PLUGIN_ROOT, 'rust/src/command_surface')
+  for (const file of readdirSync(surfaceDir)) {
+    if (!file.endsWith('.rs')) continue
+    const source = readFileSync(resolve(surfaceDir, file), 'utf-8')
+    for (const m of source.matchAll(/const [A-Z0-9_]+: &str = "([^"]+)";/g)) {
+      surfaceIds.add(m[1])
+    }
+  }
 
   it('前端调用的每条命令在 Rust 分派表里有同名臂（改名/漏臂即红）', () => {
     // 票 15/16 把 28 条任务命令从 `auto-task.*` 改指 `session.task.*`：调用点与
     // 后端臂只有一处跟上，现象是运行期「unknown command」，编译期抓不到
-    expect(rustArms.size, 'Rust 分派臂解析失败（缩进约定变了要同步改本用例）').toBeGreaterThan(40)
+    expect(
+      surfaceIds.size,
+      'command_surface 常量解析失败（常量形态变了要同步改本用例）',
+    ).toBeGreaterThan(100)
     const called = new Set<string>()
     for (const { code } of frontendSources()) {
       for (const m of code.matchAll(/commands\.execute\(\s*'([\w.-]+)'/g)) called.add(m[1])
     }
     expect(called.size).toBeGreaterThan(20)
-    const dangling = [...called].filter((id) => !rustArms.has(id))
+    const dangling = [...called].filter((id) => !surfaceIds.has(id))
     expect(dangling, `前端调用了后端不存在的命令: ${dangling.join(', ')}`).toEqual([])
   })
 

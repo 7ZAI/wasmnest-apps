@@ -1986,8 +1986,11 @@ mod tests {
     /// S5 宿主限频唤醒必须驱动 WS drain（否则移动端空闲期只能等 1s tick）
     #[test]
     fn lib_routes_output_notify_to_ws_drain() {
-        let src = std::fs::read_to_string(format!("{}/src/lib.rs", env!("CARGO_MANIFEST_DIR")))
-            .expect("read lib.rs");
+        let src = std::fs::read_to_string(format!(
+            "{}/src/plugin/runtime.rs",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("read lib.rs");
         let route = fn_body(&src, "fn on_message(");
         assert!(
             route.contains("output::on_pty_output(&msg.payload)"),

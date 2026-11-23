@@ -837,12 +837,16 @@ mod tests {
     /// 漏路由 = 订阅了也白订。两处都钉死在常量字面量上：少一处即红，多一处要来说明。
     #[test]
     fn lib_wires_output_notify_subscription_and_routing() {
-        let path = format!("{}/src/lib.rs", env!("CARGO_MANIFEST_DIR"));
-        let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-        let hits = src
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//") && line.contains("PTY_OUTPUT"))
-            .count();
+        let activation = format!("{}/src/plugin/activation.rs", env!("CARGO_MANIFEST_DIR"));
+        let runtime = format!("{}/src/plugin/runtime.rs", env!("CARGO_MANIFEST_DIR"));
+        let mut hits = 0;
+        for path in [&activation, &runtime] {
+            let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+            hits += src
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//") && line.contains("PTY_OUTPUT"))
+                .count();
+        }
         assert_eq!(
             hits, 2,
             "lib.rs 需恰好两处 PTY_OUTPUT：activate 期订阅 + on_message 路由（实测 {hits}）"

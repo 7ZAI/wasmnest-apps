@@ -83,6 +83,162 @@
         "title": "Session Center Status"
       },
       {
+        "id": "session.trust.list",
+        "title": "Session: List Trusted Devices"
+      },
+      {
+        "id": "session.trust.revoke",
+        "title": "Session: Revoke Trusted Device"
+      },
+      {
+        "id": "session.consent.decide",
+        "title": "Session: Decide Connection Consent"
+      },
+      {
+        "id": "session.config.list",
+        "title": "Session: List Configs"
+      },
+      {
+        "id": "session.config.upsert",
+        "title": "Session: Upsert Config"
+      },
+      {
+        "id": "session.config.delete",
+        "title": "Session: Delete Config"
+      },
+      {
+        "id": "session.create",
+        "title": "Session: Create"
+      },
+      {
+        "id": "session.close",
+        "title": "Session: Close"
+      },
+      {
+        "id": "session.list",
+        "title": "Session: List"
+      },
+      {
+        "id": "session.get",
+        "title": "Session: Get"
+      },
+      {
+        "id": "session.input",
+        "title": "Session: Write Input"
+      },
+      {
+        "id": "session.environment.wsl-distros",
+        "title": "Session: List WSL Distros"
+      },
+      {
+        "id": "session.action.restart",
+        "title": "Session: Restart Action"
+      },
+      {
+        "id": "session.action.remove",
+        "title": "Session: Remove Action"
+      },
+      {
+        "id": "session.action.rename",
+        "title": "Session: Rename Action"
+      },
+      {
+        "id": "session.action.resize",
+        "title": "Session: Resize Action"
+      },
+      {
+        "id": "session.output.pull",
+        "title": "Session: Pull Output"
+      },
+      {
+        "id": "session.output.ack",
+        "title": "Session: Acknowledge Output"
+      },
+      {
+        "id": "session.output.watermarks",
+        "title": "Session: Output Watermarks"
+      },
+      {
+        "id": "session.annotate",
+        "title": "Session: Annotate"
+      },
+      {
+        "id": "session.devices.connect-list",
+        "title": "Session: List Connected Devices"
+      },
+      {
+        "id": "session.devices.paired-list",
+        "title": "Session: List Paired Devices"
+      },
+      {
+        "id": "session.devices.revoke",
+        "title": "Session: Revoke Device"
+      },
+      {
+        "id": "session.devices.history-list",
+        "title": "Session: List Connection History"
+      },
+      {
+        "id": "session.devices.history-clear",
+        "title": "Session: Clear Connection History"
+      },
+      {
+        "id": "session.pairing.generate",
+        "title": "Session: Generate Pairing Code"
+      },
+      {
+        "id": "session.pairing.status",
+        "title": "Session: Pairing Code Status"
+      },
+      {
+        "id": "session.pairing.clear",
+        "title": "Session: Clear Pairing Code"
+      },
+      {
+        "id": "session.qr.generate",
+        "title": "Session: Generate QR Token"
+      },
+      {
+        "id": "session.qr.info",
+        "title": "Session: QR Token Info"
+      },
+      {
+        "id": "session.qr.clear",
+        "title": "Session: Clear QR Token"
+      },
+      {
+        "id": "session.tunnel.prepare",
+        "title": "Session: Prepare Tunnel"
+      },
+      {
+        "id": "session.tunnel.status",
+        "title": "Session: Tunnel Status"
+      },
+      {
+        "id": "session.tunnel.unexpose",
+        "title": "Session: Unexpose Tunnel"
+      },
+      {
+        "id": "session.network.info",
+        "title": "Session: Network Info"
+      },
+      {
+        "id": "session.settings.ttl.get",
+        "title": "Session: Get Pairing TTL"
+      },
+      {
+        "id": "session.settings.ttl.set",
+        "title": "Session: Set Pairing TTL"
+      },
+      {
+        "id": "session.auth.rotate-key",
+        "title": "Session: Rotate Auth Key"
+      },
+      {
+        "id": "session.auth.center-status",
+        "title": "Session: Auth Center Status"
+      },
+      {
         "id": "session.task.scheduler-tick",
         "title": "Task scheduler tick (host timer)"
       },
@@ -131,6 +287,18 @@
         "title": "List session configs with agent support"
       },
       {
+        "id": "session.task.config-queues-list",
+        "title": "List task config queues"
+      },
+      {
+        "id": "session.task.config-queue-start",
+        "title": "Start task config queue"
+      },
+      {
+        "id": "session.task.config-queue-set-auto",
+        "title": "Set task config queue auto mode"
+      },
+      {
         "id": "session.task.targets",
         "title": "List task targets (project × agent)"
       },
@@ -155,12 +323,20 @@
         "title": "Enqueue preset task"
       },
       {
+        "id": "session.task.preset-enqueue-queue",
+        "title": "Enqueue preset on queue"
+      },
+      {
         "id": "session.task.queue-list",
         "title": "List task queue"
       },
       {
         "id": "session.task.queue-add",
         "title": "Add task to queue"
+      },
+      {
+        "id": "session.task.create-and-enqueue",
+        "title": "Create and enqueue task"
       },
       {
         "id": "session.task.queue-cancel",
