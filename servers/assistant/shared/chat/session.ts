@@ -6,7 +6,7 @@
  * 两个宿主适配，其余逻辑全部在此。
  *
  * 一次发送（spec §3.2）：
- * 1. 校验前置（默认 provider 存在、保险库已解锁），不满足点名缺什么；
+ * 1. 校验前置（默认 provider 存在且其密钥已设置），不满足点名缺什么；
  * 2. 用户消息密文落库（先落库再流式，崩溃不丢用户输入）；
  * 3. `agent.prompt()` → StreamFn 构建请求 → 宿主流式推送；
  * 4. `message_update` 增量渲染；`message_end` 按 stopReason 结算：
@@ -25,7 +25,7 @@ import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-
 import { createNestAgent } from '../agent/agent'
 import { buildSystemPrompt, type PromptLang } from '../prompt/system'
 import { apiStyleToPiApi } from '../providers/styles'
-import { randomHex, NONCE_BYTES } from '../vault'
+import { randomHex, NONCE_BYTES } from '../crypto'
 import { buildCoreToolDescriptors } from '../tools/catalog'
 import { buildToolRuntime } from '../tools/runtime'
 import { buildMemoryToolDescriptors, type MemoryToolSource } from '../tools/memory-tools'
@@ -62,7 +62,6 @@ import {
   DEFAULT_CONTEXT_LIMIT,
   DEFAULT_SUMMARY_THRESHOLD,
   SUMMARY_THRESHOLD_SETTING,
-  VAULT_STATUS_COMMAND,
   providerSecretKey,
   type AssistantInvoke,
   type AppInvokeBridge,
@@ -73,7 +72,7 @@ import {
   type ProviderRecord,
 } from '../types'
 
-/** 前置条件失败（无 provider / 保险库未解锁等）：点名缺什么，不静默 */
+/** 前置条件失败（无 provider / 无密钥等）：点名缺什么，不静默 */
 export class ChatPreconditionError extends Error {
   constructor(message: string) {
     super(message)
@@ -197,7 +196,7 @@ export class NestChatSession {
     this.deps.log?.(level, message)
   }
 
-  // ==================== 供应商 / 保险库 ====================
+  // ==================== 供应商 / 密钥槽 ====================
 
   async refreshProviders(): Promise<ProviderRecord[]> {
     const res = await this.deps.invoke<{ providers: ProviderRecord[] }>(
@@ -212,20 +211,10 @@ export class NestChatSession {
     return this.providers.find((p) => p.isDefault) ?? this.providers[0] ?? null
   }
 
-  async vaultUnlocked(): Promise<boolean> {
-    // 不吞错：状态查询失败（未建库 / 通道异常）必须向上点名，
-    // 否则会被下游伪装成「没有可用的 provider」（spec §2.4）
-    const st = await this.deps.invoke<{ exists: boolean; unlocked: boolean }>(
-      VAULT_STATUS_COMMAND,
-    )
-    return Boolean(st?.exists && st?.unlocked)
-  }
-
   /**
-   * 取 provider 密钥（按需从保险库解密）。
+   * 取 provider 密钥（按需从密钥槽解密）。
    *
-   * 返回 null 只表示「保险库已解锁但没有这条密钥」；未解锁 / 通道失败一律抛出，
-   * 由调用方按实际原因点名（不把「锁着」误报成「没设置」）。
+   * 返回 null 只表示「没有这条密钥」；通道失败一律抛出交给调用方点名。
    */
   async getProviderKey(providerId: string): Promise<string | null> {
     const res = await this.deps.invoke<{ value: string }>(ASSISTANT_VAULT_GET_SECRET_COMMAND, {
@@ -549,10 +538,9 @@ export class NestChatSession {
     if (!content) return
     if (this.streaming) return
 
-    // 前置：默认 provider + 保险库解锁
+    // 前置：默认 provider + 其 API key
     const provider = this.defaultProvider()
     if (!provider) throw new ChatPreconditionError('尚未配置供应商：请先在设置中添加')
-    if (!(await this.vaultUnlocked())) throw new ChatPreconditionError('保险库未解锁：请先解锁')
     const key = await this.getProviderKey(provider.id)
     if (!key) throw new ChatPreconditionError(`供应商「${provider.name}」尚未设置密钥`)
 

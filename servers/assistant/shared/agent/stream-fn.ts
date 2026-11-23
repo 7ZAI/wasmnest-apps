@@ -98,7 +98,7 @@ function failureMessage(
   }
 }
 
-/** 请求上下文（构建请求所需的 provider 信息；apiKey 按需从保险库取用） */
+/** 请求上下文（构建请求所需的 provider 信息；apiKey 按需从密钥槽取用） */
 export interface RequestContext {
   apiStyle: ProviderApiStyle
   apiKey: string
@@ -115,7 +115,7 @@ export interface StreamFnDeps {
    */
   subscribe: (event: string, handler: (payload: unknown) => void) => () => void
   /**
-   * 解析请求上下文：按 model.provider 找 provider 记录、按需从保险库取密钥。
+   * 解析请求上下文：按 model.provider 找 provider 记录、按需从密钥槽取密钥。
    * 返回 null = 无可用 provider（编码为 error 事件，不抛）。
    */
   resolveRequestContext: (model: Model<any>) => Promise<RequestContext | null>
@@ -197,7 +197,7 @@ export function createStreamFn(deps: StreamFnDeps): StreamFn {
         return stream
       }
       if (!ctx) {
-        fail('error', '没有可用的 provider：请在设置里配置供应商并解锁保险库')
+        fail('error', '没有可用的 provider：请在设置里配置供应商并设置密钥')
         return stream
       }
 

@@ -100,8 +100,6 @@ function makeBackend(state: FakeState) {
       }
       case 'assistant.providers-list':
         return { providers: [] } as T
-      case 'assistant.vault-status':
-        return { exists: true, unlocked: true } as T
       case 'assistant.vault-get-secret':
         return { value: 'sk-test' } as T
       case ASSISTANT_SETTINGS_GET_COMMAND:

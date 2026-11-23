@@ -2,9 +2,9 @@
 /**
  * Nest 供应商设置（共享组件，双端同构 · 票 08 / spec D6、D17）
  *
- * 供应商 CRUD（name / api_style / base_url / model）+ 密钥写入保险库 +
- * 设默认。**密钥不进 provider 表**：随保存一并写保险库密钥槽
- * （`provider:<id>`），由父级经 `assistant.vault-set-secret` 落库。
+ * 供应商 CRUD（name / api_style / base_url / model）+ 密钥写入密钥槽 + 设默认。
+ * **密钥不进 provider 表**：随保存一并写入 `provider:<id>` 密钥槽，
+ * 由父级经 `assistant.vault-set-secret` 落库。
  * 纯展示 + 表单组件：命令调用由父级（ChatView）经 emit 上交。
  */
 import { computed, reactive, ref } from 'vue'
@@ -21,7 +21,6 @@ const emit = defineEmits<{
   upsert: [provider: ProviderRecord, apiKey: string]
   delete: [id: string]
   setDefault: [id: string]
-  lockVault: []
   close: []
 }>()
 

@@ -79,7 +79,7 @@ async function refresh(): Promise<void> {
     memoryEnabled.value = en
     extractEnabled.value = ex
   } catch (e) {
-    // 未解锁等显性错误原样呈现（fail-visible，spec §2.4）
+    // 密钥未就绪等显性错误原样呈现，不静默吞错
     errorMessage.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false

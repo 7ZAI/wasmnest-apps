@@ -3,8 +3,7 @@
  * Nest 全屏会话页（共享组件，双端同构 · 票 08 / spec §5.7）
  *
  * 布局：会话列表（侧栏）+ 消息流 + 输入区 + 供应商设置（侧滑面板）。
- * 保险库门：未建库 / 未解锁时先走 VaultView（票 07），解锁后进入对话；
- * 对话中手动锁定会重新落门（spec §2.4：停用 / 锁定不假装可用）。
+ * 挂载后直接进对话：本地加密密钥自动生成并随应用激活载入，用户无感。
  *
  * 端差异只有两个注入点：`invoke`（命令调用面）与 `subscribe`（事件订阅），
  * 其余全部由共享核（NestChatSession）承担（D3 双端同构）。
@@ -17,7 +16,6 @@ import { reactive } from 'vue'
 import MessageList from './MessageList.vue'
 import Composer from './Composer.vue'
 import ProviderSettings from './ProviderSettings.vue'
-import VaultView from './VaultView.vue'
 import FirstRunNotice from './FirstRunNotice.vue'
 import MemoryView from './MemoryView.vue'
 import ToolCards from './ToolCards.vue'
@@ -32,7 +30,7 @@ import {
   type FloatContainer,
 } from '../ui/float-position'
 import type { NestPrefsAdapter, NestViewMode } from '../ui/prefs'
-import { NONCE_BYTES, randomHex, vaultLock, vaultStatus } from '../vault'
+import { NONCE_BYTES, randomHex, ensureEncryptionKey, formatCommandError } from '../crypto'
 import {
   ASSISTANT_PROVIDERS_DELETE_COMMAND,
   ASSISTANT_PROVIDERS_SET_DEFAULT_COMMAND,
@@ -54,11 +52,6 @@ const props = defineProps<{
   subscribe: (event: string, handler: (payload: unknown) => void) => () => void
   t: (key: string) => string
   lang: 'zh-CN' | 'en'
-  /**
-   * 建库时的 Argon2id 档位：缺省走 Rust 默认（m=32 MiB / t=3 / p=1）。
-   * 移动入口显式传同一档位，避免低端机在派生时长时间卡顿。
-   */
-  kdfParams?: { m?: number; t?: number; p?: number }
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
   /**
@@ -69,8 +62,6 @@ const props = defineProps<{
   prefs?: NestPrefsAdapter
 }>()
 
-const vaultReady = ref(false)
-const vaultChecking = ref(false)
 const showSettings = ref(false)
 /** 窄窗口下的侧栏抽屉开关；宽窗口由样式强制常驻 */
 const sidebarOpen = ref(false)
@@ -211,34 +202,22 @@ const activeModelLabel = computed(() => {
 const mascotState = computed(() => {
   void sessionEpoch.value
   return deriveMascotState({
-    locked: !vaultReady.value,
     error: composerError.value || undefined,
     toolStates: (session?.toolCards ?? []).map((card) => card.state),
     streaming: streaming.value,
   })
 })
 
-/** 保险库门检查：已建库且已解锁才进对话 */
-async function checkVault(): Promise<void> {
-  vaultChecking.value = true
+/** 挂载引导：确保本地加密密钥就绪（首次生成并落库，之后自动载入），再进对话 */
+async function bootstrap(): Promise<void> {
   try {
-    const st = await vaultStatus(props.invoke)
-    if (st?.exists && st?.unlocked) {
-      vaultReady.value = true
-      await initChat()
-      resetIdleTimer()
-    } else {
-      vaultReady.value = false
-      clearIdleTimer()
-      disposeSession()
-    }
+    await ensureEncryptionKey(props.invoke)
   } catch (e) {
-    // 状态查询失败显性呈现（fail-visible），不进对话
-    vaultReady.value = false
-    composerError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    vaultChecking.value = false
+    // 密钥不可用则所有密文命令都不可用，显性报错并停在空会话，不假装可用
+    composerError.value = formatCommandError(e, props.t)
+    return
   }
+  await initChat()
 }
 
 async function initChat(): Promise<void> {
@@ -373,18 +352,6 @@ function onStop(): void {
   session?.stop()
 }
 
-/** 停止并锁定保险库（票 13 急停增强）：先停生成与在途确认，再锁库落门 */
-async function onStopAndLock(): Promise<void> {
-  session?.stop()
-  showSettings.value = false
-  try {
-    await vaultLock(props.invoke)
-  } catch {
-    // 锁定失败也重查状态，不假装已锁
-  }
-  await checkVault()
-}
-
 /** UI 回工具确认决定（批准 / 拒绝） */
 function onToolConfirm(id: string, decision: 'approve' | 'reject'): void {
   session?.resolveToolConfirmation(id, decision)
@@ -486,7 +453,7 @@ async function onUpsertProvider(provider: ProviderRecord, apiKey: string): Promi
       isDefault: provider.isDefault,
     })
     if (apiKey) {
-      // 密钥只进保险库密钥槽（不落 provider 表 / 不进日志）
+      // 密钥只进供应商密钥槽（不落 provider 表 / 不进日志）
       await props.invoke(ASSISTANT_VAULT_SET_SECRET_COMMAND, {
         key: providerSecretKey(provider.id),
         value: apiKey,
@@ -526,89 +493,22 @@ async function onSetDefault(id: string): Promise<void> {
   }
 }
 
-async function onLockVault(): Promise<void> {
-  showSettings.value = false
-  try {
-    await vaultLock(props.invoke)
-  } catch {
-    // 锁定失败也重查状态，不假装已锁
-  }
-  await checkVault()
-}
-
-// ==================== 空闲自动锁定（spec §5.8） ====================
-
-/** 无操作多久自动锁保险库（默认 15 分钟；spec §5.8 的可配置项留到设置页） */
-const IDLE_LOCK_MS = 15 * 60 * 1000
-let idleTimer: ReturnType<typeof setTimeout> | null = null
-
-/** 用户有操作 → 重置空闲计时（已有会话但已锁定时不重复排） */
-function resetIdleTimer(): void {
-  if (idleTimer) clearTimeout(idleTimer)
-  idleTimer = setTimeout(() => {
-    idleTimer = null
-    void onIdleLock()
-  }, IDLE_LOCK_MS)
-}
-
-function clearIdleTimer(): void {
-  if (idleTimer) {
-    clearTimeout(idleTimer)
-    idleTimer = null
-  }
-}
-
-/** 空闲到期：锁保险库并落回解锁门（生成中则顺延，不打断正在进行的回答） */
-async function onIdleLock(): Promise<void> {
-  if (!vaultReady.value) return
-  if (streaming.value) {
-    // 模型还在输出：用户没操作但要保住这次回答，问题下次空闲再锁
-    resetIdleTimer()
-    return
-  }
-  showSettings.value = false
-  try {
-    await vaultLock(props.invoke)
-  } catch {
-    // 锁定失败也重查状态，不假装已锁
-  }
-  await checkVault()
-}
-
-/** 任何键盘 / 指针操作都算「有操作」（capture：被应用内元素 stopPropagation 也收得到） */
-const IDLE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
-function onUserActivity(): void {
-  if (vaultReady.value) resetIdleTimer()
-}
-
 onMounted(() => {
-  void checkVault()
+  void bootstrap()
   void loadPreferences()
   window.addEventListener('resize', onViewportResize)
-  for (const evt of IDLE_EVENTS) window.addEventListener(evt, onUserActivity, { capture: true })
 })
 
 onBeforeUnmount(() => {
-  clearIdleTimer()
   if (prefsTimer) clearTimeout(prefsTimer)
   window.removeEventListener('resize', onViewportResize)
-  for (const evt of IDLE_EVENTS) window.removeEventListener(evt, onUserActivity, { capture: true })
   disposeSession()
 })
 </script>
 
 <template>
   <div ref="rootRef" class="nest-chat nest-app">
-    <!-- 保险库门：未建库 / 未解锁先走 VaultView（票 07） -->
-    <VaultView
-      v-if="!vaultReady"
-      :invoke="invoke"
-      :t="t"
-      :kdf-params="kdfParams"
-      @changed="checkVault"
-    />
-
-    <template v-else-if="viewMode === 'full'">
+    <template v-if="viewMode === 'full'">
       <div class="nest-chat__body" data-testid="nest-chat">
         <button
           type="button"
@@ -863,7 +763,6 @@ onBeforeUnmount(() => {
             :t="t"
             @send="onSend"
             @stop="onStop"
-            @stop-and-lock="onStopAndLock"
             @open-settings="showSettings = true"
           />
         </main>
@@ -877,7 +776,6 @@ onBeforeUnmount(() => {
           @upsert="onUpsertProvider"
           @delete="onDeleteProvider"
           @set-default="onSetDefault"
-          @lock-vault="onLockVault"
           @close="showSettings = false"
         />
       </div>
@@ -888,8 +786,6 @@ onBeforeUnmount(() => {
       :messages="messages"
       :streaming="streaming"
       :mascot-state="mascotState"
-      :locked="!vaultReady"
-      :busy="vaultChecking"
       :error-message="composerError"
       :motion-enabled="motionEnabled"
       :t="t"
@@ -897,11 +793,10 @@ onBeforeUnmount(() => {
       @expand="expandToFull"
       @send="onSend"
       @stop="onStop"
-      @stop-and-lock="onStopAndLock"
       @retry="onRetry"
     />
     <FloatBall
-      v-if="interactiveFloat && (viewMode === 'panel' || !vaultReady)"
+      v-if="interactiveFloat && viewMode === 'panel'"
       :state="mascotState"
       :x="floatPos.x"
       :y="floatPos.y"

@@ -1,20 +1,20 @@
 //! 导出 / 清空（票 07 / spec §5.3）
 //!
 //! - **导出**：JSON（会话元数据 + 已确认记忆明文 + 审计摘要）；**密钥不导出**。
-//!   记忆值需会话密钥解密——未解锁时显性报错（fail-visible），不静默导出密文。
-//! - **清空**：二次确认后按表删除业务数据（保险库元数据保留，口令 / salt /
-//!   校验值不动）；单事务，失败回滚语义由宿主 batch 保证。
+//!   记忆值需会话密钥解密——密钥未就绪时显性报错，不静默导出密文。
+//! - **清空**：二次确认后按表删除业务数据（本地加密密钥保留，否则旧密文不可读）；
+//!   单事务，失败回滚语义由宿主 batch 保证。
 
 use serde_json::Value;
 
+use crate::crypto;
 use crate::store::Store;
-use crate::vault;
 
 /// 导出全部数据（会话 + 已确认记忆 + 审计摘要）；密钥不在其中
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn export_json(store: &dyn Store) -> Result<Value, String> {
-    // 记忆值需解密 → 必须已解锁
-    let key = vault::session_key()?;
+    // 记忆值需解密 → 密钥必须已就绪
+    let key = crypto::session_key()?;
 
     let conversations = store.list_conversations()?;
     let memory = store.list_memory("", "confirmed")?;
@@ -23,10 +23,10 @@ pub fn export_json(store: &dyn Store) -> Result<Value, String> {
     // 解密已确认记忆值（AAD 绑定 memory:<id>）
     let mut memory_out = Vec::with_capacity(memory.len());
     for f in &memory {
-        let aad = vault::content_aad("memory", &f.id);
+        let aad = crypto::content_aad("memory", &f.id);
         // 导出的是**明文**（spec §5.3）：解密后按 UTF-8 交给 JSON 序列化，
         // 不做 hex 二次包装——否则用户拿到的是一串十六进制，等于没导出内容。
-        let value = String::from_utf8(vault::decrypt(&key, &f.value_enc, &aad)?)
+        let value = String::from_utf8(crypto::decrypt(&key, &f.value_enc, &aad)?)
             .map_err(|e| format!("记忆值不是合法 UTF-8: {e}"))?;
         memory_out.push(serde_json::json!({
             "id": f.id,
@@ -45,7 +45,7 @@ pub fn export_json(store: &dyn Store) -> Result<Value, String> {
     store.export_all(&conversations, &memory, &audit)
 }
 
-/// 清空全部业务数据（保险库元数据保留）
+/// 清空全部业务数据（本地加密密钥保留）
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn clear_all(store: &dyn Store) -> Result<(), String> {
     store.clear_all()

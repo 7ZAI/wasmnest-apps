@@ -15,30 +15,10 @@ const en: MessageSchema = {
   // ping result line
   'assistant.result': 'Connected to {appId}',
 
-  // ==================== Vault (ticket 07) ====================
-  'assistant.vault.title': 'Vault',
-  'assistant.vault.subtitle': 'A passphrase encrypts your conversations, memory and keys',
-  'assistant.vault.unlocked': 'Unlocked',
-  'assistant.vault.locked': 'Locked',
-  'assistant.vault.loading': 'Working…',
-  'assistant.vault.setupDesc':
-    'First run: set a passphrase. It is used for local encryption only and never uploaded; remember it — it cannot be recovered if lost.',
-  'assistant.vault.password': 'Passphrase',
-  'assistant.vault.passwordConfirm': 'Confirm passphrase',
-  'assistant.vault.setup': 'Set passphrase',
-  'assistant.vault.unlockDesc':
-    'Enter your passphrase to unlock. Conversations and memory are only visible when unlocked.',
-  'assistant.vault.unlock': 'Unlock',
-  'assistant.vault.lock': 'Lock',
-  'assistant.vault.changePassword': 'Change passphrase',
-  'assistant.vault.currentPassword': 'Current passphrase',
-  'assistant.vault.newPassword': 'New passphrase',
-  'assistant.vault.passwordTooShort': 'Passphrase must be at least 4 characters',
-  'assistant.vault.passwordMismatch': 'The two passphrase entries do not match',
-  'assistant.vault.errorRuntime':
-    'Plugin runtime error — the passphrase was not saved. Retry, or reopen Nest if it keeps failing.',
-  'assistant.vault.errorNotRunning': 'The Nest plugin is not running. Reopen Nest and try again.',
-  'assistant.vault.errorUnknown': 'Operation failed',
+  // ==================== Local encryption ====================
+  'assistant.crypto.errorRuntime': 'Failed to prepare local encryption. Reopen Nest and try again.',
+  'assistant.crypto.errorNotRunning': 'The Nest plugin is not running. Reopen Nest and try again.',
+  'assistant.crypto.errorUnknown': 'Operation failed',
 
   // ==================== Conversation (ticket 08) ====================
   'assistant.chat.empty':
@@ -59,8 +39,6 @@ const en: MessageSchema = {
   'assistant.float.close': 'Close panel',
   'assistant.float.expand': 'Expand to full page',
   'assistant.float.collapse': 'Collapse to bubble',
-  'assistant.float.locked': 'The vault is locked. Expand to unlock.',
-  'assistant.float.unlock': 'Expand and unlock',
   'assistant.chat.taskTitle': 'Task',
   'assistant.chat.defaultCompanion': 'Default companion conversation (cannot be archived)',
   'assistant.chat.archived': 'Archived',
@@ -94,7 +72,7 @@ const en: MessageSchema = {
   'assistant.settings.noProviders': 'No provider yet — add one before chatting.',
   'assistant.settings.fieldsRequired': 'Name, base URL and model are all required',
   'assistant.settings.privacyHint':
-    'Conversations are sent to your chosen provider. Keys stay in the local vault and are never uploaded.',
+    'Conversations are sent to your chosen provider. Keys are generated locally and never uploaded.',
 
   // ==================== Memory management (ticket 12) ====================
   'assistant.memory.title': 'Memory',
@@ -145,7 +123,6 @@ const en: MessageSchema = {
   'assistant.tool.impact': 'Impact',
   'assistant.tool.confirm': 'Approve',
   'assistant.tool.reject': 'Reject',
-  'assistant.tool.stopAndLock': 'Stop & lock',
   'assistant.tool.risk.read': 'Read',
   'assistant.tool.risk.ui': 'UI',
   'assistant.tool.risk.write': 'Write',

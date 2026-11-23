@@ -42,7 +42,6 @@ describe('Composer', () => {
     expect(input.attributes('disabled')).toBeUndefined()
     expect(wrapper.find('[data-testid="nest-composer-send"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="nest-composer-stop"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="nest-composer-stop-lock"]').exists()).toBe(true)
 
     await input.setValue('下一条草稿')
     await input.trigger('keydown', { key: 'Enter', shiftKey: false })

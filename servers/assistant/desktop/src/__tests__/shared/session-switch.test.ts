@@ -66,8 +66,6 @@ function makeInvoke(): AssistantInvoke {
       }
       case 'assistant.providers-list':
         return { providers: [PROVIDER] } as T
-      case 'assistant.vault-status':
-        return { exists: true, unlocked: true } as T
       case 'assistant.vault-get-secret':
         return { value: 'sk-test' } as T
       case 'assistant.settings-get':

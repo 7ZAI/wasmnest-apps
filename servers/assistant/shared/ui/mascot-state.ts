@@ -2,14 +2,12 @@
  * 形象状态派生
  *
  * 只从界面已有的可观察状态推导，不引入新的后端状态。多个条件同时成立时按
- * 「锁定 → 错误 → 工具执行 → 流式 → 思考 → 空闲」取最需要被看见的一个。
+ * 「错误 → 工具执行 → 流式 → 思考 → 空闲」取最需要被看见的一个。
  */
 
-export type MascotState = 'idle' | 'thinking' | 'streaming' | 'tooling' | 'error' | 'locked'
+export type MascotState = 'idle' | 'thinking' | 'streaming' | 'tooling' | 'error'
 
 export interface MascotInput {
-  /** 保险库未解锁 / 应用未就绪 */
-  locked?: boolean
   /** 用户可见错误文案 */
   error?: string | null
   /** 工具卡片状态集合 */
@@ -21,7 +19,6 @@ export interface MascotInput {
 }
 
 export function deriveMascotState(input: MascotInput): MascotState {
-  if (input.locked) return 'locked'
   if (input.error) return 'error'
   if (input.toolStates?.some((state) => state === 'running' || state === 'awaiting')) {
     return 'tooling'

@@ -1,7 +1,7 @@
 /**
- * 形象六态预览
+ * 形象五态预览
  *
- * 只用于截图验收：把六种状态并排渲染，可关闭标签（供无文字辨识）与动效。
+ * 只用于截图验收：把五种状态并排渲染，可关闭标签（供无文字辨识）与动效。
  */
 import { createApp, h } from 'vue'
 import NestMascot from '@nest-shared/components/NestMascot.vue'
@@ -12,7 +12,7 @@ const params = new URLSearchParams(location.search)
 const motionEnabled = params.get('motion') !== 'off'
 const showLabels = params.get('labels') !== '0'
 
-const states: MascotState[] = ['idle', 'thinking', 'streaming', 'tooling', 'error', 'locked']
+const states: MascotState[] = ['idle', 'thinking', 'streaming', 'tooling', 'error']
 
 createApp({
   render: () =>

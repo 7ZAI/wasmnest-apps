@@ -15,29 +15,10 @@ const zhCN: MessageSchema = {
   // ping 结果行
   'assistant.result': '已连通 {appId}',
 
-  // ==================== 保险库（票 07） ====================
-  'assistant.vault.title': '保险库',
-  'assistant.vault.subtitle': '口令加密你的会话、记忆与密钥',
-  'assistant.vault.unlocked': '已解锁',
-  'assistant.vault.locked': '已锁定',
-  'assistant.vault.loading': '处理中…',
-  'assistant.vault.setupDesc':
-    '首次使用：设置一个口令。口令只用于本地加密，不会上传；请记住它，丢失无法找回。',
-  'assistant.vault.password': '口令',
-  'assistant.vault.passwordConfirm': '确认口令',
-  'assistant.vault.setup': '设置口令',
-  'assistant.vault.unlockDesc': '输入口令解锁，解锁后才能查看会话与记忆正文。',
-  'assistant.vault.unlock': '解锁',
-  'assistant.vault.lock': '锁定',
-  'assistant.vault.changePassword': '修改口令',
-  'assistant.vault.currentPassword': '当前口令',
-  'assistant.vault.newPassword': '新口令',
-  'assistant.vault.passwordTooShort': '口令至少 4 位',
-  'assistant.vault.passwordMismatch': '两次输入的口令不一致',
-  'assistant.vault.errorRuntime':
-    '插件运行时错误，口令未保存。请重试；若持续失败，请重新打开 Nest。',
-  'assistant.vault.errorNotRunning': 'Nest 插件未运行，请重新进入后再试。',
-  'assistant.vault.errorUnknown': '操作失败',
+  // ==================== 本地加密 ====================
+  'assistant.crypto.errorRuntime': '本地加密初始化失败，请重新打开 Nest 后重试。',
+  'assistant.crypto.errorNotRunning': 'Nest 插件未运行，请重新进入后再试。',
+  'assistant.crypto.errorUnknown': '操作失败',
 
   // ==================== 对话主链路（票 08） ====================
   'assistant.chat.empty': 'Nest 是系统助手，不是人。说点什么开始，或先去设置配置供应商。',
@@ -57,8 +38,6 @@ const zhCN: MessageSchema = {
   'assistant.float.close': '收起小窗',
   'assistant.float.expand': '展开整页',
   'assistant.float.collapse': '收起为浮球',
-  'assistant.float.locked': '保险库已锁定，展开整页后解锁。',
-  'assistant.float.unlock': '展开解锁',
   'assistant.chat.taskTitle': '任务',
   'assistant.chat.defaultCompanion': '默认陪伴会话（不可归档）',
   'assistant.chat.archived': '已归档',
@@ -92,14 +71,13 @@ const zhCN: MessageSchema = {
   'assistant.settings.noProviders': '还没有供应商，添加一个后才能对话。',
   'assistant.settings.fieldsRequired': '名称、接口地址与模型都不能为空',
   'assistant.settings.privacyHint':
-    '会话内容会发送给你选择的供应商；密钥只存本地保险库，不会上传。',
+    '会话内容会发送给你选择的供应商；密钥自动生成并只保存在本机，不会上传。',
   // ==================== 记忆注入（输入区） ====================
   'assistant.memory.chip': '记忆',
   'assistant.memory.injectTitle': '本次会带上这些记忆',
   'assistant.memory.injectHint': '这些记忆会随本次请求发送给模型；可在记忆页查看或删除。',
 
   // ==================== 工具 ====================
-  'assistant.tool.stopAndLock': '停止并锁定',
 
   // ==================== 共享界面文案（与桌面同源） ====================
   'assistant.memory.title': '记忆',

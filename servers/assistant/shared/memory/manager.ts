@@ -9,9 +9,9 @@
  *   拒绝过的条目不会被后续提取自动复活（提取总是写新行，spec §5.4）。
  * - 「清空全部记忆」由 UI 二次确认后调用；命令层只执行与计数。
  * - 记忆开关关闭后：不再写入、不再参与检索（注入侧见票 14），已有数据保留。
- * - 未解锁时正文不可见由 Rust 命令显性报错（沿用票 07 密文口径）。
+ * - 密钥未就绪时正文不可读由 Rust 命令显性报错，不静默返回空。
  */
-import { randomHex, NONCE_BYTES } from '../vault'
+import { randomHex, NONCE_BYTES } from '../crypto'
 import {
   ASSISTANT_MEMORY_CLEAR_COMMAND,
   ASSISTANT_MEMORY_DELETE_COMMAND,
@@ -52,7 +52,7 @@ export class MemoryManager {
 
   // ==================== 读 ====================
 
-  /** 按 scope / status 过滤拉取（空串 = 不过滤；仅解锁后可读正文） */
+  /** 按 scope / status 过滤拉取（空串 = 不过滤） */
   async list(scope: MemoryScope | '' = '', status: MemoryStatus | '' = ''): Promise<MemoryFact[]> {
     const res = await this.deps.invoke<{ facts: MemoryFact[] }>(ASSISTANT_MEMORY_LIST_COMMAND, {
       scope,

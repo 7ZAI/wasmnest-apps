@@ -3,7 +3,7 @@
  *
  * 注册 i18n 消息后经 `ui.registerSurface` 注册整页运行面（包装组件
  * `AssistantSurface` 做移动侧宿主适配，渲染共享全屏会话页 ChatView：
- * 保险库门 → 对话 / 供应商设置）。命令调用与事件订阅的端差异全部收敛在
+ * 对话 / 供应商设置）。命令调用与事件订阅的端差异全部收敛在
  * 包装组件内，共享核不感知端（D3 双端同构）。
  */
 import AssistantSurface from './components/AssistantSurface.vue'

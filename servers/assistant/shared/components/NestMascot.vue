@@ -54,18 +54,7 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
       <circle class="mascot__ring mascot__ring--2" cx="32" cy="34" r="19" />
     </g>
 
-    <path v-if="state === 'locked'" class="mascot__lid" d="M17 23h30" />
-
-    <circle v-if="state !== 'locked'" class="mascot__core" cx="32" cy="34" r="6" />
-    <rect
-      v-else
-      class="mascot__core mascot__core--locked"
-      x="28"
-      y="30"
-      width="8"
-      height="8"
-      rx="1.6"
-    />
+    <circle class="mascot__core" cx="32" cy="34" r="6" />
 
     <g v-if="state === 'thinking'" class="mascot__dots">
       <circle cx="22" cy="22" r="1.8" />
@@ -98,13 +87,6 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
   stroke-linecap: round;
 }
 
-.mascot__lid {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3.6;
-  stroke-linecap: round;
-}
-
 .mascot__core {
   fill: var(--nest-accent);
   transform-box: fill-box;
@@ -128,18 +110,6 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
 
 .mascot__dots circle {
   fill: var(--nest-accent);
-}
-
-.mascot--locked {
-  color: var(--nest-faint);
-}
-
-.mascot--locked .mascot__core {
-  fill: var(--nest-faint);
-}
-
-.mascot--locked .mascot__rim {
-  stroke-width: 3.4;
 }
 
 .mascot--error {

@@ -24,27 +24,10 @@ export type MessageSchema = {
   // ping 结果行
   'assistant.result': string
 
-  // ==================== 保险库（票 07） ====================
-  'assistant.vault.title': string
-  'assistant.vault.subtitle': string
-  'assistant.vault.unlocked': string
-  'assistant.vault.locked': string
-  'assistant.vault.loading': string
-  'assistant.vault.setupDesc': string
-  'assistant.vault.password': string
-  'assistant.vault.passwordConfirm': string
-  'assistant.vault.setup': string
-  'assistant.vault.unlockDesc': string
-  'assistant.vault.unlock': string
-  'assistant.vault.lock': string
-  'assistant.vault.changePassword': string
-  'assistant.vault.currentPassword': string
-  'assistant.vault.newPassword': string
-  'assistant.vault.passwordTooShort': string
-  'assistant.vault.passwordMismatch': string
-  'assistant.vault.errorRuntime': string
-  'assistant.vault.errorNotRunning': string
-  'assistant.vault.errorUnknown': string
+  // ==================== 本地加密 ====================
+  'assistant.crypto.errorRuntime': string
+  'assistant.crypto.errorNotRunning': string
+  'assistant.crypto.errorUnknown': string
 
   // ==================== 对话主链路（票 08） ====================
   'assistant.chat.empty': string
@@ -64,8 +47,6 @@ export type MessageSchema = {
   'assistant.float.close': string
   'assistant.float.expand': string
   'assistant.float.collapse': string
-  'assistant.float.locked': string
-  'assistant.float.unlock': string
   'assistant.chat.taskTitle': string
   'assistant.chat.defaultCompanion': string
   'assistant.chat.archived': string
@@ -146,7 +127,6 @@ export type MessageSchema = {
   'assistant.tool.impact': string
   'assistant.tool.confirm': string
   'assistant.tool.reject': string
-  'assistant.tool.stopAndLock': string
   'assistant.tool.risk.read': string
   'assistant.tool.risk.ui': string
   'assistant.tool.risk.write': string

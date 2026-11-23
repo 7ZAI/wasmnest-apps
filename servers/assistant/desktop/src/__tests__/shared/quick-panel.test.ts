@@ -8,7 +8,6 @@ const baseProps = {
   messages: [],
   streaming: false,
   mascotState: 'idle' as const,
-  locked: false,
   t,
 }
 
@@ -35,12 +34,5 @@ describe('QuickPanel', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
-  })
-
-  it('锁定时只给展开解锁出口，不渲染输入区', () => {
-    const wrapper = mount(QuickPanel, { props: { ...baseProps, locked: true } })
-    expect(wrapper.find('[data-testid="nest-quickpanel-locked"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="nest-quickpanel-unlock"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="nest-composer-send"]').exists()).toBe(false)
   })
 })

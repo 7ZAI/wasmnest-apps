@@ -2,7 +2,7 @@
  * 助手界面预览入口
  *
  * 复用真实 `mountApp`，注入预览用挂载环境。URL 参数：
- * `?state=chat|locked|panel|floatball|apps-unavailable&theme=light|dark&locale=zh-CN|en`
+ * `?state=chat|panel|floatball|apps-unavailable&theme=light|dark&locale=zh-CN|en`
  */
 import { mountApp, type AppMountEnv } from '../entry'
 import { createMockInvoke } from './mock'

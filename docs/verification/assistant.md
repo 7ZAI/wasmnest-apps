@@ -18,7 +18,7 @@
 | 类型 / 权限 | `internal-business` / `apps:control`、`ui:globalEntry`、`network:http`、`storage`（随包信任域自动授予） |
 | 宿主机制 | 应用调用桥 `AppControlAPI`（白名单 + 审计）+ 全局入口（平台仓 `docs/architecture.md` §5.1） |
 
-### 自动化基线（2026-11-13 实测）
+### 自动化基线（2026-11-13 实测；2026-11-24 口令门移除后的最新实测见 §7.2）
 
 | 项 | 命令 | 结果 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 | 对话流式 | 双端 | BYOK 多供应商（OpenAI 兼容含自定义 baseURL / Anthropic / Gemini）；SSE 流式；中止 / 错误编码不崩 | 08 / 10 |
 | 多会话 | 双端 | 默认长期陪伴会话（不可归档）+ 任务会话；最近 N 条 + 摘要恢复上下文 | 09 |
 | 人格与首次使用 | 双端 | 八条骨架提示词（身份 / 边界 / 模式 / 记忆 / 工具 / 安全 / 隐私 / 语言）；首次使用非人声明；禁语可复跑检查 | 11 |
-| 保险库 | 双端 | Argon2id + XChaCha20-Poly1305；密钥只存密文；未解锁不可见；自动锁定 | 07 |
+| 本地加密 | 双端 | XChaCha20-Poly1305；随机密钥自动生成并落插件私有库、激活自动载入；无口令门（2026-11-24 改，见 §7） | 07 |
 | 记忆管理 | 双端 | 已确认 / 待确认收件箱 / 已拒绝三视图；编辑 / 删除 / 过滤；清空二次确认；记忆开关 | 12 |
 | 记忆工具与注入 | 双端 | memory.remember（write）/ recall（read）/ forget（danger）；token 预算注入 + 「本次会带上这些记忆」可展开清单；每轮轻量提取（默认开可关，失败用户可见） | 14 |
 | 工具运行时 | 双端 | 四档风险（read / ui / write / danger 二次确认）；拒绝不中断循环；急停 + 停止并锁库；审计每调用一行（只存摘要） | 13 |
@@ -145,7 +145,7 @@
 - **侧栏**：底部入口与默认陪伴标记由 emoji 换为内联 SVG（设置 / 记忆 / 审计 / 收起浮球 / 置顶）。
 - **消息区**：会话装载 / 切换后自动落到最新消息，小窗不再从顶部开始。
 - **移动端**：补齐共享界面缺失的 i18n key（记忆 / 工具 / 审计 / 首次使用声明），使移动端共享组件不再显示原始 key。
-- **未动**：口令保险库门（`VaultView`）与流式「停止并锁定」保留；口令门的产品移除口径待确认后单独实施。
+- **未动（本轮）**：口令保险库门（`VaultView`）与流式「停止并锁定」保留；口令门的产品移除口径待确认后单独实施。**已于 2026-11-24 落地，见 §7。**
 
 ### 6.2 预览截图（1440×900）
 
@@ -179,3 +179,36 @@
 | 真实宿主目验 | ⏭ 未跑 | 预览使用 mock 命令与本地事件总线；真实宿主需匹配 `host-runtime.lock.json` |
 | 移动真机目验 | ⏭ 未跑 | 共享输入区在移动端复用，本轮只跑移动单测与类型检查 |
 | 真实 provider 流式 | ⏭ 未跑 | 预览 mock 流式只验证光标的增量渲染 |
+
+---
+
+## 7. 2026-11-24 移除口令门 / 本地自动密钥加密
+
+### 7.1 变更范围
+
+- **交互**：双端删除 `VaultView` 口令门、设置/解锁/改口令、手动锁定、停止并锁定、空闲 15 分钟自动锁；挂载后直接进入会话。形象去掉锁定态（六态→五态），小窗去掉锁定分支，输入卡去掉停止并锁定按钮。
+- **加密**：保留 XChaCha20-Poly1305。密钥改由前端 `crypto.getRandomValues` 生成 256-bit 真随机值，经新命令 `assistant.crypto-init` 首次写入插件私有库 `assistant_crypto_key`，应用激活时自动载入进程内存；用户无感。Argon2id / 口令校验值 / 改密重加密整链删除。
+- **命令面**：双端 `plugin.json` 删除 `assistant.vault-status/init/unlock/lock/change-password`，新增 `assistant.crypto-init`；保留 `assistant.vault-set-secret/get-secret/delete-secret`（供应商 API key 密钥槽原名不变）。
+- **数据**：schema v2→v3 单事务迁移：旧口令库的业务数据直接清空、旧表 `assistant_vault_meta` 删除、新建密钥表；不迁移旧密文（研发起步期无真实用户）。
+- **安全口径**：加密仍是真密文，但密钥与数据同处插件私有库，能读到该库文件的本地主体可拿到密钥——这是「无口令、用户无感」的固有代价，用户已确认接受。
+- **规格覆盖**：`.codeartsdoer/specs/assistant_remove_vault_passphrase/` 三份文档已补 2026-11-24 决策变更声明，原「明文存储 / 禁止自动解锁」口径作废。
+
+### 7.2 本轮已跑命令（实跑结果）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单测 | `cargo test --manifest-path servers/assistant/rust/plugin/Cargo.toml` | **17 passed**（加密原语 / schema 迁移 / 已退役命令显性未知 / 其余沿用） |
+| 桌面单测 | `pnpm --dir servers/assistant/desktop run test:run` | **207 passed**（23 文件；新增 crypto 3 例、命令错误文案 6 例，口令门用例改为直接进对话与失败显性） |
+| 移动单测 | `pnpm --dir servers/assistant/mobile run test:run` | **5 passed**（3 文件；门控用例改为直接进对话与密钥初始化失败） |
+| 双端类型检查 | `pnpm --dir servers/assistant/{desktop,mobile} exec vue-tsc --noEmit` | **0 error** |
+| lint | `pnpm exec eslint servers/assistant --ext .ts,.vue` | **0 error** |
+| 桌面构建 | `pnpm --dir servers/assistant/desktop run build` | **绿**（前端 355.33 kB / gzip 105.15 kB；wasm32-wasip3 release；已注入 wasmHash） |
+| 移动构建 | `pnpm --dir servers/assistant/mobile run build` | **绿**（wasm32-unknown-unknown + componentize 718812 bytes；产物入宿主 resources） |
+
+### 7.3 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主目验 | ⏭ 未跑 | 本机 `host-runtime.lock.json` 与平台 SDK/WIT 存在既有漂移；本轮仅做自动化与构建验证 |
+| 桌面 E2E / 真机 E2E | ⏭ 未跑 | 同上前置未满足；口令门相关锚点已删除，后续 E2E 需按新交互更新 |
+| 旧版本降级打开新库 | ⏭ 未验 | v3 库被旧版打开应命中「数据库版本高于支持」降级保护（代码路径保留），待真机核实 |

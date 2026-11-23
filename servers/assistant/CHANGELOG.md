@@ -12,6 +12,14 @@
 
 ## 变更记录
 
+### 0.0.1（2026-11-24）— 移除口令门，加密改为本地自动生成的随机密钥
+
+- **交互**：双端删除 `VaultView` 与全部口令 / 解锁 / 锁定 / 改口令 / 停止并锁定 / 空闲自动锁 UI，挂载后直接进对话；形象锁定态与小窗锁定分支一并删除。
+- **加密**：保留 XChaCha20-Poly1305；新增 `assistant.crypto-init`，密钥由前端 `crypto.getRandomValues` 生成 256-bit 随机值首次落 `assistant_crypto_key`，激活时自动载入；Argon2id 与口令校验值整链移除。
+- **命令面**：删 `assistant.vault-status/init/unlock/lock/change-password`，保留 `assistant.vault-*-secret` 密钥槽原名。
+- **数据**：schema v2→v3 单事务迁移，旧口令库业务数据直接清空、旧表删除；不迁移旧密文。
+- **安全口径**：密钥与密文同处插件私有库，能读到本地库文件者可拿到密钥——无口令用户无感的固有代价。
+
 ### 0.0.1（2026-11-13）— 票 15：应用工具接入（app.list / app.open / app.invoke.\<toolId\> / monitor.snapshot / system.info）
 
 - **工具目录**：`shared/tools/app-tools.ts`。`app.list`（read）列应用与声明工具；`app.open`（ui）

@@ -1,9 +1,9 @@
 /**
- * Nest 移动运行面包装单测（票 08 对话主链路）
+ * Nest 移动运行面包装单测
  *
- * 覆盖壳装配与命令 / 事件接线：挂载后自动执行 `assistant.vault-status`（经宿主
- * commands.execute），保险库已解锁进会话页（ChatView）、未解锁落保险库门；
- * 事件订阅绑定 `context.events.on`（宿主流式通道接线）；失败路径点名原因。
+ * 覆盖壳装配与命令 / 事件接线：挂载后初始化本地加密密钥（经宿主
+ * commands.execute）并直接进会话页（ChatView），无口令门；事件订阅绑定
+ * `context.events.on`；失败路径点名原因。
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -65,40 +65,39 @@ function mountSurface(
   return wrapper
 }
 
-describe('AssistantSurface（移动运行面接线 · 票 08 对话主链路）', () => {
-  it('保险库已解锁：进会话页（ChatView），挂载后查状态与供应商', async () => {
-    const execute = vi.fn(async (_command: string, _args?: unknown) => ({ exists: true, unlocked: true }))
+function okExecute() {
+  return vi.fn(async (command: string) => {
+    if (command === 'assistant.crypto-init') return { ok: true }
+    if (command === 'assistant.providers-list') return { providers: [] }
+    if (command === 'assistant.conversations-list') return { conversations: [] }
+    return {}
+  })
+}
+
+describe('AssistantSurface（移动运行面接线）', () => {
+  it('挂载后直接进会话页：初始化本地加密密钥并拉供应商，无口令门', async () => {
+    const execute = okExecute()
     const wrapper = mountSurface(execute)
 
     await flushPromises()
 
-    expect(execute).toHaveBeenCalledWith('assistant.vault-status', undefined)
+    expect(execute).toHaveBeenCalledWith('assistant.crypto-init', { key: expect.any(String) })
     expect(wrapper.find('[data-testid="nest-chat"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="nest-vault"]').exists()).toBe(false)
-    const commands = execute.mock.calls.map((c) => c[0])
-    expect(commands).toContain('assistant.providers-list')
+    expect(execute.mock.calls.map((c) => c[0])).toContain('assistant.providers-list')
   })
 
-  it('保险库未解锁：落保险库门，不进对话', async () => {
-    const execute = vi.fn(async () => ({ exists: true, unlocked: false }))
-    const wrapper = mountSurface(execute)
-
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="nest-vault"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="nest-chat"]').exists()).toBe(false)
-  })
-
-  it('状态查询失败：保险库门显性报错，点名原因', async () => {
-    const execute = vi.fn(async () => {
-      throw new Error('vault missing')
+  it('密钥初始化失败：显性报错，点名原因', async () => {
+    const execute = vi.fn(async (_command: string) => {
+      throw new Error('key store unavailable')
     })
     const wrapper = mountSurface(execute)
 
     await flushPromises()
 
-    const errorEl = wrapper.find('[data-testid="nest-vault-error"]')
-    expect(errorEl.text()).toContain('vault missing')
+    const errorEl = wrapper.find('[data-testid="nest-composer-error"]')
+    expect(errorEl.text()).toContain('key store unavailable')
+    expect(execute.mock.calls.map((c) => c[0])).not.toContain('assistant.providers-list')
   })
 
   it('事件订阅绑定 context.events.on：发送消息后订阅流通道并渲染流式回复', async () => {
@@ -109,10 +108,21 @@ describe('AssistantSurface（移动运行面接线 · 票 08 对话主链路）'
     })
     const execute = vi.fn(async (command: string) => {
       switch (command) {
-        case 'assistant.vault-status':
-          return { exists: true, unlocked: true }
+        case 'assistant.crypto-init':
+          return { ok: true }
         case 'assistant.providers-list':
-          return { providers: [{ id: 'p1', name: 'Test', apiStyle: 'openai-compatible', baseUrl: 'https://example.test/v1', model: 'm1', isDefault: true }] }
+          return {
+            providers: [
+              {
+                id: 'p1',
+                name: 'Test',
+                apiStyle: 'openai-compatible',
+                baseUrl: 'https://example.test/v1',
+                model: 'm1',
+                isDefault: true,
+              },
+            ],
+          }
         case 'assistant.vault-get-secret':
           return { key: 'provider:p1', value: 'sk-test' }
         case 'assistant.chat-stream':
@@ -130,16 +140,13 @@ describe('AssistantSurface（移动运行面接线 · 票 08 对话主链路）'
     const wrapper = mountSurface(execute, { on })
     await flushPromises()
 
-    // 发送一条消息
     await wrapper.find('[data-testid="nest-composer-input"]').setValue('你好')
     await wrapper.find('[data-testid="nest-composer-send"]').trigger('click')
     await flushPromises()
 
-    // 订阅了宿主流通道（事件名与 chat-stream 受理回显一致）
     const streamSub = handlers.find((h) => h.event === 'assistant:stream:s1')
     expect(streamSub).toBeTruthy()
 
-    // 推送 SSE 流：正文增量 + 结束帧
     streamSub!.handler({
       chunk: 'data: {"choices":[{"delta":{"content":"你"}}]}\n\n',
       done: false,

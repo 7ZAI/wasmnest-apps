@@ -6,7 +6,7 @@
  *
  * 用法：
  *   node scripts/capture-preview.mjs --state chat --theme light --name s0-chat-light
- *   node scripts/capture-preview.mjs --state locked --theme dark --viewport 800x600
+ *   node scripts/capture-preview.mjs --state panel --theme dark --viewport 800x600
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -153,7 +153,7 @@ await send('Emulation.setDeviceMetricsOverride', {
 })
 await send('Page.navigate', { url: url.toString() })
 
-const readySelector = state === 'mascot' ? '.cell' : '[data-testid="nest-chat"], .nest-vault, [data-testid="nest-floatball"]'
+const readySelector = state === 'mascot' ? '.cell' : '[data-testid="nest-chat"], [data-testid="nest-floatball"]'
 let ready = false
 const deadline = Date.now() + 25000
 while (Date.now() < deadline) {
@@ -190,14 +190,14 @@ const probeExpression = `(() => {
       gap: style.gap,
     }
   }
-  const app = document.querySelector('.nest-chat, .nest-vault')
+  const app = document.querySelector('.nest-chat')
   const appStyle = app ? getComputedStyle(app) : null
   const readVar = (name) => (appStyle ? appStyle.getPropertyValue(name).trim() : '')
   return {
     title: document.title,
     url: location.href,
     viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
-    ready: Boolean(document.querySelector('[data-testid="nest-chat"], .nest-vault, [data-testid="nest-floatball"], .cell')),
+    ready: Boolean(document.querySelector('[data-testid="nest-chat"], [data-testid="nest-floatball"], .cell')),
     bodyText: document.body.innerText.slice(0, 3000),
     counts: {
       messages: document.querySelectorAll('.nest-msg').length,
@@ -237,7 +237,6 @@ const probeExpression = `(() => {
     },
     elements: [
       pick('.nest-chat'),
-      pick('.nest-vault'),
       pick('.nest-chat__body'),
       pick('.nest-chat__sidebar'),
       pick('.nest-chat__main'),

@@ -27,7 +27,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   send: [text: string]
   stop: []
-  stopAndLock: []
   'open-settings': []
   'update:modelValue': [text: string]
 }>()
@@ -169,35 +168,6 @@ defineExpose({ focus })
           </details>
         </div>
         <div class="nest-composer__actions">
-          <button
-            v-if="streaming"
-            type="button"
-            class="nest-composer__lock"
-            data-testid="nest-composer-stop-lock"
-            :aria-label="t('assistant.tool.stopAndLock')"
-            :title="t('assistant.tool.stopAndLock')"
-            @click="emit('stopAndLock')"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <rect
-                x="6"
-                y="10.5"
-                width="12"
-                height="9"
-                rx="2"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-              />
-              <path
-                d="M9 10.5V7.8a3 3 0 0 1 6 0v2.7"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </button>
           <button
             v-if="streaming"
             type="button"
@@ -436,8 +406,7 @@ defineExpose({ focus })
   font-size: var(--nest-font-xs);
 }
 
-.nest-composer__send,
-.nest-composer__lock {
+.nest-composer__send {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -471,23 +440,9 @@ defineExpose({ focus })
   color: #fff;
 }
 
-.nest-composer__send:focus-visible,
-.nest-composer__lock:focus-visible {
+.nest-composer__send:focus-visible {
   outline: var(--nest-focus-width) solid var(--nest-focus);
   outline-offset: var(--nest-focus-offset);
-}
-
-.nest-composer__lock {
-  background: transparent;
-  color: var(--nest-muted);
-  transition:
-    background var(--nest-motion-fast) ease,
-    color var(--nest-motion-fast) ease;
-}
-
-.nest-composer__lock:hover {
-  background: var(--nest-danger-bg);
-  color: var(--nest-danger-ink);
 }
 
 @media (max-width: 760px) {
@@ -503,8 +458,7 @@ defineExpose({ focus })
 @media (prefers-reduced-motion: reduce) {
   .nest-composer__box,
   .nest-composer__chip,
-  .nest-composer__send,
-  .nest-composer__lock {
+  .nest-composer__send {
     transition: none;
   }
 }

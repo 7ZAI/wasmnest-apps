@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import NestMascot from '@nest-shared/components/NestMascot.vue'
 import type { MascotState } from '@nest-shared/ui/mascot-state'
 
-const states: MascotState[] = ['idle', 'thinking', 'streaming', 'tooling', 'error', 'locked']
+const states: MascotState[] = ['idle', 'thinking', 'streaming', 'tooling', 'error']
 
 describe('NestMascot', () => {
   it('每个状态都写入 data-mascot-state', () => {
@@ -22,13 +22,5 @@ describe('NestMascot', () => {
     const wrapper = mount(NestMascot)
     expect(wrapper.attributes('aria-hidden')).toBe('true')
     expect(wrapper.classes()).toContain('mascot')
-  })
-
-  it('锁定态使用盖子和方形光点，与空闲态结构不同', () => {
-    const idle = mount(NestMascot, { props: { state: 'idle' } })
-    const locked = mount(NestMascot, { props: { state: 'locked' } })
-    expect(idle.find('.mascot__lid').exists()).toBe(false)
-    expect(locked.find('.mascot__lid').exists()).toBe(true)
-    expect(locked.find('rect.mascot__core--locked').exists()).toBe(true)
   })
 })

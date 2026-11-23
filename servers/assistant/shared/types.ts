@@ -42,51 +42,10 @@ export type PlaceholderPingState =
   | { status: 'ok'; result: AssistantPingResult }
   | { status: 'error'; message: string }
 
-// ==================== 票 07：保险库与命令面 ====================
+// ==================== 本地加密与命令面 ====================
 
-/** 保险库状态查询命令 */
-export const VAULT_STATUS_COMMAND = 'assistant.vault-status'
-/** 保险库首次设置命令 */
-export const VAULT_INIT_COMMAND = 'assistant.vault-init'
-/** 保险库解锁命令 */
-export const VAULT_UNLOCK_COMMAND = 'assistant.vault-unlock'
-/** 保险库锁定命令 */
-export const VAULT_LOCK_COMMAND = 'assistant.vault-lock'
-/** 保险库改口令命令 */
-export const VAULT_CHANGE_PASSWORD_COMMAND = 'assistant.vault-change-password'
-
-/** 保险库状态（`assistant.vault-status` 返回） */
-export interface VaultStatus {
-  /** 保险库是否已建立（是否完成首次设置） */
-  exists: boolean
-  /** 当前是否已解锁（会话密钥在 Rust 进程内存） */
-  unlocked: boolean
-  /** 建立时间（未建立时缺省） */
-  createdAt?: string
-}
-
-/** 保险库操作结果（init / unlock / lock / change-password 通用返回） */
-export interface VaultOpResult {
-  ok: boolean
-  unlocked: boolean
-}
-
-/** 保险库首次设置入参（salt / verifierNonce 由前端 crypto.getRandomValues 生成） */
-export interface VaultInitInput {
-  password: string
-  /** Argon2id 内存档（KiB）；缺省 32 MiB（宿主 64 MiB 线性内存硬顶，参数再高会 OOM） */
-  m?: number
-  /** 时间档；缺省 3 */
-  t?: number
-  /** 并行度；缺省 1 */
-  p?: number
-}
-
-/** 改口令入参（newSalt / newVerifierNonce 由前端生成） */
-export interface VaultChangePasswordInput {
-  oldPassword: string
-  newPassword: string
-}
+/** 本地加密密钥初始化命令（首次生成随机密钥并落库，之后激活自动载入） */
+export const CRYPTO_INIT_COMMAND = 'assistant.crypto-init'
 
 /** 命令调用抽象（桌面 appInvoke / 移动 commands.execute 同形） */
 export type AssistantInvoke = <T = unknown>(
@@ -107,7 +66,7 @@ export function assistantStreamEvent(streamId: string): string {
   return `${ASSISTANT_STREAM_EVENT_PREFIX}${streamId}`
 }
 
-/** 生成 streamId（crypto.getRandomValues 为唯一随机源，与 vault 同口径） */
+/** 生成 streamId（crypto.getRandomValues 为唯一随机源） */
 export function newStreamId(): string {
   const arr = new Uint8Array(12)
   crypto.getRandomValues(arr)
@@ -207,7 +166,7 @@ export type MemoryScope = 'global' | 'app' | 'conversation'
 /** 记忆状态：待确认收件箱 / 已确认 / 已拒绝（spec §5.4） */
 export type MemoryStatus = 'pending' | 'confirmed' | 'rejected'
 
-/** 记忆事实（`assistant_memory_facts` 表；value 已解密，仅在保险库解锁后可见） */
+/** 记忆事实（`assistant_memory_facts` 表；value 已解密） */
 export interface MemoryFact {
   id: string
   scope: MemoryScope
@@ -262,7 +221,7 @@ export interface AuditEntry {
  */
 export type ProviderApiStyle = 'openai-compatible' | 'anthropic' | 'gemini'
 
-/** provider 记录（`assistant_providers` 表；**不存密钥**，密钥在保险库密钥槽） */
+/** provider 记录（`assistant_providers` 表；**不存密钥**，密钥在密钥槽） */
 export interface ProviderRecord {
   id: string
   name: string
@@ -278,7 +237,7 @@ export const ASSISTANT_PROVIDERS_UPSERT_COMMAND = 'assistant.providers-upsert'
 export const ASSISTANT_PROVIDERS_SET_DEFAULT_COMMAND = 'assistant.providers-set-default'
 export const ASSISTANT_PROVIDERS_DELETE_COMMAND = 'assistant.providers-delete'
 
-/** 密钥槽命令（spec §5.8：vault.getSecret('provider:<id>') 仅在构建请求时取用） */
+/** 密钥槽命令（provider API key 仅在构建请求时按 `provider:<id>` 取用） */
 export const ASSISTANT_VAULT_SET_SECRET_COMMAND = 'assistant.vault-set-secret'
 export const ASSISTANT_VAULT_GET_SECRET_COMMAND = 'assistant.vault-get-secret'
 export const ASSISTANT_VAULT_DELETE_SECRET_COMMAND = 'assistant.vault-delete-secret'

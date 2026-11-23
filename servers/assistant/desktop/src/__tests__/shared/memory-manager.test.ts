@@ -174,9 +174,9 @@ describe('MemoryManager（票 12）', () => {
     const manager = new MemoryManager({
       invoke: (async (command: string) => {
         calls.push({ command })
-        throw new Error('保险库未解锁')
+        throw new Error('本地加密密钥未就绪')
       }) as never,
     })
-    await expect(manager.listAll()).rejects.toThrow('保险库未解锁')
+    await expect(manager.listAll()).rejects.toThrow('本地加密密钥未就绪')
   })
 })

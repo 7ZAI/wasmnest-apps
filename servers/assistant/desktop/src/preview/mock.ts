@@ -1,7 +1,7 @@
 /**
  * 预览环境的助手命令 mock
  *
- * 只服务界面渲染审查：保险库视为已解锁，会话 / 消息 / 记忆 / 审计返回固定
+ * 只服务界面渲染审查：本地加密密钥视为已就绪，会话 / 消息 / 记忆 / 审计返回固定
  * 演示数据；不模拟加密、权限与真实网络。流式命令按 OpenAI 兼容 SSE 分片推给
  * 本地事件总线，用于验证光标、Markdown 增量与形象状态。
  */
@@ -10,7 +10,7 @@ import { emitLocalEvent } from './event-shim'
 const NOW = '2026-11-20T09:30:00.000Z'
 
 export interface MockOptions {
-  /** chat | locked | panel | floatball | apps-unavailable */
+  /** chat | panel | floatball | apps-unavailable */
   state: string
 }
 
@@ -44,7 +44,7 @@ const LONG_ANSWER = `下午好，我已经把四次会议的记录合并成一�
 ## 需要你跟进
 
 1. 确认桌面端常驻浮层入口的形态，这会决定本周的界面改动范围。
-2. 给移动端补一次真机回归，覆盖解锁、发送与工具确认。
+2. 给移动端补一次真机回归，覆盖发送与工具确认。
 3. 决定本周发布还是顺延到下周。
 
 整体上风险集中在「发布前没有真实宿主目验」这一项，其他事项都可以并行推进。建议先把三件跟进事项拆成可验收的切片，再决定发布窗口。
@@ -126,7 +126,7 @@ const messages: Record<string, Message[]> = {
       seq: 4,
       role: 'assistant',
       content:
-        '1. **最高**：确认桌面端常驻浮层入口的形态，这会决定本周的界面改动范围。\n2. **其次**：安排一次移动端真机回归，覆盖解锁、发送与工具确认。\n3. **最后**：决定发布窗口；如果本周发布，需要在发布前补一次真实宿主目验。',
+        '1. **最高**：确认桌面端常驻浮层入口的形态，这会决定本周的界面改动范围。\n2. **其次**：安排一次移动端真机回归，覆盖发送与工具确认。\n3. **最后**：决定发布窗口；如果本周发布，需要在发布前补一次真实宿主目验。',
       meta: { model: 'deepseek-chat' },
       createdAt: '2026-11-20T09:27:00.000Z',
     },
@@ -260,20 +260,12 @@ function streamReply(streamEvent: string, text: string): void {
   setTimeout(tick, 60)
 }
 
-export function createMockInvoke(options: MockOptions): (command: string, args?: unknown) => Promise<unknown> {
-  const locked = options.state === 'locked'
-
+export function createMockInvoke(_options: MockOptions): (command: string, args?: unknown) => Promise<unknown> {
   return async (command, rawArgs) => {
     const args = argsOf(rawArgs)
     switch (command) {
-      case 'assistant.vault-status':
-        return { exists: true, unlocked: !locked, createdAt: NOW }
-      case 'assistant.vault-init':
-      case 'assistant.vault-unlock':
-      case 'assistant.vault-change-password':
-        return { ok: true, unlocked: true }
-      case 'assistant.vault-lock':
-        return { ok: true, unlocked: false }
+      case 'assistant.crypto-init':
+        return { ok: true }
       case 'assistant.vault-set-secret':
       case 'assistant.vault-delete-secret':
         return { ok: true }

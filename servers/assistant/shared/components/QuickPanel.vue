@@ -3,7 +3,7 @@
  * 问答小窗
  *
  * 只承载当前会话：消息流 + 输入区 + 展开 / 关闭。管理页留在整页，小窗不出现
- * 设置、记忆、审计入口。保险库锁定时只给出展开解锁的出口。
+ * 设置、记忆、审计入口。
  */
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Composer from './Composer.vue'
@@ -16,8 +16,6 @@ defineProps<{
   messages: ChatMessage[]
   streaming: boolean
   mascotState: MascotState
-  locked: boolean
-  busy?: boolean
   errorMessage?: string
   motionEnabled?: boolean
   t: (key: string) => string
@@ -28,7 +26,6 @@ const emit = defineEmits<{
   expand: []
   send: [text: string]
   stop: []
-  stopAndLock: []
   retry: []
 }>()
 
@@ -84,39 +81,22 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <div v-if="locked" class="nest-quickpanel__locked" data-testid="nest-quickpanel-locked">
-      <NestMascot state="locked" :size="64" :motion-enabled="motionEnabled ?? true" />
-      <p>{{ t('assistant.float.locked') }}</p>
-      <button
-        type="button"
-        class="nest-quickpanel__primary"
-        data-testid="nest-quickpanel-unlock"
-        @click="emit('expand')"
-      >
-        {{ t('assistant.float.unlock') }}
-      </button>
-    </div>
-
-    <template v-else>
-      <MessageList
-        :messages="messages"
-        :streaming="streaming"
-        :mascot-state="mascotState"
-        :t="t"
-        compact
-        @retry="emit('retry')"
-      />
-      <Composer
-        ref="composer"
-        :streaming="streaming"
-        :busy="busy"
-        :error-message="errorMessage"
-        :t="t"
-        @send="emit('send', $event)"
-        @stop="emit('stop')"
-        @stop-and-lock="emit('stopAndLock')"
-      />
-    </template>
+    <MessageList
+      :messages="messages"
+      :streaming="streaming"
+      :mascot-state="mascotState"
+      :t="t"
+      compact
+      @retry="emit('retry')"
+    />
+    <Composer
+      ref="composer"
+      :streaming="streaming"
+      :error-message="errorMessage"
+      :t="t"
+      @send="emit('send', $event)"
+      @stop="emit('stop')"
+    />
   </aside>
 </template>
 
@@ -167,29 +147,6 @@ onBeforeUnmount(() => {
 .nest-quickpanel__icon:hover {
   background: var(--nest-surface-2);
   color: var(--nest-text);
-}
-
-.nest-quickpanel__locked {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 24px;
-  text-align: center;
-  color: var(--nest-muted);
-  font-size: var(--nest-font-md);
-}
-
-.nest-quickpanel__primary {
-  border: none;
-  border-radius: var(--nest-radius-pill);
-  background: var(--nest-accent);
-  color: var(--nest-on-accent);
-  padding: 9px 18px;
-  font-size: var(--nest-font-md);
-  cursor: pointer;
 }
 
 @media (max-width: 760px) {

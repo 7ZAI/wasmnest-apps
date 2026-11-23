@@ -1,13 +1,13 @@
 //! Minimal `getrandom` 0.2 API stub（Nest 助手 wasm 构建专用）。
 //!
-//! **为什么需要它**：`argon2` / `chacha20poly1305` / `sha2`（RustCrypto 栈）经
+//! **为什么需要它**：`chacha20poly1305` / `sha2`（RustCrypto 栈）经
 //! `crypto-common → rand_core → getrandom` 传递依赖拉入 getrandom。真实
 //! getrandom 0.2 在 `wasm32-unknown-unknown`（移动端目标）需要 `js` 特性，
 //! 该特性经 wasm-bindgen 注入导入，会破坏移动端 `componentize` 的 world 解码。
 //!
 //! **为什么 stub 安全**：Nest 助手的 Rust 侧**从不真正调用 getrandom**——
-//! 保险库的 salt / nonce 一律由前端 `crypto.getRandomValues` 生成后传入
-//! （spec §5.8），Argon2 派生、AEAD、摘要都不消耗随机数。rand_core 只是把
+//! 加密密钥 / nonce 一律由前端 `crypto.getRandomValues` 生成后传入，
+//! AEAD 与摘要都不消耗随机数。rand_core 只是把
 //! getrandom 作为编译期依赖拉进来。本 stub 仅提供 rand_core 0.6 引用到的最小
 //! API 面（`getrandom` 函数 + `Error` 的 `From<u32>` / `code()` / 常量 /
 //! Display / Debug），保证编译通过；若意外被调用则显式报错（fail-visible，

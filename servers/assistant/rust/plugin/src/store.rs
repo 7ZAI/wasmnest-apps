@@ -1,15 +1,13 @@
 //! 数据底座：插件私有库（host-plugin-database）+ 表结构 / 迁移 / CRUD
 //! （票 07 / spec §5.3）
 //!
-//! - 表名统一前缀 `assistant_`；敏感列（消息正文 / 记忆值 / 校验值）为 AEAD 密文，
-//!   解密归调用方（会话密钥住 [`crate::vault`] 进程内存，store 不持有）。
+//! - 表名统一前缀 `assistant_`；敏感列（消息正文 / 记忆值 / 密钥槽）为 AEAD 密文，
+//!   解密归调用方（会话密钥住 [`crate::crypto`] 进程内存，store 不持有）。
 //! - `schema_version` 表 + 顺序迁移；迁移失败 fail-visible，不允许半迁移。
 //! - 端口按行语义暴露（[`Store`] trait），wasm 实现走 `WasmHost` 的
 //!   `plugin_db_*`；native 单测只覆盖纯映射与 schema 校验，不依赖 wasm 宿主。
 
 use serde::{Deserialize, Serialize};
-
-use crate::vault::VaultMeta;
 
 /// 当前时间戳（epoch 毫秒字符串，与前端传入的 ts 口径一致）。
 ///
@@ -24,9 +22,15 @@ pub fn ts_now() -> String {
 }
 
 /// 当前 schema 版本（新增迁移须递增并在下方追加步骤）
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 // ==================== 表结构 ====================
+
+/// 本地加密密钥表 DDL（单行使能；v3 迁移与全量 SCHEMA 共用同一字面）
+const CRYPTO_KEY_DDL: &str = "CREATE TABLE IF NOT EXISTS assistant_crypto_key (\
+        id INTEGER PRIMARY KEY CHECK (id = 1), \
+        key_hex TEXT NOT NULL, \
+        created_at TEXT NOT NULL)";
 
 /// 全量建表语句（逐条执行——`plugin_db_execute` 是单语句版）
 ///
@@ -77,13 +81,6 @@ pub const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS assistant_settings (\
         key TEXT PRIMARY KEY, \
         value_json TEXT NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS assistant_vault_meta (\
-        id INTEGER PRIMARY KEY CHECK (id = 1), \
-        kdf TEXT NOT NULL, \
-        salt TEXT NOT NULL, \
-        params_json TEXT NOT NULL, \
-        verifier_enc TEXT NOT NULL, \
-        created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS assistant_audit (\
         id TEXT PRIMARY KEY, \
         ts TEXT NOT NULL, \
@@ -103,21 +100,42 @@ pub const SCHEMA: &[&str] = &[
         value_enc TEXT NOT NULL, \
         nonce TEXT NOT NULL, \
         updated_at TEXT NOT NULL)",
+    CRYPTO_KEY_DDL,
 ];
 
 /// v1 基线语句数（SCHEMA 前缀 = v1；其余为后续版本增量）
-const V1_STATEMENTS: usize = 11;
+const V1_STATEMENTS: usize = 10;
+/// v2 增量语句数（密钥槽表）
+const V2_STATEMENTS: usize = 1;
+
+/// v2 → v3 迁移：旧口令库的内容密文无法用新密钥解开，按用户决策不迁移、直接清空；
+/// 旧元数据表一并删除，再建新的本地加密密钥表。全部语句同批提交，失败即整体回滚。
+const V3_MIGRATION: &[&str] = &[
+    "DELETE FROM assistant_messages",
+    "DELETE FROM assistant_memory_facts",
+    "DELETE FROM assistant_conversations",
+    "DELETE FROM assistant_providers",
+    "DELETE FROM assistant_settings",
+    "DELETE FROM assistant_audit",
+    "DELETE FROM assistant_secrets",
+    "DROP TABLE IF EXISTS assistant_vault_meta",
+    CRYPTO_KEY_DDL,
+];
 
 /// 顺序迁移：下标 `i` 的语句组把 schema 从版本 `i` 升到 `i + 1`。
 ///
 /// 每步由 `ensure_schema` 与版本号更新同批提交（宿主 batch 保证事务语义），
-/// 失败即整体回滚并点名版本，不做半迁移（spec §5.3）。
+/// 失败即整体回滚并点名版本，不做半迁移。
 /// 新增版本 = `SCHEMA_VERSION + 1` + 在 `SCHEMA` 末尾追建表语句（`V1_STATEMENTS` 不动）。
 ///
 /// 用函数而非 `const`：切片下标在常量求值里还不是稳定能力（E0658），
 /// 且迁移只在激活时走一次，`Vec` 分配可忽略。
 fn migrations() -> Vec<&'static [&'static str]> {
-    vec![&SCHEMA[..V1_STATEMENTS], &SCHEMA[V1_STATEMENTS..]]
+    vec![
+        &SCHEMA[..V1_STATEMENTS],
+        &SCHEMA[V1_STATEMENTS..V1_STATEMENTS + V2_STATEMENTS],
+        V3_MIGRATION,
+    ]
 }
 
 // ==================== 模型 ====================
@@ -160,7 +178,7 @@ pub struct MemoryFact {
     pub updated_at: String,
 }
 
-/// 模型供应商（**不存密钥**；密钥在保险库）
+/// 模型供应商（**不存密钥**；密钥在密钥槽，读取时按需解密）
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Provider {
     pub id: String,
@@ -187,7 +205,7 @@ pub struct AuditEntry {
     pub user_visible: bool,
 }
 
-/// 保险库密钥槽（`value_enc` 为 AEAD 密文 hex；密钥明文不落库）
+/// 供应商密钥槽（`value_enc` 为 AEAD 密文 hex；明文不落库）
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Secret {
     /// 密钥名（如 `provider:<id>`，spec §5.8）
@@ -199,7 +217,7 @@ pub struct Secret {
 
 // ==================== 端口（行语义） ====================
 
-/// 数据底座端口：建表 / 迁移 + 各表 CRUD + 导出 / 清空 / 重加密
+/// 数据底座端口：建表 / 迁移 + 各表 CRUD + 导出 / 清空
 ///
 /// 部分方法（get_conversation / get_provider / clear_memory_scope / record_audit）
 /// 为票 08–14 预留，票 07 阶段命令层尚未调用，故按 API 面保留。
@@ -210,9 +228,11 @@ pub trait Store {
     /// 当前 schema 版本
     fn schema_version(&self) -> Result<i32, String>;
 
-    // ---- 保险库元数据 ----
-    fn vault_meta(&self) -> Result<Option<VaultMeta>, String>;
-    fn put_vault_meta(&self, meta: &VaultMeta) -> Result<(), String>;
+    // ---- 本地加密密钥 ----
+    /// 读取持久化的密钥 hex；不存在返回 None（首次启动）
+    fn encryption_key(&self) -> Result<Option<String>, String>;
+    /// 写入首次生成的随机密钥（幂等覆盖）
+    fn put_encryption_key(&self, key_hex: &str) -> Result<(), String>;
 
     // ---- 会话 ----
     fn list_conversations(&self) -> Result<Vec<Conversation>, String>;
@@ -257,7 +277,7 @@ pub trait Store {
     fn record_audit(&self, a: &AuditEntry) -> Result<(), String>;
     fn list_audit(&self, limit: i64) -> Result<Vec<AuditEntry>, String>;
 
-    // ---- 保险库密钥槽（票 08） ----
+    // ---- 供应商密钥槽 ----
     fn put_secret(&self, s: &Secret) -> Result<(), String>;
     fn get_secret(&self, key: &str) -> Result<Option<Secret>, String>;
     fn delete_secret(&self, key: &str) -> Result<bool, String>;
@@ -271,12 +291,8 @@ pub trait Store {
         memory: &[MemoryFact],
         audit: &[AuditEntry],
     ) -> Result<serde_json::Value, String>;
-    /// 清空全部业务表（保险库元数据保留；vacuum 视宿主能力）
+    /// 清空全部业务表（本地加密密钥保留，否则旧密文永久不可读）
     fn clear_all(&self) -> Result<(), String>;
-
-    // ---- 改密重加密 ----
-    /// 用新密钥重加密全部内容密文（复用原 nonce；单事务）
-    fn reencrypt_all(&self, old_key: &[u8; 32], new_key: &[u8; 32]) -> Result<(), String>;
 }
 
 // ==================== 纯映射（native 可测） ====================
@@ -445,46 +461,30 @@ mod wasm_impl {
                 .ok_or_else(|| "schema_version 行缺 version 列".to_string())
         }
 
-        fn vault_meta(&self) -> Result<Option<VaultMeta>, String> {
+        fn encryption_key(&self) -> Result<Option<String>, String> {
             let rows = self
-                .plugin_db_query(
-                    "SELECT kdf, salt, params_json, verifier_enc, created_at \
-                    FROM assistant_vault_meta WHERE id = 1",
-                )
-                .map_err(|e| format!("读保险库元数据失败: {e}"))?;
+                .plugin_db_query("SELECT key_hex FROM assistant_crypto_key WHERE id = 1")
+                .map_err(|e| format!("读本地加密密钥失败: {e}"))?;
             match rows {
                 Some(v) => {
-                    let arr = v.as_array().ok_or("保险库元数据查询结果非数组")?;
+                    let arr = v.as_array().ok_or("本地加密密钥查询结果非数组")?;
                     if arr.is_empty() {
                         return Ok(None);
                     }
-                    let r = &arr[0];
-                    Ok(Some(VaultMeta {
-                        kdf: row_str(r, "kdf")?.to_string(),
-                        salt_hex: row_str(r, "salt")?.to_string(),
-                        params_json: row_str(r, "params_json")?.to_string(),
-                        verifier_enc_hex: row_str(r, "verifier_enc")?.to_string(),
-                        created_at: row_str(r, "created_at")?.to_string(),
-                    }))
+                    Ok(Some(row_str(&arr[0], "key_hex")?.to_string()))
                 }
                 None => Ok(None),
             }
         }
 
-        fn put_vault_meta(&self, meta: &VaultMeta) -> Result<(), String> {
+        fn put_encryption_key(&self, key_hex: &str) -> Result<(), String> {
+            let created_at = ts_now();
             self.plugin_db_execute_params(
-                "INSERT OR REPLACE INTO assistant_vault_meta \
-                    (id, kdf, salt, params_json, verifier_enc, created_at) \
-                    VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-                &sql_params![
-                    meta.kdf,
-                    meta.salt_hex,
-                    meta.params_json,
-                    meta.verifier_enc_hex,
-                    meta.created_at
-                ],
+                "INSERT OR REPLACE INTO assistant_crypto_key (id, key_hex, created_at) \
+                    VALUES (1, ?1, ?2)",
+                &sql_params![key_hex, created_at],
             )
-            .map_err(|e| format!("写保险库元数据失败: {e}"))?;
+            .map_err(|e| format!("写本地加密密钥失败: {e}"))?;
             Ok(())
         }
 
@@ -903,7 +903,7 @@ mod wasm_impl {
         }
 
         fn clear_all(&self) -> Result<(), String> {
-            // 保险库元数据保留（口令 / salt / 校验值不动）；业务表全清。
+            // 本地加密密钥保留（否则旧密文永久不可读）；业务表全清。
             // 单事务批量执行。
             let sqls = vec![
                 "DELETE FROM assistant_messages".to_string(),
@@ -918,92 +918,6 @@ mod wasm_impl {
                 .map_err(|e| format!("清空数据失败: {e}"))?;
             Ok(())
         }
-
-        fn reencrypt_all(&self, old_key: &[u8; 32], new_key: &[u8; 32]) -> Result<(), String> {
-            use crate::vault;
-            // 1. 消息正文
-            let msg_rows = self
-                .plugin_db_query(
-                    "SELECT id, conversation_id, seq, content_enc FROM assistant_messages",
-                )
-                .map_err(|e| format!("读消息密文失败: {e}"))?;
-            let msg_arr = msg_rows
-                .unwrap_or_else(|| serde_json::json!([]))
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            for row in msg_arr {
-                let id = row_str(&row, "id")?.to_string();
-                let conv = row_str(&row, "conversation_id")?.to_string();
-                let seq = row.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
-                let enc = row_str(&row, "content_enc")?.to_string();
-                let aad = vault::content_aad("message", &format!("{conv}:{seq}"));
-                let pt = vault::decrypt(old_key, &enc, &aad)?;
-                // 复用原 nonce（blob 前 24 字节）换新密钥重加密
-                let new_enc = reencrypt_blob(new_key, &enc, &pt, &aad)?;
-                self.plugin_db_execute_params(
-                    "UPDATE assistant_messages SET content_enc = ?1 WHERE id = ?2",
-                    &sql_params![new_enc, id],
-                )
-                .map_err(|e| format!("重加密消息失败: {e}"))?;
-            }
-            // 2. 记忆值
-            let mem_rows = self
-                .plugin_db_query("SELECT id, value_enc FROM assistant_memory_facts")
-                .map_err(|e| format!("读记忆密文失败: {e}"))?;
-            let mem_arr = mem_rows
-                .unwrap_or_else(|| serde_json::json!([]))
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            for row in mem_arr {
-                let id = row_str(&row, "id")?.to_string();
-                let enc = row_str(&row, "value_enc")?.to_string();
-                let aad = vault::content_aad("memory", &id);
-                let pt = vault::decrypt(old_key, &enc, &aad)?;
-                let new_enc = reencrypt_blob(new_key, &enc, &pt, &aad)?;
-                self.plugin_db_execute_params(
-                    "UPDATE assistant_memory_facts SET value_enc = ?1 WHERE id = ?2",
-                    &sql_params![new_enc, id],
-                )
-                .map_err(|e| format!("重加密记忆失败: {e}"))?;
-            }
-            // 3. 密钥槽（票 08）
-            let sec_rows = self
-                .plugin_db_query("SELECT key, value_enc FROM assistant_secrets")
-                .map_err(|e| format!("读密钥槽密文失败: {e}"))?;
-            let sec_arr = sec_rows
-                .unwrap_or_else(|| serde_json::json!([]))
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            for row in sec_arr {
-                let key = row_str(&row, "key")?.to_string();
-                let enc = row_str(&row, "value_enc")?.to_string();
-                let aad = vault::content_aad("secret", &key);
-                let pt = vault::decrypt(old_key, &enc, &aad)?;
-                let new_enc = reencrypt_blob(new_key, &enc, &pt, &aad)?;
-                self.plugin_db_execute_params(
-                    "UPDATE assistant_secrets SET value_enc = ?1 WHERE key = ?2",
-                    &sql_params![new_enc, key],
-                )
-                .map_err(|e| format!("重加密密钥槽失败: {e}"))?;
-            }
-            Ok(())
-        }
-    }
-
-    /// 复用原 nonce（blob 前 24 字节）换新密钥重加密
-    fn reencrypt_blob(
-        new_key: &[u8; 32],
-        old_blob_hex: &str,
-        plaintext: &[u8],
-        aad: &[u8],
-    ) -> Result<String, String> {
-        use crate::vault;
-        let old_blob = hex::decode(old_blob_hex).map_err(|e| format!("旧密文非 hex: {e}"))?;
-        let nonce_hex = hex::encode(&old_blob[..vault::NONCE_LEN]);
-        vault::encrypt(new_key, &nonce_hex, plaintext, aad)
     }
 }
 
@@ -1034,7 +948,7 @@ mod tests {
             "assistant_memory_facts",
             "assistant_providers",
             "assistant_settings",
-            "assistant_vault_meta",
+            "assistant_crypto_key",
             "assistant_audit",
             "assistant_secrets",
         ] {
@@ -1052,14 +966,18 @@ mod tests {
             for stmt in *steps {
                 assert!(
                     stmt.contains("CREATE TABLE IF NOT EXISTS")
-                        || stmt.contains("CREATE INDEX IF NOT EXISTS"),
+                        || stmt.contains("CREATE INDEX IF NOT EXISTS")
+                        || (i == 2
+                            && (stmt.starts_with("DELETE FROM")
+                                || stmt.starts_with("DROP TABLE IF EXISTS"))),
                     "迁移语句须幂等: {stmt}"
                 );
             }
         }
-        // v1 = 业务基线（无密钥槽）；v2 = 保险库密钥槽
+        // v1 = 业务基线（无密钥槽）；v2 = 供应商密钥槽；v3 = 旧库清空 + 本地加密密钥表
         let v1 = steps_all[0];
         let v2 = steps_all[1];
+        let v3 = steps_all[2];
         assert!(
             !v1.iter().any(|s| s.contains("assistant_secrets")),
             "v1 不得包含 v2 才引入的表"
@@ -1068,9 +986,21 @@ mod tests {
             v2.iter().any(|s| s.contains("assistant_secrets")),
             "v2 必须引入 assistant_secrets"
         );
-        // 全量 SCHEMA = 所有迁移步骤展开（新增版本时两处一起改）
-        let flattened: usize = steps_all.iter().map(|s| s.len()).sum();
-        assert_eq!(flattened, SCHEMA.len());
+        assert!(
+            v3.iter().any(|s| s.contains("assistant_vault_meta")),
+            "v3 必须删除旧保险库元数据表"
+        );
+        assert!(
+            v3.iter().any(|s| s.contains("assistant_crypto_key")),
+            "v3 必须建立本地加密密钥表"
+        );
+        // 全量建表语句都必须出现在某一步迁移中（新增版本时两处一起改）
+        for stmt in SCHEMA {
+            assert!(
+                steps_all.iter().copied().flatten().any(|m| m == stmt),
+                "SCHEMA 语句未登记进迁移: {stmt}"
+            );
+        }
     }
 
     #[test]

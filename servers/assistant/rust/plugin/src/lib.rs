@@ -1,10 +1,10 @@
 //! Nest 助手插件（WASM，双端同构共享 crate · 票 08 对话主链路）
 //!
-//! 命令面（spec 附录 A + 票 07/08/09）：
-//! - 保险库：`assistant.vault-status / init / unlock / lock / change-password`
-//! - 保险库密钥槽：`assistant.vault-set-secret / get-secret / delete-secret`（票 08，
-//!   密钥明文只经解锁后的会话密钥解密，落库为 AEAD 密文）
-//! - 对话流：`assistant.chat-stream`（票 08：校验 streamEvent 与 streamId 精确
+//! 命令面：
+//! - 本地加密：`assistant.crypto-init`（首次生成随机密钥并落库，之后激活自动载入）
+//! - 供应商密钥槽：`assistant.vault-set-secret / get-secret / delete-secret`
+//!   （密钥明文只经会话密钥解密后返回，落库为 AEAD 密文）
+//! - 对话流：`assistant.chat-stream`
 //!   匹配后 raw 流式透传宿主，方言知识在前端共享核）
 //! - 记忆：`assistant.memory-list / upsert / delete`
 //! - 审计：`assistant.audit-list`
@@ -14,14 +14,14 @@
 //!   默认陪伴会话激活时幂等建立且不可归档；`conversations-archive` 带守卫）
 //! - 导出 / 清空：`assistant.export` / `assistant.clear-data`
 //!
-//! 失败语义（spec §2.4）：未知命令、未解锁读密文、缺随机数 / 时间戳等一律
+//! 失败语义：未知命令、密钥未就绪读密文、缺参数 / 时间戳等一律
 //! **点名缺什么**，不静默返回空对象冒充成功。
 //!
 //! 清单真源 = 桌面端 `desktop/plugin.json`（spec 附录 A 草案）；共享 crate
 //! 不属于任何一端，`manifest()` 读桌面端清单（移动端同形状，仅 `platform` 字段不同）。
 //!
 //! 存储命令（走 `WasmHost` 的 `Store` 实现）仅在 wasm32 编译；native 单测只覆盖
-//! 纯逻辑（vault 密码学 / store 映射 / 参数提取 / ping），不链接 wasm 宿主。
+//! 纯逻辑（加密原语 / store 映射 / 参数提取 / ping），不链接 wasm 宿主。
 //! native 构建下 wasm 专用代码为死代码，按 wasm crate 惯例条件放行（wasm 构建仍全量告警）。
 
 #![cfg_attr(
@@ -37,14 +37,12 @@ use wasmnest_plugin_api::{WasmHost, WasmPlugin};
 
 mod audit;
 mod chat;
+mod crypto;
 mod export;
 mod store;
-mod vault;
 
 #[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
 use crate::store::{AuditEntry, Conversation, MemoryFact, Message, Provider, Store};
-#[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
-use crate::vault::{KdfParams, Vault};
 
 const PLUGIN_ID: &str = "com.wasmnest.assistant";
 
@@ -82,7 +80,12 @@ impl WasmPlugin for AssistantPlugin {
         {
             // 激活即建表 + 迁移（幂等）；失败显性报错（fail-visible，不半迁移）
             WasmHost.ensure_schema().map_err(anyhow::Error::msg)?;
-            // 票 09：默认长期陪伴会话幂等建立（固定 id；已存在但被归档的脏数据自愈）
+            // 已持久化的随机密钥随激活自动载入进程内存，用户无需任何解锁动作
+            if let Some(key_hex) = WasmHost.encryption_key().map_err(anyhow::Error::msg)? {
+                let key = crypto::parse_key(&key_hex).map_err(anyhow::Error::msg)?;
+                crypto::set_session_key(key);
+            }
+            // 默认长期陪伴会话幂等建立（固定 id；已存在但被归档的脏数据自愈）
             ensure_default_companion().map_err(anyhow::Error::msg)?;
         }
         WasmHost.log_info("Nest assistant activated (data foundation ready)");
@@ -90,9 +93,7 @@ impl WasmPlugin for AssistantPlugin {
     }
 
     fn deactivate() -> anyhow::Result<()> {
-        // 停用即锁定保险库（会话密钥清空；数据保留，重启/再启用需重新解锁）
-        vault::clear_session_key();
-        WasmHost.log_info("Nest assistant deactivated (vault locked)");
+        WasmHost.log_info("Nest assistant deactivated");
         Ok(())
     }
 
@@ -101,17 +102,9 @@ impl WasmPlugin for AssistantPlugin {
         let result: Result<Value, String> = match name {
             "assistant.ping" => Ok(json!({ "ok": true, "appId": PLUGIN_ID })),
 
-            // ==================== 保险库（wasm 存储命令） ====================
+            // ==================== 本地加密（wasm 存储命令） ====================
             #[cfg(target_arch = "wasm32")]
-            "assistant.vault-status" => cmd_vault_status(),
-            #[cfg(target_arch = "wasm32")]
-            "assistant.vault-init" => cmd_vault_init(&args),
-            #[cfg(target_arch = "wasm32")]
-            "assistant.vault-unlock" => cmd_vault_unlock(&args),
-            #[cfg(target_arch = "wasm32")]
-            "assistant.vault-lock" => cmd_vault_lock(),
-            #[cfg(target_arch = "wasm32")]
-            "assistant.vault-change-password" => cmd_vault_change_password(&args),
+            "assistant.crypto-init" => cmd_crypto_init(&args),
             #[cfg(target_arch = "wasm32")]
             "assistant.vault-set-secret" => cmd_vault_set_secret(&args),
             #[cfg(target_arch = "wasm32")]
@@ -251,98 +244,44 @@ fn next_id(store: &dyn Store, prefix: &str) -> Result<String, String> {
     Ok(format!("{prefix}-{next}"))
 }
 
-// ==================== 保险库命令（wasm） ====================
+// ==================== 本地加密命令（wasm） ====================
 
+/// 首次启动时由前端生成 256-bit 随机密钥并传入；已有密钥则忽略传入值。
+/// 无论新建还是已存在，都把当前密钥载入进程内存，用户全程无感。
 #[cfg(target_arch = "wasm32")]
-fn cmd_vault_status() -> Result<Value, String> {
-    let store = &WasmHost as &dyn Store;
-    let meta = store.vault_meta()?;
-    Ok(json!({
-        "exists": meta.is_some(),
-        "unlocked": vault::is_unlocked(),
-        "createdAt": meta.as_ref().map(|m| m.created_at.clone()),
-    }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn cmd_vault_init(args: &Value) -> Result<Value, String> {
+fn cmd_crypto_init(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
     store.ensure_schema()?;
-    if store.vault_meta()?.is_some() {
-        return Err("保险库已存在：如需重置请先清空数据".to_string());
-    }
-    let password = arg_str(args, "password")?;
-    let salt = arg_str(args, "salt")?;
-    let verifier_nonce = arg_str(args, "verifierNonce")?;
-    // 参数：前端给定（移动可降档），缺省用桌面默认档
-    let params = KdfParams {
-        m: arg_i64(args, "m", KdfParams::default().m as i64) as u32,
-        t: arg_i64(args, "t", KdfParams::default().t as i64) as u32,
-        p: arg_i64(args, "p", KdfParams::default().p as i64) as u32,
+    let key_hex = arg_str(args, "key")?;
+    let provided = crypto::parse_key(&key_hex)?;
+    let key = match store.encryption_key()? {
+        Some(existing_hex) => crypto::parse_key(&existing_hex)?,
+        None => {
+            store.put_encryption_key(&key_hex)?;
+            provided
+        }
     };
-    let ts = arg_opt_str(args, "ts").unwrap_or_else(|| "0".to_string());
-    let meta = Vault::init(&password, &salt, &verifier_nonce, params, &ts)?;
-    store.put_vault_meta(&meta)?;
-    Ok(json!({ "ok": true, "unlocked": true }))
+    crypto::set_session_key(key);
+    Ok(json!({ "ok": true }))
 }
 
-#[cfg(target_arch = "wasm32")]
-fn cmd_vault_unlock(args: &Value) -> Result<Value, String> {
-    let store = &WasmHost as &dyn Store;
-    let meta = store
-        .vault_meta()?
-        .ok_or_else(|| "保险库不存在：请先完成首次设置".to_string())?;
-    let password = arg_str(args, "password")?;
-    Vault::from_meta(meta).unlock(&password)?;
-    Ok(json!({ "ok": true, "unlocked": true }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn cmd_vault_lock() -> Result<Value, String> {
-    vault::clear_session_key();
-    Ok(json!({ "ok": true, "unlocked": false }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn cmd_vault_change_password(args: &Value) -> Result<Value, String> {
-    let store = &WasmHost as &dyn Store;
-    let meta = store
-        .vault_meta()?
-        .ok_or_else(|| "保险库不存在".to_string())?;
-    let old_password = arg_str(args, "oldPassword")?;
-    let new_password = arg_str(args, "newPassword")?;
-    let new_salt = arg_str(args, "newSalt")?;
-    let new_verifier_nonce = arg_str(args, "newVerifierNonce")?;
-    let (new_meta, old_key, new_key) = Vault::from_meta(meta).change_password(
-        &old_password,
-        &new_password,
-        &new_salt,
-        &new_verifier_nonce,
-    )?;
-    // 单事务重加密全部内容密文（复用原 nonce 换新密钥）
-    store.reencrypt_all(&old_key, &new_key)?;
-    store.put_vault_meta(&new_meta)?;
-    vault::set_session_key(new_key);
-    Ok(json!({ "ok": true, "unlocked": true }))
-}
-
-// ==================== 保险库密钥槽命令（票 08 · wasm） ====================
+// ==================== 供应商密钥槽命令（wasm） ====================
 
 /// 密钥槽 AAD 域（与消息 / 记忆区分，密文不跨域互通）
 #[cfg(target_arch = "wasm32")]
 fn secret_aad(key: &str) -> Vec<u8> {
-    vault::content_aad("secret", key)
+    crypto::content_aad("secret", key)
 }
 
 #[cfg(target_arch = "wasm32")]
 fn cmd_vault_set_secret(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?; // 未解锁显性报错
+    let key = crypto::session_key()?; // 密钥未就绪显性报错
     let name = arg_str(args, "key")?;
     let value = arg_str(args, "value")?;
     let nonce = arg_str(args, "nonce")?;
     let ts = arg_opt_str(args, "ts").unwrap_or_else(|| "0".to_string());
-    let value_enc = vault::encrypt(&key, &nonce, value.as_bytes(), &secret_aad(&name))?;
+    let value_enc = crypto::encrypt(&key, &nonce, value.as_bytes(), &secret_aad(&name))?;
     store.put_secret(&crate::store::Secret {
         key: name.clone(),
         value_enc,
@@ -355,13 +294,13 @@ fn cmd_vault_set_secret(args: &Value) -> Result<Value, String> {
 #[cfg(target_arch = "wasm32")]
 fn cmd_vault_get_secret(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?; // 未解锁显性报错
+    let key = crypto::session_key()?; // 密钥未就绪显性报错
     let name = arg_str(args, "key")?;
     let sec = store
         .get_secret(&name)?
         .ok_or_else(|| format!("密钥槽不存在: {name}"))?;
     let aad = secret_aad(&name);
-    let value = hex::encode(vault::decrypt(&key, &sec.value_enc, &aad)?);
+    let value = hex::encode(crypto::decrypt(&key, &sec.value_enc, &aad)?);
     Ok(json!({ "key": name, "value": value }))
 }
 
@@ -378,15 +317,15 @@ fn cmd_vault_delete_secret(args: &Value) -> Result<Value, String> {
 #[cfg(target_arch = "wasm32")]
 fn cmd_memory_list(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?; // 未解锁显性报错
+    let key = crypto::session_key()?; // 密钥未就绪显性报错
     let scope = arg_opt_str(args, "scope").unwrap_or_default();
     let status = arg_opt_str(args, "status").unwrap_or_default();
     let facts = store.list_memory(&scope, &status)?;
     let out: Vec<Value> = facts
         .iter()
         .map(|f| {
-            let aad = vault::content_aad("memory", &f.id);
-            let value = hex::encode(vault::decrypt(&key, &f.value_enc, &aad)?);
+            let aad = crypto::content_aad("memory", &f.id);
+            let value = hex::encode(crypto::decrypt(&key, &f.value_enc, &aad)?);
             Ok(json!({
                 "id": f.id,
                 "scope": f.scope,
@@ -407,7 +346,7 @@ fn cmd_memory_list(args: &Value) -> Result<Value, String> {
 #[cfg(target_arch = "wasm32")]
 fn cmd_memory_upsert(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?;
+    let key = crypto::session_key()?;
     let scope = arg_str(args, "scope")?;
     let key_name = arg_str(args, "key")?;
     let value = arg_str(args, "value")?;
@@ -418,8 +357,8 @@ fn cmd_memory_upsert(args: &Value) -> Result<Value, String> {
         Some(id) => id,
         None => next_id(store, "mem")?,
     };
-    let aad = vault::content_aad("memory", &id);
-    let value_enc = vault::encrypt(&key, &nonce, value.as_bytes(), &aad)?;
+    let aad = crypto::content_aad("memory", &id);
+    let value_enc = crypto::encrypt(&key, &nonce, value.as_bytes(), &aad)?;
     let fact = MemoryFact {
         id,
         scope,
@@ -452,7 +391,9 @@ fn cmd_memory_set_status(args: &Value) -> Result<Value, String> {
     let id = arg_str(args, "id")?;
     let status = arg_str(args, "status")?;
     if !matches!(status.as_str(), "pending" | "confirmed" | "rejected") {
-        return Err(format!("非法记忆状态: {status}（只允许 pending / confirmed / rejected）"));
+        return Err(format!(
+            "非法记忆状态: {status}（只允许 pending / confirmed / rejected）"
+        ));
     }
     let n = store.set_memory_status(&id, &status)?;
     Ok(json!({ "ok": true, "id": id, "status": status, "updated": n > 0 }))
@@ -626,7 +567,7 @@ fn cmd_conversations_archive(args: &Value) -> Result<Value, String> {
 #[cfg(target_arch = "wasm32")]
 fn cmd_messages_append(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?;
+    let key = crypto::session_key()?;
     let conversation_id = arg_str(args, "conversationId")?;
     let seq = arg_i64(args, "seq", 0);
     let role = arg_str(args, "role")?;
@@ -637,8 +578,8 @@ fn cmd_messages_append(args: &Value) -> Result<Value, String> {
         Some(id) => id,
         None => next_id(store, "msg")?,
     };
-    let aad = vault::content_aad("message", &format!("{conversation_id}:{seq}"));
-    let content_enc = vault::encrypt(&key, &nonce, content.as_bytes(), &aad)?;
+    let aad = crypto::content_aad("message", &format!("{conversation_id}:{seq}"));
+    let content_enc = crypto::encrypt(&key, &nonce, content.as_bytes(), &aad)?;
     let m = Message {
         id: id.clone(),
         conversation_id: conversation_id.clone(),
@@ -656,15 +597,15 @@ fn cmd_messages_append(args: &Value) -> Result<Value, String> {
 #[cfg(target_arch = "wasm32")]
 fn cmd_messages_list(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
-    let key = vault::session_key()?;
+    let key = crypto::session_key()?;
     let conversation_id = arg_str(args, "conversationId")?;
     let limit = arg_i64(args, "limit", 50);
     let msgs = store.list_messages(&conversation_id, limit)?;
     let out: Vec<Value> = msgs
         .iter()
         .map(|m| {
-            let aad = vault::content_aad("message", &format!("{}:{}", m.conversation_id, m.seq));
-            let content = hex::encode(vault::decrypt(&key, &m.content_enc, &aad)?);
+            let aad = crypto::content_aad("message", &format!("{}:{}", m.conversation_id, m.seq));
+            let content = hex::encode(crypto::decrypt(&key, &m.content_enc, &aad)?);
             Ok(json!({
                 "id": m.id,
                 "conversationId": m.conversation_id,
@@ -718,6 +659,22 @@ mod tests {
         let err = AssistantPlugin::invoke_command("assistant.nope", json!({}))
             .expect_err("未知命令必须报错");
         assert!(err.to_string().contains("assistant.nope"));
+    }
+
+    /// 已退役的口令门命令不再出现在命令面
+    #[test]
+    fn removed_passphrase_commands_are_unknown() {
+        for command in [
+            "assistant.vault-status",
+            "assistant.vault-init",
+            "assistant.vault-unlock",
+            "assistant.vault-lock",
+            "assistant.vault-change-password",
+        ] {
+            let err = AssistantPlugin::invoke_command(command, json!({}))
+                .expect_err("已退役命令必须报未知命令");
+            assert!(err.to_string().contains(command), "须点名命令: {err}");
+        }
     }
 
     /// 参数提取：缺必填点名

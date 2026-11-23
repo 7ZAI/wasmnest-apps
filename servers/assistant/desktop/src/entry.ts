@@ -5,7 +5,7 @@
  * 由宿主壳装载后挂载本 app 界面。本包自带全部依赖（无 __WASMNEST_SHARED__
  * 外部化），独立构建。
  *
- * 票 08 起挂载全屏会话页（ChatView）：保险库门（票 07 VaultView）→ 对话。
+ * 挂载全屏会话页（ChatView）：直接进入对话，本地加密密钥自动就绪。
  * 端差异注入点只有两个：命令调用面 `env.appInvoke`、事件订阅面（桌面经
  * `@tauri-apps/api/event` 的 `listen` 订阅宿主流式事件 `assistant:stream:*`，
  * 与 ai-chatbox 同款先例）；其余逻辑全在共享核（D3 双端同构）。
