@@ -407,7 +407,7 @@ describe('ProjectListView（项目列表）', () => {
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it('卡片双入口：开始编程 / 查看项目，各带 title 提示', async () => {
+  it('卡片双入口：进入 / 查看项目，各带 title 提示', async () => {
     const wrapper = mountView(ProjectListView)
     await flushPromises()
 
@@ -417,6 +417,19 @@ describe('ProjectListView（项目列表）', () => {
     expect(code.text()).toBe('project.button.openCode')
     expect(start.attributes('title')).toBe('project.button.open.tooltip')
     expect(code.attributes('title')).toBe('project.button.openCode.tooltip')
+  })
+
+  it('进入：记一次打开、写回终端偏好并导航', async () => {
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="project-card-start-coding"]').trigger('click')
+    await flushPromises()
+
+    expect(commandsTo('project.open')[0][1]).toEqual({ id: 'p-1' })
+    expect(storageSet).toHaveBeenCalledWith('project.workbench.mainView.p-1', 'terminal')
+    expect(pushMock).toHaveBeenCalledWith('/projects/p-1')
+    expect(toastError).not.toHaveBeenCalled()
   })
 
   it('查看项目：记一次打开、写回工程文件偏好并导航', async () => {
@@ -446,7 +459,7 @@ describe('ProjectListView（项目列表）', () => {
     expect(pushMock).not.toHaveBeenCalled()
   })
 
-  it('开始编程失败：同样提示错误且不导航', async () => {
+  it('进入失败：同样提示错误且不导航', async () => {
     routes['project.open'] = () => {
       throw new Error('project not found')
     }
@@ -962,6 +975,35 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.find('[data-testid="run-agent-gemini"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="run-agent-pi"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="run-terminal-option"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('新建运行弹窗同步出首帧：用工作台已载清单，不等后台刷新（入场期不重排）', async () => {
+    let releaseRefresh: (value: unknown) => void = () => {}
+    let listCalls = 0
+    routes['agent.list-agents'] = () => {
+      listCalls += 1
+      if (listCalls === 1) {
+        return { agents: [{ id: 'opencode', displayName: 'OpenCode', binary: 'opencode' }] }
+      }
+      // 打开弹窗触发的后台刷新：挂起，验证首帧不等它
+      return new Promise((resolve) => {
+        releaseRefresh = resolve
+      })
+    }
+    routes['agent.get-state'] = () => ({ state: { clis: { opencode: { status: 'ok' } } } })
+
+    const wrapper = mountView(ProjectWorkbenchView)
+    await flushPromises()
+    await wrapper.find('[data-testid="run-new"]').trigger('click')
+
+    // 后台刷新还没回来，弹窗已经用挂载时的清单出齐内容
+    expect(wrapper.find('[data-testid="run-agent-opencode"]').exists()).toBe(true)
+
+    // 同样的清单回流：内容不变，弹窗不该重排
+    releaseRefresh({ agents: [{ id: 'opencode', displayName: 'OpenCode', binary: 'opencode' }] })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="run-agent-opencode"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

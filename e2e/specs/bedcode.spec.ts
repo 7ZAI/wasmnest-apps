@@ -384,7 +384,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       await waitFor('projects-view')
     }
 
-    expectEqual(await exists('project-card-start-coding'), true, '开始编程入口可见')
+    expectEqual(await exists('project-card-start-coding'), true, '进入入口可见')
     expectEqual(await exists('project-card-open-code'), true, '查看项目入口可见')
     expectEqual(
       await clickWithin('project-card', E2E_PROJECT_DIR, 'project-card-open-code'),

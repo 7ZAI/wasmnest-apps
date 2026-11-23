@@ -934,14 +934,14 @@
 
     <!-- ==================== 新建运行：已装 agent 或纯终端（项目 → 运行） ==================== -->
     <PluginModal v-model="showAgentPicker" :title="t('project.run.pickAgent')" size="lg">
-      <div v-if="installedAgents.length === 0" class="pb-3 text-center">
+      <div v-if="pickerAgents.length === 0" class="pb-3 text-center">
         <p class="text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)]">
           {{
-            detectingAgents ? t('project.run.detectingAgents') : t('project.run.noAgentInstalled')
+            pickerDetecting ? t('project.run.detectingAgents') : t('project.run.noAgentInstalled')
           }}
         </p>
         <button
-          v-if="!detectingAgents"
+          v-if="!pickerDetecting"
           type="button"
           class="mt-1.5 text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
           data-testid="run-agent-install"
@@ -951,7 +951,7 @@
         </button>
       </div>
       <ul class="space-y-1.5">
-        <li v-for="agent in installedAgents" :key="agent.id">
+        <li v-for="agent in pickerAgents" :key="agent.id">
           <button
             type="button"
             class="w-full flex items-center gap-3 rounded-[8px] border border-[var(--border)] px-3 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -1159,6 +1159,16 @@ const isStarting = ref(false)
 const showAgentPicker = ref(false)
 
 /**
+ * 弹窗展示用的 agent 快照。
+ *
+ * `agents` 会被探测事件持续刷新；弹窗若直接绑定实时列表，入场动画（透明度 +
+ * 缩放）期间列表反复重排会被 WebKitGTK 读成闪烁。打开时定格一次，之后仅探测
+ * 状态真正变化时整体替换——与「新建项目」等弹窗一样，过渡期间内容保持稳定。
+ */
+const pickerAgents = ref<AgentEntry[]>([])
+const pickerDetecting = ref(false)
+
+/**
  * 启动方式的安装探测
  *
  * 弹窗只列探测确认已安装的 agent；工作台与 Agent Hub 各自持有一个探测订阅
@@ -1173,9 +1183,28 @@ const {
 
 watch(agentDetectionState, (state) => {
   if (state) applyDetectionState(state)
+  // 探测结果回流：弹窗开着时整体换一次快照（保持入场/驻留期间无逐项抖动）
+  if (showAgentPicker.value) syncPickerAgents()
 })
 
 const installedAgents = computed(() => agents.value.filter((agent) => agent.readiness === 'ready'))
+
+/** 把当前实时清单整体灌进弹窗快照（只在打开 / 探测状态变化时调用） */
+function syncPickerAgents(): void {
+  const next = installedAgents.value.slice()
+  const detecting = detectingAgents.value
+  // 内容没变就不换引用：后台刷新常与现有清单相同，换引用会让弹窗在入场期
+  // 白白重渲染一次列表，正是要避免的闪烁。
+  if (
+    pickerDetecting.value === detecting &&
+    next.length === pickerAgents.value.length &&
+    next.every((agent, index) => agent.id === pickerAgents.value[index].id)
+  ) {
+    return
+  }
+  pickerAgents.value = next
+  pickerDetecting.value = detecting
+}
 
 /**
  * 工具栏「运行中」= **本项目**统计（后端 `project.get` 的派生值）
@@ -1363,7 +1392,7 @@ function setTileScope(scope: 'project' | 'all'): void {
 // ==================== 主视图（终端 / 工程文件） ====================
 
 const MAIN_VIEW_KEY_PREFIX = 'project.workbench.mainView.'
-/** 列表页「查看项目」的一次性意图优先于 KV 偏好，保证首帧不闪终端 */
+/** 列表页卡片入口的一次性意图优先于 KV 偏好，保证首帧落在目标视图 */
 const initialMainViewIntent = takeMainViewIntent(projectId.value)
 const mainView = ref<MainView>(initialMainViewIntent ?? 'terminal')
 let mainViewLoadSeq = 0
@@ -1973,19 +2002,28 @@ function selectRun(runId: string): void {
   focusTileTerminal(runId)
 }
 
-async function openAgentPicker(): Promise<void> {
-  try {
-    await loadAgents()
-    // 清单里没有任何已装项：补一次探测，避免「从未探测」被当成「一个都没装」。
-    // 已有已装项时不重复探测（探测有成本，且现有结论已足以支撑这次选择）。
-    if (!agents.value.some((agent) => agent.readiness === 'ready')) {
-      await refreshAgentDetection()
-    }
-  } catch (e) {
-    // 清单取不到不该把弹窗变成空白：注册表不可用是运行期异常，显性提示
-    console.error('[Project Workbench] load agents failed:', e)
-  }
+function openAgentPicker(): void {
+  // 与「新建项目」等弹窗同口径：先定格内容、同步打开，过渡只跑一次。
+  // 工作台挂载时已取过 agent 清单，这里直接用现有数据出首帧，不阻塞弹窗。
+  syncPickerAgents()
   showAgentPicker.value = true
+
+  // 后台刷新：清单可能已陈旧；从没探测过时补一次探测，避免「没检测过」被
+  // 误读成「一个都没装」。刷新只更新实时状态，不直接改弹窗快照——探测事件
+  // 回流时由监听整体换一次快照，入场动画期间内容不逐项重排。
+  void loadAgents()
+    .then(() => {
+      if (!agents.value.some((agent) => agent.readiness === 'ready')) {
+        return refreshAgentDetection()
+      }
+    })
+    .then(() => {
+      if (showAgentPicker.value) syncPickerAgents()
+    })
+    .catch((e) => {
+      // 清单取不到不该把弹窗变成空白：注册表不可用是运行期异常，显性提示
+      console.error('[Project Workbench] load agents failed:', e)
+    })
 }
 
 /** 选中一个已安装 agent：交给唯一启动链（弹窗只渲染探测确认已装的行） */

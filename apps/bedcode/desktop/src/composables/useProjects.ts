@@ -281,10 +281,14 @@ export function useProjects(context: PluginContext) {
   function applyDetectionState(state: { clis?: Record<string, { status?: string }> } | null): void {
     if (agents.value.length === 0) return
     const clis = state?.clis ?? {}
-    agents.value = agents.value.map((agent) => ({
+    const next = agents.value.map((agent) => ({
       ...agent,
       readiness: readinessOf(clis[agent.id]?.status),
     }))
+    // 探测事件每完成一项就推一次全量状态；就绪度没变就不换数组，避免反复
+    // 触发依赖清单的视图重渲染（弹窗入场期尤其容易被读成闪烁）。
+    if (next.every((agent, index) => agent.readiness === agents.value[index].readiness)) return
+    agents.value = next
   }
 
   /** 工作台全量（项目 + 运行 + agent）：任一步失败上抛，由视图层提示 */

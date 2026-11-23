@@ -1363,9 +1363,9 @@ const en: MessageSchema = {
   'project.button.rename': 'Rename',
   'project.button.remove': 'Remove',
   'project.button.browse': 'Choose Folder',
-  'project.button.open': 'Start Coding',
+  'project.button.open': 'Enter',
   'project.button.openCode': 'View Project',
-  'project.button.open.tooltip': 'Open the workbench with your last view',
+  'project.button.open.tooltip': 'Open the workbench in terminal view',
   'project.button.openCode.tooltip': "Open this project's code files",
 
   // Empty states

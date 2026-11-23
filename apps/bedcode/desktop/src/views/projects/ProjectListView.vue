@@ -405,7 +405,8 @@ async function createFromForm(data: ProjectFormData): Promise<void> {
 // ==================== 进入 / 改名 / 移除 ====================
 
 /**
- * 进入工作台：先记一次「打开」（刷新 lastOpenedAt，列表排序随之变化），再导航
+ * 进入工作台：先记一次「打开」（刷新 lastOpenedAt，列表排序随之变化），再把终端
+ * 写回偏好并递一次性意图，保证首帧落在终端主面，最后导航
  *
  * 打开失败不再导航：项目可能已被移除，落到工作台的「项目不存在」空态不如留在
  * 列表页给出可重试的提示，也避免把一次失败写成「最近打开」。
@@ -418,6 +419,12 @@ async function enterProject(project: ProjectView): Promise<void> {
     toast.error(resolvePluginErrorText(context, e, 'project.error.openFailed'))
     return
   }
+  try {
+    await context.storage.set(`project.workbench.mainView.${project.id}`, 'terminal')
+  } catch (e) {
+    console.warn('[Projects] persist main view failed:', e)
+  }
+  requestMainView(project.id, 'terminal')
   await router.push(`/projects/${project.id}`)
 }
 

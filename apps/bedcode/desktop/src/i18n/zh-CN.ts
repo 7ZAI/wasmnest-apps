@@ -1309,9 +1309,9 @@ const zhCN: MessageSchema = {
   'project.button.rename': '重命名',
   'project.button.remove': '移除',
   'project.button.browse': '选择目录',
-  'project.button.open': '开始编程',
+  'project.button.open': '进入',
   'project.button.openCode': '查看项目',
-  'project.button.open.tooltip': '进入工作台，沿用上次打开的视图',
+  'project.button.open.tooltip': '进入工作台的终端界面',
   'project.button.openCode.tooltip': '直接打开该项目的代码文件',
 
   // 空态
