@@ -87,6 +87,30 @@ describe('devMock 种子与 parseFoundPayload 的契约', () => {
     expect(homeNas, '种子需保留一台 cap=0 的设备以覆盖该分支').toBeDefined()
     expect(parseFoundPayload(homeNas!.found)!.fileTransfer).toBe(false)
   })
+
+  it('mDNS 多地址全部保留为拨号候选（不再只留首址）', () => {
+    const parsed = parseFoundPayload({
+      instanceName: 'wasmnest-peer-ffffffff',
+      addresses: ['192.168.1.7', '10.0.0.9', 'fe80::1', '192.168.1.7'],
+      port: 47613,
+      txtRecords: { id: NODE_REMOTE, name: 'Desk', cap: '1' },
+    })!
+    expect(parsed.addr).toBe('192.168.1.7')
+    expect(parsed.lanAddrs).toEqual([
+      '/ip4/192.168.1.7/tcp/47613',
+      '/ip4/10.0.0.9/tcp/47613',
+      '/ip6/fe80::1/tcp/47613',
+    ])
+    // 端口 0 / 未指定地址 / zone id 地址不可拨，不得进候选表
+    expect(parseFoundPayload({ ...firstFound, addresses: ['0.0.0.0', '::'], port: 0 })).not
+      .toHaveProperty('lanAddrs')
+    const zoned = parseFoundPayload({
+      ...firstFound,
+      addresses: ['fe80::1%eth0'],
+      port: 47613,
+    })
+    expect(zoned!.lanAddrs).toBeUndefined()
+  })
 })
 
 // ==================== T12：传输形态 / 远程设备 ====================
@@ -414,6 +438,21 @@ describe('中继会合发现（跨 NAT，无需扫码 / 连接串）', () => {
     ])
     // 保留的行不再声称「中继发现」（中继已不可见，徽标必须如实消失）
     expect(merged.every((d) => d.relay !== true)).toBe(true)
+    // 非配对行的 circuit 候选也要摘掉：否则 wanAvailable 仍为 true，
+    // 「外网」入口点了只会得到 relay-unreachable
+    const lanEvidenceRow = merged.find((d) => d.nodeId === lanEvidence.nodeId)!
+    expect(lanEvidenceRow.addrs).toEqual([])
+    expect(
+      deriveDeviceRows({
+        devices: [lanEvidenceRow],
+        connectingIds: new Set(),
+        connectedIds: new Set(),
+        dialErrors: {},
+        activePeerId: '',
+      })[0].wanAvailable,
+    ).toBe(false)
+    // 配对设备的候选来自连接串（静态配置），不随会合快照失效
+    expect(merged.find((d) => d.nodeId === paired.nodeId)!.addrs).toEqual([CIRCUIT])
   })
 })
 
@@ -436,6 +475,7 @@ describe('applyLost · mDNS goodbye 不误删中继行', () => {
       instanceName: instance,
       relay: true,
       addrs: ['/ip4/203.0.113.9/tcp/4001/p2p/12D3KooWRelay/p2p-circuit/p2p/12D3KooWTarget'],
+      lanAddrs: ['/ip4/192.168.1.6/tcp/47613'],
     }
     const next = applyLost([lanOnly, relayToo], instance)
     expect(next).toHaveLength(1)
@@ -446,6 +486,7 @@ describe('applyLost · mDNS goodbye 不误删中继行', () => {
       relay: true,
     })
     expect(next[0].instanceName).toBeUndefined()
+    expect(next[0].lanAddrs).toEqual([])
   })
 
   it('实例名不匹配时原样返回', () => {

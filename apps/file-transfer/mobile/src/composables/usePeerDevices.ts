@@ -59,6 +59,8 @@ interface SnapshotEntry {
   lastSeenMs?: number
   /** T12：配对/历史保留的多地址候选 */
   addrs?: string[]
+  /** mDNS 广播的全部地址（multiaddr；首址即 addr/port 三元组对应项） */
+  lanAddrs?: string[]
   /** T12：手动添加的远程设备 */
   paired?: boolean
   /** T20：上次连接成功时的传输形态（未知 / 旧快照缺省 = 不恢复） */
@@ -251,6 +253,7 @@ function createPeerDevices(context: PluginContext) {
         // 配对候选与「手动添加」标记必须跨重启保留（否则远程设备重启即丢）；
         // 上次传输形态是重连策略输入（T20：重启后免再点「尝试外网」）
         addrs: d.addrs ?? [],
+        lanAddrs: d.lanAddrs ?? [],
         paired: d.paired === true,
         ...(d.relay === true ? { relay: true } : {}),
         ...(d.lastTransport ? { lastTransport: d.lastTransport } : {}),
@@ -371,14 +374,15 @@ function createPeerDevices(context: PluginContext) {
     // 手动远程设备（pairing 连接串）只有 `addrs`：不能因为 addr/port 为空就跳过，
     // 否则入站后不点「连接」直接发文件 / 浏览会走 ensure_target → 无 endpoint memo。
     if (!device) return
-    if (!device.addr && !device.port && !device.addrs?.length) return
+    const addrs = [...new Set([...(device.lanAddrs ?? []), ...(device.addrs ?? [])])]
+    if (!device.addr && !device.port && addrs.length === 0) return
     context.commands
       .execute('file-transfer.remember-peer-endpoint', {
         endpoint: {
           nodeId,
           addr: device.addr,
           port: device.port,
-          ...(device.addrs?.length ? { addrs: device.addrs } : {}),
+          ...(addrs.length ? { addrs } : {}),
         },
       })
       .catch((e: unknown) => console.error('[File Transfer] remember-peer-endpoint failed:', e))
@@ -429,7 +433,9 @@ function createPeerDevices(context: PluginContext) {
       requestHostRefresh()
       return 'lan-unreachable'
     }
-    const addrs = device.addrs ?? []
+    // mDNS 全量地址（lanAddrs）+ 配对/会合候选：LAN 在前、circuit 在后。
+    // 只带 addr/port 时多网卡机器的其余地址会被静默丢弃，首址不对就必然超时。
+    const addrs = [...new Set([...(device.lanAddrs ?? []), ...(device.addrs ?? [])])]
     if ((!device.addr || !device.port) && addrs.length === 0) {
       setDialError(nodeId, { code: 'no-endpoint' })
       return 'no-endpoint'
@@ -439,7 +445,7 @@ function createPeerDevices(context: PluginContext) {
     // 纯中继发现的设备没有 LAN 证据（addr/port/instanceName 全空）：直接走
     // relay-only，避免拿上一网络的陈旧 LAN 候选先吃超时。同网设备若同时被
     // mDNS 发现，仍保留 LAN 优先。
-    const hasLanCandidate = (device.addrs ?? []).some((a) => !a.includes('/p2p-circuit'))
+    const hasLanCandidate = addrs.some((a) => !a.includes('/p2p-circuit'))
     const pureRelay =
       device.relay === true &&
       !device.instanceName &&
@@ -602,6 +608,9 @@ function createPeerDevices(context: PluginContext) {
                   fileTransfer: capHex === '' ? true : (Number.parseInt(capHex, 16) & 1) !== 0,
                   ...(d.instanceName ? { instanceName: d.instanceName } : {}),
                   ...(Array.isArray(d.addrs) && d.addrs.length ? { addrs: d.addrs } : {}),
+                  ...(Array.isArray(d.lanAddrs) && d.lanAddrs.length
+                    ? { lanAddrs: d.lanAddrs }
+                    : {}),
                   ...(d.paired === true ? { paired: true } : {}),
                   ...(d.relay === true ? { relay: true } : {}),
                   ...(lastTransport ? { lastTransport } : {}),

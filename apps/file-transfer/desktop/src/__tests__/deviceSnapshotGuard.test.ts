@@ -158,7 +158,15 @@ describe('usePeerDevices snapshot dial guard', () => {
     expect(await dev.connect(NODE_A)).toBe('connected')
     expect(env.calls).toContainEqual({
       id: 'file-transfer.dial-peer',
-      args: { endpoint: { nodeId: NODE_A, addr: '10.62.87.97', port: 47613 } },
+      args: {
+        endpoint: {
+          nodeId: NODE_A,
+          addr: '10.62.87.97',
+          port: 47613,
+          // mDNS 全量地址同时作为多地址候选（首址与 addr/port 重复，核内去重）
+          addrs: ['/ip4/10.62.87.97/tcp/47613'],
+        },
+      },
     })
   })
 })

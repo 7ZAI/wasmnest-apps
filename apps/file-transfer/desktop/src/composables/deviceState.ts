@@ -33,6 +33,13 @@ export interface DiscoveredDevice {
   restored?: boolean
   /** 配对/历史保留的多地址候选（LAN 直连在前、relay circuit 在后） */
   addrs?: string[]
+  /**
+   * mDNS 广播的全部地址（已转 multiaddr，含首址）。
+   *
+   * `addr`/`port` 只能表达一个地址；多网卡机器上首个地址未必与对端同网段，
+   * 其余地址曾因此被静默丢弃。拨号时与 `addrs` 合并成候选表（LAN 在前）。
+   */
+  lanAddrs?: string[]
   /** 手动添加的远程设备：无 mDNS 发现，TTL 清扫不得移除（T12） */
   paired?: boolean
   /**
@@ -78,6 +85,23 @@ const INSTANCE_PREFIX = 'wasmnest-peer-'
 const CAP_FILE_TRANSFER_BIT = 0x1
 
 /**
+ * mDNS 广播地址 → multiaddr 候选表（IPv4/IPv6 按地址形状判定）。
+ *
+ * 端口 0 / 未指定地址 / 携带 zone id 的地址不可拨，跳过；同一地址只保留一次。
+ */
+export function lanMultiaddrs(addresses: readonly string[], port: number): string[] {
+  if (port <= 0) return []
+  const out: string[] = []
+  for (const raw of addresses) {
+    const addr = raw.trim()
+    if (!addr || addr === '0.0.0.0' || addr === '::' || addr.includes('%')) continue
+    const value = `/${addr.includes(':') ? 'ip6' : 'ip4'}/${addr}/tcp/${port}`
+    if (!out.includes(value)) out.push(value)
+  }
+  return out
+}
+
+/**
  * mdns:found 载荷解析（纯函数）：`{ instanceName, addresses, port,
  * txtRecords: { id, name, ver, cap } }` → 缓存条目。
  * TXT `id` 缺失/非法（非 64 位 hex）丢弃；设备名缺失回退实例名末段。
@@ -101,6 +125,7 @@ export function parseFoundPayload(payload: unknown): DiscoveredDevice | null {
     : instanceName
   const name = typeof txt.name === 'string' && txt.name !== '' ? txt.name : fallbackName
   const fileTransferByCap = Number.isNaN(cap) ? undefined : (cap & CAP_FILE_TRANSFER_BIT) !== 0
+  const lanAddrs = lanMultiaddrs(addresses, port)
   return {
     nodeId,
     deviceName: name,
@@ -110,6 +135,7 @@ export function parseFoundPayload(payload: unknown): DiscoveredDevice | null {
     fileTransfer: fileTransferByCap ?? true,
     ...(capabilitiesHex !== '' ? { capabilitiesHex } : {}),
     ...(instanceName !== '' ? { instanceName } : {}),
+    ...(lanAddrs.length ? { lanAddrs } : {}),
   }
 }
 
@@ -131,7 +157,15 @@ export function applyLost(
     .filter((d) => !d.nodeId.startsWith(short) || d.relay === true)
     .map((d) => {
       if (!d.nodeId.startsWith(short)) return d
-      return { ...d, addr: '', port: 0, instanceName: undefined, lastSeenMs: nowMs }
+      // mDNS goodbye 后 LAN 候选全部失效：addr/port 与多地址候选一并摘除
+      return {
+        ...d,
+        addr: '',
+        port: 0,
+        instanceName: undefined,
+        lanAddrs: [],
+        lastSeenMs: nowMs,
+      }
     })
 }
 
@@ -414,8 +448,16 @@ export function mergeRelayDevices(
       Boolean(device.instanceName) || Boolean(device.addr) || (device.port ?? 0) > 0
     if (!lanEvidence && !device.paired && !connectedIds.has(device.nodeId)) continue
     // 行保留（LAN / 配对 / 已连接），但「中继发现」标记必须摘掉：
-    // 继续显示中继徽标会让用户以为跨网路径仍可用
-    out.push({ ...device, relay: false })
+    // 继续显示中继徽标会让用户以为跨网路径仍可用。同一理由，来自会合快照的
+    // circuit 候选也必须移除——否则 wanAvailable 仍为 true，「外网」入口点了
+    // 只会得到 relay-unreachable。配对设备的候选来自连接串（静态配置），
+    // 不随会合快照失效，保留原样。
+    const withoutCircuit = (device.addrs ?? []).filter((a) => !a.includes(RELAY_MARKER))
+    out.push({
+      ...device,
+      relay: false,
+      ...(device.paired ? {} : { addrs: withoutCircuit }),
+    })
   }
   return out
 }
@@ -432,7 +474,10 @@ export function deriveDeviceRows(input: DeviceStateInput): DeviceRow[] {
     const wanAvailable = hasRelayCandidate(d.addrs) || input.transports?.[d.nodeId] === 'wan-relay'
     // 内网候选：地址三元组存在，或多地址里有非 circuit 项（mDNS / 配对 LAN）
     const lanAvailable =
-      Boolean(d.addr) || (d.port ?? 0) > 0 || (d.addrs ?? []).some((a) => !a.includes(RELAY_MARKER))
+      Boolean(d.addr) ||
+      (d.port ?? 0) > 0 ||
+      (d.addrs ?? []).some((a) => !a.includes(RELAY_MARKER)) ||
+      (d.lanAddrs ?? []).some((a) => !a.includes(RELAY_MARKER))
     const connectionModes =
       lanAvailable && wanAvailable ? 'both' : lanAvailable ? 'lan' : wanAvailable ? 'wan' : 'none'
     return {

@@ -78,6 +78,11 @@ pub struct DeviceSnapshotEntry {
     /// 旧快照没有该字段 ⇒ 空表（退回单地址拨号），不因缺字段整条丢弃。
     #[serde(default)]
     pub addrs: Vec<String>,
+    /// mDNS 广播的全部地址（multiaddr；首址与 `addr`/`port` 重复）。
+    ///
+    /// 多网卡机器上首址未必与对端同网段，旧快照缺字段 ⇒ 空表（退回单地址拨号）。
+    #[serde(default)]
+    pub lan_addrs: Vec<String>,
     /// 手动添加的远程设备（无 mDNS 发现，TTL 清扫不得移除；前端展示「远程」标记）
     #[serde(default)]
     pub paired: bool,

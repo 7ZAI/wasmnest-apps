@@ -298,6 +298,7 @@ mod tests {
             instance_name: "inst".into(),
             last_seen_ms: 1234,
             addrs: vec!["/ip4/10.0.0.1/tcp/47821".into()],
+            lan_addrs: vec!["/ip4/10.0.0.1/tcp/47821".into()],
             paired: true,
             last_transport: Some("wan-relay".into()),
             relay: true,
