@@ -405,6 +405,12 @@ fn fetch_and_extract(
         ],
         body: None,
     };
+    if p.lifecycle.shutdown_requested() {
+        return Err(ReadFailure::new(
+            error_kind::SHUTTING_DOWN,
+            "reader fetch skipped during shutdown",
+        ));
+    }
     let response = match p.fetch.fetch(request) {
         Ok(response) => response,
         Err(error) => {

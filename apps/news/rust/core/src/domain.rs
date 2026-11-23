@@ -385,6 +385,9 @@ pub struct SourceFetchResult {
     /// 本轮因每日入库配额被丢弃的条目数。
     #[serde(default)]
     pub quota_dropped: u32,
+    /// 已发起并已落库、但子请求被截断的原因：`budget` / `shutdown`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial: Option<String>,
 }
 
 /// 一次刷新（全部 / 到期 / 单源）的汇总。
@@ -404,6 +407,24 @@ pub struct RefreshOutcome {
     /// 本次刷新因每日入库配额丢弃的条目总数。
     #[serde(default)]
     pub quota_dropped: u32,
+    /// 本命令真正发起过抓取尝试的源数（含失败、含部分成功）。
+    #[serde(default)]
+    pub processed: u32,
+    /// 本轮到期但未处理的源数（预算耗尽或关闭信号截断）。
+    #[serde(default)]
+    pub deferred: u32,
+    /// 本轮判据认定的到期源总数。
+    #[serde(default)]
+    pub due_total: u32,
+    /// 未处理源的 id 列表（排障用，旧前端忽略）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deferred_source_ids: Vec<String>,
+    /// 提前结束原因：`shutdown` / `budget`；`None` = 完整跑完到期集合。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+    /// 耗尽维度：`time` / `sources`；仅 `stopped == budget` 时有值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_exhausted: Option<String>,
 }
 
 // ==================== 圈子 ====================
@@ -549,6 +570,15 @@ pub struct AiBatchSummaryResult {
     pub results: Vec<AiSummaryResult>,
     pub ok_count: u32,
     pub failed_count: u32,
+    /// 已实际请求并得到结论的条目数（成功 + 失败）。
+    #[serde(default)]
+    pub processed: u32,
+    /// 提前结束原因：`shutdown` / `budget`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+    /// 耗尽维度：`time` / `sources`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_exhausted: Option<String>,
 }
 
 // ==================== 适配器输出 ====================
@@ -629,6 +659,8 @@ pub mod error_kind {
     pub const EXTRACT_FAILED: &str = "extract.failed";
     /// 本机正文存储已达容量上限且无法继续归档。
     pub const READER_STORAGE_FULL: &str = "reader.storage_full";
+    /// 关闭信号已生效，命令被拒绝（未出网、未落库）。
+    pub const SHUTTING_DOWN: &str = "shutdown.in_progress";
 
     /// 分类是否属于「值得标红并提示重新授权」的授权类失败。
     pub fn is_auth_related(kind: &str) -> bool {
@@ -639,6 +671,57 @@ pub mod error_kind {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn refresh_outcome_accepts_legacy_json_and_omits_default_new_fields() {
+        let legacy = json!({
+            "results": [],
+            "failed": 0,
+            "newItems": 0,
+            "skipped": 0,
+            "quotaDropped": 0
+        });
+        let outcome: RefreshOutcome =
+            serde_json::from_value(legacy).expect("legacy refresh outcome parses");
+        assert_eq!(outcome.processed, 0);
+        assert_eq!(outcome.deferred, 0);
+        assert_eq!(outcome.due_total, 0);
+        assert!(outcome.deferred_source_ids.is_empty());
+        assert_eq!(outcome.stopped, None);
+        assert_eq!(outcome.budget_exhausted, None);
+
+        let encoded = serde_json::to_value(&outcome).expect("serialize");
+        assert_eq!(encoded.get("processed"), Some(&json!(0)));
+        assert_eq!(encoded.get("dueTotal"), Some(&json!(0)));
+        assert!(encoded.get("deferredSourceIds").is_none());
+        assert!(encoded.get("stopped").is_none());
+        assert!(encoded.get("budgetExhausted").is_none());
+    }
+
+    #[test]
+    fn legacy_source_and_ai_results_still_parse() {
+        let legacy_source: SourceFetchResult = serde_json::from_value(json!({
+            "sourceId": "s1",
+            "sourceName": "S",
+            "ok": true,
+            "newItems": 1,
+            "parsedItems": 1,
+            "durationMs": 5,
+            "quotaDropped": 0
+        }))
+        .expect("legacy source result parses");
+        assert_eq!(legacy_source.partial, None);
+
+        let legacy_ai: AiBatchSummaryResult = serde_json::from_value(json!({
+            "results": [],
+            "okCount": 0,
+            "failedCount": 0
+        }))
+        .expect("legacy ai batch result parses");
+        assert_eq!(legacy_ai.processed, 0);
+        assert_eq!(legacy_ai.stopped, None);
+        assert_eq!(legacy_ai.budget_exhausted, None);
+    }
 
     #[test]
     fn settings_default_enables_reader() {

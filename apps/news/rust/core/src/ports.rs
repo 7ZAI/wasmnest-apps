@@ -172,6 +172,22 @@ pub trait AssistantBridge {
     }
 }
 
+/// 应用生命周期信号（只读）。
+///
+/// 关闭信号由 plugin 的单实例静态量置位，core 只消费；默认 `false`，供 native
+/// 单测与「没有生命周期概念」的调用方直接实现。
+pub trait LifecyclePort {
+    /// 是否已请求关闭。
+    fn shutdown_requested(&self) -> bool {
+        false
+    }
+}
+
+/// 恒无关闭请求的替身；生产装配在 plugin 侧换成真实信号。
+pub struct NoopLifecycle;
+
+impl LifecyclePort for NoopLifecycle {}
+
 /// 配额写库临界区的持有者：存活期间其他写路径不得进入。
 pub trait QuotaHold {}
 
@@ -199,8 +215,8 @@ impl QuotaSection for NoopQuotaSection {
 
 /// 一次命令执行所需的全部端口。
 ///
-/// 用 trait object 而不是泛型参数：端口有 8 个，泛型会让命令面签名爆炸，而
-/// 这些调用都不在热路径上（一次刷新 = 每源一次出网）。
+/// 用 trait object 而不是泛型参数：端口较多，泛型会让命令面签名爆炸，而这些
+/// 调用都不在热路径上（一次刷新 = 每源一次出网）。
 pub struct Ports<'a> {
     pub fetch: &'a dyn FetchPort,
     pub db: &'a dyn DbPort,
@@ -211,4 +227,5 @@ pub struct Ports<'a> {
     pub events: &'a dyn EventPort,
     pub assistant: &'a dyn AssistantBridge,
     pub quota: &'a dyn QuotaSection,
+    pub lifecycle: &'a dyn LifecyclePort,
 }

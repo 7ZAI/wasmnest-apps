@@ -20,6 +20,7 @@ import type {
   SourceFetchResult,
 } from '../types'
 import { parseError } from '../utils/errors'
+import { createLifecycleGuard, isDeactivatedRejection, type LifecycleGuard } from './useLifecycle'
 
 export const FEED_VIEWS: readonly FeedView[] = ['today', 'circles', 'realtime', 'saved']
 
@@ -45,6 +46,7 @@ export interface NewsFeedController {
   quota: Ref<QuotaReport | null>
   quotaStatus: Ref<QuotaStatus | null>
   quotaStatusError: Ref<string | null>
+  deferred: Ref<number>
   failedSources: ComputedRef<SourceFetchResult[]>
   canMarkAllRead: ComputedRef<boolean>
   load: () => Promise<void>
@@ -65,6 +67,7 @@ export interface NewsFeedController {
   copyLink: (url: string) => Promise<CopyResult>
   dismissBanner: () => void
   tickNow: () => void
+  deactivate: () => void
 }
 
 function nowMs(): number {
@@ -76,7 +79,10 @@ function nowMs(): number {
  *
  * 首次 `load()` 由界面在挂载时调用（组合式本身不启动副作用，便于组件级测试）。
  */
-export function useNewsFeed(context: PluginContext): NewsFeedController {
+export function useNewsFeed(
+  context: PluginContext,
+  guard: LifecycleGuard = createLifecycleGuard(),
+): NewsFeedController {
   const view = ref<FeedView>('today')
   const circleId = ref<string | null>(null)
   const circles = ref<NewsCircle[]>([])
@@ -96,19 +102,31 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   const quota = ref<QuotaReport | null>(null)
   const quotaStatus = ref<QuotaStatus | null>(null)
   const quotaStatusError = ref<string | null>(null)
+  const deferred = ref(0)
 
   const failedSources = computed<SourceFetchResult[]>(() =>
     (lastOutcome.value?.results ?? []).filter(
-      (result) => !result.ok && !result.skipped,
+      (result) => !result.ok && !result.skipped && !!result.errorKind,
     ),
   )
   const canMarkAllRead = computed(() => items.value.some((item) => !item.read))
+
+  /** true = 已按失活处理（调用方直接 return），false = 常规错误继续展示。 */
+  function handleCommandError(e: unknown): boolean {
+    if (!guard.assertActive()) return true
+    if (isDeactivatedRejection(e)) {
+      guard.deactivate('command-rejected')
+      return true
+    }
+    return false
+  }
 
   function query(): FeedQuery {
     return { view: view.value, circleId: circleId.value }
   }
 
   async function load(): Promise<void> {
+    if (!guard.isActive()) return
     loading.value = true
     error.value = null
     try {
@@ -116,51 +134,62 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
         ...query(),
         nowMs: nowMs(),
       })) as NewsFeed
+      if (!guard.assertActive()) return
       items.value = feed.items ?? []
       windowHours.value = feed.windowHours
       generatedAt.value = feed.generatedAt
       quota.value = feed.quota ?? null
       now.value = nowMs()
     } catch (e) {
+      if (handleCommandError(e)) return
       items.value = []
       const parsed = parseError(e)
       error.value = parsed.detail ? `${parsed.code}: ${parsed.detail}` : parsed.code
     } finally {
-      loading.value = false
+      if (guard.isActive()) loading.value = false
     }
   }
 
   async function loadCircles(): Promise<void> {
+    if (!guard.isActive()) return
     try {
       const result = (await context.commands.execute('news.list-circles')) as {
         circles: NewsCircle[]
       }
+      if (!guard.assertActive()) return
       circles.value = result.circles ?? []
     } catch {
       // 圈子列表取不到不影响主列表；切换圈子入口保持空
+      if (!guard.isActive()) return
       circles.value = []
     }
   }
 
   async function loadSources(): Promise<void> {
+    if (!guard.isActive()) return
     try {
       const result = (await context.commands.execute('news.list-sources')) as {
         sources: NewsSource[]
       }
+      if (!guard.assertActive()) return
       sources.value = result.sources ?? []
     } catch {
+      if (!guard.isActive()) return
       sources.value = []
     }
   }
 
   async function loadQuotaStatus(): Promise<void> {
+    if (!guard.isActive()) return
     try {
       const status = (await context.commands.execute('news.quota-status', {
         nowMs: nowMs(),
       })) as QuotaStatus
+      if (!guard.assertActive()) return
       quotaStatus.value = status
       quotaStatusError.value = null
     } catch (e) {
+      if (handleCommandError(e)) return
       quotaStatus.value = null
       const parsed = parseError(e)
       quotaStatusError.value = parsed.detail ? `${parsed.code}: ${parsed.detail}` : parsed.code
@@ -193,6 +222,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   }
 
   async function openItem(item: NewsItem): Promise<void> {
+    if (!guard.isActive()) return
     selected.value = item
     origins.value = item.origins ?? []
     if (!item.read) {
@@ -204,7 +234,9 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
           read: true,
           nowMs: nowMs(),
         })
-      } catch {
+        if (!guard.assertActive()) return
+      } catch (e) {
+        if (handleCommandError(e)) return
         await load()
       }
     }
@@ -214,14 +246,16 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
         itemId: item.id,
         nowMs: nowMs(),
       })) as { item: NewsItem; origins: NewsOrigin[] } | null
+      if (!guard.assertActive()) return
       if (detail) {
         selected.value = detail.item
         origins.value = detail.origins ?? []
       }
-    } catch {
+    } catch (e) {
+      handleCommandError(e)
       // 详情取不到仍可展示列表里已有的字段（标题 / 来源 / 链接）
     } finally {
-      detailLoading.value = false
+      if (guard.isActive()) detailLoading.value = false
     }
   }
 
@@ -231,61 +265,72 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
   }
 
   function applyOutcome(outcome: RefreshOutcome): void {
+    if (!guard.isActive()) return
     lastOutcome.value = outcome
+    deferred.value = outcome.deferred ?? 0
   }
 
   async function refresh(): Promise<RefreshOutcome | null> {
+    if (!guard.isActive()) return null
     refreshing.value = true
     try {
       const outcome = (await context.commands.execute('news.refresh-all', {
         nowMs: nowMs(),
       })) as RefreshOutcome
+      if (!guard.assertActive()) return null
       applyOutcome(outcome)
       await Promise.all([load(), loadSources(), loadCircles(), loadQuotaStatus()])
       return outcome
     } catch (e) {
+      if (handleCommandError(e)) return null
       const parsed = parseError(e)
       error.value = parsed.detail ? `${parsed.code}: ${parsed.detail}` : parsed.code
       return null
     } finally {
-      refreshing.value = false
+      if (guard.isActive()) refreshing.value = false
     }
   }
 
   /** 回前台 / 首次挂载的补抓：只抓陈旧的源，退避中的不动。 */
   async function refreshStale(): Promise<void> {
+    if (!guard.isActive()) return
     try {
       const outcome = (await context.commands.execute('news.refresh-stale', {
         nowMs: nowMs(),
       })) as RefreshOutcome
+      if (!guard.assertActive()) return
       if (outcome.newItems > 0 || outcome.failed > 0 || (outcome.quotaDropped ?? 0) > 0) {
         applyOutcome(outcome)
         await load()
       }
       await Promise.all([loadSources(), loadQuotaStatus()])
-    } catch {
+    } catch (e) {
+      handleCommandError(e)
       // 补抓失败不影响首屏；错误经源状态与抓取记录暴露
     }
   }
 
   async function markAllRead(): Promise<number> {
+    if (!guard.isActive()) return 0
     const result = (await context.commands.execute('news.mark-all-read', {
       ...query(),
       nowMs: nowMs(),
     })) as { count: number }
+    if (!guard.assertActive()) return 0
     items.value = items.value.map((item) => ({ ...item, read: true }))
     return result.count
   }
 
   async function toggleFavorite(): Promise<void> {
     const item = selected.value
-    if (!item) return
+    if (!item || !guard.isActive()) return
     const next = !item.favorite
     await context.commands.execute('news.set-favorite', {
       itemId: item.id,
       favorite: next,
       nowMs: nowMs(),
     })
+    if (!guard.assertActive()) return
     item.favorite = next
     const listItem = items.value.find((entry) => entry.id === item.id)
     if (listItem) listItem.favorite = next
@@ -296,13 +341,14 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
 
   async function toggleRead(): Promise<void> {
     const item = selected.value
-    if (!item) return
+    if (!item || !guard.isActive()) return
     const next = !item.read
     await context.commands.execute('news.mark-read', {
       itemId: item.id,
       read: next,
       nowMs: nowMs(),
     })
+    if (!guard.assertActive()) return
     item.read = next
     const listItem = items.value.find((entry) => entry.id === item.id)
     if (listItem) listItem.read = next
@@ -313,6 +359,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
    * 两条路都失败 = 返回 `fallback`，界面给出可选中的链接文本。
    */
   async function copyLink(url: string): Promise<CopyResult> {
+    if (!guard.isActive()) return 'fallback'
     try {
       await context.commands.execute('news.copy-link', { url })
       return 'copied'
@@ -332,6 +379,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
 
   function dismissBanner(): void {
     lastOutcome.value = null
+    deferred.value = 0
   }
 
   function tickNow(): void {
@@ -358,6 +406,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     quota,
     quotaStatus,
     quotaStatusError,
+    deferred,
     failedSources,
     canMarkAllRead,
     load,
@@ -378,6 +427,7 @@ export function useNewsFeed(context: PluginContext): NewsFeedController {
     copyLink,
     dismissBanner,
     tickNow,
+    deactivate: () => guard.deactivate('unmount'),
   }
 }
 

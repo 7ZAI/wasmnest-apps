@@ -90,7 +90,8 @@ const zhCN = {
   'news.hot.sourceNote': '数据来自各平台公开榜单，版权归原平台所有。',
   'news.hot.authMissing': '需要登录凭据',
   'news.hot.authReady': '凭据已配置',
-  'news.hot.authHint': '在「设置 → 源 → 凭据」添加该平台的浏览器 Cookie 后再刷新；凭据只保存在本机。',
+  'news.hot.authHint':
+    '在「设置 → 源 → 凭据」添加该平台的浏览器 Cookie 后再刷新；凭据只保存在本机。',
   'news.hot.detail.title': '热榜条目',
   'news.hot.detail.backToList': '返回热榜',
   'news.hot.detail.rank': '第 {rank} 位',
@@ -222,7 +223,8 @@ const zhCN = {
   'news.settings.credentials.masked': '已保存：{mask}',
   'news.settings.credentials.plaintext':
     '凭据以明文保存在本机（宿主没有系统密钥环），不会写入日志、错误信息或导出文件。',
-  'news.settings.credentials.hint': '微博 / 抖音 / 小红书 / YouTube 填 Cookie；X 需 Cookie + Bearer（CSRF 可留空，自动读取 ct0）；Instagram 填 sessionid Cookie。',
+  'news.settings.credentials.hint':
+    '微博 / 抖音 / 小红书 / YouTube 填 Cookie；X 需 Cookie + Bearer（CSRF 可留空，自动读取 ct0）；Instagram 填 sessionid Cookie。',
   'news.settings.credentials.cookieRequired': '该平台需要 Cookie；Bearer 不能代替登录态',
   'news.settings.credentials.delete': '删除凭据',
   'news.settings.credentials.deleteConfirm': '删除凭据「{label}」？引用它的源会变成「缺少凭据」。',
@@ -258,8 +260,7 @@ const zhCN = {
 
   // ==================== 数据 ====================
   'news.settings.data.export': '导出 JSON',
-  'news.settings.data.exportHint':
-    '导出包含源、圈子、已读与收藏状态；明确排除凭据与 AI 密钥。',
+  'news.settings.data.exportHint': '导出包含源、圈子、已读与收藏状态；明确排除凭据与 AI 密钥。',
   'news.settings.data.exported': '导出内容已生成，可直接下载或复制',
   'news.settings.data.download': '下载文件',
   'news.settings.data.copy': '复制 JSON',
@@ -275,8 +276,7 @@ const zhCN = {
   'news.settings.reader.clearCache': '清除阅读缓存',
   'news.settings.reader.clearAll': '清空全部正文',
   'news.settings.reader.clearCacheConfirm': '删除所有未归档正文？',
-  'news.settings.reader.clearAllConfirm':
-    '删除全部正文（含归档）？收藏状态不变，之后可重新抓取。',
+  'news.settings.reader.clearAllConfirm': '删除全部正文（含归档）？收藏状态不变，之后可重新抓取。',
   'news.settings.reader.cleared': '已清除 {count} 篇（{bytes}）',
   'news.settings.reader.confirm': '确定',
   'news.settings.reader.cancel': '取消',
@@ -296,8 +296,7 @@ const zhCN = {
   'news.settings.about.differencesTitle': '双端差异',
   'news.settings.about.differences':
     '桌面：激活期每 15 分钟自动抓取一次，复制链接走系统剪贴板。移动：没有宿主定时器，靠打开应用、回到前台与下拉刷新补抓；复制走浏览器剪贴板，失败时给出可选文本。',
-  'news.settings.about.noNotifications':
-    'v1 不发系统通知，也不内嵌网页阅读原文。',
+  'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
 
   // ==================== 状态条与横幅 ====================
   'news.status.title': '源状态',
@@ -309,6 +308,7 @@ const zhCN = {
   'news.banner.failed': '{count} 个源抓取失败',
   'news.banner.openSettings': '查看源',
   'news.banner.blocked': '刷新太频繁，请稍后再试',
+  'news.banner.deferred': '还有 {count} 个源稍后继续',
 
   // ==================== 错误分类文案 ====================
   'news.error.loadFeed': '读取列表失败：{detail}',
@@ -332,8 +332,7 @@ const zhCN = {
   'news.error.refresh.debounced': '刷新太频繁，请稍后再试',
   'news.error.reader.disabled': '阅读功能未开启',
   'news.error.extract.unsupported': '这不是可阅读的网页（可能是 PDF / 视频 / JSON）',
-  'news.error.extract.no_content':
-    '没能提取到正文（站点可能需要登录、付费，或结构不受支持）',
+  'news.error.extract.no_content': '没能提取到正文（站点可能需要登录、付费，或结构不受支持）',
   'news.error.extract.encoding': '页面编码无法解析',
   'news.error.extract.too_large': '页面过大，无法完整读取',
   'news.error.extract.failed': '正文解析失败',
@@ -344,6 +343,7 @@ const zhCN = {
   'news.toast.copied': '链接已复制',
   'news.toast.copyFailed': '复制失败，请手动选择链接',
   'news.toast.refreshed': '刷新完成：{newItems} 条新增',
+  'news.toast.refreshedPartial': '已刷新：{newItems} 条新增，还有 {deferred} 个源稍后继续',
   'news.toast.markedAllRead': '已把 {count} 条标为已读',
   'news.toast.saved': '已保存',
   'news.toast.deleted': '已删除',

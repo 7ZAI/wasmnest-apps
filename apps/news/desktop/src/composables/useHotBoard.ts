@@ -9,6 +9,7 @@ import { ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { HotBoard, HotProvider } from '../types'
 import { parseError, type NewsError } from '../utils/errors'
+import { createLifecycleGuard, isDeactivatedRejection, type LifecycleGuard } from './useLifecycle'
 
 export interface HotBoardController {
   providers: Ref<HotProvider[]>
@@ -26,7 +27,10 @@ export interface HotBoardController {
  *
  * 首次载入由界面在切到热榜分段时调用；组合式本身不发起网络。
  */
-export function useHotBoard(context: PluginContext): HotBoardController {
+export function useHotBoard(
+  context: PluginContext,
+  guard: LifecycleGuard = createLifecycleGuard(),
+): HotBoardController {
   const providers = ref<HotProvider[]>([])
   const provider = ref('')
   const board = ref<HotBoard | null>(null)
@@ -37,17 +41,28 @@ export function useHotBoard(context: PluginContext): HotBoardController {
   let requestSeq = 0
 
   async function loadProviders(): Promise<void> {
-    const result = (await context.commands.execute('news.list-hot-providers')) as {
-      providers: HotProvider[]
-    }
-    providers.value = result.providers ?? []
-    if (!provider.value && providers.value.length) {
-      provider.value = providers.value[0].id
+    if (!guard.isActive()) return
+    try {
+      const result = (await context.commands.execute('news.list-hot-providers')) as {
+        providers: HotProvider[]
+      }
+      if (!guard.assertActive()) return
+      providers.value = result.providers ?? []
+      if (!provider.value && providers.value.length) {
+        provider.value = providers.value[0].id
+      }
+    } catch (e) {
+      if (!guard.assertActive()) return
+      if (isDeactivatedRejection(e)) {
+        guard.deactivate('command-rejected')
+        return
+      }
+      error.value = parseError(e)
     }
   }
 
   async function loadBoard(id: string, force: boolean): Promise<void> {
-    if (!id) return
+    if (!id || !guard.isActive()) return
     const seq = ++requestSeq
     loading.value = true
     error.value = null
@@ -57,18 +72,23 @@ export function useHotBoard(context: PluginContext): HotBoardController {
         force,
         nowMs: Date.now(),
       })) as HotBoard
-      if (seq !== requestSeq) return
+      if (!guard.assertActive() || seq !== requestSeq) return
       board.value = result
     } catch (e) {
-      if (seq !== requestSeq) return
+      if (!guard.assertActive() || seq !== requestSeq) return
+      if (isDeactivatedRejection(e)) {
+        guard.deactivate('command-rejected')
+        return
+      }
       // 命令层报错时保留上一次榜单快照，不把它降级成空榜。
       error.value = parseError(e)
     } finally {
-      if (seq === requestSeq) loading.value = false
+      if (guard.isActive() && seq === requestSeq) loading.value = false
     }
   }
 
   async function ensureLoaded(): Promise<void> {
+    if (!guard.isActive()) return
     if (!providers.value.length) {
       loading.value = true
       try {
@@ -87,7 +107,7 @@ export function useHotBoard(context: PluginContext): HotBoardController {
   }
 
   async function selectProvider(id: string): Promise<void> {
-    if (!id) return
+    if (!id || !guard.isActive()) return
     provider.value = id
 
     board.value = null
@@ -95,9 +115,9 @@ export function useHotBoard(context: PluginContext): HotBoardController {
   }
 
   async function refresh(): Promise<void> {
+    if (!guard.isActive()) return
     await loadBoard(provider.value, true)
   }
-
 
   return {
     providers,

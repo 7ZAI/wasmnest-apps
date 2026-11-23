@@ -26,6 +26,7 @@
 //! | [`summary`] | AI 摘要的请求构造与长度约束 |
 
 pub mod adapters;
+pub mod budget;
 pub mod commands;
 pub mod datetime;
 pub mod dedup;
@@ -44,16 +45,18 @@ pub mod views;
 #[cfg(test)]
 pub mod test_support;
 
+pub use budget::{Budget, StopReason, COMMAND_TIME_BUDGET_MS, REFRESH_SOURCE_BUDGET};
 pub use commands::{CircleInput, CredentialInput, NewSource, UpdateSource};
 pub use domain::{
     AiBatchSummaryResult, AiSummaryResult, Circle, CredentialSummary, Feed, FeedQuery, FeedView,
     FetchLogEntry, Item, Origin, RawItem, RefreshOutcome, SearchHit, Settings, SettingsPatch,
     Source, SourceFetchResult, SourceKind, SourceState, TodaySummaryEntry,
 };
+
 pub use engine::{RefreshMode, RefreshRequest};
 pub use ports::{
     AssistantBridge, ClipboardPort, ClockPort, DbPort, EventPort, FetchPort, FetchRequest,
-    FetchResponse, LogPort, PortError, Ports, SchedulePort,
+    FetchResponse, LifecyclePort, LogPort, NoopLifecycle, PortError, Ports, SchedulePort,
 };
 pub use quota::{
     limits_for, order_for_ingest, retain_for_ingest, select, IngestCandidate, QuotaLimits,

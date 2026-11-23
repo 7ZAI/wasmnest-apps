@@ -30,7 +30,7 @@ use wasmnest_news_core::ports::{PortError, Ports, QuotaHold, QuotaSection};
 use wasmnest_news_core::reader;
 use wasmnest_news_core::schedule;
 use wasmnest_news_core::store;
-use wasmnest_plugin_api::host::HostLog;
+use wasmnest_plugin_api::host::{ConfigKey, HostConfig, HostLog};
 use wasmnest_plugin_api::types::PluginManifest;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 use wasmnest_plugin_api::WasmPlugin;
@@ -39,6 +39,64 @@ use host_ports::{HostPorts, NoAssistant};
 use platform::Platform;
 
 const PLUGIN_ID: &str = "com.wasmnest.news";
+
+/// 进程内关闭信号：`activate` 复位、`deactivate` 置位。
+///
+/// 单次命令模型下 `deactivate` 与刷新命令争同一实例锁，信号对**当轮**刷新无效；
+/// 它只负责让停用窗口内已排队 / 新入队的刷新与出网命令立即失败。
+static SHUTDOWN_REQUESTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn shutdown_requested() -> bool {
+    SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 置位 / 复位关闭信号，返回前值。
+fn set_shutdown_requested(requested: bool) -> bool {
+    SHUTDOWN_REQUESTED.swap(requested, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 关闭请求日志文案（纯函数：native 单测只能断言文案，写不出宿主日志）。
+fn shutdown_requested_line(origin: &str, inflight: bool) -> String {
+    format!("news: shutdown requested origin={origin} inflight={inflight}")
+}
+
+/// 关闭完成日志文案。
+fn shutdown_completed_line(elapsed_ms: Option<i64>) -> String {
+    match elapsed_ms {
+        Some(ms) => format!("news: shutdown completed elapsed_ms={ms}"),
+        None => "news: shutdown completed elapsed_ms=unknown".to_string(),
+    }
+}
+
+/// 当前是否有刷新持有进程级刷新锁。
+fn refresh_inflight() -> bool {
+    match REFRESH_LOCK.try_lock() {
+        Ok(_guard) => false,
+        Err(std::sync::TryLockError::WouldBlock) => true,
+        Err(std::sync::TryLockError::Poisoned(_)) => false,
+    }
+}
+
+fn host_now_ms<H: HostConfig>(h: &H) -> Option<i64> {
+    h.config_get(ConfigKey::CurrentTimeMs)
+        .ok()
+        .flatten()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+}
+
+/// 停用收尾：置位信号、写关闭请求与完成日志。常数耗时，不碰锁 / 库 / 网络。
+fn finish_deactivation<H: HostLog + HostConfig>(h: &H) {
+    let began = host_now_ms(h);
+    if !set_shutdown_requested(true) {
+        h.log_info(&shutdown_requested_line("deactivate", refresh_inflight()));
+    }
+    let elapsed = match (began, host_now_ms(h)) {
+        (Some(start), Some(end)) => Some((end - start).max(0)),
+        _ => None,
+    };
+    h.log_info(&shutdown_completed_line(elapsed));
+}
 
 /// 刷新命令的进程级串行锁：配额判定「读当日新增 → 写库」不能与另一条刷新交错。
 static REFRESH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -83,11 +141,21 @@ fn host() -> WasmHost {
     WasmHost
 }
 
+/// 把 plugin 的单实例关闭信号适配成 core 只读端口。
+struct HostLifecycle;
+
+impl wasmnest_news_core::ports::LifecyclePort for HostLifecycle {
+    fn shutdown_requested(&self) -> bool {
+        shutdown_requested()
+    }
+}
+
 /// 用宿主句柄装配一套端口，交给闭包执行（端口全是借用，不能逃逸）。
 fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
     let ports = HostPorts(h);
     let assistant = NoAssistant;
     let quota = HostQuotaSection;
+    let lifecycle = HostLifecycle;
     let bundle = Ports {
         fetch: &ports,
         db: &ports,
@@ -98,6 +166,7 @@ fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
         events: &ports,
         assistant: &assistant,
         quota: &quota,
+        lifecycle: &lifecycle,
     };
     f(&bundle)
 }
@@ -168,6 +237,9 @@ impl WasmPlugin for NewsPlugin {
 
     fn activate() -> anyhow::Result<()> {
         let h = host();
+        if set_shutdown_requested(false) {
+            h.log_info("news: shutdown flag cleared");
+        }
         let platform = platform::detect(&h)?;
         h.log_info(&format!(
             "News plugin activating (single artifact; platform = {})",
@@ -224,7 +296,7 @@ impl WasmPlugin for NewsPlugin {
     }
 
     fn deactivate() -> anyhow::Result<()> {
-        host().log_info("News plugin deactivated (timer stops with the plugin)");
+        finish_deactivation(&host());
         Ok(())
     }
 
@@ -263,6 +335,34 @@ fn is_desktop_only_command(name: &str) -> bool {
     )
 }
 
+/// 会发起网络请求、且必须在关闭后立即拒绝的命令。
+fn is_network_command(name: &str) -> bool {
+    matches!(
+        name,
+        "news.get-hot-board" | "news.read-item" | "news.archive-item-content" | "news.ai-summarize"
+    )
+}
+
+/// 刷新类命令（一次命令可能串行抓多个源）。
+fn is_refresh_command(name: &str) -> bool {
+    matches!(
+        name,
+        "news.refresh-all" | "news.refresh-stale" | "news.refresh-source" | "news.tick"
+    )
+}
+
+/// 关闭中需要立即拒绝的命令入口判定。
+fn shutdown_rejection(name: &str) -> Option<anyhow::Error> {
+    if (is_refresh_command(name) || is_network_command(name)) && shutdown_requested() {
+        Some(anyhow::anyhow!(
+            "{}: {name} rejected during shutdown",
+            error_kind::SHUTTING_DOWN
+        ))
+    } else {
+        None
+    }
+}
+
 fn dispatch(
     p: &Ports<'_>,
     name: &str,
@@ -271,6 +371,12 @@ fn dispatch(
 ) -> anyhow::Result<serde_json::Value> {
     if platform == Some(Platform::Mobile) && is_desktop_only_command(name) {
         return Err(anyhow::anyhow!("unknown command: {name}"));
+    }
+    if let Some(error) = shutdown_rejection(name) {
+        p.log.log_info(&format!(
+            "news: refresh rejected during shutdown command={name}"
+        ));
+        return Err(error);
     }
     match name {
         // ==================== 读取 ====================
@@ -604,6 +710,48 @@ mod tests {
     use super::*;
     use wasmnest_news_core::domain::error_kind;
 
+    struct FakeDeactivateHost {
+        logs: std::cell::RefCell<Vec<String>>,
+        now_ms: std::cell::Cell<i64>,
+    }
+
+    impl Default for FakeDeactivateHost {
+        fn default() -> Self {
+            Self {
+                logs: std::cell::RefCell::new(Vec::new()),
+                now_ms: std::cell::Cell::new(1_000),
+            }
+        }
+    }
+
+    impl HostLog for FakeDeactivateHost {
+        fn log_info(&self, message: &str) {
+            self.logs.borrow_mut().push(message.to_string());
+        }
+
+        fn log_debug(&self, _message: &str) {}
+
+        fn log_warn(&self, _message: &str) {}
+
+        fn log_error(&self, _message: &str) {}
+
+        fn mark_plugin_error(&self, _error: &str) {}
+    }
+
+    impl HostConfig for FakeDeactivateHost {
+        fn config_get(
+            &self,
+            key: ConfigKey,
+        ) -> Result<Option<String>, wasmnest_plugin_api::host::HostError> {
+            if key != ConfigKey::CurrentTimeMs {
+                return Ok(None);
+            }
+            let now = self.now_ms.get();
+            self.now_ms.set(now + 5);
+            Ok(Some(now.to_string()))
+        }
+    }
+
     #[test]
     fn unknown_command_is_rejected() {
         let err = NewsPlugin::invoke_command("news.nope", serde_json::json!({}))
@@ -808,6 +956,62 @@ mod tests {
         };
         normalize_settings_patch(&mut desktop_patch, Some(Platform::Desktop));
         assert_eq!(desktop_patch.reader_enabled, Some(false));
+    }
+
+    #[test]
+    fn shutdown_signal_is_idempotent_and_logs_once() {
+        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
+        set_shutdown_requested(false);
+        let host = FakeDeactivateHost::default();
+        finish_deactivation(&host);
+        assert!(shutdown_requested());
+        finish_deactivation(&host);
+        let logs = host.logs.borrow();
+        let requested = logs
+            .iter()
+            .filter(|line| line.contains("news: shutdown requested"))
+            .count();
+        assert_eq!(requested, 1, "重复停用只写一条关闭请求: {logs:?}");
+        assert!(logs.iter().any(|line| line.contains("origin=deactivate")));
+        assert!(logs
+            .iter()
+            .any(|line| line.contains("news: shutdown completed elapsed_ms=5")));
+        set_shutdown_requested(false);
+    }
+
+    #[test]
+    fn shutdown_rejection_targets_only_refresh_and_network_commands() {
+        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
+        set_shutdown_requested(true);
+        for command in [
+            "news.tick",
+            "news.refresh-all",
+            "news.refresh-stale",
+            "news.refresh-source",
+            "news.get-hot-board",
+            "news.read-item",
+            "news.archive-item-content",
+            "news.ai-summarize",
+        ] {
+            let error = shutdown_rejection(command).expect("关闭中必须拒绝刷新/出网命令");
+            assert!(
+                error.to_string().contains("shutdown.in_progress"),
+                "{command}: {error}"
+            );
+        }
+        for command in ["news.list-feed", "news.list-sources", "news.mark-read"] {
+            assert!(shutdown_rejection(command).is_none(), "{command}");
+        }
+        set_shutdown_requested(false);
+    }
+
+    #[test]
+    fn activate_resets_the_shutdown_signal() {
+        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
+        set_shutdown_requested(true);
+        assert!(shutdown_requested());
+        assert!(set_shutdown_requested(false));
+        assert!(!shutdown_requested());
     }
 
     #[test]

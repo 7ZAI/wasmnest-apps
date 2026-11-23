@@ -214,6 +214,7 @@ const en: MessageTable = {
   'news.banner.failed': '{count} sources failed to fetch',
   'news.banner.openSettings': 'Review sources',
   'news.banner.blocked': 'Refreshed too recently, try again shortly',
+  'news.banner.deferred': '{count} more sources will refresh later',
 
   'news.error.loadFeed': 'Failed to load the list: {detail}',
   'news.error.net.denied': 'This domain is not authorized',
@@ -238,6 +239,7 @@ const en: MessageTable = {
   'news.toast.copied': 'Link copied',
   'news.toast.copyFailed': 'Copy failed, select the link manually',
   'news.toast.refreshed': 'Refresh done: {newItems} new',
+  'news.toast.refreshedPartial': 'Refreshed: {newItems} new, {deferred} sources pending',
   'news.toast.markedAllRead': 'Marked {count} items as read',
   'news.toast.saved': 'Saved',
   'news.toast.deleted': 'Deleted',

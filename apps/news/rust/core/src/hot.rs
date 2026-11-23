@@ -467,6 +467,12 @@ fn fetch_board(
             return record_failure(p, provider, cached, now_ms, error.kind(), error.detail())
         }
     };
+    if p.lifecycle.shutdown_requested() {
+        return Err(PortError::with_detail(
+            error_kind::SHUTTING_DOWN,
+            format!("hot board {} fetch skipped during shutdown", provider.id()),
+        ));
+    }
     let response = match p.fetch.fetch(request) {
         Ok(response) => response,
         Err(error) => {

@@ -3,6 +3,7 @@
 //! 编排层只做决定，不做 I/O：出网、读写库、剪贴板全在端口后面。
 
 use crate::adapters::{self, AdapterError, AuthSecret, Step};
+use crate::budget::{Budget, StopReason, REFRESH_SOURCE_BUDGET};
 use crate::dedup::{self, Decision, ExistingItem};
 use crate::domain::{
     error_kind, AiBatchSummaryResult, AiSummaryResult, Circle, Feed, FeedQuery, FeedView,
@@ -277,6 +278,138 @@ fn skipped(source: &Source, reason: &str) -> SourceFetchResult {
         duration_ms: 0,
         skipped: Some(reason.to_string()),
         quota_dropped: 0,
+        partial: None,
+    }
+}
+
+/// 两个可选时间戳的升序比较：`None`（从未发生）排在 `Some` 之前。
+fn cmp_opt_asc(left: Option<i64>, right: Option<i64>) -> std::cmp::Ordering {
+    match (left, right) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (None, Some(_)) => std::cmp::Ordering::Less,
+        (Some(_), None) => std::cmp::Ordering::Greater,
+        (Some(left), Some(right)) => left.cmp(&right),
+    }
+}
+
+/// 一次刷新的候选划分。
+struct SlicePlan {
+    selected: Vec<Source>,
+    skipped: Vec<SourceFetchResult>,
+    deferred_ids: Vec<String>,
+    due_total: u32,
+    manual_attempts: u32,
+    debounced: u32,
+}
+
+/// 过滤 → 选最久未处理的 K 个 → 批内按权重排序。
+///
+/// 选择阶段只看「最久未处理」，避免低权重但最旧的源被无限延后；权重只决定
+/// 同一批内的发起顺序（入库配额的保留顺序仍在 `store_items` 内决定）。
+fn plan_slice(sources: &[Source], request: RefreshRequest, now_ms: i64) -> SlicePlan {
+    let mut due = Vec::new();
+    let mut skipped_results = Vec::new();
+    let mut manual_attempts = 0u32;
+    let mut debounced = 0u32;
+
+    for source in sources.iter().filter(|source| source.enabled) {
+        let state = &source.state;
+        match request.mode {
+            RefreshMode::Manual => {
+                if schedule::manual_debounced(state.last_fetch_at, now_ms) {
+                    skipped_results.push(skipped(source, "debounced"));
+                    debounced += 1;
+                    continue;
+                }
+                manual_attempts += 1;
+            }
+            RefreshMode::Auto => {
+                if !schedule::auto_due(state.last_ok_at, state.next_retry_at, now_ms) {
+                    skipped_results.push(skipped(source, "not-due"));
+                    continue;
+                }
+            }
+            RefreshMode::Stale => {
+                if schedule::in_backoff(state.next_retry_at, now_ms)
+                    || !schedule::stale_due(state.last_ok_at, now_ms)
+                {
+                    skipped_results.push(skipped(source, "not-due"));
+                    continue;
+                }
+            }
+        }
+        if request.respect_backoff && schedule::in_backoff(state.next_retry_at, now_ms) {
+            skipped_results.push(skipped(source, "backoff"));
+            continue;
+        }
+        due.push(source.clone());
+    }
+
+    due.sort_by(|left, right| {
+        cmp_opt_asc(left.state.last_fetch_at, right.state.last_fetch_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    let due_total = due.len() as u32;
+    let take = (REFRESH_SOURCE_BUDGET as usize).min(due.len());
+    let deferred = due.split_off(take);
+    let mut selected = due;
+    selected.sort_by(|left, right| {
+        right
+            .weight
+            .total_cmp(&left.weight)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    SlicePlan {
+        selected,
+        skipped: skipped_results,
+        deferred_ids: deferred.into_iter().map(|source| source.id).collect(),
+        due_total,
+        manual_attempts,
+        debounced,
+    }
+}
+
+/// 一轮刷新的收尾日志：tick 与手动 / 补抓分开关键词，字段同形以便对账。
+fn log_refresh_done(
+    p: &Ports<'_>,
+    mode: RefreshMode,
+    outcome: &RefreshOutcome,
+    stop_reason: Option<StopReason>,
+) {
+    let rounds_upper_bound = outcome.deferred.div_ceil(REFRESH_SOURCE_BUDGET);
+    let fields = format!(
+        "processed={} deferred={} failed={} dueTotal={} budgetExhausted={} remaining={} roundsUpperBound={}",
+        outcome.processed,
+        outcome.deferred,
+        outcome.failed,
+        outcome.due_total,
+        outcome.budget_exhausted.as_deref().unwrap_or("none"),
+        outcome.deferred,
+        rounds_upper_bound
+    );
+    match mode {
+        RefreshMode::Auto => p.log.log_info(&format!("news: tick done {fields}")),
+        RefreshMode::Manual => p
+            .log
+            .log_info(&format!("news: refresh done mode=manual {fields}")),
+        RefreshMode::Stale => p
+            .log
+            .log_info(&format!("news: refresh done mode=stale {fields}")),
+    }
+    if let Some(reason) = stop_reason {
+        let phase = if outcome.processed == 0 {
+            "before-first-request"
+        } else {
+            "between-sources"
+        };
+        p.log.log_info(&format!(
+            "news: refresh stopped at checkpoint phase={phase} done={} remaining={} reason={}",
+            outcome.processed,
+            outcome.deferred,
+            reason.stopped()
+        ));
     }
 }
 
@@ -286,63 +419,59 @@ pub fn refresh_all(
     request: RefreshRequest,
     now_ms: i64,
 ) -> Result<RefreshOutcome, PortError> {
-    let mut sources = store::load_sources(p)?;
-    // 入库配额按源权重保留：先抓权重高的源，配额耗尽时低权重源让位。
-    sources.sort_by(|left, right| {
-        right
-            .weight
-            .total_cmp(&left.weight)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    let mut results = Vec::new();
-    let mut manual_attempts = 0u32;
-    let mut debounced = 0u32;
+    refresh_all_with_budget(p, request, now_ms, Budget::for_refresh(now_ms))
+}
 
-    for source in sources.iter().filter(|s| s.enabled) {
-        let state = &source.state;
-        match request.mode {
-            RefreshMode::Manual => {
-                if schedule::manual_debounced(state.last_fetch_at, now_ms) {
-                    results.push(skipped(source, "debounced"));
-                    debounced += 1;
-                    continue;
-                }
-                manual_attempts += 1;
-            }
-            RefreshMode::Auto => {
-                if !schedule::auto_due(state.last_ok_at, state.next_retry_at, now_ms) {
-                    results.push(skipped(source, "not-due"));
-                    continue;
-                }
-            }
-            RefreshMode::Stale => {
-                if schedule::in_backoff(state.next_retry_at, now_ms)
-                    || !schedule::stale_due(state.last_ok_at, now_ms)
-                {
-                    results.push(skipped(source, "not-due"));
-                    continue;
-                }
-            }
+/// 带显式预算的刷新入口；生产走 [`refresh_all`]，单测用它注入小预算。
+pub(crate) fn refresh_all_with_budget(
+    p: &Ports<'_>,
+    request: RefreshRequest,
+    now_ms: i64,
+    mut budget: Budget,
+) -> Result<RefreshOutcome, PortError> {
+    let sources = store::load_sources(p)?;
+    let plan = plan_slice(&sources, request, now_ms);
+    let mut results = plan.skipped;
+    let mut deferred_ids = plan.deferred_ids;
+    let mut stop_reason = None;
+    let mut processed = 0u32;
+
+    for (index, source) in plan.selected.iter().enumerate() {
+        if let Some(reason) = budget.before_source(p) {
+            stop_reason = Some(reason);
+            deferred_ids.extend(
+                plan.selected[index..]
+                    .iter()
+                    .map(|source| source.id.clone()),
+            );
+            break;
         }
-        if request.respect_backoff && schedule::in_backoff(state.next_retry_at, now_ms) {
-            results.push(skipped(source, "backoff"));
-            continue;
-        }
-        results.push(fetch_source(p, source, now_ms)?);
+        results.push(fetch_source(p, source, now_ms, &budget)?);
+        budget.note_source_done();
+        processed += 1;
     }
 
     let failed = results
         .iter()
-        .filter(|r| !r.ok && r.skipped.is_none())
+        .filter(|result| !result.ok && result.skipped.is_none() && result.error_kind.is_some())
         .count() as u32;
-    let new_items = results.iter().map(|r| r.new_items).sum();
-    let quota_dropped = results.iter().map(|r| r.quota_dropped).sum();
-    let skipped_count = results.iter().filter(|r| r.skipped.is_some()).count() as u32;
-    let blocked = if request.mode == RefreshMode::Manual && manual_attempts == 0 && debounced > 0 {
-        Some("refresh.debounced".to_string())
-    } else {
-        None
-    };
+    let new_items = results.iter().map(|result| result.new_items).sum();
+    let quota_dropped = results.iter().map(|result| result.quota_dropped).sum();
+    let skipped_count = results
+        .iter()
+        .filter(|result| result.skipped.is_some())
+        .count() as u32;
+    let deferred = deferred_ids.len() as u32;
+    let blocked =
+        if request.mode == RefreshMode::Manual && plan.manual_attempts == 0 && plan.debounced > 0 {
+            Some("refresh.debounced".to_string())
+        } else {
+            None
+        };
+    let stopped = stop_reason.map(|reason| reason.stopped().to_string());
+    let budget_exhausted = stop_reason
+        .and_then(StopReason::budget_dimension)
+        .map(str::to_string);
 
     let outcome = RefreshOutcome {
         results,
@@ -351,7 +480,15 @@ pub fn refresh_all(
         skipped: skipped_count,
         blocked,
         quota_dropped,
+        processed,
+        deferred,
+        due_total: plan.due_total,
+        deferred_source_ids: deferred_ids,
+        stopped,
+        budget_exhausted,
     };
+
+    log_refresh_done(p, request.mode, &outcome, stop_reason);
     p.events.emit(
         "plugin:news:refreshed",
         &serde_json::json!({
@@ -359,6 +496,9 @@ pub fn refresh_all(
             "newItems": outcome.new_items,
             "skipped": outcome.skipped,
             "quotaDropped": outcome.quota_dropped,
+            "processed": outcome.processed,
+            "deferred": outcome.deferred,
+            "stopped": outcome.stopped,
         }),
     );
     Ok(outcome)
@@ -398,7 +538,15 @@ pub fn refresh_one(
     {
         return Ok(skipped(&source, "debounced"));
     }
-    fetch_source(p, &source, now_ms)
+    if p.lifecycle.shutdown_requested() {
+        return Err(PortError::with_detail(
+            error_kind::SHUTTING_DOWN,
+            format!("source refresh rejected during shutdown: {source_id}"),
+        ));
+    }
+    // 单源不分片，但仍受关闭信号与「发起下一次子请求」的检查点约束。
+    let budget = Budget::for_one_source(now_ms);
+    fetch_source(p, &source, now_ms, &budget)
 }
 
 /// 抓一个源并落库。源级失败**不返回 Err**（结果里带错误分类），只有库故障才 Err。
@@ -406,6 +554,7 @@ fn fetch_source(
     p: &Ports<'_>,
     source: &Source,
     now_ms: i64,
+    budget: &Budget,
 ) -> Result<SourceFetchResult, PortError> {
     let begin = p.clock.now_ms().unwrap_or(now_ms);
     let kind = match SourceKind::parse(&source.kind) {
@@ -456,7 +605,7 @@ fn fetch_source(
                 );
             }
             match adapters::parse(kind, &response.body, &source.url, now_ms) {
-                Ok(items) => finish_success(p, source, now_ms, begin, items, Some(status)),
+                Ok(items) => finish_success(p, source, now_ms, begin, items, Some(status), None),
                 Err(err) => finish_failure(
                     p,
                     source,
@@ -507,7 +656,12 @@ fn fetch_source(
             let mut items: Vec<RawItem> = Vec::new();
             let mut child_failures = 0u32;
             let mut last_child_error: Option<String> = None;
+            let mut truncated = None;
             for id in ids.into_iter().take(max_children) {
+                if let Some(reason) = budget.before_child(p) {
+                    truncated = Some(reason);
+                    break;
+                }
                 match p.fetch.fetch(adapters::hn_detail_request(id)) {
                     Ok(response) if (200..300).contains(&response.status) => {
                         match adapters::parse(kind, &response.body, &source.url, now_ms) {
@@ -543,6 +697,32 @@ fn fetch_source(
                     }
                 }
             }
+            if let Some(reason) = truncated {
+                if !items.is_empty() {
+                    p.log.log_info(&format!(
+                        "news: {} index truncated after {} items ({})",
+                        source.id,
+                        items.len(),
+                        reason.stopped()
+                    ));
+                    return finish_success(
+                        p,
+                        source,
+                        now_ms,
+                        begin,
+                        items,
+                        Some(index_response.status),
+                        Some(reason),
+                    );
+                }
+                return Ok(incomplete_result(
+                    p,
+                    source,
+                    begin,
+                    Some(index_response.status),
+                    reason,
+                ));
+            }
             if items.is_empty() {
                 let detail = last_child_error.unwrap_or_else(|| {
                     format!("all {child_failures} detail requests failed or returned no story")
@@ -563,7 +743,15 @@ fn fetch_source(
                     source.id
                 ));
             }
-            finish_success(p, source, now_ms, begin, items, Some(index_response.status))
+            finish_success(
+                p,
+                source,
+                now_ms,
+                begin,
+                items,
+                Some(index_response.status),
+                None,
+            )
         }
     }
 }
@@ -584,6 +772,7 @@ fn finish_success(
     begin: i64,
     raw_items: Vec<RawItem>,
     http_status: Option<u16>,
+    partial: Option<StopReason>,
 ) -> Result<SourceFetchResult, PortError> {
     let parsed_items = raw_items.len() as u32;
     // 配额临界区：读当日新增、截取候选、写条目与抓取记录必须在同一把锁内，
@@ -635,6 +824,7 @@ fn finish_success(
         duration_ms,
         skipped: None,
         quota_dropped,
+        partial: partial.map(|reason| reason.stopped().to_string()),
     })
 }
 
@@ -693,7 +883,34 @@ fn finish_failure(
         duration_ms,
         skipped: None,
         quota_dropped: 0,
+        partial: None,
     })
+}
+
+/// Index 已发出、但零子请求完成即被检查点截断：不写记录、不改源状态、不计失败。
+fn incomplete_result(
+    p: &Ports<'_>,
+    source: &Source,
+    begin: i64,
+    http_status: Option<u16>,
+    reason: StopReason,
+) -> SourceFetchResult {
+    let end = p.clock.now_ms().unwrap_or(begin);
+    SourceFetchResult {
+        source_id: source.id.clone(),
+        source_name: source.name.clone(),
+        ok: false,
+        new_items: 0,
+        parsed_items: 0,
+        http_status,
+        error_kind: None,
+        error_detail: None,
+        next_retry_at: source.state.next_retry_at,
+        duration_ms: (end - begin).max(0),
+        skipped: None,
+        quota_dropped: 0,
+        partial: Some(reason.stopped().to_string()),
+    }
 }
 
 /// 去重并落库，返回（新增条目数, 因每日配额丢弃数）。
@@ -1070,11 +1287,25 @@ pub fn ai_summarize(
         .take(summary::BATCH_LIMIT)
         .cloned()
         .collect();
+    let targets_len = targets.len();
+    let mut budget = Budget::for_ai_batch(now_ms);
+    let mut stop_reason = None;
     let mut results = Vec::new();
     let mut ok_count = 0u32;
     let mut failed_count = 0u32;
 
     for item_id in targets {
+        if let Some(reason) = budget.before_source(p) {
+            stop_reason = Some(reason);
+            p.log.log_info(&format!(
+                "news: refresh stopped at checkpoint phase=between-ai-items done={} remaining={} reason={}",
+                results.len(),
+                targets_len.saturating_sub(results.len()),
+                reason.stopped()
+            ));
+            break;
+        }
+        budget.note_source_done();
         let Some((item, _)) = store::load_item(p, &item_id)? else {
             results.push(AiSummaryResult {
                 item_id,
@@ -1135,10 +1366,18 @@ pub fn ai_summarize(
     }
 
     let _ = now_ms;
+    let processed = results.len() as u32;
+    let stopped = stop_reason.map(|reason| reason.stopped().to_string());
+    let budget_exhausted = stop_reason
+        .and_then(StopReason::budget_dimension)
+        .map(str::to_string);
     Ok(AiBatchSummaryResult {
+        processed,
         results,
         ok_count,
         failed_count,
+        stopped,
+        budget_exhausted,
     })
 }
 
@@ -1162,11 +1401,11 @@ pub fn is_failing(state: &SourceState) -> bool {
 mod tests {
     use super::*;
 
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    use crate::ports::{DbPort, QuotaHold, QuotaSection};
-    use crate::test_support::TestPorts;
+    use crate::ports::{DbPort, FetchPort, FetchRequest, FetchResponse, QuotaHold, QuotaSection};
+    use crate::test_support::{TestLifecycle, TestPorts};
     use serde_json::json;
 
     struct OrderedDb<'a> {
@@ -1244,6 +1483,25 @@ mod tests {
         }
     }
 
+    struct SignalFetch<'a> {
+        inner: &'a crate::test_support::FakeFetch,
+        lifecycle: &'a TestLifecycle,
+        signal_after: usize,
+        calls: Cell<usize>,
+    }
+
+    impl FetchPort for SignalFetch<'_> {
+        fn fetch(&self, request: FetchRequest) -> Result<FetchResponse, PortError> {
+            let result = self.inner.fetch(request);
+            let calls = self.calls.get() + 1;
+            self.calls.set(calls);
+            if calls == self.signal_after {
+                self.lifecycle.set(true);
+            }
+            result
+        }
+    }
+
     fn ports(now_ms: i64) -> TestPorts {
         let test = TestPorts::new(now_ms);
         store::migrate(&test.ports()).expect("schema migrates");
@@ -1268,6 +1526,40 @@ mod tests {
             .into_iter()
             .find(|source| source.id == id)
             .expect("source exists")
+    }
+
+    fn seeded_hn_source(p: &Ports<'_>, id: &str) -> Source {
+        store::insert_source(
+            p,
+            id,
+            id,
+            "hn",
+            "https://hacker-news.firebaseio.com/v0/topstories.json",
+            None,
+            1.0,
+            None,
+            0,
+        )
+        .expect("source inserts");
+        store::load_sources(p)
+            .expect("sources load")
+            .into_iter()
+            .find(|source| source.id == id)
+            .expect("source exists")
+    }
+
+    fn rss_response() -> crate::ports::FetchResponse {
+        crate::ports::FetchResponse {
+            status: 200,
+            body: r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Example</title><item><title>Post</title><link>https://example.com/post</link></item></channel></rss>"#.to_string(),
+            headers: Vec::new(),
+        }
+    }
+
+    fn ports_with_step(now_ms: i64, step_ms: i64) -> TestPorts {
+        let test = TestPorts::with_fetch_step(now_ms, step_ms);
+        store::migrate(&test.ports()).expect("schema migrates");
+        test
     }
 
     fn insert_item_row(p: &Ports<'_>, id: &str, source_id: &str, seen: i64) {
@@ -1646,8 +1938,8 @@ mod tests {
         }
         let raws: Vec<RawItem> = (0..30).map(|index| raw(&format!("new-{index}"))).collect();
 
-        let result =
-            finish_success(&p, &source, now, now - 1, raws, Some(200)).expect("success finishes");
+        let result = finish_success(&p, &source, now, now - 1, raws, Some(200), None)
+            .expect("success finishes");
         assert!(result.ok);
         assert_eq!(result.new_items, 10);
         assert_eq!(result.parsed_items, 30);
@@ -1693,9 +1985,10 @@ mod tests {
             events: &test.events,
             assistant: &test.assistant,
             quota: &quota,
+            lifecycle: &test.lifecycle,
         };
 
-        let result = finish_success(&p, &source, now, now - 1, vec![raw("new")], Some(200))
+        let result = finish_success(&p, &source, now, now - 1, vec![raw("new")], Some(200), None)
             .expect("success finishes");
         assert_eq!(result.new_items, 1);
 
@@ -1708,6 +2001,276 @@ mod tests {
         assert!(enter < items, "条目写入必须在临界区内: {entries:?}");
         assert!(items < fetch_log, "抓取记录应写在条目之后: {entries:?}");
         assert!(fetch_log < leave, "抓取记录写完才能离开临界区: {entries:?}");
+    }
+
+    #[test]
+    fn source_budget_limits_one_refresh_command() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for index in 0..8 {
+            seeded_source(&p, &format!("s{index}"), None, 1.0);
+            test.fetch.enqueue_ok(rss_response());
+        }
+
+        let outcome = refresh_all(&p, RefreshRequest::manual(), now).expect("refresh");
+
+        assert_eq!(outcome.processed, 6);
+        assert_eq!(outcome.deferred, 2);
+        assert_eq!(outcome.due_total, 8);
+        assert_eq!(outcome.failed, 0);
+        assert_eq!(outcome.deferred_source_ids.len(), 2);
+        assert_eq!(test.fetch.calls(), 6);
+    }
+
+    #[test]
+    fn time_budget_stops_before_next_source() {
+        let now = 1_000_000_000_000i64;
+        let test = ports_with_step(now, 8_000);
+        let p = test.ports();
+        for index in 0..3 {
+            seeded_source(&p, &format!("s{index}"), None, 1.0);
+            test.fetch
+                .enqueue_err(PortError::with_detail("net.failed", "slow"));
+        }
+
+        let outcome = refresh_all(&p, RefreshRequest::manual(), now).expect("refresh");
+
+        assert_eq!(outcome.processed, 2);
+        assert_eq!(outcome.deferred, 1);
+        assert_eq!(outcome.stopped.as_deref(), Some("budget"));
+        assert_eq!(outcome.budget_exhausted.as_deref(), Some("time"));
+        assert_eq!(test.fetch.calls(), 2);
+        let logs = store::load_fetch_log(&p, None, 10).expect("fetch log loads");
+        assert_eq!(logs.len(), 2, "在飞请求完成后仍要落抓取记录");
+    }
+
+    #[test]
+    fn deferred_sources_keep_their_state() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for index in 0..8 {
+            seeded_source(&p, &format!("s{index}"), None, 1.0);
+            test.fetch.enqueue_ok(rss_response());
+        }
+
+        let _ = refresh_all(&p, RefreshRequest::manual(), now).expect("refresh");
+        let sources = store::load_sources(&p).expect("sources load");
+        for id in ["s6", "s7"] {
+            let state = &sources
+                .iter()
+                .find(|source| source.id == id)
+                .expect("source exists")
+                .state;
+            assert_eq!(state.last_fetch_at, None, "{id}");
+            assert_eq!(state.fail_count, 0, "{id}");
+        }
+        let fetched = &sources
+            .iter()
+            .find(|source| source.id == "s0")
+            .expect("source exists")
+            .state;
+        assert_eq!(fetched.last_fetch_at, Some(now));
+    }
+
+    #[test]
+    fn rotation_covers_all_sources_across_small_slices() {
+        let start = 1_000_000_000_000i64;
+        let test = ports(start);
+        let p = test.ports();
+        for index in 0..4 {
+            seeded_source(&p, &format!("s{index}"), None, 1.0);
+            test.fetch.enqueue_ok(rss_response());
+        }
+
+        let mut seen = std::collections::BTreeSet::new();
+        for round in 0..4u32 {
+            let now = start + (i64::from(round) + 1) * 70_000;
+            let outcome = refresh_all_with_budget(
+                &p,
+                RefreshRequest::auto(),
+                now,
+                Budget::from_limits(now, i64::MAX, 1),
+            )
+            .expect("refresh");
+            assert_eq!(outcome.processed, 1, "round {round}");
+            assert_eq!(outcome.deferred, 3 - round, "round {round}");
+            let request = test.fetch.requests().last().expect("request").clone();
+            seen.insert(request.url);
+        }
+        assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn idle_tick_does_not_fetch_or_defer() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for index in 0..2 {
+            let source = seeded_source(&p, &format!("s{index}"), None, 1.0);
+            store::save_source_state(
+                &p,
+                &source.id,
+                now,
+                Some(now),
+                None,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("state saves");
+        }
+
+        let outcome = refresh_all(&p, RefreshRequest::auto(), now).expect("refresh");
+
+        assert_eq!(outcome.processed, 0);
+        assert_eq!(outcome.deferred, 0);
+        assert_eq!(outcome.skipped, 2);
+        assert_eq!(outcome.due_total, 0);
+        assert_eq!(test.fetch.calls(), 0);
+    }
+
+    #[test]
+    fn shutdown_signal_defers_everything_without_fetching() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        seeded_source(&p, "s0", None, 1.0);
+        test.lifecycle.set(true);
+
+        let outcome = refresh_all(&p, RefreshRequest::manual(), now).expect("refresh");
+
+        assert_eq!(outcome.processed, 0);
+        assert_eq!(outcome.deferred, 1);
+        assert_eq!(outcome.stopped.as_deref(), Some("shutdown"));
+        assert_eq!(outcome.budget_exhausted, None);
+        assert_eq!(test.fetch.calls(), 0);
+    }
+
+    #[test]
+    fn tick_done_log_carries_reconciliation_fields() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for index in 0..8 {
+            seeded_source(&p, &format!("s{index}"), None, 1.0);
+            test.fetch.enqueue_ok(rss_response());
+        }
+
+        let outcome = refresh_all(&p, RefreshRequest::auto(), now).expect("tick");
+        let logs = test.log.infos();
+        let line = logs
+            .iter()
+            .find(|line| line.contains("news: tick done"))
+            .expect("tick log");
+        assert!(line.contains("processed=6"), "{line}");
+        assert!(line.contains("deferred=2"), "{line}");
+        assert!(line.contains("dueTotal=8"), "{line}");
+        assert!(line.contains("roundsUpperBound="), "{line}");
+        assert_eq!(outcome.processed + outcome.deferred, outcome.due_total);
+    }
+
+    #[test]
+    fn index_truncation_keeps_completed_children() {
+        let now = 1_000_000_000_000i64;
+        let test = ports_with_step(now, 5_000);
+        let p = test.ports();
+        seeded_hn_source(&p, "hn");
+        test.fetch.enqueue_ok(FetchResponse {
+            status: 200,
+            body: "[1,2,3,4,5]".into(),
+            headers: Vec::new(),
+        });
+        for id in [1u64, 2, 3] {
+            test.fetch.enqueue_ok(FetchResponse {
+                status: 200,
+                body: format!(
+                    r#"{{"id":{id},"type":"story","title":"Story {id}","url":"https://example.com/{id}","time":1794315600}}"#
+                ),
+                headers: Vec::new(),
+            });
+        }
+
+        let outcome = refresh_all_with_budget(
+            &p,
+            RefreshRequest::manual(),
+            now,
+            Budget::from_limits(now, crate::budget::COMMAND_TIME_BUDGET_MS, 1),
+        )
+        .expect("refresh");
+
+        assert_eq!(outcome.processed, 1);
+        assert_eq!(outcome.deferred, 0);
+        let result = &outcome.results[0];
+        assert!(result.ok, "部分成功仍按成功落库");
+        assert_eq!(result.partial.as_deref(), Some("budget"));
+        assert_eq!(result.parsed_items, 2);
+        assert_eq!(result.new_items, 2);
+        assert_eq!(test.fetch.calls(), 3, "index + 2 个完成的子请求");
+        let logs = store::load_fetch_log(&p, Some("hn"), 10).expect("fetch log");
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].item_count, Some(2));
+        assert_eq!(store::count_new_since(&p, now - 1).expect("new count"), 2);
+    }
+
+    #[test]
+    fn shutdown_after_second_source_keeps_completed_data() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let lifecycle = TestLifecycle::new();
+        let fetch = SignalFetch {
+            inner: &test.fetch,
+            lifecycle: &lifecycle,
+            signal_after: 2,
+            calls: Cell::new(0),
+        };
+        for index in 0..3 {
+            seeded_source(&test.ports(), &format!("s{index}"), None, 1.0);
+            test.fetch.enqueue_ok(rss_response());
+        }
+        let p = Ports {
+            fetch: &fetch,
+            db: &test.db,
+            clock: &test.clock,
+            schedule: &test.schedule,
+            clipboard: &test.clipboard,
+            log: &test.log,
+            events: &test.events,
+            assistant: &test.assistant,
+            quota: &test.quota,
+            lifecycle: &lifecycle,
+        };
+
+        let outcome = refresh_all(&p, RefreshRequest::manual(), now).expect("refresh");
+
+        assert_eq!(outcome.processed, 2);
+        assert_eq!(outcome.deferred, 1);
+        assert_eq!(outcome.stopped.as_deref(), Some("shutdown"));
+        assert_eq!(outcome.failed, 0);
+        assert_eq!(test.fetch.calls(), 2);
+        let logs = store::load_fetch_log(&p, None, 10).expect("fetch log");
+        assert_eq!(logs.len(), 2);
+        let sources = store::load_sources(&p).expect("sources load");
+        let state = |id: &str| {
+            sources
+                .iter()
+                .find(|source| source.id == id)
+                .expect("source exists")
+                .state
+                .clone()
+        };
+        assert_eq!(state("s0").last_fetch_at, Some(now));
+        assert_eq!(state("s1").last_fetch_at, Some(now));
+        assert_eq!(state("s2").last_fetch_at, None);
+        let new = store::count_new_since(&p, now - 1).expect("new count");
+        let dropped = store::sum_dropped_since(&p, now - 1).expect("dropped count");
+        let parsed: u32 = logs.iter().filter_map(|entry| entry.item_count).sum();
+        assert_eq!(new, 1, "两个源命中同一地址，只新增一条");
+        assert_eq!(dropped, 0);
+        assert_eq!(parsed, new + dropped + 1, "第二个源命中已有条目");
     }
 
     #[test]

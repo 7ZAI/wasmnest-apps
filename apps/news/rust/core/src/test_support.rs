@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params_from_iter, Connection};
@@ -11,8 +12,8 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::error_kind;
 use crate::ports::{
-    AssistantBridge, ClockPort, DbPort, EventPort, FetchPort, FetchRequest, FetchResponse, LogPort,
-    NoopQuotaSection, PortError, Ports, SchedulePort,
+    AssistantBridge, ClockPort, DbPort, EventPort, FetchPort, FetchRequest, FetchResponse,
+    LifecyclePort, LogPort, NoopQuotaSection, PortError, Ports, SchedulePort,
 };
 
 fn storage_error(error: rusqlite::Error) -> PortError {
@@ -170,6 +171,8 @@ impl DbPort for TestDb {
 pub struct FakeFetch {
     requests: RefCell<Vec<FetchRequest>>,
     responses: RefCell<VecDeque<Result<FetchResponse, PortError>>>,
+    /// 可选：每次请求返回时推进共享时钟，模拟请求耗时。
+    tick: RefCell<Option<(FakeClock, i64)>>,
 }
 
 impl FakeFetch {
@@ -178,7 +181,15 @@ impl FakeFetch {
         Self {
             requests: RefCell::new(Vec::new()),
             responses: RefCell::new(VecDeque::new()),
+            tick: RefCell::new(None),
         }
+    }
+
+    /// 每次请求返回后把共享时钟推进 `step_ms`（`0` = 只共享不推进）。
+    pub fn with_clock(clock: FakeClock, step_ms: i64) -> Self {
+        let fetch = Self::new();
+        *fetch.tick.borrow_mut() = Some((clock, step_ms));
+        fetch
     }
 
     /// 追加一个成功响应。
@@ -211,25 +222,34 @@ impl Default for FakeFetch {
 impl FetchPort for FakeFetch {
     fn fetch(&self, request: FetchRequest) -> Result<FetchResponse, PortError> {
         self.requests.borrow_mut().push(request);
-        self.responses.borrow_mut().pop_front().unwrap_or_else(|| {
+        let response = self.responses.borrow_mut().pop_front().unwrap_or_else(|| {
             Err(PortError::with_detail(
                 error_kind::NET_FAILED,
                 "no fake response queued",
             ))
-        })
+        });
+        // 请求返回后再推进：模拟「本次请求耗时」，让下一个检查点看到时间预算已消耗。
+        if let Some((clock, step_ms)) = self.tick.borrow().as_ref() {
+            clock.advance(*step_ms);
+        }
+        response
     }
 }
 
 /// 可设置的显式时钟。
+///
+/// 内部用 `Rc<Cell<_>>` 共享：`FakeFetch` 可以持有同一个时钟的克隆，用于模拟
+/// 请求耗时，而调用方仍然可以通过 `TestPorts::clock` 读写同一份时间。
+#[derive(Clone)]
 pub struct FakeClock {
-    now_ms: Cell<i64>,
+    now_ms: Rc<Cell<i64>>,
 }
 
 impl FakeClock {
     /// 以指定时间初始化。
     pub fn new(now_ms: i64) -> Self {
         Self {
-            now_ms: Cell::new(now_ms),
+            now_ms: Rc::new(Cell::new(now_ms)),
         }
     }
 
@@ -237,11 +257,41 @@ impl FakeClock {
     pub fn set(&self, now_ms: i64) {
         self.now_ms.set(now_ms);
     }
+
+    /// 前进 `delta_ms`（负值按 0 处理）。
+    pub fn advance(&self, delta_ms: i64) {
+        self.now_ms
+            .set(self.now_ms.get().saturating_add(delta_ms.max(0)));
+    }
 }
 
 impl ClockPort for FakeClock {
     fn now_ms(&self) -> Result<i64, PortError> {
         Ok(self.now_ms.get())
+    }
+}
+
+/// 可切换的关闭信号替身。
+#[derive(Default)]
+pub struct TestLifecycle {
+    requested: Cell<bool>,
+}
+
+impl TestLifecycle {
+    /// 初始为「未请求关闭」。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 置位 / 复位关闭信号。
+    pub fn set(&self, requested: bool) {
+        self.requested.set(requested);
+    }
+}
+
+impl LifecyclePort for TestLifecycle {
+    fn shutdown_requested(&self) -> bool {
+        self.requested.get()
     }
 }
 
@@ -331,6 +381,7 @@ pub struct TestPorts {
     pub clipboard: NoopClipboard,
     pub assistant: NoAssistant,
     pub quota: NoopQuotaSection,
+    pub lifecycle: TestLifecycle,
 }
 
 impl TestPorts {
@@ -346,6 +397,25 @@ impl TestPorts {
             clipboard: NoopClipboard,
             assistant: NoAssistant,
             quota: NoopQuotaSection,
+            lifecycle: TestLifecycle::new(),
+        }
+    }
+
+    /// 建一套端口，并让每次请求返回后把共享时钟推进 `step_ms`。
+    pub fn with_fetch_step(now_ms: i64, step_ms: i64) -> Self {
+        let clock = FakeClock::new(now_ms);
+        let fetch = FakeFetch::with_clock(clock.clone(), step_ms);
+        Self {
+            db: TestDb::new(),
+            fetch,
+            clock,
+            log: FakeLog::default(),
+            events: FakeEvents::default(),
+            schedule: NoopSchedule,
+            clipboard: NoopClipboard,
+            assistant: NoAssistant,
+            quota: NoopQuotaSection,
+            lifecycle: TestLifecycle::new(),
         }
     }
 
@@ -361,6 +431,43 @@ impl TestPorts {
             events: &self.events,
             assistant: &self.assistant,
             quota: &self.quota,
+            lifecycle: &self.lifecycle,
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fetch_step_advances_the_shared_clock() {
+        let test = TestPorts::with_fetch_step(1_000, 8_000);
+        test.fetch.enqueue_ok(FetchResponse::default());
+        test.fetch.enqueue_ok(FetchResponse::default());
+
+        let _ = test.fetch.fetch(FetchRequest::default());
+        let _ = test.fetch.fetch(FetchRequest::default());
+
+        assert_eq!(test.clock.now_ms().expect("clock reads"), 17_000);
+    }
+
+    #[test]
+    fn default_fetch_does_not_advance_the_clock() {
+        let test = TestPorts::new(1_000);
+        test.fetch.enqueue_ok(FetchResponse::default());
+
+        let _ = test.fetch.fetch(FetchRequest::default());
+
+        assert_eq!(test.clock.now_ms().expect("clock reads"), 1_000);
+    }
+
+    #[test]
+    fn lifecycle_defaults_to_not_requested() {
+        let lifecycle = TestLifecycle::new();
+        assert!(!lifecycle.shutdown_requested());
+        lifecycle.set(true);
+        assert!(lifecycle.shutdown_requested());
+        lifecycle.set(false);
+        assert!(!lifecycle.shutdown_requested());
     }
 }

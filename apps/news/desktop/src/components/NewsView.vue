@@ -215,6 +215,16 @@
           </button>
         </div>
 
+        <p
+          v-if="deferred > 0"
+          class="news-note"
+          role="status"
+          data-news-deferred
+          data-testid="news-deferred"
+        >
+          {{ t('news.banner.deferred', { count: deferred }) }}
+        </p>
+
         <div
           v-if="failedSources.length"
           class="news-banner"
@@ -377,15 +387,7 @@
  * 数据经 `useNewsFeed` 走插件命令面；空态给「去添加源」，失败给 banner 与源状态，
  * 复制失败给可选中文本——三条都是「不静默」的落点。
  */
-import {
-  computed,
-  inject,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  onScopeDispose,
-  ref,
-} from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onScopeDispose, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsCard from './NewsCard.vue'
 import DetailPage from './DetailPage.vue'
@@ -396,6 +398,7 @@ import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, useNewsFeed } from '../composables/useNewsFeed'
 import { useHotBoard } from '../composables/useHotBoard'
+import { createLifecycleGuard } from '../composables/useLifecycle'
 import { registerAppBack } from '../backRequest'
 import {
   UNGROUPED_CIRCLE_ID,
@@ -417,7 +420,8 @@ const props = defineProps<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
 
-const controller = useNewsFeed(context)
+const guard = createLifecycleGuard()
+const controller = useNewsFeed(context, guard)
 const {
   view,
   circleId,
@@ -459,6 +463,7 @@ const {
   copyLink: copyLinkCommand,
   dismissBanner,
   tickNow,
+  deferred,
 } = controller
 
 /** 桌面主视图顺序：四段信息流 + 平台热榜。 */
@@ -475,7 +480,7 @@ const {
   ensureLoaded: ensureHotLoaded,
   selectProvider: selectHotProvider,
   refresh: refreshHot,
-} = useHotBoard(context)
+} = useHotBoard(context, guard)
 
 const hotProviderName = computed(() => {
   if (!hotProvider.value) return ''
@@ -504,9 +509,7 @@ const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
 
 const hintKey = computed(() => HINT_KEYS[view.value])
 const emptyKeys = computed(() => EMPTY_KEYS[view.value])
-const allFolded = computed(
-  () => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0,
-)
+const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
 const currentTitle = computed(() => {
   if (view.value !== 'circles') return t(`news.view.${view.value}`)
   if (!circleId.value) return t('news.view.circles')
@@ -612,21 +615,30 @@ async function closeDetailAndRestore(): Promise<void> {
       rootEl.value?.querySelector<HTMLElement>(`[data-news-item="${returnFocus.itemId}"]`) ?? null
   } else if (returnFocus?.kind === 'hot') {
     target =
-      rootEl.value?.querySelector<HTMLElement>(`[data-news-hot-rank="${returnFocus.rank}"]`) ??
-      null
+      rootEl.value?.querySelector<HTMLElement>(`[data-news-hot-rank="${returnFocus.rank}"]`) ?? null
   }
   ;(target ?? container)?.focus()
 }
 
 async function onRefresh(): Promise<void> {
+  if (!guard.isActive()) return
   if (isHot.value) {
     await refreshHot()
     return
   }
   const outcome = await refresh()
-  if (!outcome) return
+  if (!outcome || !guard.isActive()) return
   if (outcome.blocked) {
     showToast(t('news.banner.blocked'))
+    return
+  }
+  if ((outcome.deferred ?? 0) > 0) {
+    showToast(
+      t('news.toast.refreshedPartial', {
+        newItems: outcome.newItems,
+        deferred: outcome.deferred,
+      }),
+    )
     return
   }
   showToast(t('news.toast.refreshed', { newItems: outcome.newItems }))
@@ -635,8 +647,10 @@ async function onRefresh(): Promise<void> {
 async function onMarkAllRead(): Promise<void> {
   try {
     const count = await markAllRead()
+    if (!guard.isActive()) return
     showToast(t('news.toast.markedAllRead', { count }))
   } catch (e) {
+    if (!guard.isActive()) return
     const detail = errorTextOf(t, e)
     showToast(detail)
   }
@@ -644,6 +658,7 @@ async function onMarkAllRead(): Promise<void> {
 
 async function copyLink(url: string): Promise<void> {
   const result = await copyLinkCommand(url)
+  if (!guard.isActive()) return
   if (result === 'copied') {
     showToast(t('news.toast.copied'))
   } else {
@@ -677,10 +692,18 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function onVisibility(): void {
-  if (document.visibilityState === 'visible') {
-    tickNow()
-    void refreshStale()
+  if (document.visibilityState !== 'visible') {
+    // 切后台只停本地时钟与补抓，不置失活：回到前台仍可继续使用同一实例。
+    if (clockTimer) {
+      clearInterval(clockTimer)
+      clockTimer = null
+    }
+    return
   }
+  if (!guard.isActive()) return
+  if (!clockTimer) clockTimer = setInterval(tickNow, 60_000)
+  tickNow()
+  void refreshStale()
 }
 
 onMounted(async () => {
@@ -688,7 +711,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibility)
   clockTimer = setInterval(tickNow, 60_000)
   await bootstrapNewsFeed(controller)
-  void refreshStale()
+  if (guard.isActive()) void refreshStale()
 })
 
 onBeforeUnmount(() => {
@@ -696,6 +719,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   if (toastTimer) clearTimeout(toastTimer)
   if (clockTimer) clearInterval(clockTimer)
+  guard.deactivate('unmount')
 })
 </script>
 

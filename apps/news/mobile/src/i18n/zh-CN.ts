@@ -228,6 +228,7 @@ const zhCN = {
   'news.banner.failed': '{count} 个源抓取失败',
   'news.banner.openSettings': '查看源',
   'news.banner.blocked': '刷新太频繁，请稍后再试',
+  'news.banner.deferred': '还有 {count} 个源稍后继续',
 
   // ==================== 错误分类文案 ====================
   'news.error.loadFeed': '读取列表失败：{detail}',
@@ -254,6 +255,7 @@ const zhCN = {
   'news.toast.copied': '链接已复制',
   'news.toast.copyFailed': '复制失败，请手动选择链接',
   'news.toast.refreshed': '刷新完成：{newItems} 条新增',
+  'news.toast.refreshedPartial': '已刷新：{newItems} 条新增，还有 {deferred} 个源稍后继续',
   'news.toast.markedAllRead': '已把 {count} 条标为已读',
   'news.toast.saved': '已保存',
   'news.toast.deleted': '已删除',

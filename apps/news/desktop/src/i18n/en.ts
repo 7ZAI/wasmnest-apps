@@ -88,7 +88,8 @@ const en: MessageTable = {
     'Data comes from each platform’s public rankings; rights remain with the platform.',
   'news.hot.authMissing': 'Login credential required',
   'news.hot.authReady': 'Credential configured',
-  'news.hot.authHint': 'Add that platform’s browser cookie in Settings → Sources → Credentials, then refresh. Credentials stay on this device.',
+  'news.hot.authHint':
+    'Add that platform’s browser cookie in Settings → Sources → Credentials, then refresh. Credentials stay on this device.',
   'news.hot.detail.title': 'Trending item',
   'news.hot.detail.backToList': 'Back to trending',
   'news.hot.detail.rank': 'Rank {rank}',
@@ -218,8 +219,10 @@ const en: MessageTable = {
   'news.settings.credentials.masked': 'Saved: {mask}',
   'news.settings.credentials.plaintext':
     'Credentials are stored in plain text on this device (the host has no keyring). They never reach logs, error messages or exports.',
-  'news.settings.credentials.hint': 'Weibo / Douyin / Xiaohongshu / YouTube need a cookie; X needs a cookie + bearer (CSRF can be left empty to read ct0); Instagram needs a sessionid cookie.',
-  'news.settings.credentials.cookieRequired': 'This platform needs a cookie; a bearer token cannot replace the login session',
+  'news.settings.credentials.hint':
+    'Weibo / Douyin / Xiaohongshu / YouTube need a cookie; X needs a cookie + bearer (CSRF can be left empty to read ct0); Instagram needs a sessionid cookie.',
+  'news.settings.credentials.cookieRequired':
+    'This platform needs a cookie; a bearer token cannot replace the login session',
   'news.settings.credentials.delete': 'Delete credential',
   'news.settings.credentials.deleteConfirm':
     'Delete credential "{label}"? Sources using it will report missing credentials.',
@@ -299,6 +302,7 @@ const en: MessageTable = {
   'news.banner.failed': '{count} sources failed to fetch',
   'news.banner.openSettings': 'Review sources',
   'news.banner.blocked': 'Refreshed too recently, try again shortly',
+  'news.banner.deferred': '{count} more sources will refresh later',
 
   'news.error.loadFeed': 'Failed to load the list: {detail}',
   'news.error.net.denied': 'This domain is not authorized',
@@ -332,6 +336,7 @@ const en: MessageTable = {
   'news.toast.copied': 'Link copied',
   'news.toast.copyFailed': 'Copy failed, select the link manually',
   'news.toast.refreshed': 'Refresh done: {newItems} new',
+  'news.toast.refreshedPartial': 'Refreshed: {newItems} new, {deferred} sources pending',
   'news.toast.markedAllRead': 'Marked {count} items as read',
   'news.toast.saved': 'Saved',
   'news.toast.deleted': 'Deleted',

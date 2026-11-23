@@ -119,10 +119,16 @@ describe('News（真机 · 移动宿主运行面）', () => {
 
     await phone().tap(tab('saved'))
     await phone().waitForAttr(tab('saved'), 'aria-current', 'page', 15_000)
+    // 切视图会触发一次异步 load：等「卡片或空态」出现，再断言二选一。
+    const deadline = Date.now() + 30_000
+    let hasVisibleState = false
+    while (Date.now() < deadline) {
+      hasVisibleState = (await cardCount()) > 0 || (await phone().visible(EMPTY))
+      if (hasVisibleState) break
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
     // 收藏视图要么有卡片，要么是显性空态；不允许「无解释空白」
-    const hasCards = (await cardCount()) > 0
-    const hasEmpty = await phone().visible(EMPTY)
-    expectEqual(hasCards || hasEmpty, true, '收藏视图有显性状态（卡片或空态）')
+    expectEqual(hasVisibleState, true, '收藏视图有显性状态（卡片或空态）')
 
     await phone().tap(tab('today'))
     await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
