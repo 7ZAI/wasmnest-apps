@@ -34,16 +34,14 @@ onMounted(() => {
     <p v-if="my.loading.value" class="ft-settings-helper" data-testid="ft-my-device-loading">
       {{ t('transfer.myDevice.loading') }}
     </p>
-    <template v-else-if="my.loadError.value">
+    <div v-else-if="my.loadError.value" class="ft-settings-row ft-settings-row--error">
       <p class="ft-remote-error" data-testid="ft-my-device-load-error">
         {{ t('transfer.myDevice.loadFailed') }}
       </p>
-      <div class="ft-settings-row ft-settings-row--right">
-        <button class="ft-btn" data-testid="ft-my-device-retry" @click="my.load()">
-          {{ t('transfer.myDevice.refresh') }}
-        </button>
-      </div>
-    </template>
+      <button class="ft-btn" data-testid="ft-my-device-retry" @click="my.load()">
+        {{ t('transfer.myDevice.refresh') }}
+      </button>
+    </div>
 
     <!-- 宿主能力未就绪：显性说明，不展示伪造身份 -->
     <p

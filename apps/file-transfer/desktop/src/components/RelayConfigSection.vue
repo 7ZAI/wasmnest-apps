@@ -171,16 +171,14 @@ watch(qrCanvasRef, () => void renderShareQr(sharePayload.value, qrCanvasRef.valu
     <p v-if="my.loading.value" class="ft-settings-helper" data-testid="ft-relay-config-loading">
       {{ t('transfer.relayConfig.loading') }}
     </p>
-    <template v-else-if="my.loadError.value">
+    <div v-else-if="my.loadError.value" class="ft-settings-row ft-settings-row--error">
       <p class="ft-remote-error" data-testid="ft-relay-config-load-error">
         {{ t('transfer.relayConfig.loadFailed') }}
       </p>
-      <div class="ft-settings-row ft-settings-row--right">
-        <button class="ft-btn" data-testid="ft-relay-config-retry" @click="my.load()">
-          {{ t('transfer.relayConfig.refresh') }}
-        </button>
-      </div>
-    </template>
+      <button class="ft-btn" data-testid="ft-relay-config-retry" @click="my.load()">
+        {{ t('transfer.relayConfig.refresh') }}
+      </button>
+    </div>
 
     <template v-else>
       <!-- 未配置：给出唯一可执行的下一步（去中心导入），不显示空行 -->

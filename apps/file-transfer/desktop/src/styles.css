@@ -1256,25 +1256,9 @@
   font-size: var(--font-size-label);
 }
 
-.ft-warning {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  background: var(--color-warning-light);
-  border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent);
-  border-radius: var(--radius-card);
-  color: var(--text-primary);
-  font-size: var(--font-size-label);
-  line-height: 1.6;
-}
-
-.ft-warning-ico {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--color-warning);
+/* 错误态文案与重试按钮成组：宽面板下按钮不漂到行尾，紧贴说明文字 */
+.ft-settings-row--error .ft-remote-error {
+  margin-bottom: 0;
 }
 
 .ft-loading {

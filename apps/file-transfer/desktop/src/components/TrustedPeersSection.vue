@@ -124,7 +124,7 @@ onMounted(() => {
       <p v-if="revokeFailed" class="ft-trusted-revoke-failed">
         {{ t(errorKey) }}
       </p>
-      <p class="ft-settings-helper">{{ t('transfer.devices.trustHint') }}</p>
+      <p class="ft-settings-helper">{{ t('transfer.trusted.hint') }}</p>
     </template>
 
     <!-- 撤销确认：宿主全局弹窗退役后由挂载包自持渲染 -->

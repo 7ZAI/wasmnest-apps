@@ -3,7 +3,7 @@
  * SettingsPanel — 插件设置（覆盖层面板）— host-peer 契约版
  *
  * 共享目录列表管理（添加 = 系统多目录选择器，一次可加多个；条目由宿主持久化）、
- * 下载目录、接收策略/超时、安全告知常驻文案。纯展示组件，写操作经 emit 交给父级。
+ * 下载目录、接收策略/超时、加密只读展示。纯展示组件，写操作经 emit 交给父级。
  */
 import { inject } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -283,19 +283,6 @@ function onTimeoutCommit(secs: number): void {
 
         <!-- 可信对端管理（spec 决策 8）：独立分区，列表/撤销自包含 -->
         <TrustedPeersSection data-testid="ft-settings-section-trusted" />
-
-        <!-- 安全告知（spec §10 常驻） -->
-        <div class="ft-warning" data-testid="ft-settings-warning">
-          <svg class="ft-warning-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.5"
-              d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"
-            />
-          </svg>
-          <span>{{ t('transfer.settings.encryptionNotice') }}</span>
-        </div>
 
         <!-- 版本更新（SDK 默认实现；宿主统一 GitHub Release 判定）——
              固定放在最后；版本号随包内联，检查前也能看到 -->

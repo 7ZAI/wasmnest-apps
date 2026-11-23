@@ -168,6 +168,7 @@ const zhCN: MessageSchema = {
   'transfer.trusted.revokeBody':
     '撤销后，{name} 再次连接时需要重新经过你的确认。确定撤销对该设备的信任吗？',
   'transfer.trusted.revokeFailed': '撤销失败，请稍后重试',
+  'transfer.trusted.hint': '撤销信任后，对方再次连接需重新经过你的确认。',
 
   // ==================== 队列汇总 ====================
   'transfer.summary.active': '{count} 传输中',
@@ -187,8 +188,6 @@ const zhCN: MessageSchema = {
   'transfer.settings.concurrency': '并发数',
   'transfer.settings.concurrencyHint':
     '发送与下载各自的同时任务数（1–8），增大可能占用更多带宽',
-  'transfer.settings.encryptionNotice':
-    '传输始终启用端到端加密（AES-256-GCM）；不支持加密的旧版本对端会显性失败，不会降级为明文',
   'transfer.settings.concurrencyMinus': '减少并发数',
   'transfer.settings.concurrencyPlus': '增加并发数',
   'transfer.settings.receivingPolicy': '接收策略',

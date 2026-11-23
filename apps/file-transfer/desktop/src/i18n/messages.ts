@@ -173,6 +173,7 @@ export type MessageSchema = {
   'transfer.trusted.revokeTitle': string
   'transfer.trusted.revokeBody': string
   'transfer.trusted.revokeFailed': string
+  'transfer.trusted.hint': string
 
   // ==================== 队列汇总 ====================
   'transfer.summary.active': string
@@ -191,7 +192,6 @@ export type MessageSchema = {
   'transfer.settings.chooseDir': string
   'transfer.settings.concurrency': string
   'transfer.settings.concurrencyHint': string
-  'transfer.settings.encryptionNotice': string
   'transfer.settings.concurrencyMinus': string
   'transfer.settings.concurrencyPlus': string
   'transfer.settings.receivingPolicy': string

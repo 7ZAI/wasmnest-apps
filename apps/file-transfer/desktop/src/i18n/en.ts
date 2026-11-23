@@ -181,6 +181,8 @@ const en: MessageSchema = {
   'transfer.trusted.revokeBody':
     'After revoking, {name} will need your approval again on the next connection. Revoke trust for this device?',
   'transfer.trusted.revokeFailed': 'Revoke failed; please try again later',
+  'transfer.trusted.hint':
+    'After trust is revoked, the peer needs your approval again on its next connection.',
 
   // ==================== Queue summary ====================
   'transfer.summary.active': '{count} active',
@@ -202,8 +204,6 @@ const en: MessageSchema = {
     'Simultaneous tasks per direction (send and download each); increasing it may use more bandwidth',
   'transfer.settings.concurrencyMinus': 'Decrease concurrency',
   'transfer.settings.concurrencyPlus': 'Increase concurrency',
-  'transfer.settings.encryptionNotice':
-    'Transfers are always end-to-end encrypted (AES-256-GCM). Older peers without encryption support fail visibly instead of falling back to plaintext.',
   'transfer.settings.receivingPolicy': 'Receiving policy',
   'transfer.settings.receivingPolicyAsk': 'Ask every time',
   'transfer.settings.receivingPolicyAccept': 'Accept automatically',
