@@ -527,7 +527,11 @@ mod tests {
             "src/task/scheduled.rs",
             "src/task/preset.rs",
             "src/ws_control.rs",
-            "src/ws_terminal.rs",
+            "src/ws_terminal/mod.rs",
+            "src/ws_terminal/watermark.rs",
+            "src/ws_terminal/connection.rs",
+            "src/ws_terminal/frame.rs",
+            "src/ws_terminal/drain.rs",
         ];
         let mut violations = Vec::new();
         for file in files {

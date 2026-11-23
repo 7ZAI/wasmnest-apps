@@ -89,7 +89,7 @@ const COMMAND_SURFACE_SOURCES: [(&str, &str); 7] = [
     ),
 ];
 
-const NEW_FILE_SOURCES: [(&str, &str); 26] = [
+const NEW_FILE_SOURCES: [(&str, &str); 36] = [
     (
         "command_surface/mod.rs",
         include_str!("command_surface/mod.rs"),
@@ -155,6 +155,37 @@ const NEW_FILE_SOURCES: [(&str, &str); 26] = [
     ("tests/manifest.rs", include_str!("tests/manifest.rs")),
     ("tests/structure.rs", include_str!("tests/structure.rs")),
     ("tests/dispatch.rs", include_str!("tests/dispatch.rs")),
+    ("ws_terminal/mod.rs", include_str!("ws_terminal/mod.rs")),
+    (
+        "ws_terminal/watermark.rs",
+        include_str!("ws_terminal/watermark.rs"),
+    ),
+    (
+        "ws_terminal/connection.rs",
+        include_str!("ws_terminal/connection.rs"),
+    ),
+    ("ws_terminal/frame.rs", include_str!("ws_terminal/frame.rs")),
+    ("ws_terminal/drain.rs", include_str!("ws_terminal/drain.rs")),
+    (
+        "ws_terminal/tests/mod.rs",
+        include_str!("ws_terminal/tests/mod.rs"),
+    ),
+    (
+        "ws_terminal/tests/watermark.rs",
+        include_str!("ws_terminal/tests/watermark.rs"),
+    ),
+    (
+        "ws_terminal/tests/drain.rs",
+        include_str!("ws_terminal/tests/drain.rs"),
+    ),
+    (
+        "ws_terminal/tests/frames.rs",
+        include_str!("ws_terminal/tests/frames.rs"),
+    ),
+    (
+        "ws_terminal/tests/structure.rs",
+        include_str!("ws_terminal/tests/structure.rs"),
+    ),
 ];
 
 const FORBIDDEN_DOMAIN_IMPORTS: [&str; 9] = [
@@ -735,6 +766,66 @@ fn lock_05_lib_and_runtime_stay_within_line_budget() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
         check_file_line_budget(name, &source).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+#[test]
+fn lock_05_ws_terminal_stay_within_budget() {
+    let files = [
+        (
+            "ws_terminal/mod.rs",
+            include_str!("ws_terminal/mod.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/watermark.rs",
+            include_str!("ws_terminal/watermark.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/connection.rs",
+            include_str!("ws_terminal/connection.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/frame.rs",
+            include_str!("ws_terminal/frame.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/drain.rs",
+            include_str!("ws_terminal/drain.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/tests/mod.rs",
+            include_str!("ws_terminal/tests/mod.rs"),
+            800,
+        ),
+        (
+            "ws_terminal/tests/watermark.rs",
+            include_str!("ws_terminal/tests/watermark.rs"),
+            400,
+        ),
+        (
+            "ws_terminal/tests/drain.rs",
+            include_str!("ws_terminal/tests/drain.rs"),
+            400,
+        ),
+        (
+            "ws_terminal/tests/frames.rs",
+            include_str!("ws_terminal/tests/frames.rs"),
+            400,
+        ),
+        (
+            "ws_terminal/tests/structure.rs",
+            include_str!("ws_terminal/tests/structure.rs"),
+            400,
+        ),
+    ];
+    for (name, source, budget) in files {
+        let lines = source.lines().count();
+        assert!(lines <= budget, "{name} has {lines} lines, budget {budget}");
     }
 }
 

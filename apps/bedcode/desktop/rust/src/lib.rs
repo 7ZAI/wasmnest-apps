@@ -124,6 +124,7 @@ mod ws_terminal;
 
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use contract::{pair_code_generate, pair_code_status, pair_code_verify, qr_verify};
 #[cfg(test)]
 pub(crate) use contract::{qr_generate, qr_manager, qr_status, CURRENT_CODE};
