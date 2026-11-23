@@ -7,9 +7,12 @@ authors = ["WasmNest"]
 edition = "2021"
 
 [features]
-default = ["native"]
+default = ["native", "run-monitor"]
 native = []
-wasm = []
+# wasm 构建命令固定传 `--features wasm`，故把默认开启的监控能力挂在 wasm 上；
+# 关闭构建走 `--no-default-features --features native`。
+wasm = ["run-monitor"]
+run-monitor = []
 
 [lib]
 # 只 cdylib。**不要加 rlib**（实测）：一旦声明可链接形式，cargo 会连带为宿主

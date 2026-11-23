@@ -471,6 +471,21 @@ pub fn cancel_task(host: &WasmHost, session_id: &str, task_id: &str) -> bool {
             }
         }
         Some("executing") => {
+            #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+            let run_id = host
+                .plugin_db_query_params(
+                    "SELECT run_id FROM task_queue WHERE id = ?1 AND session_id = ?2",
+                    &sql_params![task_id, session_id],
+                )
+                .ok()
+                .flatten()
+                .and_then(|value| value.as_array().and_then(|rows| rows.first().cloned()))
+                .and_then(|row| {
+                    row.get("run_id")
+                        .and_then(|value| value.as_str())
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string)
+                });
             if host
                 .plugin_db_execute_params(
                     "UPDATE task_queue SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?1",
@@ -479,7 +494,20 @@ pub fn cancel_task(host: &WasmHost, session_id: &str, task_id: &str) -> bool {
                 .map(|n| n > 0)
                 .unwrap_or(false)
             {
-                // 任务行标中断：终端内正在执行的输出不再产生假 in_progress 悬挂
+                // 已建执行记录：经统一收敛面写取消终态；无记录时保留旧行收敛。
+                #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+                match run_id {
+                    Some(run_id) => {
+                        if let Err(error) = crate::task::run_bridge::cancel_run(host, &run_id) {
+                            host.log_error(&format!(
+                                "cancel task: finalize run failed: run_id={} err={}",
+                                run_id, error
+                            ));
+                        }
+                    }
+                    None => mark_latest_task_interrupted(host, session_id, "Cancelled by user"),
+                }
+                #[cfg(not(all(feature = "wasm", feature = "run-monitor")))]
                 mark_latest_task_interrupted(host, session_id, "Cancelled by user");
                 host.log_info(&format!(
                     "Task cancelled by user (executing): id={} session_id={}",
@@ -743,7 +771,7 @@ pub fn try_dispatch_next(host: &WasmHost, session_id: &str) {
     // 预设任务完成匹配；批量 UPDATE 无法获知具体行，故先 SELECT）
     let done_ids: Vec<String> = host
         .plugin_db_query_params(
-            "SELECT id FROM task_queue WHERE session_id = ?1 AND status = 'executing'",
+            "SELECT id FROM task_queue WHERE session_id = ?1 AND status = 'executing' AND run_id IS NULL",
             &sql_params![session_id],
         )
         .map_err(|e| {
@@ -765,9 +793,10 @@ pub fn try_dispatch_next(host: &WasmHost, session_id: &str) {
                 .map(|s| s.to_string())
         })
         .collect();
+    // 有执行记录的项由收敛派生按项归档；这里只兜底旧数据（run_id 为空）。
     let _ = host.plugin_db_execute_params(
         "UPDATE task_queue SET status = 'done', updated_at = datetime('now') \
-         WHERE session_id = ?1 AND status = 'executing'",
+         WHERE session_id = ?1 AND status = 'executing' AND run_id IS NULL",
         &sql_params![session_id],
     );
     let remaining = pending_count(host, session_id);
@@ -838,6 +867,23 @@ pub fn try_dispatch_next(host: &WasmHost, session_id: &str) {
             "try_dispatch_next: empty prompt for task_id={}",
             task_id
         ));
+        #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+        {
+            let agent_name = crate::task::state::session_agent(host, session_id);
+            if let Err(error) = crate::task::run_bridge::skip_queue_item(
+                host,
+                session_id,
+                &task_id,
+                agent_name,
+                crate::task::run::model::EndReason::PrecheckSkipped,
+                "empty prompt",
+            ) {
+                host.log_error(&format!(
+                    "try_dispatch_next: skip empty prompt failed: task_id={} err={}",
+                    task_id, error
+                ));
+            }
+        }
         return;
     }
 
@@ -851,6 +897,23 @@ pub fn try_dispatch_next(host: &WasmHost, session_id: &str) {
             "try_dispatch_next: session {} not found or not running",
             session_id
         ));
+        #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+        {
+            let agent_name = crate::task::state::session_agent(host, session_id);
+            if let Err(error) = crate::task::run_bridge::skip_queue_item(
+                host,
+                session_id,
+                &task_id,
+                agent_name,
+                crate::task::run::model::EndReason::PrecheckSkipped,
+                "target session missing",
+            ) {
+                host.log_error(&format!(
+                    "try_dispatch_next: skip missing target failed: task_id={} err={}",
+                    task_id, error
+                ));
+            }
+        }
         return;
     }
 
@@ -1107,16 +1170,50 @@ fn dispatch_task(
     agent_name: &str,
     source: &str,
 ) {
+    #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+    let run_id = match crate::task::run_bridge::create_dispatch_run(
+        host,
+        session_id,
+        Some(task_id),
+        crate::task::run::model::RunSource::from_wire(source)
+            .unwrap_or(crate::task::run::model::RunSource::Queue),
+        agent_name,
+        crate::task::run_bridge::authority_for(agent_name),
+    ) {
+        Ok(run_id) => Some(run_id),
+        Err(error) => {
+            host.log_error(&format!(
+                "dispatch_task: create run failed: task_id={} err={}",
+                task_id, error
+            ));
+            None
+        }
+    };
+    #[cfg(not(all(feature = "wasm", feature = "run-monitor")))]
+    let run_id: Option<String> = None;
+
     let _ = host.plugin_db_execute_params(
-        "UPDATE task_queue SET status = 'executing', updated_at = datetime('now') WHERE id = ?1",
-        &sql_params![task_id],
+        "UPDATE task_queue SET status = 'executing', run_id = ?2, updated_at = datetime('now') \
+         WHERE id = ?1",
+        &sql_params![task_id, run_id],
     );
 
     // 出队直接写任务行（description=prompt、source 随队列项），不再依赖输入行重建。
     // 写行失败已在任务域留痕；队列路径仍投递输入（不丢用户 prompt），
     // 编排派发路径则把 Err 转成节点失败（fail-visible）。
-    let _ =
-        crate::task::state::create_task_from_dispatch(host, session_id, prompt, agent_name, source);
+    if let Err(error) = crate::task::state::create_task_from_dispatch_with_run(
+        host,
+        session_id,
+        prompt,
+        agent_name,
+        source,
+        run_id.as_deref(),
+    ) {
+        host.log_error(&format!(
+            "dispatch_task: task history projection failed: task_id={} err={}",
+            task_id, error
+        ));
+    }
 
     // 投递输入必须以提交符结尾（统一 Enter 字节 \r，见 input_submit_char）：
     // PTY 写入原样透传（宿主不会自动补提交符，见 SessionManager::write_input）。
@@ -1130,8 +1227,23 @@ fn dispatch_task(
             "dispatch_task: session input failed: task_id={} err={}",
             task_id, e
         ));
-        // 发送失败：任务行已写入，标为中断避免假 in_progress 悬挂
-        mark_latest_task_interrupted(host, session_id, "session input failed on dispatch");
+        #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+        if let Some(run_id) = run_id.as_deref() {
+            if let Err(error) = crate::task::run_bridge::fail_run(
+                host,
+                run_id,
+                crate::task::run::model::EndReason::DispatchFailed,
+                "session input failed on dispatch",
+            ) {
+                host.log_error(&format!(
+                    "dispatch_task: fail run failed: run_id={} err={}",
+                    run_id, error
+                ));
+            }
+        }
+        if run_id.is_none() {
+            mark_latest_task_interrupted(host, session_id, "session input failed on dispatch");
+        }
         let _ = host.plugin_db_execute_params(
             "UPDATE task_queue SET status = 'done', updated_at = datetime('now') WHERE id = ?1",
             &sql_params![task_id],
@@ -1149,6 +1261,22 @@ fn dispatch_task(
         return;
     }
 
+    #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+    if let Some(run_id) = run_id.as_deref() {
+        if let Err(error) = crate::task::run_bridge::mark_run_running(host, run_id) {
+            host.log_error(&format!(
+                "dispatch_task: advance run failed: run_id={} err={}",
+                run_id, error
+            ));
+            let _ = crate::task::run_bridge::fail_run(
+                host,
+                run_id,
+                crate::task::run::model::EndReason::DispatchFailed,
+                "advance run to running failed",
+            );
+        }
+    }
+
     host.log_info(&format!(
         "dispatch_task: dispatched task_id={} prompt_len={} session_id={}",
         task_id,
@@ -1160,6 +1288,51 @@ fn dispatch_task(
     // executing 状态用于区分"已下发未完成"与"已完成"，避免重复下发。
     let remaining = pending_count(host, session_id);
     broadcast_queue_changed(host, session_id, remaining, "dequeue", None, None);
+}
+
+/// 按执行记录归档关联队列项：只按项 ID 命中，不按会话批量。
+///
+/// 只允许 `executing` / `waiting` → `done`；已取消项永不改写。
+pub fn archive_run_item(
+    host: &WasmHost,
+    item_id: &str,
+    _run: &crate::task::run::store::RunSnapshot,
+) -> Result<(), String> {
+    let affected = host
+        .plugin_db_execute_params(
+            "UPDATE task_queue SET status = 'done', updated_at = datetime('now') \
+             WHERE id = ?1 AND status IN ('executing', 'waiting')",
+            &sql_params![item_id],
+        )
+        .map_err(|error| format!("archive queue item failed: {}", error.message))?;
+    if affected == 0 {
+        return Ok(());
+    }
+    let session_id = host
+        .plugin_db_query_params(
+            "SELECT session_id FROM task_queue WHERE id = ?1",
+            &sql_params![item_id],
+        )
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_array().and_then(|rows| rows.first().cloned()))
+        .and_then(|row| {
+            row.get("session_id")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+        });
+    if let Some(session_id) = session_id {
+        let remaining = pending_count(host, &session_id);
+        broadcast_queue_changed(
+            host,
+            &session_id,
+            remaining,
+            "done",
+            Some(item_id),
+            Some("done"),
+        );
+    }
+    Ok(())
 }
 
 /// 将指定会话最新任务行标为 interrupted（调度失败兑底）

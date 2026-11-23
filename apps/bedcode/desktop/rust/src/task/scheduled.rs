@@ -835,6 +835,20 @@ pub fn handle_session_created(host: &WasmHost, session_id: &str, config_id: &str
 ///
 /// 返回被终结的数量供调用方记日志（票 15 起 activate 统一在本模块外记录降级）；
 /// 私有库不可用返回 Err，activate 侧只降级定时域（D7）。
+/// 回填定时任务的执行结果。幂等：只写尚未回填的行。
+pub fn record_run_outcome(host: &WasmHost, job_id: &str, outcome: &str) -> Result<(), String> {
+    let affected = host
+        .plugin_db_execute_params(
+            "UPDATE task_scheduled SET outcome = ?1 WHERE id = ?2 AND outcome IS NULL",
+            &sql_params![outcome, job_id],
+        )
+        .map_err(|error| format!("record scheduled outcome failed: {}", error.message))?;
+    if affected > 0 {
+        broadcast_scheduled_changed(host, job_id, outcome, "outcome");
+    }
+    Ok(())
+}
+
 pub fn recover_creating_jobs(host: &WasmHost) -> Result<i32, String> {
     let affected = host
         .plugin_db_execute_params(

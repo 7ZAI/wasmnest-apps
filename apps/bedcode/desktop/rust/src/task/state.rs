@@ -248,7 +248,7 @@ fn write_task_slot(host: &WasmHost, session_id: &str, key: &str, value: Option<&
 }
 
 /// 当前时刻（RFC3339 UTC）——WASM 无系统时钟，取宿主时钟或以 0 退化为纪元
-fn now_rfc3339(host: &WasmHost) -> String {
+pub(crate) fn now_rfc3339(host: &WasmHost) -> String {
     let secs = host
         .config_get(ConfigKey::CurrentTimeMs)
         .ok()
@@ -257,6 +257,17 @@ fn now_rfc3339(host: &WasmHost) -> String {
         .unwrap_or(0)
         / 1000;
     crate::config::model::rfc3339_from_unix(secs)
+}
+
+/// 会话终止的触发来源。用于区分「进程退出」「用户移除」「用户重启」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionEndTrigger {
+    /// `pty:exit` 事件（可能携带退出码）。
+    PtyExit,
+    /// 用户移除会话。
+    Removed,
+    /// 用户重启会话。
+    Restarted,
 }
 
 /// 会话结束兜底的收敛原因（写入 `exit_reason`，历史页与移动端据此解释）
@@ -483,9 +494,32 @@ pub fn interrupt_running_tasks_on_session_end(
     host: &WasmHost,
     session_id: &str,
     exit_code: Option<i32>,
+    trigger: SessionEndTrigger,
 ) {
-    let reason = session_end_interrupt_reason(exit_code);
-    interrupt_running_tasks(host, session_id, &reason);
+    #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+    match crate::task::run_bridge::finalize_session_runs(host, session_id, exit_code, trigger) {
+        Ok(count) if count > 0 => return,
+        Ok(_) => {
+            host.log_warn(&format!(
+                "session end: no unfinished run for session_id={} trigger={:?}",
+                session_id, trigger
+            ));
+            return;
+        }
+        Err(error) => {
+            host.log_error(&format!(
+                "session end: run convergence failed for session_id={}: {}",
+                session_id, error
+            ));
+            return;
+        }
+    }
+    #[cfg(not(all(feature = "wasm", feature = "run-monitor")))]
+    {
+        let _ = trigger;
+        let reason = session_end_interrupt_reason(exit_code);
+        interrupt_running_tasks(host, session_id, &reason);
+    }
 }
 
 /// 会话级收敛面：把该会话**全部**运行中任务行 + 在途队列项一并收敛
@@ -647,6 +681,18 @@ pub struct RestartRecovery {
 /// - **不广播**：载荷以 `session_id` 键控，而该会话已不存在，订阅方无从匹配；
 ///   真相在私有库，前端/移动端下次拉取即见收敛结果。
 pub fn recover_running_tasks_on_restart(host: &WasmHost) -> Result<RestartRecovery, String> {
+    // 0. 旧数据对账前置：为无执行记录的非终态历史行补建记录并回写关联。
+    #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+    match crate::task::run_bridge::ensure_legacy_runs(host, None) {
+        Ok(created) if created > 0 => host.log_info(&format!(
+            "run-reconcile: created {created} legacy execution record(s) before restart recovery"
+        )),
+        Ok(_) => {}
+        Err(error) => host.log_error(&format!(
+            "run-reconcile: legacy execution backfill failed: {error}"
+        )),
+    }
+
     // 1. 候选会话：有非终态任务行，或有未终结队列项
     let candidates: Vec<String> = host
         .plugin_db_query_params(
@@ -755,6 +801,98 @@ fn broadcast_task_status(
     );
 }
 
+/// 执行记录在广播载荷里的子对象。保留旧的 `taskStatus` / `taskReason` 键，
+/// 新消费方读 `run`。
+pub fn run_payload(run: &crate::task::run::store::RunSnapshot) -> Value {
+    serde_json::json!({
+        "run_id": run.id,
+        "state": run.status.state().as_wire(),
+        "sub_state": run.status.sub().map(|sub| sub.as_wire()),
+        "end_reason": run.end_reason.map(|reason| reason.as_wire()),
+        "verdict_source": run.verdict_source.map(|source| source.as_wire()),
+        "degrade_kinds": run
+            .degrade_kinds
+            .iter()
+            .map(|kind| kind.as_wire())
+            .collect::<Vec<_>>(),
+        "interaction_kind": run.interaction_kind.map(|kind| kind.as_wire()),
+        "needs_attention": run.status.sub()
+            == Some(crate::task::run::model::RunSubState::WaitingInput),
+        "completed_at": run.completed_at.as_deref(),
+    })
+}
+
+/// 广播一次执行记录状态：bus + 前端 emit + 移动端 WS + 会话注解槽。
+///
+/// 旧键保持不变，`run` 子对象供升级后的桌面与移动端读取。
+pub fn broadcast_run_status(
+    host: &WasmHost,
+    session_id: &str,
+    status: &str,
+    reason: Option<&str>,
+    run: Option<&crate::task::run::store::RunSnapshot>,
+) {
+    let mut bus_payload = serde_json::json!({
+        "session_id": session_id,
+        "task_status": status,
+    });
+    let mut emit_payload = serde_json::json!({
+        "session_id": session_id,
+        "taskStatus": status,
+        "taskReason": reason,
+    });
+    let mut ws_payload = crate::ws_events::task_status_payload(session_id, status, reason, None);
+    if let Some(run) = run {
+        let run_value = run_payload(run);
+        bus_payload["run"] = run_value.clone();
+        emit_payload["run"] = run_value.clone();
+        ws_payload["run"] = run_value;
+    }
+    let _ = host.bus_publish(EVENT_TASK_STATUS_CHANGED, &bus_payload);
+    host.emit_event(EVENT_TASK_STATUS_CHANGED, &emit_payload);
+    crate::ws_events::broadcast_event(host, EVENT_TASK_STATUS_CHANGED, &ws_payload);
+    publish_task_slots(host, session_id, status, reason, None);
+}
+
+/// 把执行记录投影到 `task_history`（会话近况 + 历史读面）。
+///
+/// 只按 `run_id` 命中；投影行不存在的反向孤儿不允许出现。
+pub fn project_run_history(
+    host: &WasmHost,
+    run: &crate::task::run::store::RunSnapshot,
+) -> Result<(), String> {
+    let observed_at = run
+        .completed_at
+        .as_deref()
+        .unwrap_or(run.updated_at.as_str());
+    let degrade = crate::task::run::model::encode_degrade_kinds(&run.degrade_kinds);
+    let affected = host
+        .plugin_db_execute_params(
+            "UPDATE task_history SET status = ?1, verdict_source = ?2, degrade_kinds = ?3, \
+             end_reason = ?4, observed_at = ?5, output_snapshot = COALESCE(?6, output_snapshot), \
+             snapshot_truncated = ?7, completed_at = COALESCE(completed_at, ?5), updated_at = ?5 \
+             WHERE run_id = ?8",
+            &sql_params![
+                run.status.as_wire(),
+                run.verdict_source.map(|source| source.as_wire()),
+                degrade,
+                run.end_reason.map(|reason| reason.as_wire()),
+                observed_at,
+                run.output_snapshot,
+                run.snapshot_truncated as i64,
+                run.id
+            ],
+        )
+        .map_err(|error| format!("project task_history failed: {}", error.message))?;
+    if affected == 0 {
+        return Err(format!(
+            "task_history projection row missing for run_id={}",
+            run.id
+        ));
+    }
+    Ok(())
+}
+
 /// 写入任务行（队列出队 / 定时触发调度共用）
 ///
 /// 出队时由插件直接创建任务记录（description = 任务发起输入），
@@ -767,10 +905,22 @@ pub fn create_task_from_dispatch(
     agent: &str,
     source: &str,
 ) -> Result<(), String> {
+    create_task_from_dispatch_with_run(host, session_id, prompt, agent, source, None)
+}
+
+/// 与 [`create_task_from_dispatch`] 相同，但把执行记录 ID 写进投影行。
+pub fn create_task_from_dispatch_with_run(
+    host: &WasmHost,
+    session_id: &str,
+    prompt: &str,
+    agent: &str,
+    source: &str,
+    run_id: Option<&str>,
+) -> Result<(), String> {
     // 写表失败 / 缺行：短路后续广播与派发（不发布幻影 in_progress 事件、
     // 不占投影槽位——DB 无行却发事件会让下游按不存在的任务推进）。
     // 编排派发依赖这个返回值 fail-visible（无任务行时不得继续 send）。
-    insert_task_row(host, session_id, prompt, agent, source)?;
+    insert_task_row(host, session_id, prompt, agent, source, run_id)?;
 
     // 调度触发的任务同样发布状态变更（bus + emit + WS，票 06 起不经宿主
     // broadcast_sync；票 02 补 WS 第三通道）
@@ -819,6 +969,7 @@ fn insert_task_row(
     input: &str,
     agent: &str,
     source: &str,
+    run_id: Option<&str>,
 ) -> Result<(), String> {
     let claude_sid = find_claude_sid_by_session(host, session_id);
     let (_, auto_answer) = session_flags(host, session_id);
@@ -826,8 +977,8 @@ fn insert_task_row(
     let working_dir = session_working_dir(host, session_id);
 
     let sql = "INSERT INTO task_history \
-               (id, description, status, agent, source, session_id, claude_sid, working_dir, auto_approve, event_time, started_at, created_at, updated_at) \
-               VALUES (lower(hex(randomblob(16))), ?1, 'in_progress', ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%d %H:%M:%f', 'now'), datetime('now'), datetime('now'), datetime('now'))";
+               (id, description, status, agent, source, session_id, claude_sid, working_dir, auto_approve, event_time, started_at, created_at, updated_at, run_id) \
+               VALUES (lower(hex(randomblob(16))), ?1, 'in_progress', ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%d %H:%M:%f', 'now'), datetime('now'), datetime('now'), datetime('now'), ?8)";
     // claude_sid / working_dir 解析失败时绑定 NULL（SessionStart 之前就提交输入等边缘场景）
     let claude_sid_param = claude_sid
         .as_ref()
@@ -846,7 +997,8 @@ fn insert_task_row(
             session_id,
             claude_sid_param,
             working_dir_param,
-            auto_answer
+            auto_answer,
+            run_id
         ],
     ) {
         Ok(affected) if affected > 0 => {
@@ -942,7 +1094,7 @@ pub fn handle_submitted_input(host: &WasmHost, session_id: &str, text: &str) {
 /// 只带 wasmnest_session_id）都能命中该行。
 pub fn create_task_from_input(host: &WasmHost, session_id: &str, input: &str) {
     let agent_name = session_agent(host, session_id);
-    if insert_task_row(host, session_id, input, agent_name, "user").is_err() {
+    if insert_task_row(host, session_id, input, agent_name, "user", None).is_err() {
         return;
     }
 
@@ -1361,7 +1513,6 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
             }
             Err(e) => host.log_error(&format!("UPDATE task_history failed: {}", e)),
         }
-
     } else if status == "idle" {
         // idle 状态不创建任务记录，只存储 session 映射
         // SessionStart 时还没有任务，映射关系在 task_session_mapping 表中维护
@@ -1417,6 +1568,49 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
         "Task status updated: claude_sid={} wasmnest_sid={} status={}",
         session_id, resolved_session_id, status
     ));
+
+    // 信号证据接入统一收敛面：有执行记录时以 run 为准；无记录时保留旧路径。
+    #[cfg(all(feature = "wasm", feature = "run-monitor"))]
+    if matches!(status, "completed" | "interrupted") {
+        match crate::task::run_bridge::latest_unfinished_run(host, &resolved_session_id) {
+            Ok(Some(run)) => {
+                let outcome = if status == "completed" {
+                    crate::task::run::model::RunState::Completed
+                } else {
+                    crate::task::run::model::RunState::Interrupted
+                };
+                let reason = if status == "completed" {
+                    crate::task::run::model::EndReason::CompletedNormally
+                } else {
+                    crate::task::run::model::EndReason::Signalled
+                };
+                let request = crate::task::run::finalize::FinalizeRequest {
+                    run_id: run.id.clone(),
+                    outcome,
+                    reason,
+                    verdict: crate::task::run::model::VerdictSource::Signal,
+                    evidence: crate::task::run::finalize::ObservationRef {
+                        observed_at_ms: crate::task::run_bridge::now_ms(host),
+                        source: crate::task::run::model::VerdictSource::Signal,
+                        digest: format!("hook status {status}"),
+                    },
+                    snapshot: None,
+                    interaction_kind: None,
+                };
+                if let Err(error) = crate::task::run_bridge::finalize_run(host, &request) {
+                    host.log_error(&format!(
+                        "task-status: finalize run failed: run_id={} status={} err={}",
+                        run.id, status, error
+                    ));
+                }
+            }
+            Ok(None) => {}
+            Err(error) => host.log_error(&format!(
+                "task-status: read unfinished run failed: session_id={} err={}",
+                resolved_session_id, error
+            )),
+        }
+    }
 
     // 任务终态时检查队列，尝试调度下一个任务
     // idle 不触发：仅表示"无任务运行"，SessionStart 时推送 idle，此时不应出队。
@@ -1791,7 +1985,9 @@ pub fn list_task_history(host: &WasmHost, filter: &TaskHistoryFilter) -> anyhow:
 
     let sql = format!(
         "SELECT id, description, status, agent, source, session_id, claude_sid, working_dir, \
-         auto_approve, exit_reason, created_at, started_at, completed_at, input_tokens, output_tokens \
+         auto_approve, exit_reason, run_id, verdict_source, degrade_kinds, end_reason, \
+         observed_at, output_snapshot, snapshot_truncated, created_at, started_at, completed_at, \
+         input_tokens, output_tokens \
          FROM task_history{} ORDER BY created_at DESC LIMIT {} OFFSET {}",
         where_sql, limit_ph, offset_ph
     );

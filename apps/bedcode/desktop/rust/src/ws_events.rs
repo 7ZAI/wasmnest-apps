@@ -584,8 +584,8 @@ mod tests {
         );
         assert_eq!(
             count("task/state.rs", "ws_events::broadcast_event("),
-            2,
-            "state.rs 广播出口调用：helper 内 1 + session:mode-changed 1"
+            3,
+            "state.rs 广播出口调用：状态 helper 1 + 执行记录 helper 1 + session:mode-changed 1"
         );
         assert_eq!(
             count("session/events.rs", "ws_events::broadcast_event("),

@@ -36,6 +36,10 @@ pub mod hooks;
 pub mod log;
 pub mod preset;
 pub mod queue;
+/// 执行监控子域：执行记录、证据收敛、观察器与适配声明。
+pub mod run;
+/// 执行监控子域与调度模块之间的适配层。
+pub mod run_bridge;
 pub mod scheduled;
 pub mod state;
 
@@ -193,6 +197,11 @@ pub fn ensure_schema_via_host(host: &WasmHost) -> Result<(), String> {
         ("task_config_queues", config_queue::CONFIG_QUEUE_SCHEMA),
         ("task_preset", preset::PRESET_TASKS_SCHEMA),
         ("task_scheduled", SCHEDULED_JOBS_SCHEMA),
+        ("task_run", run::store::TASK_RUN_SCHEMA),
+        (
+            "task_interaction_audit",
+            run::store::TASK_INTERACTION_AUDIT_SCHEMA,
+        ),
     ] {
         for stmt in schema {
             host.plugin_db_execute(stmt)
@@ -248,7 +257,10 @@ pub fn ensure_schema_via_host(host: &WasmHost) -> Result<(), String> {
             "silence_timeout_secs",
             "ALTER TABLE task_history ADD COLUMN silence_timeout_secs INTEGER",
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(run::store::RUN_DOMAIN_COLUMNS.iter().copied())
+    {
         ensure_column_if_missing(host, table, column, ddl)?;
     }
 
@@ -1088,9 +1100,10 @@ mod tests {
                 "任务域实现段不得出现 `{marker}`（票 06：任务事件归插件 bus+emit）"
             );
         }
-        // 双通道发布点成对钉死：bus 9 = emit 9（状态五点 + 队列一 + 定时两 + 预设一）
-        assert_eq!(count_impl("bus_publish("), 9, "bus 发布点总数");
-        assert_eq!(count_impl("emit_event("), 9, "emit 发布点总数");
+        // 双通道发布点成对钉死：bus 10 = emit 10
+        //（状态五点 + 队列一 + 定时两 + 预设一 + 执行记录广播一）
+        assert_eq!(count_impl("bus_publish("), 10, "bus 发布点总数");
+        assert_eq!(count_impl("emit_event("), 10, "emit 发布点总数");
         assert_eq!(
             count_impl("bus_publish("),
             count_impl("emit_event("),

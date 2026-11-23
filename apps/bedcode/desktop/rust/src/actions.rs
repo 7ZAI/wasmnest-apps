@@ -466,6 +466,7 @@ pub fn restart_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Va
         &WasmHost,
         &request.session_id,
         None,
+        crate::task::state::SessionEndTrigger::Restarted,
     );
     crate::session::note_removed(&request.session_id)?;
     crate::session::events::publish_removed(&request.session_id, &name, "");
@@ -554,6 +555,7 @@ pub fn remove_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Val
         &WasmHost,
         &request.session_id,
         None,
+        crate::task::state::SessionEndTrigger::Removed,
     );
     crate::session::note_removed(&request.session_id)?;
     if let Some(old_pty) = record.pty_id.as_deref() {
