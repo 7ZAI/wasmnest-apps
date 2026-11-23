@@ -494,6 +494,164 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
   })
 
   /**
+   * 统一 tick：宿主同一插件只保留一个定时器。
+   *
+   * 修复前任务域与编排域各自注册，后注册者顶掉先注册者，过期任务永远停在
+   * pending。本用例建一条「现在到期」的任务，断言下一 tick 将其推进到终态。
+   */
+  it('任务定时器：统一 tick 把过期任务从 pending 推进到终态', async () => {
+    await click('nav-tasks')
+    await waitFor('tasks-view')
+    await click('tasks-tab-scheduled')
+    await waitFor('tasks-panel-scheduled')
+
+    // 目标选择：SDK Select 的选项面板 Teleport 到 body；首项是占位项（value 空），选第二项
+    const pickOption = (testid: string) =>
+      browser.execute((id: string) => {
+        const root = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+        const trigger = root?.querySelector('button') as HTMLButtonElement | null
+        if (!trigger || trigger.disabled) return null
+        trigger.click()
+        let panel: HTMLUListElement | null = null
+        const lists = document.querySelectorAll('ul')
+        for (let i = 0; i < lists.length; i++) {
+          const ul = lists[i] as HTMLUListElement
+          if (ul.offsetParent !== null) panel = ul
+        }
+        if (!panel) return null
+        const items = panel.querySelectorAll('li')
+        if (items.length < 2) return null
+        const option = items[1] as HTMLLIElement
+        const label = (option.textContent || '').trim()
+        option.click()
+        return label
+      }, testid)
+
+    const project = await pickOption('task-scheduled-project')
+    if (!project) {
+      throw new Error('E2E 环境无可用任务项目目标：统一 tick 断言未执行')
+    }
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const root = document.querySelector('[data-testid="task-scheduled-agent"]')
+          const button = root?.querySelector('button') as HTMLButtonElement | null
+          return button !== null && !button.disabled
+        }),
+      { timeout: 5_000, interval: 150, timeoutMsg: 'Agent 选择器未在项目选定后启用' },
+    )
+    const agent = await pickOption('task-scheduled-agent')
+    if (!agent) {
+      throw new Error(`E2E 环境无可用任务 Agent 目标（project=${project}）：统一 tick 断言未执行`)
+    }
+
+    const jobName = `E2E tick ${Date.now()}`
+    await typeInto('task-scheduled-name', jobName)
+
+    // 走 Datepicker 的正常交互：打开面板 → 选当前月 1 号（已过期）→ 确认。
+    // 直接改 input.value 只变 DOM 不变 v-model，提交仍会被判「未选时间」。
+    await browser.execute(() => {
+      const root = document.querySelector('[data-testid="task-scheduled-trigger"]')
+      ;(root?.querySelector('input') as HTMLInputElement | null)?.click()
+    })
+    await browser.waitUntil(
+      async () => await browser.execute(() => !!document.querySelector('.dp__calendar')),
+      { timeout: 5_000, interval: 150, timeoutMsg: '日期面板未展开' },
+    )
+    await browser.execute(() => {
+      const cells = document.querySelectorAll('.dp__cell_inner')
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i] as HTMLElement
+        if (
+          !cell.classList.contains('dp__cell_offset') &&
+          (cell.textContent || '').trim() === '1'
+        ) {
+          cell.click()
+          break
+        }
+      }
+    })
+    await browser.execute(() => {
+      ;(document.querySelector('.dp__action_select') as HTMLButtonElement | null)?.click()
+    })
+
+    await typeInto('task-scheduled-prompt-input', 'E2E tick probe')
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const button = document.querySelector(
+            '[data-testid="task-scheduled-prompt-add"]',
+          ) as HTMLButtonElement | null
+          return button !== null && !button.disabled
+        }),
+      { timeout: 5_000, interval: 100, timeoutMsg: '任务内容添加按钮未启用' },
+    )
+    await click('task-scheduled-prompt-add')
+    await click('task-scheduled-create')
+
+    const formError = await browser.execute(() => {
+      const errorBox = document.querySelector('[data-testid="task-scheduled-error"]')
+      return errorBox?.textContent?.trim() ?? ''
+    })
+    if (formError) {
+      throw new Error(`定时任务表单被拒绝：${formError}`)
+    }
+
+    const statusOf = (name: string) =>
+      browser.execute((jobName: string) => {
+        const cards = Array.from(
+          document.querySelectorAll('[data-testid="task-scheduled-job"]'),
+        ) as HTMLElement[]
+        for (let i = 0; i < cards.length; i++) {
+          const card = cards[i] as HTMLElement
+          if (card.getAttribute('data-job-name') === jobName) {
+            const status = card.querySelector('[data-testid="task-scheduled-job-status"]')
+            return status?.getAttribute('data-status')
+          }
+        }
+        return null
+      }, name)
+    // 过期任务由 tick 推进到 missed 后进入默认折叠的历史组：先展开再读状态。
+    await waitFor('task-scheduled-finished-toggle')
+    await click('task-scheduled-finished-toggle')
+    await browser.waitUntil(async () => (await statusOf(jobName)) !== null, {
+      timeout: 10_000,
+      interval: 200,
+      timeoutMsg: '新建定时任务未出现在列表',
+    })
+    const first = await statusOf(jobName)
+    expectEqual(
+      ['pending', 'missed', 'failed'].includes(first ?? ''),
+      true,
+      `新定时任务起态异常：${first}`,
+    )
+    await browser.waitUntil(
+      async () => {
+        const status = await statusOf(jobName)
+        return status === 'missed' || status === 'failed'
+      },
+      { timeout: 20_000, interval: 300, timeoutMsg: '统一 tick 未把过期任务推进到终态' },
+    )
+
+    // 清理：删除本用例创建的任务，保持套件幂等
+    await browser.execute((jobName: string) => {
+      const cards = Array.from(
+        document.querySelectorAll('[data-testid="task-scheduled-job"]'),
+      ) as HTMLElement[]
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i] as HTMLElement
+        if (card.getAttribute('data-job-name') === jobName) {
+          const del = card.querySelector(
+            '[data-testid="task-scheduled-delete"]',
+          ) as HTMLButtonElement | null
+          del?.click()
+          break
+        }
+      }
+    }, jobName)
+  })
+
+  /**
    * 任务日志时间筛选：日期框必须为日历图标留出间隔。
    *
    * 回归成因（2026-11-05）：Agent 管理把日期框主题全局注入 document.head，

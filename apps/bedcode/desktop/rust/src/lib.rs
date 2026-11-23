@@ -48,6 +48,8 @@ pub mod auth_http;
 /// 认证记录域（2026-09-22 下沉）：配对设备 + 连接历史真源 = 本插件私有库，
 /// 宿主 host-auth 记录面原语退役后本域自持（见模块文档）
 pub mod auth_records;
+/// 命令面单一真源：全部命令 id 的权威定义，分派与一致性锁只从这里读取
+mod command_surface;
 /// 会话配置域（票 08）：真源在本插件私有库，见模块文档
 pub mod config;
 mod consent;
@@ -102,6 +104,8 @@ pub mod session;
 pub mod sessions_http;
 /// 任务域（票 15-16）：Agent 集成与会话状态 + 队列/定时后端（见模块文档）
 pub mod task;
+/// 宿主统一定时回调：任务域、编排域与终端兜底 drain 在同一 tick 内分域执行
+mod tick;
 mod trust;
 /// 内网穿透域（T07 / T08）：通道配置、HTTP 面对等暴露、配对 `peer` 生产
 mod tunnel;
@@ -1142,23 +1146,19 @@ impl WasmPlugin for SessionPlugin {
         })?;
         host.log_info("ws client-connect event subscribed (device derivation & auth records)");
 
-        // 任务域定时器（清单第 4 项：定时器属本域能力面）：驱动队列「延迟 clear
-        // 到点发送」「执行中静默超时」「重试停滞收敛」三个周期步骤。回调按命令名分域
-        // 计数失败，单域失败只降级本域（D7）——票 16 把定时任务域并入同一 tick 的分发表。
-        match host.timer_register(task::SCHEDULER_INTERVAL_SECS, task::SCHEDULER_TICK_COMMAND) {
+        // 宿主对同一插件只保留一个定时器，重复注册会中止旧句柄。任务域与编排域
+        // 各自注册会互相顶掉，故统一注册一次 `bedcode.tick`：回调内按域独立执行，
+        // 单域失败只降级本域，不中断另一域与终端兜底 drain。
+        match host.timer_register(tick::TICK_INTERVAL_SECS, tick::TICK_COMMAND) {
             Ok(()) => host.log_info(&format!(
-                "task scheduler timer registered: interval={}s",
-                task::SCHEDULER_INTERVAL_SECS
+                "unified tick timer registered: interval={}s",
+                tick::TICK_INTERVAL_SECS
             )),
             Err(e) => host.log_warn(&format!(
-                "task scheduler timer registration failed (queue delay face degraded): {}",
+                "unified tick timer registration failed (task and orchestration schedulers degraded): {}",
                 e
             )),
         }
-
-        // 编排域定时器：驱动 ready set、桥接等待、证据结算与超时 / 预算。
-        // 单域失败只降级编排调度（D7），不影响任务队列的 tick。
-        orchestration::register_timer();
 
         // ABI v29（HTTP 路由代码注册下沉）：activate 期注册自身全部 HTTP 路由
         // （业务别名 + 任务域内部路径 + sessions REST + terminal-bg）。
@@ -1412,6 +1412,10 @@ impl WasmPlugin for SessionPlugin {
                     "sessionRegistry": session::diagnostics_via_host(),
                 }))
             }
+
+            // 宿主统一定时回调（内部命令，不进入对外命令面）：
+            // 任务域、编排域与终端兜底 drain 在同一 tick 内各自独立执行。
+            "bedcode.tick" => tick::handle_tick(args),
 
             // ==================== 票 05 命令面（authoring 期桥接与闭环测试入口） ====================
             // 与互调 api 面共享同一实现（`*_via_host`）：宿主命令面未来经 api 转发，
@@ -2975,6 +2979,38 @@ mod tests {
         );
     }
 
+    /// 宿主同一插件只保留一个定时器；activate 多注册一次就会顶掉前一个。
+    #[test]
+    fn activate_registers_exactly_one_timer() {
+        let src = include_str!("lib.rs");
+        let body = src
+            .split("fn activate() -> anyhow::Result<()> {")
+            .nth(1)
+            .expect("activate body must exist")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("activate body ends before tests");
+        assert_eq!(
+            body.matches("timer_register(").count(),
+            1,
+            "activate 必须只注册一个宿主定时器：重复注册会中止旧句柄"
+        );
+        assert!(
+            body.contains("tick::TICK_COMMAND"),
+            "activate 必须注册统一 tick 命令"
+        );
+        assert!(
+            !body.contains("SCHEDULER_TICK_COMMAND") && !body.contains("register_timer()"),
+            "activate 不得再注册任务域或编排域各自的定时器"
+        );
+    }
+
+    /// 统一 tick 的命令名是宿主回调契约，改名必须同步升级路径与回归断言。
+    #[test]
+    fn unified_tick_command_name_is_stable() {
+        assert_eq!(tick::TICK_COMMAND, "bedcode.tick");
+    }
+
     /// 命令面：状态命令回传 manifest 声明（含四域），未知命令显性报错（禁止静默）
     #[test]
     fn invoke_command_status_roundtrips_manifest_and_rejects_unknown() {
@@ -3279,6 +3315,9 @@ mod tests {
     }
 }
 
+/// 命令面一致性、命名规范、行数红线与依赖方向锁。
+#[cfg(test)]
+mod command_surface_test;
 /// 票 08 / D10 跨端契约测试：本插件的路由公理 × **真实**宿主 server 网关
 ///
 /// 单独成文件而非并入上面的 `mod tests`：它带 8 个端口实现 + 两套闭环，且文件头

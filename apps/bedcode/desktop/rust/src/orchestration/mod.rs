@@ -16,8 +16,7 @@ pub(crate) mod store;
 
 /// 宿主定时器回调命令名（需在 `plugin.json` contributes.commands 声明）
 pub(crate) const TICK_COMMAND: &str = "session.orchestration.tick";
-/// tick 间隔（秒）
-pub(crate) const TICK_INTERVAL_SECS: u64 = 1;
+
 /// 与 `plugin.json` 的 `ptyQuota` 保持一致
 const PTY_QUOTA: u8 = 8;
 /// 给用户手动运行保留的 PTY 余量
@@ -59,7 +58,7 @@ mod wasm_commands {
     use super::model::{self, Plan, PlanMode, ReasonCode};
     use super::service::{self, CreateInput, ProjectInfo, RuntimePort};
     use super::store::OrchStore;
-    use super::{PTY_QUOTA, RESERVED_PTY_SLOTS, TICK_COMMAND, TICK_INTERVAL_SECS};
+    use super::{PTY_QUOTA, RESERVED_PTY_SLOTS, TICK_COMMAND};
     use crate::orchestration::evidence::CommandResult;
 
     const MAX_EVIDENCE_TAIL: usize = 8192;
@@ -81,19 +80,6 @@ mod wasm_commands {
             Ok(_) => WasmHost.log_debug("orchestration recovery: no non-terminal orchestration"),
             Err(error) => WasmHost.log_warn(&format!(
                 "orchestration recovery failed at activate (orchestration degraded): {error}"
-            )),
-        }
-    }
-
-    pub(crate) fn register_timer() {
-        match WasmHost.timer_register(TICK_INTERVAL_SECS, TICK_COMMAND) {
-            Ok(()) => WasmHost.log_info(&format!(
-                "orchestration timer registered: interval={}s",
-                TICK_INTERVAL_SECS
-            )),
-            Err(error) => WasmHost.log_warn(&format!(
-                "orchestration timer registration failed (scheduler degraded): {}",
-                error
             )),
         }
     }
@@ -627,9 +613,7 @@ mod wasm_commands {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use wasm_commands::{
-    ensure_schema, invoke_command, recover_on_activate, register_timer,
-};
+pub(crate) use wasm_commands::{ensure_schema, invoke_command, recover_on_activate};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn ensure_schema() -> Result<(), String> {
@@ -637,9 +621,7 @@ pub(crate) fn ensure_schema() -> Result<(), String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_timer() {}
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn recover_on_activate() {}
 
 #[cfg(not(target_arch = "wasm32"))]

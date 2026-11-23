@@ -2636,7 +2636,12 @@ function onConfigQueueLiveChanged() {
               <label class="block text-xs text-[var(--text-secondary)] mb-1">{{
                 t('task.scheduledName')
               }}</label>
-              <input v-model="formName" type="text" :class="controlCls" />
+              <input
+                v-model="formName"
+                type="text"
+                :class="controlCls"
+                data-testid="task-scheduled-name"
+              />
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
@@ -2672,7 +2677,7 @@ function onConfigQueueLiveChanged() {
             >
               {{ t('task.scheduledAutoStartHint') }}
             </p>
-            <div>
+            <div data-testid="task-scheduled-trigger">
               <label class="block text-xs text-[var(--text-secondary)] mb-1">{{
                 t('task.scheduledTriggerAt')
               }}</label>
@@ -2733,6 +2738,7 @@ function onConfigQueueLiveChanged() {
                   v-model="newPrompt"
                   rows="1"
                   :class="textareaCls"
+                  data-testid="task-scheduled-prompt-input"
                   :placeholder="t('task.scheduledPromptPlaceholder')"
                   @input="autosizeTextarea($event.target, TASK_INPUT_MIN_HEIGHT)"
                   @keydown="submitOnEnter(addPrompt)($event)"
@@ -2740,6 +2746,7 @@ function onConfigQueueLiveChanged() {
                 <button
                   class="flex-shrink-0 h-8 px-3 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   :disabled="!newPrompt.trim()"
+                  data-testid="task-scheduled-prompt-add"
                   @click="addPrompt"
                 >
                   {{ t('task.add') }}
@@ -2752,6 +2759,7 @@ function onConfigQueueLiveChanged() {
             <button
               class="w-full h-8 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               :disabled="creatingJob"
+              data-testid="task-scheduled-create"
               @click="submitJob"
             >
               {{ t('task.scheduledCreate') }}
@@ -2762,6 +2770,7 @@ function onConfigQueueLiveChanged() {
           <div
             v-if="errorMessage"
             class="rounded-lg border border-[color-mix(in_srgb,var(--color-danger)_40%,transparent)] bg-[var(--color-danger-light)] px-3 py-2 text-xs text-[var(--color-danger-ink)] break-words"
+            data-testid="task-scheduled-error"
           >
             {{ errorMessage }}
           </div>
@@ -2801,6 +2810,7 @@ function onConfigQueueLiveChanged() {
                 <button
                   v-if="item.group === 'finished'"
                   class="inline-flex items-center gap-1 h-6 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-200"
+                  data-testid="task-scheduled-finished-toggle"
                   @click="finishedCollapsed = !finishedCollapsed"
                 >
                   <svg
@@ -2844,7 +2854,12 @@ function onConfigQueueLiveChanged() {
               </div>
 
               <!-- 任务卡片 -->
-              <div v-else class="rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3">
+              <div
+                v-else
+                class="rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3"
+                data-testid="task-scheduled-job"
+                :data-job-name="item.job?.name ?? ''"
+              >
                 <div class="flex items-start gap-2">
                   <div class="flex-1 min-w-0">
                     <p class="text-sm text-[var(--text-primary)] font-medium truncate">
@@ -2859,7 +2874,12 @@ function onConfigQueueLiveChanged() {
                       {{ item.job ? jobTargetLabel(item.job) : '-' }}
                     </p>
                   </div>
-                  <span class="flex-shrink-0" :class="scheduledStatusBadge(item.job?.status ?? '')">
+                  <span
+                    class="flex-shrink-0"
+                    :class="scheduledStatusBadge(item.job?.status ?? '')"
+                    data-testid="task-scheduled-job-status"
+                    :data-status="item.job?.status ?? ''"
+                  >
                     {{ scheduledStatusLabel[item.job?.status ?? ''] || item.job?.status }}
                   </span>
                 </div>
@@ -2907,6 +2927,7 @@ function onConfigQueueLiveChanged() {
                   <button
                     class="inline-flex items-center gap-1 h-6 px-2 rounded-[6px] text-xs text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                     :title="t('task.delete')"
+                    data-testid="task-scheduled-delete"
                     @click="deleteJob(item.job?.id ?? '')"
                   >
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
