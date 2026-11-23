@@ -1,10 +1,10 @@
-//! 验签（ADR 0033 新增的第 0 道关） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/policy/mod.rs 迁出）
+//! 验签关卡：篡改签名、异密钥签名与跨代密钥的放行判定 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/policy/mod.rs 迁出）
 
 use super::*;
 
 use crate::pairing::jwt::JwtService;
 
-/// 反例：**签名被篡改** → 拒绝（claims 完全合法时也拒——这是 ADR 0033 把验签
+/// 反例：**签名被篡改** → 拒绝（claims 完全合法时也拒——这是把验签
 /// 收进本模块后最核心的断言：宿主不再验签，这里是唯一防线）
 #[test]
 fn tampered_signature_denies_even_with_valid_claims() {
@@ -37,7 +37,7 @@ fn empty_key_set_denies_rather_than_allows() {
     let err = evaluate(&t, &[], &[]).expect_err("无密钥必须拒绝");
     assert!(err.contains("signature"), "got: {err}");
 }
-/// 边界：轮换宽限期内，上一代密钥签的 token 仍放行（ADR 0033 D4）
+/// 边界：轮换宽限期内，上一代密钥签的 token 仍放行
 #[test]
 fn previous_generation_still_verifies_within_grace_window() {
     // 上一代密钥（ring_keys 的 [1]）签的 token，kid 仍写 g1（代次标识不随密钥变）

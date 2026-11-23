@@ -1,4 +1,4 @@
-//! 轮换跨代验签（ADR 0033 D4） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/jwt.rs 迁出）
+//! 密钥轮换后的跨代验签 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/jwt.rs 迁出）
 
 use super::*;
 
@@ -39,7 +39,7 @@ fn rotation_grace_window_accepts_previous_generation_only() {
         "超出宽限期的最早一代必须拒绝"
     );
 }
-/// 跨代：**无 `kid`** 的旧 token（迁移前形态）也走同一候选集——否则 D1 一上线
+/// 跨代：**无 `kid`** 的旧 token（迁移前形态）也走同一候选集——否则新实现一上线
 /// 存量 token 会在「有密钥但认不出 kid」时被误拒
 #[test]
 fn legacy_token_without_kid_still_verifies_against_previous_key() {

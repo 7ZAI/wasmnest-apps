@@ -778,9 +778,9 @@ mod tests {
     mod containment_is_within_root;
     mod diff_parse_unified_diff;
     mod exclude;
-    mod git_04;
-    mod git_04_2;
     mod git_diff;
+    mod git_error_messages;
+    mod git_query;
     mod join_path_and_file_name;
     mod read_file_content_success;
     mod scan_dir_orders_folders;

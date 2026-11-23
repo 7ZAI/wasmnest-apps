@@ -1,4 +1,4 @@
-//! 轮换（ADR 0033 D4） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/keys.rs 迁出）
+//! 密钥轮换：新代生效、旧代在宽限期内仍可验签 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/keys.rs 迁出）
 
 use super::*;
 

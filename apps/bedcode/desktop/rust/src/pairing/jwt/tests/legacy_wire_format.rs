@@ -1,9 +1,9 @@
-//! wire 格式冻结向量（ADR 0033） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/jwt.rs 迁出）
+//! 存量 wire 格式冻结向量 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/pairing/jwt.rs 迁出）
 
 use super::*;
 
 /// **wire 格式冻结向量**：固定 key + 固定 claims（无 `kid`，注入 iat/exp）→ 固定
-/// token 串。这是 ADR 0033 迁移期的**兼容性锚点**：断言它有两点——① claims / header
+/// token 串。这是迁移期的**兼容性锚点**：断言它有两点——① claims / header
 /// 的字段顺序与序列化不被动过（存量 wire 格式不破）；② 签发者标识与当前
 /// [`JWT_ISSUER`]（`WasmNest`，产品改名前为 `BedCode`）一致。
 #[test]

@@ -1,4 +1,4 @@
-//! 工作区 git 查询域（票 04） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/file_browse/ops.rs 迁出）
+//! 工作区 git 查询：分支白名单、分支列表、状态计数与检出行为 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/file_browse/ops.rs 迁出）
 
 use super::*;
 

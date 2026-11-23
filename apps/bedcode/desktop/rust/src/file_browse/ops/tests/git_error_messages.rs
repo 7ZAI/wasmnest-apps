@@ -1,4 +1,4 @@
-//! 工作区 git 查询域（票 04） — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/file_browse/ops.rs 迁出）
+//! git 命令与 diff 失败时的错误文案映射 — crate 内单元测试（自 wasmnest-desktop/wasm-apps/bedcode/rust/src/file_browse/ops.rs 迁出）
 
 use super::*;
 
