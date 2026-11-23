@@ -15,9 +15,9 @@ pub(crate) fn dispatch_command(
     name: &str,
     args: serde_json::Value,
 ) -> anyhow::Result<serde_json::Value> {
-    if let Some(new_id) = command_surface::legacy_target(name) {
-        legacy::warn_once(name, new_id);
-        return dispatch_command(new_id, args);
+    if let Some(alias) = command_surface::legacy_alias(name) {
+        legacy::warn_once(alias.old, alias.new);
+        return dispatch_command(alias.new, args);
     }
     if name == tick::TICK_COMMAND
         || name == "_http_endpoint"

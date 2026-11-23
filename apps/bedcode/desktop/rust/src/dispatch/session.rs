@@ -16,7 +16,7 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
         || name.starts_with("session.relay.")
         || name.starts_with("session.settings.")
         || name.starts_with("session.auth.")
-        || name == "session.network.info";
+        || name == crate::command_surface::session::SESSION_NETWORK_INFO;
     if aux {
         dispatch_aux(name, args)
     } else {
@@ -26,24 +26,30 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
 
 fn dispatch_core(name: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     match name {
-        "session.trust.list" => auth_center_client::trust_list().map_err(anyhow::Error::msg),
-        "session.trust.revoke" => {
+        crate::command_surface::session::SESSION_TRUST_LIST => {
+            auth_center_client::trust_list().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_TRUST_REVOKE => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("id required"))?;
             auth_center_client::trust_revoke(id).map_err(anyhow::Error::msg)
         }
-        "session.consent.decide" => {
+        crate::command_surface::session::SESSION_CONSENT_DECIDE => {
             let request: consent::model::ConsentRequest = serde_json::from_value(args)
                 .map_err(|e| anyhow::anyhow!("invalid consent request: {}", e))?;
             let decision =
                 auth_center_client::consent_decide(request).map_err(anyhow::Error::msg)?;
             serde_json::to_value(decision).map_err(|e| anyhow::anyhow!("decision serialize: {}", e))
         }
-        "session.config.list" => config::list_via_host().map_err(anyhow::Error::msg),
-        "session.config.upsert" => config::upsert_via_host(args).map_err(anyhow::Error::msg),
-        "session.config.delete" => {
+        crate::command_surface::session::SESSION_CONFIG_LIST => {
+            config::list_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_CONFIG_UPSERT => {
+            config::upsert_via_host(args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_CONFIG_DELETE => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -52,16 +58,28 @@ fn dispatch_core(name: &str, args: serde_json::Value) -> anyhow::Result<serde_js
                 .map(|removed| serde_json::json!({ "removed": removed }))
                 .map_err(anyhow::Error::msg)
         }
-        "session.create" => launch::create_via_host(&args).map_err(anyhow::Error::msg),
-        "session.close" => actions::close_via_host(&args).map_err(anyhow::Error::msg),
-        "session.environment.wsl-distros" => {
+        crate::command_surface::session::SESSION_CREATE => {
+            launch::create_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_CLOSE => {
+            actions::close_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_ENVIRONMENT_WSL_DISTROS => {
             environment::wsl_distros_via_host().map_err(anyhow::Error::msg)
         }
-        "session.action.restart" => actions::restart_via_host(&args).map_err(anyhow::Error::msg),
-        "session.action.remove" => actions::remove_via_host(&args).map_err(anyhow::Error::msg),
-        "session.action.rename" => actions::rename_via_host(&args).map_err(anyhow::Error::msg),
-        "session.action.resize" => actions::resize_via_host(&args).map_err(anyhow::Error::msg),
-        "session.list" => {
+        crate::command_surface::session::SESSION_ACTION_RESTART => {
+            actions::restart_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_ACTION_REMOVE => {
+            actions::remove_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_ACTION_RENAME => {
+            actions::rename_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_ACTION_RESIZE => {
+            actions::resize_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_LIST => {
             // `scope: "session"`：终端会话面只列无项目归属的会话。项目运行
             // （带 `project_id` 的行）仍照常落库，只是不从这条读面透出——用户
             // 2026-11-06 裁定两套入口不互相透出。互调 api `session-list` 不带
@@ -69,17 +87,25 @@ fn dispatch_core(name: &str, args: serde_json::Value) -> anyhow::Result<serde_js
             session::list_views_via_host(&serde_json::json!({ "scope": "session" }))
                 .map_err(anyhow::Error::msg)
         }
-        "session.get" => Ok(session_get_view(&args)
+        crate::command_surface::session::SESSION_GET => Ok(session_get_view(&args)
             .map_err(anyhow::Error::msg)?
             .unwrap_or(serde_json::Value::Null)),
-        "session.input" => session_input_write(&args).map_err(anyhow::Error::msg),
-        "session.ws.control" => ws_control::handle_command(&args).map_err(anyhow::Error::msg),
-        "session.output.pull" => output::pull_via_host(&args).map_err(anyhow::Error::msg),
-        "session.output.ack" => output::ack_via_host(&args).map_err(anyhow::Error::msg),
-        "session.output.watermarks" => {
+        crate::command_surface::session::SESSION_INPUT => {
+            session_input_write(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_WS_CONTROL => {
+            ws_control::handle_command(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_OUTPUT_PULL => {
+            output::pull_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_OUTPUT_ACK => {
+            output::ack_via_host(&args).map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_OUTPUT_WATERMARKS => {
             output::watermarks_via_host(&args).map_err(anyhow::Error::msg)
         }
-        "session.annotate" => {
+        crate::command_surface::session::SESSION_ANNOTATE => {
             let session_id = args
                 .get("sessionId")
                 .and_then(|v| v.as_str())
@@ -98,32 +124,32 @@ fn dispatch_core(name: &str, args: serde_json::Value) -> anyhow::Result<serde_js
 
 fn dispatch_aux(name: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     match name {
-        "session.devices.connect-list" => {
+        crate::command_surface::session::SESSION_DEVICES_CONNECT_LIST => {
             devices::connect_list_via_host().map_err(anyhow::Error::msg)
         }
-        "session.pairing.generate" => {
+        crate::command_surface::session::SESSION_PAIRING_GENERATE => {
             device_face::pairing_generate_via_host().map_err(anyhow::Error::msg)
         }
-        "session.pairing.status" => {
+        crate::command_surface::session::SESSION_PAIRING_STATUS => {
             device_face::pairing_status_via_host().map_err(anyhow::Error::msg)
         }
-        "session.pairing.clear" => {
+        crate::command_surface::session::SESSION_PAIRING_CLEAR => {
             device_face::pairing_clear_via_host().map_err(anyhow::Error::msg)?;
             Ok(serde_json::json!({ "cleared": true }))
         }
-        "session.qr.generate" => {
+        crate::command_surface::session::SESSION_QR_GENERATE => {
             let host = args.get("host").and_then(|v| v.as_str());
             device_face::qr_generate_via_host(host).map_err(anyhow::Error::msg)
         }
-        "session.qr.info" => {
+        crate::command_surface::session::SESSION_QR_INFO => {
             let host = args.get("host").and_then(|v| v.as_str());
             device_face::qr_info_via_host(host).map_err(anyhow::Error::msg)
         }
-        "session.qr.clear" => {
+        crate::command_surface::session::SESSION_QR_CLEAR => {
             device_face::qr_clear_via_host().map_err(anyhow::Error::msg)?;
             Ok(serde_json::json!({ "cleared": true }))
         }
-        "session.tunnel.prepare" => {
+        crate::command_surface::session::SESSION_TUNNEL_PREPARE => {
             let port = device_face::network_port_via_host().map_err(anyhow::Error::msg)?;
             // T18：地址由前端显式传入（它从 `session.relay.config` 取中心值）；
             // 未传时后端取中心（缓存兜底），两者都拿不到则按「仅 LAN」继续并
@@ -184,44 +210,50 @@ fn dispatch_aux(name: &str, args: serde_json::Value) -> anyhow::Result<serde_jso
             }
             Ok(view)
         }
-        "session.relay.config" => {
+        crate::command_surface::session::SESSION_RELAY_CONFIG => {
             relay_center::relay_config_view_via_host().map_err(anyhow::Error::msg)
         }
-        "session.relay.migration" => {
+        crate::command_surface::session::SESSION_RELAY_MIGRATION => {
             relay_center::migration_status_via_host().map_err(anyhow::Error::msg)
         }
-        "session.tunnel.status" => tunnel::status_via_host().map_err(anyhow::Error::msg),
-        "session.tunnel.unexpose" => {
+        crate::command_surface::session::SESSION_TUNNEL_STATUS => {
+            tunnel::status_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_TUNNEL_UNEXPOSE => {
             let removed = tunnel::unexpose_via_host().map_err(anyhow::Error::msg)?;
             Ok(serde_json::json!({ "removed": removed }))
         }
-        "session.network.info" => device_face::network_info_via_host().map_err(anyhow::Error::msg),
-        "session.devices.paired-list" => {
+        crate::command_surface::session::SESSION_NETWORK_INFO => {
+            device_face::network_info_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_DEVICES_PAIRED_LIST => {
             device_face::paired_list_via_host().map_err(anyhow::Error::msg)
         }
-        "session.devices.revoke" => {
+        crate::command_surface::session::SESSION_DEVICES_REVOKE => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("id required"))?;
             auth_center_client::trust_revoke(id).map_err(anyhow::Error::msg)
         }
-        "session.devices.history-list" => {
+        crate::command_surface::session::SESSION_DEVICES_HISTORY_LIST => {
             let device_id = args
                 .get("deviceId")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("deviceId required"))?;
             device_face::history_list_via_host(device_id).map_err(anyhow::Error::msg)
         }
-        "session.devices.history-clear" => {
+        crate::command_surface::session::SESSION_DEVICES_HISTORY_CLEAR => {
             let device_id = args
                 .get("deviceId")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("deviceId required"))?;
             device_face::history_clear_via_host(device_id).map_err(anyhow::Error::msg)
         }
-        "session.settings.ttl.get" => device_face::ttl_get_via_host().map_err(anyhow::Error::msg),
-        "session.settings.ttl.set" => {
+        crate::command_surface::session::SESSION_SETTINGS_TTL_GET => {
+            device_face::ttl_get_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_SETTINGS_TTL_SET => {
             let key = args
                 .get("key")
                 .and_then(|v| v.as_str())
@@ -232,8 +264,12 @@ fn dispatch_aux(name: &str, args: serde_json::Value) -> anyhow::Result<serde_jso
                 .ok_or_else(|| anyhow::anyhow!("value required"))?;
             device_face::ttl_set_via_host(key, value).map_err(anyhow::Error::msg)
         }
-        "session.auth.rotate-key" => auth_center_client::keys_rotate().map_err(anyhow::Error::msg),
-        "session.auth.center-status" => auth_center_status_via_auth_center(),
+        crate::command_surface::session::SESSION_AUTH_ROTATE_KEY => {
+            auth_center_client::keys_rotate().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::session::SESSION_AUTH_CENTER_STATUS => {
+            auth_center_status_via_auth_center()
+        }
         other => Err(anyhow::anyhow!("Unknown command: {other}")),
     }
 }

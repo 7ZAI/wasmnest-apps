@@ -6,20 +6,22 @@ use crate::project;
 
 pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     match name {
-        "project.list" => project::list_via_host().map_err(anyhow::Error::msg),
-        "project.create" => {
+        crate::command_surface::project::PROJECT_LIST => {
+            project::list_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::project::PROJECT_CREATE => {
             let draft: project::model::ProjectDraft = serde_json::from_value(args)
                 .map_err(|e| anyhow::anyhow!("invalid project draft: {}", e))?;
             project::create_via_host(&draft).map_err(anyhow::Error::msg)
         }
-        "project.open" => {
+        crate::command_surface::project::PROJECT_OPEN => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("id required"))?;
             project::open_via_host(id).map_err(anyhow::Error::msg)
         }
-        "project.get" => {
+        crate::command_surface::project::PROJECT_GET => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -28,7 +30,7 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
                 .map(|found| found.unwrap_or(serde_json::Value::Null))
                 .map_err(anyhow::Error::msg)
         }
-        "project.rename" => {
+        crate::command_surface::project::PROJECT_RENAME => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -39,15 +41,17 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
                 .ok_or_else(|| anyhow::anyhow!("name required"))?;
             project::rename_via_host(id, name).map_err(anyhow::Error::msg)
         }
-        "project.remove" => {
+        crate::command_surface::project::PROJECT_REMOVE => {
             let id = args
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("id required"))?;
             project::remove_via_host(id).map_err(anyhow::Error::msg)
         }
-        "project.pick-dir" => project::pick_dir_via_host().map_err(anyhow::Error::msg),
-        "project.file-tree" => {
+        crate::command_surface::project::PROJECT_PICK_DIR => {
+            project::pick_dir_via_host().map_err(anyhow::Error::msg)
+        }
+        crate::command_surface::project::PROJECT_FILE_TREE => {
             let project_id = args
                 .get("projectId")
                 .and_then(|v| v.as_str())
@@ -64,7 +68,7 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
             project::files::tree_via_host(project_id, dir_path, exclude_dirs.as_deref())
                 .map_err(anyhow::Error::msg)
         }
-        "project.file-content" => {
+        crate::command_surface::project::PROJECT_FILE_CONTENT => {
             let project_id = args
                 .get("projectId")
                 .and_then(|v| v.as_str())
@@ -75,7 +79,7 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
                 .ok_or_else(|| anyhow::anyhow!("filePath required"))?;
             project::files::content_via_host(project_id, file_path).map_err(anyhow::Error::msg)
         }
-        "project.git-log" => {
+        crate::command_surface::project::PROJECT_GIT_LOG => {
             let project_id = args
                 .get("projectId")
                 .and_then(|v| v.as_str())

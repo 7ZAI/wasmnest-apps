@@ -1,6 +1,6 @@
-//! 票 08 / D10 试点：本插件的**自有路由公理** × **真实宿主 server 网关**的闭环契约
+//! 本插件的**自有路由公理** × **真实宿主 server 网关**的闭环契约
 //!
-//! ## 这条测试为什么现在才可能存在（server-lib-split 票 08 的收益兑现）
+//! ## 这条测试为什么现在才可能存在（server 库拆分后的收益兑现）
 //!
 //! 拆分前，`server::http::registry` / `server::core::app::serve` / WS 端点表都住在
 //! 宿主 crate 里，而宿主 crate 依赖 Tauri + wasmtime。插件 crate 想验证「自己声明的
@@ -33,7 +33,7 @@
 //! ## 唯一端口实现（本文件自带的假端口，逐个说明为什么安全）
 //!
 //! `PluginInvoker` 的 `invoke_rust_command` 是唯一的「假」：它**不跑插件代码**
-//! （插件代码只在 wasmtime 里跑，见 spec §4 票 08 的范围说明），而是回一个固定信封
+//! （插件代码只在 wasmtime 里跑），而是回一个固定信封
 //! 并把入参记账。这让断言聚焦在「网关有没有把请求**正确地交到插件边界上**」
 //! （方法 / 模板捕获 / 档位 / query / body），而不是插件内部行为——后者是插件 crate
 //! 421 项单测的职责。
@@ -44,7 +44,7 @@
 //! rlib 会连带为宿主目标构建 x86_64 cdylib，其 wit-bindgen 导出名
 //! （组件 export 的符号形态，含 `:` / `.` / `@`）在 ELF version script 里非法
 //! ⇒ 链接期失败。
-//! 单测 harness 不需要 crate-type 可链接，所以放 `src/` 下按 AGENTS §6 命名为
+//! 单测 harness 不需要 crate-type 可链接，所以放 `src/` 下命名为
 //! `*_test.rs`。dev-deps 不参与 wasm 构建，`pnpm run build` 的产物链零影响。
 //!
 //! `AuthCenter` 用**一个魔 token** 做 A/B：只认一个固定 token，其余（含空）一律拒。
@@ -379,7 +379,7 @@ fn manifest_ws_endpoints() -> Vec<(String, String)> {
 /// ① 档位解析 `EndpointAuth::parse_with(decl.auth, EndpointAuth::Jwt)`——缺省最严档；
 /// ② 内部端点段 = `decl.path`（宿主再拼 `/api/plugin/<owner>/`）。
 ///
-/// **与生产的一处刻意差异**：生产 `register_one` 把注册失败降级成 `log_warn`（D7 故障
+/// **与生产的一处刻意差异**：生产 `register_one` 把注册失败降级成 `log_warn`（故障
 /// 隔离，不让一条路由失败把整个插件打成 Error）。本测试**不容忍**它——一条注册不了的
 /// 路由就是一条 404 的产品面，装配失败必须在这里显性失败。
 fn register_all_http_routes() -> usize {
@@ -452,7 +452,7 @@ const FROZEN_GATEWAY_ALIASES: &[(&str, &str, &[&str], &str)] = &[
     // 业务域（移动端配置页 / 快捷指令页）
     ("configs", "/api/configs", &["GET"], "jwt"),
     ("quick-actions", "/api/quick-actions", &["GET"], "jwt"),
-    // 项目 / 运行 / Agent（ADR 0003 桌面项目化的移动消费面；2026-10-31 新增）
+    // 项目 / 运行 / Agent（桌面项目化的移动消费面；2026-10-31 新增）
     //
     // 跨端影响：移动端从「会话配置列表」改为「项目 → 运行 → 终端」后，需要
     // 项目列表、项目内运行列表、启动运行与 agent 清单。写面（建/改名/删除/选目录）
@@ -476,7 +476,7 @@ const FROZEN_GATEWAY_ALIASES: &[(&str, &str, &[&str], &str)] = &[
     ("git/branches", "/api/git/branches", &["GET"], "jwt"),
     ("git/status", "/api/git/status", &["GET"], "jwt"),
     ("git/checkout", "/api/git/checkout", &["POST"], "jwt"),
-    // 认证链七条已随认证中心迁出（issue #6）：`/api/auth/*` 由
+    // 认证链七条已随认证中心迁出：`/api/auth/*` 由
     // `com.wasmnest.auth-center` 在注册成功后登记，不再属于本插件契约。
     // 终端背景图（宿主静态路由；CSS background-image 无法携带认证头）
     ("terminal-bg", "/static/terminal-bg", &["GET"], "none"),
@@ -552,7 +552,7 @@ fn decl_of(path: &str) -> &'static HttpRouteDecl {
 /// 两腿共用一套端口（**进程级 `OnceLock`**）
 ///
 /// `wasmnest_server_base::ports::init` 对重复装配 **panic**，而两条腿住在同一个单测
-/// 二进制里（`src/d10_contract_test.rs` 作为 `#[cfg(test)]` 模块）⇒ 只能装一次。
+/// 二进制里（`src/gateway_route_contract_test.rs` 作为 `#[cfg(test)]` 模块）⇒ 只能装一次。
 /// 代价：两条腿不能各换一套端口实现。选共享而非合并两条腿，是因为两条断言的对象
 /// 不同面（HTTP 别名 vs WS 端点），共用反而能顺带证明「同一套端口下两面都工作」。
 ///
@@ -820,7 +820,7 @@ async fn http_routes_reach_the_plugin_edge_with_declared_method_and_auth_tier() 
     assert_eq!(call["device"]["deviceName"], "D10 Pilot", "设备名一并注入");
     assert!(
         call["device"].get("fingerprint").is_none(),
-        "device 不得携带指纹（ADR 0033 裁剪面）"
+        "device 不得携带指纹（指纹属调用方信任面，不随设备身份下发）"
     );
     assert_eq!(call["caller"], "device", "带凭证调用的 caller 档位");
 
@@ -841,7 +841,7 @@ async fn http_routes_reach_the_plugin_edge_with_declared_method_and_auth_tier() 
         .filter(|r| r.auth == "jwt" && r.host.is_some())
         .collect();
     assert!(!jwt_routes.is_empty(), "业务别名都在 jwt 档");
-    // issue #6 切换：本插件已无免凭证的业务别名（auth/* 七条随中心迁出）。
+    // 认证中心接管后：本插件已无免凭证的业务别名（auth/* 七条随中心迁出）。
     // none 档只剩内部 hook 端点（断言 6b）与宿主静态 terminal-bg（断言 7）——
     // 这两类都不经过「网关别名 + 档位」这条路径。
     let none_paths: Vec<&str> = none_routes.iter().map(|r| r.path).collect();
@@ -1122,7 +1122,7 @@ async fn manifest_ws_endpoints_mount_and_gate_on_real_websocket_face() {
         assert_eq!(
             entry.mount_path,
             format!("/ws/plugin/{PLUGIN_ID}/{path}"),
-            "挂载路径必须含属主命名空间段（隔离闸门 ADR 0017）"
+            "挂载路径必须含属主命名空间段（跨插件隔离要求）"
         );
         mounted.push(entry.mount_path);
     }
@@ -1202,7 +1202,7 @@ async fn manifest_ws_endpoints_mount_and_gate_on_real_websocket_face() {
                 assert_eq!(
                     u16::from(frame.code),
                     4001,
-                    "{mount} 认证失败必须 close 4001（ADR 0031 fail-closed 码）"
+                    "{mount} 认证失败必须 close 4001（fail-closed 关闭码）"
                 );
             }
             other => panic!("{mount} 错 token 后应立即 close 4001，实得 {other:?}"),

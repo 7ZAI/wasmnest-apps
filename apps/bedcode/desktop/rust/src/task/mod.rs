@@ -369,7 +369,7 @@ fn backfill_scheduled_targets(host: &WasmHost) -> Result<(), String> {
 // ==================== 定时器分域回调（D7 错误隔离） ====================
 
 /// 定时器回调命令名：宿主到点调用本插件该 command（ADR 0003）
-pub const SCHEDULER_TICK_COMMAND: &str = "session.task.scheduler-tick";
+pub const SCHEDULER_TICK_COMMAND: &str = "task.scheduler-tick";
 
 /// 定时器间隔（秒）——与旧插件并行期保持 1s：延迟 clear 的精度是可感知行为，
 /// 放宽间隔会让「上一个任务输出被立刻清屏」

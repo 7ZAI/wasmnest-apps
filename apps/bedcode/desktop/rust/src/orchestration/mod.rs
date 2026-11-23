@@ -15,7 +15,7 @@ pub(crate) mod service;
 pub(crate) mod store;
 
 /// 宿主定时器回调命令名（需在 `plugin.json` contributes.commands 声明）
-pub(crate) const TICK_COMMAND: &str = "session.orchestration.tick";
+pub(crate) const TICK_COMMAND: &str = "orchestration.tick";
 
 /// 与 `plugin.json` 的 `ptyQuota` 保持一致
 const PTY_QUOTA: u8 = 8;
@@ -109,17 +109,17 @@ mod wasm_commands {
     fn dispatch_command(name: &str, args: Value) -> Result<Value, String> {
         let now = crate::config::model::now_rfc3339();
         match name {
-            "orchestration.meta" => meta(),
-            "orchestration.list" => {
+            crate::command_surface::orchestration::ORCHESTRATION_META => meta(),
+            crate::command_surface::orchestration::ORCHESTRATION_LIST => {
                 let project_id = arg_str(&args, "projectId").map(str::to_string);
                 service::list(&WasmHost, &WasmHost, project_id.as_deref())
             }
-            "orchestration.get" => {
+            crate::command_surface::orchestration::ORCHESTRATION_GET => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.get: id required".to_string())?;
                 service::get(&WasmHost, &WasmHost, id)
             }
-            "orchestration.create" => {
+            crate::command_surface::orchestration::ORCHESTRATION_CREATE => {
                 let project_id = arg_str(&args, "projectId")
                     .ok_or_else(|| "orchestration.create: projectId required".to_string())?;
                 let title = arg_str(&args, "title").unwrap_or_default();
@@ -163,7 +163,7 @@ mod wasm_commands {
                     &now,
                 )
             }
-            "orchestration.update-plan" => {
+            crate::command_surface::orchestration::ORCHESTRATION_UPDATE_PLAN => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.update-plan: id required".to_string())?;
                 let plan: Plan = serde_json::from_value(
@@ -174,53 +174,53 @@ mod wasm_commands {
                 .map_err(|e| format!("plan-invalid: {e}"))?;
                 service::update_plan(&WasmHost, &WasmHost, id, &plan, &now)
             }
-            "orchestration.approve" => {
+            crate::command_surface::orchestration::ORCHESTRATION_APPROVE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.approve: id required".to_string())?;
                 service::approve(&WasmHost, id, &now)
             }
-            "orchestration.start" => {
+            crate::command_surface::orchestration::ORCHESTRATION_START => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.start: id required".to_string())?;
                 service::start(&WasmHost, &WasmHost, id, &now)
             }
-            "orchestration.pause" => {
+            crate::command_surface::orchestration::ORCHESTRATION_PAUSE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.pause: id required".to_string())?;
                 service::pause(&WasmHost, id, &now)
             }
-            "orchestration.resume" => {
+            crate::command_surface::orchestration::ORCHESTRATION_RESUME => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.resume: id required".to_string())?;
                 service::resume(&WasmHost, id, &now)
             }
-            "orchestration.cancel" => {
+            crate::command_surface::orchestration::ORCHESTRATION_CANCEL => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.cancel: id required".to_string())?;
                 service::cancel(&WasmHost, &WasmHost, id, &now)
             }
-            "orchestration.retry-node" => {
+            crate::command_surface::orchestration::ORCHESTRATION_RETRY_NODE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.retry-node: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.retry-node: nodeKey required".to_string())?;
                 service::retry_node(&WasmHost, &WasmHost, id, node_key, &now)
             }
-            "orchestration.skip-node" => {
+            crate::command_surface::orchestration::ORCHESTRATION_SKIP_NODE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.skip-node: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.skip-node: nodeKey required".to_string())?;
                 service::skip_node(&WasmHost, id, node_key, &now)
             }
-            "orchestration.events" => {
+            crate::command_surface::orchestration::ORCHESTRATION_EVENTS => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.events: id required".to_string())?;
                 let after_seq = arg_i64(&args, "afterSeq").unwrap_or(0);
                 let limit = arg_i64(&args, "limit").map(|value| value.max(1) as usize);
                 service::events(&WasmHost, id, after_seq, limit)
             }
-            "orchestration.plan" => {
+            crate::command_surface::orchestration::ORCHESTRATION_PLAN => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.plan: id required".to_string())?;
                 let agent_profile_id = arg_str(&args, "agentProfileId");

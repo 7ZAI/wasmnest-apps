@@ -22,6 +22,16 @@ const DOMAIN_VOCABULARY: [&str; 6] = [
     "orchestration",
 ];
 
+/// 改名前的历史命名：只允许出现在别名表与兼容测试里。
+const LEGACY_ID_PREFIXES: [&str; 2] = ["session.task.", "session.orchestration.tick"];
+
+/// 允许出现旧 id 字面量的源文件：别名表真源与旧 id 兼容测试。
+const LEGACY_ID_ALLOWED_SOURCES: [&str; 3] = [
+    "command_surface/mod.rs",
+    "command_surface_test.rs",
+    "tests/dispatch.rs",
+];
+
 /// 存量四段 id：`session.settings.ttl.get/set` 早于三段形态约束，改名时统一消除。
 /// 豁免必须逐条存在且确实不满足标准形态，否则视为过期豁免而失败。
 const ID_SHAPE_EXCEPTIONS: [&str; 2] = ["session.settings.ttl.get", "session.settings.ttl.set"];
@@ -329,6 +339,21 @@ fn check_id_shape(ids: &[&str]) -> Result<(), String> {
     }
 }
 
+fn is_legacy_id(id: &str) -> bool {
+    LEGACY_ID_PREFIXES
+        .iter()
+        .any(|prefix| id == *prefix || id.starts_with(prefix))
+}
+
+fn check_no_legacy_ids(ids: &[&str]) -> Result<(), String> {
+    let hits: Vec<&str> = ids.iter().copied().filter(|id| is_legacy_id(id)).collect();
+    if hits.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("legacy command id outside alias table: {hits:?}"))
+    }
+}
+
 /// 点分段前缀：`right` 的全部段与 `left` 的前若干段逐段相等。
 /// 字符串前缀会把 `preset-enqueue` 与 `preset-enqueue-queue` 这类同段不同叶子
 /// 误判为重叠，而路由只在段边界上产生歧义，因此按段比较。
@@ -373,12 +398,6 @@ fn route_with_rules(
     name: &str,
     rules: &[(&str, command_surface::Domain)],
 ) -> Option<command_surface::Domain> {
-    if name.starts_with("session.task.") {
-        return Some(command_surface::Domain::Task);
-    }
-    if name == command_surface::orchestration::ORCHESTRATION_TICK {
-        return Some(command_surface::Domain::Orchestration);
-    }
     let (prefix, _) = name.split_once('.')?;
     rules
         .iter()
@@ -634,6 +653,8 @@ fn lock_01_declaration_matches_declared_commands() {
 
     let mut internal_expected: BTreeSet<&str> = BTreeSet::new();
     internal_expected.insert("bedcode.tick");
+    internal_expected.insert("orchestration.tick");
+    internal_expected.insert("task.scheduler-tick");
     internal_expected.insert("session.ws.control");
     let internal_actual: BTreeSet<&str> = internal_ids().into_iter().collect();
     assert_eq!(
@@ -691,6 +712,44 @@ fn lock_02_command_id_shape() {
 }
 
 #[test]
+fn lock_02_no_legacy_ids_after_rename() {
+    let all: Vec<&str> = command_surface::COMMANDS
+        .iter()
+        .map(|spec| spec.id)
+        .collect();
+    check_no_legacy_ids(&all).unwrap_or_else(|error| panic!("{error}"));
+
+    let targets: Vec<&str> = command_surface::LEGACY_ALIASES
+        .iter()
+        .map(|alias| alias.new)
+        .collect();
+    check_no_legacy_ids(&targets).unwrap_or_else(|error| panic!("{error}"));
+
+    let error = check_no_legacy_ids(&["session.task.ghost"]).expect_err("legacy id must fail");
+    assert!(error.contains("session.task.ghost"), "{error}");
+}
+
+#[test]
+fn lock_02_legacy_literals_live_only_in_the_alias_table() {
+    let mut hits = Vec::new();
+    for (name, source) in COMMAND_SURFACE_SOURCES
+        .iter()
+        .chain(NEW_FILE_SOURCES.iter())
+    {
+        if LEGACY_ID_ALLOWED_SOURCES.contains(name) {
+            continue;
+        }
+        if source.contains("session.task.") || source.contains("session.orchestration.tick") {
+            hits.push(*name);
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "legacy command ids leaked outside the alias table: {hits:?}"
+    );
+}
+
+#[test]
 fn lock_02_no_prefix_overlap() {
     let declared = declared_ids();
     check_prefix_overlap(&declared, &DOMAIN_FALLBACKS).unwrap_or_else(|error| panic!("{error}"));
@@ -723,7 +782,7 @@ fn lock_02_retired_aliases_are_removed() {
     if command_surface::LEGACY_ALIASES.is_empty() {
         return;
     }
-    let map_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../command-map.json");
+    let map_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../command-map.json");
     let text = std::fs::read_to_string(&map_path)
         .unwrap_or_else(|error| panic!("read {}: {error}", map_path.display()));
     let map: Value = serde_json::from_str(&text).expect("command-map.json must be valid JSON");

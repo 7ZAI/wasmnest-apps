@@ -6,9 +6,9 @@ mod queue;
 mod scheduled;
 mod settings;
 
-/// 任务域命令入口：接收历史形态 `session.task.*`，剥离前缀后按动作路由。
+/// 任务域命令入口：接收 `task.*`，剥离前缀后按动作路由。
 pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
-    let action = name.strip_prefix("session.task.").unwrap_or(name);
+    let action = name.strip_prefix("task.").unwrap_or(name);
     if action.starts_with("queue-")
         || action.starts_with("config-queue-")
         || action == "create-and-enqueue"

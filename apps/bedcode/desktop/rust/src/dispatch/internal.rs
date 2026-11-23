@@ -11,7 +11,7 @@ use crate::{session, tick};
 
 pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     match name {
-        "session.status" => {
+        crate::command_surface::session::SESSION_STATUS => {
             let manifest = crate::plugin::SessionPlugin::manifest();
             Ok(serde_json::json!({
                 "plugin": crate::plugin::SessionPlugin::ID,
@@ -45,7 +45,7 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
                 &WasmHost, &method, &path, &body, &query, &params, &device, &caller,
             ))
         }
-        "bedcode.tick" => tick::handle_tick(args),
+        crate::command_surface::orchestration::BEDCODE_TICK => tick::handle_tick(args),
         other => Err(anyhow::anyhow!("Unknown command: {other}")),
     }
 }

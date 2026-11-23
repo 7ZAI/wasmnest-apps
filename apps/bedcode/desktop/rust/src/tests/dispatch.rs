@@ -197,7 +197,7 @@ fn ticket13_command_face_fails_loudly_on_native() {
 /// 必须与旧插件 `agent::list_supported()` 逐项一致（此处按名钉死，改名即红）。
 #[test]
 fn task_command_face_routes_agent_registry_and_rejects_unknown() {
-    let v = SessionPlugin::invoke_command("session.task.supported-agents", serde_json::json!({}))
+    let v = SessionPlugin::invoke_command("task.supported-agents", serde_json::json!({}))
         .expect("supported-agents 已接线");
     assert_eq!(
         v["agents"],
@@ -205,11 +205,61 @@ fn task_command_face_routes_agent_registry_and_rejects_unknown() {
         "agent 能力清单必须与旧插件顺序与内容一致（对照基准）"
     );
 
-    let err = SessionPlugin::invoke_command("session.task.ghost", serde_json::Value::Null)
+    let err = SessionPlugin::invoke_command("task.ghost", serde_json::Value::Null)
         .expect_err("未知任务命令必须报错");
     assert!(
         err.to_string().contains("Unknown command"),
         "命令名漂移必须显性报错, got: {err}"
+    );
+}
+
+/// 改名双写期：每条旧 id 都有别名，且目标命中命令面与正确域。
+#[test]
+fn legacy_aliases_forward_to_declared_or_internal_targets() {
+    use crate::command_surface::{domain_of, legacy_alias, COMMANDS, LEGACY_ALIASES};
+
+    assert_eq!(LEGACY_ALIASES.len(), 35, "alias table size changed");
+    for alias in LEGACY_ALIASES {
+        assert_eq!(
+            legacy_alias(alias.old).map(|entry| entry.new),
+            Some(alias.new),
+            "alias lookup failed for {}",
+            alias.old
+        );
+        let target = COMMANDS
+            .iter()
+            .find(|spec| spec.id == alias.new)
+            .unwrap_or_else(|| panic!("alias target missing from command surface: {}", alias.new));
+        assert_eq!(
+            domain_of(alias.new),
+            Some(target.domain),
+            "alias target routed to the wrong domain: {}",
+            alias.new
+        );
+    }
+}
+
+/// 旧 id 在双写期仍走同一实现，参数与错误文案不因改名分叉。
+#[test]
+fn legacy_ids_keep_working_during_the_double_write_window() {
+    let old = SessionPlugin::invoke_command("session.task.supported-agents", serde_json::json!({}))
+        .expect("legacy id must stay callable");
+    let new = SessionPlugin::invoke_command("task.supported-agents", serde_json::json!({}))
+        .expect("new id must be callable");
+    assert_eq!(
+        old, new,
+        "legacy id forwarded to a different implementation"
+    );
+
+    let legacy_error =
+        SessionPlugin::invoke_command("session.task.queue-add", serde_json::json!({}))
+            .expect_err("missing prompt must fail");
+    let current_error = SessionPlugin::invoke_command("task.queue-add", serde_json::json!({}))
+        .expect_err("missing prompt must fail");
+    assert_eq!(
+        format!("{legacy_error:#}"),
+        format!("{current_error:#}"),
+        "legacy id must forward arguments unchanged"
     );
 }
 
@@ -311,8 +361,42 @@ fn qr_generate_verify_single_use_and_clear() {
 #[test]
 fn every_declared_command_is_routable() {
     // native 下宿主 import 是 `unreachable!()`，逐条执行会在首条宿主调用处 abort，
-    // 无法用行为遍历。改为与分派源码同源的静态路由矩阵：域内精确臂 + 域前缀兜底
-    // 必须覆盖全部 Declared 命令；删臂会点名失败。
+    // 无法用行为遍历。改为与分派源码同源的静态路由矩阵：精确臂引用命令面常量，
+    // 任务域按二段动作路由；删臂或常量写错都会点名失败。
+    fn command_constants(source: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for line in source.lines() {
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed
+                .strip_prefix("pub(crate) const ")
+                .or_else(|| trimmed.strip_prefix("pub const "))
+                .or_else(|| trimmed.strip_prefix("const "))
+            else {
+                continue;
+            };
+            let Some((name, value)) = rest.split_once(": &str = \"") else {
+                continue;
+            };
+            let Some((id, _)) = value.split_once('"') else {
+                continue;
+            };
+            out.push((name.to_string(), id.to_string()));
+        }
+        out
+    }
+
+    fn constant_arm_paths(source: &str) -> Vec<String> {
+        source
+            .lines()
+            .filter_map(|line| {
+                let trimmed = line.trim_start();
+                let rest = trimmed.strip_prefix("crate::command_surface::")?;
+                let (path, _) = rest.split_once(" =>")?;
+                Some(format!("crate::command_surface::{path}"))
+            })
+            .collect()
+    }
+
     fn match_arms(source: &str) -> Vec<String> {
         source
             .lines()
@@ -325,15 +409,35 @@ fn every_declared_command_is_routable() {
             .collect()
     }
 
+    let mut const_path = std::collections::HashMap::new();
+    for (module, source) in [
+        ("session", include_str!("../command_surface/session.rs")),
+        ("task", include_str!("../command_surface/task.rs")),
+        ("project", include_str!("../command_surface/project.rs")),
+        ("run", include_str!("../command_surface/run.rs")),
+        ("agent", include_str!("../command_surface/agent.rs")),
+        (
+            "orchestration",
+            include_str!("../command_surface/orchestration.rs"),
+        ),
+    ] {
+        for (name, id) in command_constants(source) {
+            const_path.insert(id, format!("crate::command_surface::{module}::{name}"));
+        }
+    }
+
     let mut routed = std::collections::HashSet::new();
     for source in [
         include_str!("../dispatch/session.rs"),
-        include_str!("../dispatch/internal.rs"),
         include_str!("../dispatch/project.rs"),
         include_str!("../dispatch/run.rs"),
+        include_str!("../dispatch/internal.rs"),
+        include_str!("../orchestration/mod.rs"),
     ] {
-        routed.extend(match_arms(source));
+        routed.extend(constant_arm_paths(source));
     }
+
+    let mut task_routes = std::collections::HashSet::new();
     for source in [
         include_str!("../task/command/queue.rs"),
         include_str!("../task/command/preset.rs"),
@@ -342,7 +446,7 @@ fn every_declared_command_is_routable() {
         include_str!("../task/command/settings.rs"),
     ] {
         for action in match_arms(source) {
-            routed.insert(format!("session.task.{action}"));
+            task_routes.insert(format!("task.{action}"));
         }
     }
 
@@ -352,15 +456,11 @@ fn every_declared_command_is_routable() {
         .filter(|spec| spec.visibility == Visibility::Declared)
     {
         let ok = match spec.domain {
-            command_surface::Domain::Session
-            | command_surface::Domain::Task
-            | command_surface::Domain::Project
-            | command_surface::Domain::Run => routed.contains(spec.id),
+            command_surface::Domain::Task => task_routes.contains(spec.id),
             command_surface::Domain::Agent => spec.id.starts_with("agent."),
-            command_surface::Domain::Orchestration => {
-                spec.id.starts_with("orchestration.")
-                    || spec.id == command_surface::orchestration::ORCHESTRATION_TICK
-            }
+            _ => const_path
+                .get(spec.id)
+                .is_some_and(|path| routed.contains(path)),
         };
         if !ok {
             missing.push(spec.id);

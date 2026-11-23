@@ -28,6 +28,6 @@ pub(crate) fn dispatch(action: &str, args: serde_json::Value) -> anyhow::Result<
             let session_id = CommandArgs::new(args).str_or("session_id", "");
             task::state::get_task_status(&WasmHost, &session_id)
         }
-        other => Err(anyhow::anyhow!("Unknown command: session.task.{other}")),
+        other => Err(anyhow::anyhow!("Unknown command: task.{other}")),
     }
 }

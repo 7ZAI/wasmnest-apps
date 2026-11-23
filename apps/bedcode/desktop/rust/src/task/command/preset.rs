@@ -105,6 +105,6 @@ pub(crate) fn dispatch(action: &str, args: serde_json::Value) -> anyhow::Result<
             task::preset::broadcast_preset_changed(&WasmHost, &preset_id, "enqueue");
             Ok(serde_json::json!({ "task_id": task_id, "position": position }))
         }
-        other => Err(anyhow::anyhow!("Unknown command: session.task.{other}")),
+        other => Err(anyhow::anyhow!("Unknown command: task.{other}")),
     }
 }

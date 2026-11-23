@@ -1,7 +1,7 @@
 //! 会话域命令 id。
 //!
-//! `session.task.*` 与 `session.orchestration.tick` 虽沿用 `session` 前缀，语义域
-//! 分别属于任务与编排，常量定义在 [`super::task`] / [`super::orchestration`]。
+//! 编排定时回调虽沿用 `session` 前缀，语义域属于编排，常量定义在
+//! [`super::orchestration`]。
 
 pub(crate) const SESSION_STATUS: &str = "session.status";
 pub(crate) const SESSION_TRUST_LIST: &str = "session.trust.list";

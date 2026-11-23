@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "retireLine": "apps-v0.0.2",
+  "entries": [
+    {
+      "mobileId": "bedcode.prewarm",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端进终端页前只建连不订阅（prewarm），桌面端是连接服务方，命令面无对等预热能力"
+    },
+    {
+      "mobileId": "bedcode.subscribe",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端按会话订阅桌面终端输出（WS 帧能力），桌面端作为输出生产方无对等订阅命令"
+    },
+    {
+      "mobileId": "bedcode.unsubscribe",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端取消单会话订阅并关连接，桌面端无对等退订命令"
+    },
+    {
+      "mobileId": "bedcode.unsubscribe-all",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端断开全部会话订阅，桌面端无对等命令"
+    },
+    {
+      "mobileId": "bedcode.remove",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端清理本地会话链路；桌面 session.action.remove 删除的是桌面会话记录（stop 后移除），语义不同"
+    },
+    {
+      "mobileId": "bedcode.send-input",
+      "kind": "mapped",
+      "desktopId": "session.input",
+      "semantics": "终端字节输入写入活动会话（移动 WS 帧，桌面命令面同一输入语义）"
+    },
+    {
+      "mobileId": "bedcode.ack-rendered",
+      "kind": "mapped",
+      "desktopId": "session.output.ack",
+      "semantics": "渲染背压确认，推进输出已渲染水位"
+    },
+    {
+      "mobileId": "bedcode.get-state",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端链路状态机快照（phase / cursor / acked / stopped / subscribed）；桌面 session.output.watermarks 是输出环水位诊断报告（entries / ws / count），字段与语义均不同形"
+    },
+    {
+      "mobileId": "bedcode.request-pairing",
+      "kind": "mapped",
+      "desktopId": "session.pairing.generate",
+      "semantics": "配对发起：移动请求后由桌面端生成一次性配对码并展示，桌面命令面即认证中心产码"
+    },
+    {
+      "mobileId": "bedcode.verify-pairing-code",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端经宿主 host-auth 校验配对码；桌面对应面是互调 api pairing-code-verify，不在桌面命令声明面"
+    },
+    {
+      "mobileId": "bedcode.authenticate-with-qr",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端经宿主验签 QR token；桌面 QR 校验为互调 api qr-code-verify，不在桌面命令声明面"
+    },
+    {
+      "mobileId": "bedcode.authenticate-with-biometric",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动独有生物识别登录（挑战-应答 + Keystore 签名全在移动宿主）"
+    },
+    {
+      "mobileId": "bedcode.list-sessions",
+      "kind": "mapped",
+      "desktopId": "session.list",
+      "semantics": "会话清单（移动经桌面 HTTP /api/sessions 读取同一登记表）"
+    },
+    {
+      "mobileId": "bedcode.start-session",
+      "kind": "mapped",
+      "desktopId": "session.create",
+      "semantics": "创建并启动会话；移动 HTTP /api/sessions/start 在桌面侧落点为 session_create，参数同为 configId / cols / rows"
+    },
+    {
+      "mobileId": "bedcode.stop-session",
+      "kind": "mapped",
+      "desktopId": "session.close",
+      "semantics": "停止会话（移动经桌面 HTTP 停止端点，桌面命令面同一关闭语义）"
+    },
+    {
+      "mobileId": "bedcode.remove-session",
+      "kind": "mapped",
+      "desktopId": "session.action.remove",
+      "semantics": "移除会话记录"
+    },
+    {
+      "mobileId": "bedcode.send-http-input",
+      "kind": "mapped",
+      "desktopId": "session.input",
+      "semantics": "HTTP 通道写入终端输入，与 WS 帧输入同一业务能力（多对一允许）"
+    },
+    {
+      "mobileId": "bedcode.list-projects",
+      "kind": "mapped",
+      "desktopId": "project.list",
+      "semantics": "项目清单"
+    },
+    {
+      "mobileId": "bedcode.list-runs",
+      "kind": "mapped",
+      "desktopId": "run.list",
+      "semantics": "运行清单"
+    },
+    {
+      "mobileId": "bedcode.start-run",
+      "kind": "mapped",
+      "desktopId": "run.start",
+      "semantics": "启动运行"
+    },
+    {
+      "mobileId": "bedcode.list-agents",
+      "kind": "mapped",
+      "desktopId": "agent.list-agents",
+      "semantics": "Agent 清单（与桌面 Agent 注册表同源）"
+    },
+    {
+      "mobileId": "bedcode.tunnel-connect",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端向桌面拨号建立隧道，句柄生命周期在移动宿主，桌面无对等拨号命令"
+    },
+    {
+      "mobileId": "bedcode.tunnel-close",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "关闭移动侧隧道句柄，桌面无对等命令"
+    },
+    {
+      "mobileId": "bedcode.tunnel-status",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端拨号侧状态与本地对端记录（可按 nodeId 过滤）；桌面 session.tunnel.status 是桌面暴露规则状态，方向与字段均不同"
+    },
+    {
+      "mobileId": "bedcode.peer-targets",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端本地记忆的对端清单，桌面无对等命令"
+    },
+    {
+      "mobileId": "bedcode.forget-peer",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "移动端忘记本地记忆的对端，桌面无对等命令"
+    },
+    {
+      "mobileId": "bedcode.set-allow-wan",
+      "kind": "mobile-only",
+      "desktopId": null,
+      "semantics": "写移动宿主隧道配置（allowWan + 中继地址）；桌面 session.relay.config 只读网络配置中心视图，桌面命令面无 allowWan 写能力"
+    }
+  ]
+}

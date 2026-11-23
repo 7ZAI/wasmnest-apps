@@ -172,7 +172,7 @@ fn dispatch_queue(action: &str, args: serde_json::Value) -> anyhow::Result<serde
             broadcast_queue_after(&session_id, "reorder", None, None);
             Ok(serde_json::json!({ "reordered": true }))
         }
-        other => Err(anyhow::anyhow!("Unknown command: session.task.{other}")),
+        other => Err(anyhow::anyhow!("Unknown command: task.{other}")),
     }
 }
 
@@ -228,6 +228,6 @@ fn dispatch_extra(action: &str, args: serde_json::Value) -> anyhow::Result<serde
             let sessions = task::state::list_running_sessions(&WasmHost);
             Ok(serde_json::json!({ "sessions": sessions }))
         }
-        other => Err(anyhow::anyhow!("Unknown command: session.task.{other}")),
+        other => Err(anyhow::anyhow!("Unknown command: task.{other}")),
     }
 }

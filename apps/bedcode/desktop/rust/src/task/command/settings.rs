@@ -66,6 +66,6 @@ pub(crate) fn dispatch(action: &str, args: serde_json::Value) -> anyhow::Result<
                 "message": result.message,
             }))
         }
-        other => Err(anyhow::anyhow!("Unknown command: session.task.{other}")),
+        other => Err(anyhow::anyhow!("Unknown command: task.{other}")),
     }
 }

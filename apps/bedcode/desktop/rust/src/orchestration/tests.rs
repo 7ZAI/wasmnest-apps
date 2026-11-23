@@ -28,13 +28,17 @@ fn manifest_declares_the_orchestration_command_surface() {
         "orchestration.retry-node",
         "orchestration.skip-node",
         "orchestration.events",
-        TICK_COMMAND,
     ] {
         assert!(
             declared.contains(&command),
             "manifest missing command `{command}`"
         );
     }
+    assert!(
+        !declared.contains(&TICK_COMMAND),
+        "tick is an internal timer callback and must not be declared: `{TICK_COMMAND}`"
+    );
+    assert_eq!(TICK_COMMAND, "orchestration.tick");
 }
 
 /// 信封形状锁：与 SDK `user_facing_string` 逐字一致（宿主桥按此形状透传）。

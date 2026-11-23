@@ -3,9 +3,8 @@
 //! 全部命令 id 只在这里定义一次：域内分派、一致性锁与前端生成物都从这里读取，
 //! 调用点不得手写命令字符串。
 //!
-//! 过渡期形态：`session.task.*` 与 `session.orchestration.tick` 仍以 `session`
-//! 开头，语义域分别属于任务与编排。对应常量名已按最终域固定（`TASK_*` /
-//! `ORCHESTRATION_*`），改名时只改常量值，常量名与前端引用保持稳定。
+//! 一级前缀即业务域：`session` / `task` / `agent` / `project` / `run` /
+//! `orchestration`。域内分派、一致性锁与前端生成物都从本表读取。
 
 // 本模块是纯数据真源：运行时分派与前端生成物尚未接上时没有任何引用。等分派
 // 与生成器落地、全部条目都有消费方后，这条 expectation 会失效并提醒删除。
@@ -83,7 +82,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：161 条声明面 + 2 条内部命令。
+/// 全部命令：159 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -135,7 +134,12 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         "宿主 /ws/event 控制帧与互调 api session-ws-control",
     ),
     // task
-    declared(task::TASK_SCHEDULER_TICK, Domain::Task),
+    internal(
+        task::TASK_SCHEDULER_TICK,
+        Domain::Task,
+        "定时任务触发的调试直调入口，已由统一定时回调取代",
+        "测试直调 / 调试",
+    ),
     declared(task::TASK_CLEANUP_PROJECT_HOOKS, Domain::Task),
     declared(task::TASK_GET_STATUS, Domain::Task),
     declared(task::TASK_HISTORY_LIST, Domain::Task),
@@ -266,7 +270,12 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         Domain::Orchestration,
     ),
     declared(orchestration::ORCHESTRATION_EVENTS, Domain::Orchestration),
-    declared(orchestration::ORCHESTRATION_TICK, Domain::Orchestration),
+    internal(
+        orchestration::ORCHESTRATION_TICK,
+        Domain::Orchestration,
+        "编排定时推进的调试直调入口，已由统一定时回调取代",
+        "测试直调 / 调试",
+    ),
     internal(
         orchestration::BEDCODE_TICK,
         Domain::Task,
@@ -275,20 +284,67 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     ),
 ];
 
-/// 改名兼容表；改名落地时填入，退役后清空。
-pub(crate) const LEGACY_ALIASES: &[LegacyAlias] = &[];
+/// 改名兼容表的统一退役线；到线后条目必须删除。
+pub(crate) const RETIRE_AFTER: &str = "apps-v0.1.0";
+
+const fn alias(old: &'static str, new: &'static str) -> LegacyAlias {
+    LegacyAlias {
+        old,
+        new,
+        retire_after: RETIRE_AFTER,
+    }
+}
+
+/// 改名兼容表：旧 id 转发到新实现，退役线到后清空。
+pub(crate) const LEGACY_ALIASES: &[LegacyAlias] = &[
+    alias("session.task.scheduler-tick", "task.scheduler-tick"),
+    alias(
+        "session.task.cleanup-project-hooks",
+        "task.cleanup-project-hooks",
+    ),
+    alias("session.task.get-status", "task.get-status"),
+    alias("session.task.history-list", "task.history-list"),
+    alias("session.task.history-stats", "task.history-stats"),
+    alias("session.task.log-session", "task.log-session"),
+    alias("session.task.running-sessions", "task.running-sessions"),
+    alias("session.task.set-platform", "task.set-platform"),
+    alias("session.task.set-auto-mode", "task.set-auto-mode"),
+    alias("session.task.session-settings", "task.session-settings"),
+    alias("session.task.supported-agents", "task.supported-agents"),
+    alias("session.task.session-configs", "task.session-configs"),
+    alias("session.task.config-queues-list", "task.config-queues-list"),
+    alias("session.task.config-queue-start", "task.config-queue-start"),
+    alias(
+        "session.task.config-queue-set-auto",
+        "task.config-queue-set-auto",
+    ),
+    alias("session.task.targets", "task.targets"),
+    alias("session.task.preset-list", "task.preset-list"),
+    alias("session.task.preset-create", "task.preset-create"),
+    alias("session.task.preset-delete", "task.preset-delete"),
+    alias("session.task.preset-update", "task.preset-update"),
+    alias("session.task.preset-enqueue", "task.preset-enqueue"),
+    alias(
+        "session.task.preset-enqueue-queue",
+        "task.preset-enqueue-queue",
+    ),
+    alias("session.task.queue-list", "task.queue-list"),
+    alias("session.task.queue-add", "task.queue-add"),
+    alias("session.task.create-and-enqueue", "task.create-and-enqueue"),
+    alias("session.task.queue-cancel", "task.queue-cancel"),
+    alias("session.task.queue-remove", "task.queue-remove"),
+    alias("session.task.queue-clear", "task.queue-clear"),
+    alias("session.task.queue-update", "task.queue-update"),
+    alias("session.task.queue-reorder", "task.queue-reorder"),
+    alias("session.task.scheduled-list", "task.scheduled-list"),
+    alias("session.task.scheduled-create", "task.scheduled-create"),
+    alias("session.task.scheduled-delete", "task.scheduled-delete"),
+    alias("session.task.scheduled-reset", "task.scheduled-reset"),
+    alias("session.orchestration.tick", "orchestration.tick"),
+];
 
 /// 一级前缀 → 业务域。
-///
-/// `session.task.*` 与 `session.orchestration.tick` 是改名完成前的过渡桥：二者
-/// 仍挂 `session` 前缀，语义分别属于任务与编排。改名完成后删除两条桥。
 pub(crate) fn domain_of(name: &str) -> Option<Domain> {
-    if name.starts_with("session.task.") {
-        return Some(Domain::Task);
-    }
-    if name == orchestration::ORCHESTRATION_TICK {
-        return Some(Domain::Orchestration);
-    }
     let (prefix, _) = name.split_once('.')?;
     match prefix {
         "session" => Some(Domain::Session),
@@ -301,12 +357,9 @@ pub(crate) fn domain_of(name: &str) -> Option<Domain> {
     }
 }
 
-/// 旧 id → 新 id；未命中返回 `None`。
-pub(crate) fn legacy_target(name: &str) -> Option<&'static str> {
-    LEGACY_ALIASES
-        .iter()
-        .find(|alias| alias.old == name)
-        .map(|alias| alias.new)
+/// 旧 id 对应的兼容条目；未命中返回 `None`。
+pub(crate) fn legacy_alias(name: &str) -> Option<&'static LegacyAlias> {
+    LEGACY_ALIASES.iter().find(|alias| alias.old == name)
 }
 
 #[cfg(test)]
@@ -330,7 +383,7 @@ mod tests {
         assert_eq!(domain_of("project.list"), Some(Domain::Project));
         assert_eq!(domain_of("run.start"), Some(Domain::Run));
         assert_eq!(domain_of("orchestration.plan"), Some(Domain::Orchestration));
-        assert_eq!(domain_of("session.task.queue-add"), Some(Domain::Task));
+
         assert_eq!(
             domain_of(orchestration::ORCHESTRATION_TICK),
             Some(Domain::Orchestration)
