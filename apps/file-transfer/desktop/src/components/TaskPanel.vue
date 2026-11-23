@@ -9,25 +9,31 @@
 import { computed, inject, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { HistoryEntry, ReceivingTask, Task, TaskStateName } from '../types'
+import type { QueuedPull } from '../composables/useTasks'
 import { formatBytes, formatEta, displayName, formatClock } from '../utils/format'
 import { reasonText, historyReason } from '../utils/taskReason'
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const props = defineProps<{
-  tasks: Task[]
-  /** 传输中任务总速率 */
-  totalSpeed: number
-  /** 接收中任务（正在接收 tab） */
-  receiving: ReceivingTask[]
-  /** 传输历史（历史 tab） */
-  history: HistoryEntry[]
-  /** 对端名映射（peerId → 展示名） */
-  peerNames: Record<string, string>
-  /** 本端下载目录（下载完成「打开所在目录」定位用） */
-  downloadDir: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    tasks: Task[]
+    /** 下载排队清单（并发槽位满时插件排队；终态补位） */
+    queuedPulls?: QueuedPull[]
+    /** 传输中任务总速率 */
+    totalSpeed: number
+    /** 接收中任务（正在接收 tab） */
+    receiving: ReceivingTask[]
+    /** 传输历史（历史 tab） */
+    history: HistoryEntry[]
+    /** 对端名映射（peerId → 展示名） */
+    peerNames: Record<string, string>
+    /** 本端下载目录（下载完成「打开所在目录」定位用） */
+    downloadDir: string
+  }>(),
+  { queuedPulls: () => [] },
+)
 
 const emit = defineEmits<{
   (e: 'cancel', id: string): void
@@ -212,16 +218,31 @@ function openFolderAt(relPath: string | null | undefined): void {
   emit('openFolder', localPathOf(relPath) ?? '')
 }
 
-/** tab 列表：正在发送 = 本端上传；全部 = 本端任务 + 接收任务合并倒序 */
-const tabItems = computed(() => {
+/** 队列混合项（排队下载 / 本端任务 / 接收任务） */
+interface QueueItem {
+  id: string
+  kind: 'task' | 'receiving' | 'queued'
+  createdAt: number
+  /** kind = 'queued' 时的排队规格 */
+  queued?: QueuedPull
+}
+
+/** tab 列表：正在发送 = 本端上传；全部 = 排队下载 + 本端任务 + 接收任务合并倒序 */
+const tabItems = computed<QueueItem[]>(() => {
   if (activeTab.value === 'sending') {
     return props.tasks
       .filter((tk) => tk.direction === 'upload')
       .slice()
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map((tk) => ({ id: tk.id, kind: 'task' as const }))
+      .map((tk) => ({ id: tk.id, kind: 'task' as const, createdAt: tk.createdAt }))
   }
-  const items: Array<{ id: string; kind: 'task' | 'receiving'; createdAt: number }> = [
+  const queued: QueueItem[] = props.queuedPulls.map((q, i) => ({
+    id: `queued:${i}:${q.nodeId}:${q.relPath}`,
+    kind: 'queued',
+    createdAt: 0,
+    queued: q,
+  }))
+  const items: QueueItem[] = [
     ...props.tasks.map((tk) => ({ id: tk.id, kind: 'task' as const, createdAt: tk.createdAt })),
     ...props.receiving.map((r) => ({
       id: r.sessionId,
@@ -230,7 +251,8 @@ const tabItems = computed(() => {
     })),
   ]
   items.sort((a, b) => b.createdAt - a.createdAt)
-  return items
+  // 排队项没有引擎时间戳（尚未建批），固定置顶：用户刚点下载就能看到还算数
+  return [...queued, ...items]
 })
 
 /** 历史结果文案 */
@@ -393,10 +415,43 @@ function historyResult(entry: HistoryEntry): string {
 
       <!-- ==================== 正在接收 tab（只可取消） ==================== -->
       <div v-else-if="activeTab === 'receiving'" class="ft-receiving">
-        <div v-if="receiving.length === 0" class="ft-empty" data-testid="ft-queue-empty-receiving">
+        <div
+          v-if="receiving.length === 0 && queuedPulls.length === 0"
+          class="ft-empty"
+          data-testid="ft-queue-empty-receiving"
+        >
           {{ t('transfer.task.receivingEmpty') }}
         </div>
         <TransitionGroup v-else tag="div" name="ft-task" class="ft-task-list">
+          <!-- 并发槽位满：排队等待的下载（终态空槽后自动补位） -->
+          <div
+            v-for="(q, i) in queuedPulls"
+            :key="`queued:${i}:${q.nodeId}:${q.relPath}`"
+            class="ft-task ft-task--queued"
+            data-testid="ft-queued-pull"
+          >
+            <div class="ft-task-head">
+              <span class="ft-task-dir">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M12 5v14M19 12l-7 7-7-7"
+                  />
+                </svg>
+              </span>
+              <span class="ft-task-name" :title="q.relPath">{{ displayName(q.relPath) }}</span>
+              <span class="ft-chip ft-chip--queued" data-testid="ft-queued-pull-state">{{
+                t('transfer.task.state.queued')
+              }}</span>
+            </div>
+            <div class="ft-task-hint">{{ t('transfer.queue.queuedHint') }}</div>
+            <div class="ft-task-meta">
+              <span v-if="q.size > 0">{{ formatBytes(q.size) }}</span>
+              <span v-if="q.nodeId">{{ peerNameOf(q.nodeId) }}</span>
+            </div>
+          </div>
           <div v-for="r in receiving" :key="r.sessionId" class="ft-task">
             <div class="ft-task-head">
               <span class="ft-task-dir">
@@ -603,6 +658,41 @@ function historyResult(entry: HistoryEntry): string {
                 }}</span>
                 <span v-if="receivingPeerName(receivingById(item.id))">{{
                   receivingPeerName(receivingById(item.id))
+                }}</span>
+              </div>
+            </div>
+
+      <!-- 排队下载（并发槽位满，终态空槽后自动补位） -->
+            <div
+              v-else-if="item.kind === 'queued'"
+              class="ft-task ft-task--queued"
+              data-testid="ft-queued-pull"
+            >
+              <div class="ft-task-head">
+                <span class="ft-task-dir">
+                  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M12 5v14M19 12l-7 7-7-7"
+                    />
+                  </svg>
+                </span>
+                <span class="ft-task-name" :title="item.queued?.relPath">{{
+                  displayName(item.queued?.relPath ?? '')
+                }}</span>
+                <span class="ft-chip ft-chip--queued" data-testid="ft-queued-pull-state">{{
+                  t('transfer.task.state.queued')
+                }}</span>
+              </div>
+              <div class="ft-task-hint">{{ t('transfer.queue.queuedHint') }}</div>
+              <div class="ft-task-meta">
+                <span v-if="(item.queued?.size ?? 0) > 0">{{
+                  formatBytes(item.queued?.size ?? 0)
+                }}</span>
+                <span v-if="item.queued?.nodeId">{{
+                  peerNameOf(item.queued?.nodeId ?? '')
                 }}</span>
               </div>
             </div>

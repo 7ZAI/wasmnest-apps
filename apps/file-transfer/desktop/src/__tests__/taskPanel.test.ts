@@ -10,6 +10,7 @@ import { mount } from '@vue/test-utils'
 import TaskPanel from '../components/TaskPanel.vue'
 import i18n, { MESSAGE_NAMESPACE } from '../i18n'
 import type { HistoryEntry, Task } from '../types'
+import type { QueuedPull } from '../composables/useTasks'
 
 const context = {
   i18n: {
@@ -38,11 +39,16 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 
 function mountPanel(
   tasks: Task[],
-  overrides: { history?: HistoryEntry[]; downloadDir?: string } = {},
+  overrides: {
+    history?: HistoryEntry[]
+    downloadDir?: string
+    queuedPulls?: QueuedPull[]
+  } = {},
 ) {
   return mount(TaskPanel, {
     props: {
       tasks,
+      queuedPulls: overrides.queuedPulls ?? [],
       totalSpeed: 0,
       receiving: [],
       history: overrides.history ?? [],
@@ -130,5 +136,28 @@ describe('TaskPanel — 历史「打开所在文件夹」路径', () => {
     const emitted = await clickOpenFolder('')
 
     expect(emitted).toEqual([['']])
+  })
+})
+describe('TaskPanel — 下载并发排队', () => {
+  const queued: QueuedPull[] = [
+    { nodeId: 'peer-1', relPath: 'docs/a.bin', size: 10 },
+    { nodeId: 'peer-1', relPath: 'docs/b.bin', size: 20 },
+  ]
+
+  it('排队项在「全部」与「正在接收」显示「排队」与等待槽位提示', async () => {
+    const wrapper = mountPanel([], { queuedPulls: queued })
+
+    expect(wrapper.findAll('[data-testid="ft-queued-pull"]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('排队')
+    expect(wrapper.text()).toContain('等待空闲下载槽位')
+
+    await wrapper.get('[data-testid="ft-queue-tab-receiving"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="ft-queued-pull"]')).toHaveLength(2)
+  })
+
+  it('「正在发送」不混入下载排队项', async () => {
+    const wrapper = mountPanel([], { queuedPulls: queued })
+    await wrapper.get('[data-testid="ft-queue-tab-sending"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="ft-queued-pull"]')).toHaveLength(0)
   })
 })

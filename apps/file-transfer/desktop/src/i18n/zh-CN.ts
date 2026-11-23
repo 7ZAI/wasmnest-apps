@@ -124,6 +124,7 @@ const zhCN: MessageSchema = {
   // ==================== 队列面板 ====================
   'transfer.queue.title': '传输队列',
   'transfer.queue.count': '{count} 项任务',
+  'transfer.queue.queuedHint': '等待空闲下载槽位，前面的任务完成后自动开始',
   'transfer.queue.close': '收起传输队列',
 
   // ==================== 队列分类 tabs（v2） ====================
@@ -184,7 +185,8 @@ const zhCN: MessageSchema = {
   'transfer.settings.noDownloadDir': '未设置',
   'transfer.settings.chooseDir': '选择目录',
   'transfer.settings.concurrency': '并发数',
-  'transfer.settings.concurrencyHint': '同时传输的任务数量，增大可能占用更多带宽',
+  'transfer.settings.concurrencyHint':
+    '发送与下载各自的同时任务数（1–8），增大可能占用更多带宽',
   'transfer.settings.encryptionNotice':
     '传输始终启用端到端加密（AES-256-GCM）；不支持加密的旧版本对端会显性失败，不会降级为明文',
   'transfer.settings.concurrencyMinus': '减少并发数',

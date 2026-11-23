@@ -144,6 +144,7 @@ export default {
   // ==================== 队列 bottom sheet ====================
   'transfer.queue.title': '传输队列',
   'transfer.queue.entry': '{count} 项任务',
+  'transfer.queue.queuedHint': '等待空闲下载槽位，前面的任务完成后自动开始',
   'transfer.queue.active': '{count} 传输中',
   'transfer.queue.rejectedChip': '同名被拒',
   'transfer.queue.failedChip': '失败',
@@ -172,7 +173,7 @@ export default {
   'transfer.settings.openDownloadDirOpening': '打开中…',
   'transfer.settings.openDownloadDirFailed': '打开下载目录失败',
   'transfer.settings.concurrency': '并发数',
-  'transfer.settings.concurrencyHint': '同时传输的文件数（1–8）',
+  'transfer.settings.concurrencyHint': '发送与下载各自的同时文件数（1–8）',
   'transfer.settings.saved': '设置已保存',
 
   // ==================== 上传页（共享目录） ====================

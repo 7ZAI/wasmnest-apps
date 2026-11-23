@@ -14,6 +14,7 @@
  */
 import { computed, ref } from 'vue'
 import type { Task, ReceivingTask, HistoryEntry } from '../types'
+import type { QueuedPull } from '../composables/useTasks'
 import {
   TASK_STATE_KEYS,
   TASK_STATE_COLOR_CLASS,
@@ -30,6 +31,8 @@ type Translate = (key: string, params?: Record<string, any>) => string
 
 const props = defineProps<{
   tasks: Task[]
+  /** 下载排队清单（并发槽位满时插件排队；终态补位） */
+  queuedPulls: QueuedPull[]
   receiving: ReceivingTask[]
   history: HistoryEntry[]
   /** 空态主 CTA：发送文件（有活跃对端时才给动作） */
@@ -65,9 +68,9 @@ const sendingTasks = computed(() => props.tasks.filter((tk) => tk.direction === 
 
 /** 各筛选的条目数（chip 角标；全部 = 发送队列 ∪ 接收中，历史归档不计入） */
 const counts = computed(() => ({
-  all: props.tasks.length + props.receiving.length,
+  all: props.tasks.length + props.receiving.length + props.queuedPulls.length,
   sending: sendingTasks.value.length,
-  receiving: props.receiving.length,
+  receiving: props.receiving.length + props.queuedPulls.length,
   history: props.history.length,
 }))
 
@@ -85,9 +88,17 @@ const receivingCards = computed(() =>
   filter.value === 'receiving' || filter.value === 'all' ? props.receiving : [],
 )
 
+/** 排队下载卡：与接收同段呈现（用户刚点下载就能看到还在等槽位） */
+const queuedCards = computed(() =>
+  filter.value === 'receiving' || filter.value === 'all' ? props.queuedPulls : [],
+)
+
 /** 活动传输区是否整体为空（决定空态显隐） */
 const listEmpty = computed(
-  () => visibleQueue.value.length === 0 && receivingCards.value.length === 0,
+  () =>
+    visibleQueue.value.length === 0 &&
+    receivingCards.value.length === 0 &&
+    queuedCards.value.length === 0,
 )
 
 const FILTERS = computed<Array<{ key: TransferFilter; labelKey: string; count: number }>>(() => [
@@ -478,6 +489,22 @@ function onCardAction(kind: TaskAction['kind'], id: string): void {
             :reason="taskReason(task)"
             :hint="taskHint(task)"
             :actions="taskActions(task)"
+            @action="onCardAction"
+          />
+          <TaskCard
+            v-for="(q, i) in queuedCards"
+            :id="`queued:${i}:${q.nodeId}:${q.relPath}`"
+            :key="`queued:${i}:${q.nodeId}:${q.relPath}`"
+            :style="{ '--card-i': Math.min(i, 6) }"
+            direction="download"
+            :name="basename(q.relPath)"
+            :meta="q.size > 0 ? formatBytes(q.size, t) : ''"
+            :state-label="t('transfer.task.state.queued')"
+            state-class="ft-color-queued"
+            :progress="null"
+            :reason="null"
+            :hint="t('transfer.queue.queuedHint')"
+            :actions="[]"
             @action="onCardAction"
           />
           <TaskCard

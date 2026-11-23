@@ -17,7 +17,7 @@
 ### 桌面
 
 - **设备发现**：在线对端自动发现与切换（前端持 found/lost + TTL + 上限缓存，后端只做 browse 生命周期与快照持久化），首连确认建立信任
-- **远程目录浏览**：浏览对端共享目录，多选批量拉取，多任务并发（默认 3，可调）
+- **远程目录浏览**：浏览对端共享目录，多选批量拉取，多任务并发（发送 / 下载各自默认 3，可调；超出上限按文件粒度排队，终态补位）
 - **传输队列**：暂停 / 恢复 / 断点续传 / 失败重试 / 取消；失败原因明示（`taskReason.ts` 归一化）
 - **共享目录**：本地目录挂载（一次可加多个）供对端访问，`shared_roots` 全量推送宿主闸门
 - **接收策略**：逐批批准 / 自动接受 / 自动拒绝 + 批准超时；待批批次与接收中任务分列
@@ -59,8 +59,9 @@
 ### 关键约定
 
 - crate 内引用端侧文件以**本文件所在目录**（`apps/file-transfer/rust/plugin/src/`）为基准上溯：`include_str!("../../../desktop/plugin.json")`（三级 → `apps/file-transfer/desktop/`）、`#[plugin_api(manifest = "../../../../servers/auth-center/desktop/plugin.json")]`（四级 → `apps/servers/auth-center/`，认证中心互调的真源）。**移动 rust 目录层级时这几处必须同改**，且必须跑一次 wasm 目标构建才算验证（native `cargo test` 不展开 `#[plugin_api]` 宏）。
-- 发送并发由插件自控（`PENDING_SENDS` + 设置 `concurrency`），宿主 `send-files` 收窄为「一次调用即发一个会话」。
-- 拉取意图先入队再调引擎（不铸无主会话）；排队批派发失败落终态行。
+- 发送 / 下载并发由插件自控（`PENDING_SENDS` / `PENDING_PULL_QUEUE` + 设置 `concurrency`，两个方向各自独立槽位池）；宿主 `send-files` 收窄为「一次调用即发一个会话」，`pull-files` 逐文件成批。
+- 下载超出并发上限时按文件粒度排队（`list-queued-pulls` / `queued-pulls-changed` 对前端可见），pull 终态空槽后自动补位；排队批派发失败落终态行。
+- 拉取意图逐文件先入队再调引擎（不铸无主会话）；`pull-started` 回流入账后释放预留槽位。
 
 ## 命令面
 

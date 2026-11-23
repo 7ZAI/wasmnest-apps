@@ -146,6 +146,7 @@ export type MessageSchema = {
   // ==================== 队列 bottom sheet ====================
   'transfer.queue.title': string
   'transfer.queue.entry': string
+  'transfer.queue.queuedHint': string
   'transfer.queue.active': string
   'transfer.queue.rejectedChip': string
   'transfer.queue.failedChip': string

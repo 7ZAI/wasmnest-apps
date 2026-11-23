@@ -521,6 +521,9 @@ impl WasmPlugin for FileTransferPlugin {
             // ==================== 远端浏览 / 拉取 ====================
             "file-transfer.list-remote" => peer::list_remote(&h, &args, active_node()),
             "file-transfer.pull-files" => peer::pull_files(&h, &args, active_node()),
+            // 下载并发闸门的排队清单（任务面板「排队中」行；全量替换语义，
+            // 变化时另有 queued-pulls-changed 事件推送）
+            "file-transfer.list-queued-pulls" => peer::list_queued_pulls(&h),
 
             // ==================== 设置（真源 = 插件 storage + 注册表） ====================
             "file-transfer.get-settings" => peer::get_settings(&h),

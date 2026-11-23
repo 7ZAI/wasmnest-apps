@@ -130,6 +130,7 @@ export type MessageSchema = {
   // ==================== 队列面板 ====================
   'transfer.queue.title': string
   'transfer.queue.count': string
+  'transfer.queue.queuedHint': string
   'transfer.queue.close': string
 
   // ==================== 队列分类 tabs（v2） ====================

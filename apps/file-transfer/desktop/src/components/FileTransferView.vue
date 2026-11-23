@@ -47,6 +47,7 @@ const {
 } = usePeerDevices(context)
 const {
   tasks,
+  queuedPulls,
   totalSpeed,
   refresh: refreshTasks,
   pickFiles,
@@ -679,6 +680,7 @@ onScopeDispose(
         <TaskPanel
           v-if="queueVisible"
           :tasks="tasks"
+          :queued-pulls="queuedPulls"
           :total-speed="panelTotalSpeed"
           :receiving="receiving"
           :history="history"

@@ -134,6 +134,7 @@ const en: MessageSchema = {
   // ==================== Queue panel ====================
   'transfer.queue.title': 'Transfer queue',
   'transfer.queue.count': '{count} tasks',
+  'transfer.queue.queuedHint': 'Waiting for a free download slot; starts automatically when an earlier transfer finishes',
   'transfer.queue.close': 'Hide transfer queue',
 
   // ==================== Queue tabs (v2) ====================
@@ -198,7 +199,7 @@ const en: MessageSchema = {
   'transfer.settings.chooseDir': 'Choose folder',
   'transfer.settings.concurrency': 'Concurrency',
   'transfer.settings.concurrencyHint':
-    'Number of simultaneous transfers; increasing it may use more bandwidth',
+    'Simultaneous tasks per direction (send and download each); increasing it may use more bandwidth',
   'transfer.settings.concurrencyMinus': 'Decrease concurrency',
   'transfer.settings.concurrencyPlus': 'Increase concurrency',
   'transfer.settings.encryptionNotice':

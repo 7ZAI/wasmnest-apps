@@ -155,6 +155,7 @@ export default {
   // ==================== Queue bottom sheet ====================
   'transfer.queue.title': 'Transfer queue',
   'transfer.queue.entry': '{count} tasks',
+  'transfer.queue.queuedHint': 'Waiting for a free download slot; starts automatically when an earlier transfer finishes',
   'transfer.queue.active': '{count} active',
   'transfer.queue.rejectedChip': 'Rejected',
   'transfer.queue.failedChip': 'Failed',
@@ -184,7 +185,7 @@ export default {
   'transfer.settings.openDownloadDirOpening': 'Opening…',
   'transfer.settings.openDownloadDirFailed': 'Failed to open the download folder',
   'transfer.settings.concurrency': 'Concurrency',
-  'transfer.settings.concurrencyHint': 'Number of files transferred at once (1–8)',
+  'transfer.settings.concurrencyHint': 'Files transferred at once per direction (send and download each, 1–8)',
   'transfer.settings.saved': 'Settings saved',
 
   // ==================== Upload page (shared directories) ====================

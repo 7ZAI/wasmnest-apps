@@ -103,6 +103,10 @@
         "title": "List Receiving Tasks"
       },
       {
+        "id": "file-transfer.list-queued-pulls",
+        "title": "List Queued Downloads"
+      },
+      {
         "id": "file-transfer.list-history",
         "title": "List Transfer History"
       },

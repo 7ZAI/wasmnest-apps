@@ -531,6 +531,7 @@ onUnmounted(() => {
           ref="transfersRef"
           key="transfers"
           :tasks="tasks.tasks.value"
+          :queued-pulls="tasks.queuedPulls.value"
           :receiving="tasks.receivingTasks.value"
           :history="tasks.history.value"
           :upload-label="t('transfer.v2.upload.cta')"

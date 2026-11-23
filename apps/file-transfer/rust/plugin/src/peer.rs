@@ -122,7 +122,10 @@ fn reset_store_for_test() {
 /// 调用点拿不到 id，只能事后匹配）。
 static PENDING_PULLS: OnceLock<Mutex<Vec<(String, RetryMeta)>>> = OnceLock::new();
 
-const PENDING_PULLS_CAP: usize = 8;
+/// 待挂载拉取意图上限（**文件粒度**：多选下载逐文件各压一条，每个
+/// `pull-started` 都要有对应凭证才能挂上重试元数据；按批计数会漏挂后续文件）。
+/// 取值须覆盖「并发内立即发起 + 下载排队上限」的峰值，避免刚发起的意图被裁掉。
+const PENDING_PULLS_CAP: usize = 512;
 
 /// 已提醒过「开始接收」toast 的批（验收 S-10-08：批级 toast，不刷屏）。
 /// 同批只提醒一次；集合随终态/淘汰行收缩（重试后可再次提醒），
@@ -202,6 +205,10 @@ fn remember_pull_intent(node_id: &str, meta: RetryMeta) {
 
 /// 撤回刚压入的拉取意图（引擎调用失败时）：残留意图会被后续**同一 node +
 /// 同一 rel_path** 的无关批消费，把这次失败的 retryMeta 挂到别的任务上（C5）。
+///
+/// 生产路径改走文件粒度的 [`withdraw_pull_intents`]；本函数只服务意图匹配的
+/// 单条撤回语义测试。
+#[cfg(test)]
 fn withdraw_pull_intent(node_id: &str, meta: &RetryMeta) {
     let mut pending = pending_pulls().lock().expect("pending pulls lock");
     if let Some(idx) = pending
@@ -209,6 +216,26 @@ fn withdraw_pull_intent(node_id: &str, meta: &RetryMeta) {
         .rposition(|(node, m)| node == node_id && m == meta)
     {
         pending.remove(idx);
+    }
+}
+
+/// 批量撤回一组文件的拉取意图（按 node + 根 + 单文件 rel_path 精确匹配）。
+///
+/// 意图是**文件粒度**：一次 `pull-files` 可能压入多条，撤回必须逐文件删，
+/// 否则失败批的残留意图会挂到后续同路径的无关批上。
+fn withdraw_pull_intents(node_id: &str, dir_id: &str, files: &[PullFileSpec]) {
+    let mut pending = pending_pulls().lock().expect("pending pulls lock");
+    for file in files {
+        if let Some(idx) = pending.iter().rposition(|(node, meta)| {
+            node == node_id
+                && matches!(
+                    meta,
+                    RetryMeta::Pull { dir_id: root, files: specs }
+                        if root == dir_id && specs.len() == 1 && specs[0].rel_path == file.rel_path
+                )
+        }) {
+            pending.remove(idx);
+        }
     }
 }
 
@@ -643,6 +670,9 @@ where
     // 不触发送派发（每事件多两次锁 + 一次设置读的无关开销，S2）。
     if direction == "send" {
         dispatch_pending_sends(h);
+    } else if matches!(kind, "terminal" | "paused") {
+        // 下载批终态/暂停空出下载槽位：队列非空时补位（队列空即快速返回）
+        dispatch_pending_pulls(h);
     }
     let guard = ensure_loaded(h);
     // progress 只推进数值：合并落盘（S1）；其余均为结构变更，立即落盘
@@ -699,8 +729,26 @@ pub(crate) fn on_receive_event(h: &WasmHost, event: &serde_json::Value) {
                     stale.len()
                 ));
             }
+            // 节点停止：排队下载无法继续（句柄/端点已失效），预留计数一并清零
+            let queued = {
+                let mut queue = pending_pull_queue()
+                    .lock()
+                    .expect("pending pull queue lock");
+                let n = queue.iter().map(|job| job.files.len()).sum::<usize>();
+                queue.clear();
+                n
+            };
+            *pull_reserved().lock().expect("pull reserved lock") = 0;
+            if queued > 0 {
+                h.log_info(&format!(
+                    "peer-net stopped: dropped {queued} queued download file(s)"
+                ));
+            }
             let guard = ensure_loaded(h);
             flush(h, guard, marked > 0, Persist::Now);
+            if queued > 0 {
+                emit_queued_pulls(h);
+            }
         }
         Some("offer-pending") => {
             // 先归约建行（视图出现待应答批），再按策略自动应答
@@ -770,6 +818,9 @@ fn attach_pull_meta(store: &mut [TransferEntry], event: &serde_json::Value) -> b
     match intent {
         Some(meta) => {
             entry.retry_meta = Some(meta);
+            // `pull-started` 已入账：预留槽位转为 store 里的真实占用
+            let mut reserved = pull_reserved().lock().expect("pull reserved lock");
+            *reserved = reserved.saturating_sub(1);
             true
         }
         // 未命中：引擎铸造的批不属于本插件（如对端发起的入站供流），如实不挂
@@ -1194,14 +1245,16 @@ const PENDING_SENDS_CAP: usize = 32;
 /// 带 `retry_meta` 的终态失败行——用户从历史看得见、能重试。
 const MAX_SEND_ATTEMPTS: u8 = 2;
 
-/// 单次事件回调的派发总预算：失败批回队尾后会立刻被再次取出，队列上限 32
-/// × 每批 2 次尝试 = 最多 64 次 `launch_send`（含拨号）挤在一个回调里。
-/// 超出预算留待下一次 store 事件，形成事件驱动的退避（M26）。
+/// 单次事件回调的派发总预算（发送 / 下载两个闸门共用）：失败批放回队首后
+/// 会立刻被再次取出，队列上限 32 × 每批 2 次尝试 = 最多 64 次 `launch_send`
+/// （含拨号）挤在一个回调里。超出预算留待下一次 store 事件，形成事件驱动的
+/// 退避（M26）。
 const MAX_LAUNCH_PER_CALL: usize = 4;
 
-/// 发送槽位上限（设置真源 = 插件 storage 的 `concurrency`，缺省 3）。
+/// 并发槽位上限（设置真源 = 插件 storage 的 `concurrency`，缺省 3）。
+/// 发送与下载各自独立计数，互不挤占（同一设置、两个方向的槽位池）。
 /// 一次派发只读一次：每次循环都读设置会在事件热路径上多打一次 storage（S2）。
-fn send_slot_limit<H: HostStorage + ?Sized>(h: &H) -> u8 {
+fn concurrency_limit<H: HostStorage + ?Sized>(h: &H) -> u8 {
     settings_store::load(h)
         .map(|s| settings_store::clamp_concurrency(s.concurrency))
         .unwrap_or(settings_store::DEFAULT_CONCURRENCY)
@@ -1210,7 +1263,7 @@ fn send_slot_limit<H: HostStorage + ?Sized>(h: &H) -> u8 {
 /// 发送槽位是否空出（插件闸门唯一判据）
 fn send_slot_available<H: HostPluginDatabase + HostStorage + HostLog + ?Sized>(h: &H) -> bool {
     let guard = ensure_loaded(h);
-    transfer_store::send_slot_open(occupied_send_slots(&guard), send_slot_limit(h))
+    transfer_store::send_slot_open(occupied_send_slots(&guard), concurrency_limit(h))
 }
 
 /// 并发闸门放行：running < 设置并发上限时逐个出队发起（每次发起后槽位
@@ -1224,7 +1277,7 @@ fn dispatch_pending_sends<H>(h: &H)
 where
     H: HostPeer + HostStorage + HostPluginDatabase + HostLog + HostEvents + ?Sized,
 {
-    let limit = send_slot_limit(h);
+    let limit = concurrency_limit(h);
     let mut launches = 0usize;
     loop {
         if launches >= MAX_LAUNCH_PER_CALL {
@@ -1282,6 +1335,310 @@ where
     }
 }
 
+// ==================== 下载并发闸门 ====================
+
+/// 下载槽位占用数：本端发起（`retry_meta` 为 Pull）且 running/pending 的批。
+///
+/// 对端推送的入站接收批不计——那不是用户点「下载」产生的，拒收会打断对端。
+fn occupied_pull_slots(guard: &[TransferEntry]) -> usize {
+    guard
+        .iter()
+        .filter(|e| {
+            e.direction == "receive"
+                && matches!(
+                    e.status.as_str(),
+                    transfer_store::STATUS_RUNNING | transfer_store::STATUS_PENDING
+                )
+                && matches!(e.retry_meta.as_ref(), Some(RetryMeta::Pull { .. }))
+        })
+        .count()
+}
+
+/// 已发起、`pull-started` 尚未回流入账的下载文件数（槽位预留）。
+///
+/// `peer_pull_files` 返回时引擎会话已起，但建行事件是异步回流；只看 store
+/// 会在同一事件回调里超发。预留只增不减是 fail-safe 方向（少发而非超发），
+/// 节点停止与插件停用时清零。
+static PULL_RESERVED: OnceLock<Mutex<usize>> = OnceLock::new();
+
+fn pull_reserved() -> &'static Mutex<usize> {
+    PULL_RESERVED.get_or_init(|| Mutex::new(0))
+}
+
+/// 下载槽位剩余量（文件粒度）：上限 - 已入账 - 已发起未入账。
+fn pull_capacity<H: HostPluginDatabase + HostStorage + HostLog + ?Sized>(h: &H) -> usize {
+    let limit = usize::from(concurrency_limit(h).max(1));
+    let occupied = {
+        let guard = ensure_loaded(h);
+        occupied_pull_slots(&guard)
+    };
+    let reserved = *pull_reserved().lock().expect("pull reserved lock");
+    limit.saturating_sub(occupied.saturating_add(reserved))
+}
+
+/// 下载方向排队作业（槽位满时压入；pull 终态空出槽位后按 FIFO 放行）
+struct PendingPull {
+    node_id: String,
+    endpoint: Option<DialEndpoint>,
+    dir_id: String,
+    files: Vec<PullFileSpec>,
+    attempts: u8,
+}
+
+static PENDING_PULL_QUEUE: OnceLock<Mutex<Vec<PendingPull>>> = OnceLock::new();
+
+fn pending_pull_queue() -> &'static Mutex<Vec<PendingPull>> {
+    PENDING_PULL_QUEUE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// 排队文件总数上限（防失控积累；超出显性拒绝——与发送队列同一业务码）
+const PENDING_PULL_QUEUE_CAP: usize = 256;
+
+/// 排队下载批最大派发尝试次数（与发送同口径：失败显性化，用尽落终态行）
+const MAX_PULL_ATTEMPTS: u8 = 2;
+
+fn queued_pull_entries() -> Vec<serde_json::Value> {
+    let queue = pending_pull_queue()
+        .lock()
+        .expect("pending pull queue lock");
+    let mut out = Vec::new();
+    for job in queue.iter() {
+        for file in &job.files {
+            out.push(serde_json::json!({
+                "nodeId": job.node_id,
+                "dirId": job.dir_id,
+                "relPath": file.rel_path,
+                "size": file.size,
+            }));
+        }
+    }
+    out
+}
+
+/// 排队清单变化 → 前端任务面板的「排队中」行（全量替换语义）
+fn emit_queued_pulls<H: HostEvents + ?Sized>(h: &H) {
+    h.emit_event(
+        "plugin:file-transfer:queued-pulls-changed",
+        &serde_json::Value::Array(queued_pull_entries()),
+    );
+}
+
+pub(crate) fn list_queued_pulls(_h: &WasmHost) -> Result<serde_json::Value> {
+    Ok(serde_json::Value::Array(queued_pull_entries()))
+}
+
+/// 发起一组下载文件（一次 `peer-pull-files`，引擎逐文件成批）。
+///
+/// 意图**逐文件**压入：`pull-started` 按单文件 rel_path 消费，按批压入会让
+/// 同批其余文件挂不上 `retryMeta`（历史不可重试）。
+fn launch_pull<H>(
+    h: &H,
+    node_id: &str,
+    endpoint: Option<DialEndpoint>,
+    dir_id: &str,
+    files: &[PullFileSpec],
+) -> Result<usize>
+where
+    H: HostPeer + HostStorage + HostPluginDatabase + HostLog + HostEvents + ?Sized,
+{
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let target = ensure_target(h, node_id, endpoint)?;
+    for file in files {
+        remember_pull_intent(
+            node_id,
+            RetryMeta::Pull {
+                dir_id: dir_id.to_string(),
+                files: vec![file.clone()],
+            },
+        );
+    }
+    let values: Vec<serde_json::Value> = files
+        .iter()
+        .map(|f| serde_json::json!({ "relPath": f.rel_path, "size": f.size }))
+        .collect();
+    match h.peer_pull_files(&target, dir_id, &values) {
+        Ok(started) => {
+            let started = started as usize;
+            if started != files.len() {
+                h.log_warn(&format!(
+                    "peer-pull-files accepted {started}/{} files; extra intents stay queued",
+                    files.len()
+                ));
+            }
+            *pull_reserved().lock().expect("pull reserved lock") += started;
+            Ok(started)
+        }
+        Err(e) => {
+            withdraw_pull_intents(node_id, dir_id, files);
+            Err(anyhow::Error::new(e))
+        }
+    }
+}
+
+/// 下载入队（槽位满时）；上限按文件数封顶，超出显性拒绝。
+fn enqueue_pending_pulls<H: HostEvents + ?Sized>(
+    h: &H,
+    node_id: String,
+    endpoint: Option<DialEndpoint>,
+    dir_id: String,
+    files: Vec<PullFileSpec>,
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut queue = pending_pull_queue()
+        .lock()
+        .expect("pending pull queue lock");
+    let queued: usize = queue.iter().map(|job| job.files.len()).sum();
+    if queued.saturating_add(files.len()) > PENDING_PULL_QUEUE_CAP {
+        wasmnest_plugin_api::bail_with_code!(
+            "com.wasmnest.file-transfer.transfer.error.queueFull"
+        );
+    }
+    queue.push(PendingPull {
+        node_id,
+        endpoint,
+        dir_id,
+        files,
+        attempts: 0,
+    });
+    drop(queue);
+    emit_queued_pulls(h);
+    Ok(())
+}
+
+/// 按槽位切片发起：能立即发的同步发起，其余排队。返回 (started, queued)。
+fn queue_pull_files<H>(
+    h: &H,
+    node_id: &str,
+    endpoint: Option<DialEndpoint>,
+    dir_id: &str,
+    files: Vec<PullFileSpec>,
+) -> Result<(usize, usize)>
+where
+    H: HostPeer + HostStorage + HostPluginDatabase + HostLog + HostEvents + ?Sized,
+{
+    if files.is_empty() {
+        anyhow::bail!("pull-files: no files selected");
+    }
+    let mut remaining = files;
+    let capacity = pull_capacity(h).min(remaining.len());
+    let started = if capacity == 0 {
+        0
+    } else {
+        let head: Vec<PullFileSpec> = remaining.drain(..capacity).collect();
+        launch_pull(h, node_id, endpoint.clone(), dir_id, &head)?
+    };
+    let queued = remaining.len();
+    if queued > 0 {
+        enqueue_pending_pulls(
+            h,
+            node_id.to_string(),
+            endpoint,
+            dir_id.to_string(),
+            remaining,
+        )?;
+    }
+    Ok((started, queued))
+}
+
+/// 下载闸门放行：槽位空出后按 FIFO 从队列头部取文件段发起。
+///
+/// 失败按 [`MAX_PULL_ATTEMPTS`] 放回队首重试，用尽后落终态失败行（含回放
+/// 凭证，用户可从历史重试）。每次回调的发起次数受 [`MAX_LAUNCH_PER_CALL`]
+/// 约束，避免失败重试在事件热路径里形成忙循环。
+fn dispatch_pending_pulls<H>(h: &H)
+where
+    H: HostPeer + HostStorage + HostPluginDatabase + HostLog + HostEvents + ?Sized,
+{
+    let mut launches = 0usize;
+    loop {
+        if launches >= MAX_LAUNCH_PER_CALL {
+            return;
+        }
+        if pending_pull_queue()
+            .lock()
+            .expect("pending pull queue lock")
+            .is_empty()
+        {
+            return;
+        }
+        let capacity = pull_capacity(h);
+        if capacity == 0 {
+            return;
+        }
+        let job = {
+            let mut queue = pending_pull_queue()
+                .lock()
+                .expect("pending pull queue lock");
+            let Some(first) = queue.first_mut() else {
+                return;
+            };
+            let take = capacity.min(first.files.len());
+            let files: Vec<PullFileSpec> = first.files.drain(..take).collect();
+            let job = PendingPull {
+                node_id: first.node_id.clone(),
+                endpoint: first.endpoint.clone(),
+                dir_id: first.dir_id.clone(),
+                files,
+                attempts: first.attempts,
+            };
+            if first.files.is_empty() {
+                queue.remove(0);
+            }
+            job
+        };
+        launches += 1;
+        match launch_pull(h, &job.node_id, job.endpoint.clone(), &job.dir_id, &job.files) {
+            Ok(started) => {
+                h.log_info(&format!(
+                    "pending pull dispatched (plugin-side gate): {started} file(s)"
+                ));
+            }
+            Err(e) => {
+                let detail = e.to_string();
+                if job.attempts + 1 < MAX_PULL_ATTEMPTS {
+                    h.log_error(&format!(
+                        "pending pull dispatch failed (attempt {}/{}), requeued: {detail}",
+                        job.attempts + 1,
+                        MAX_PULL_ATTEMPTS
+                    ));
+                    pending_pull_queue()
+                        .lock()
+                        .expect("pending pull queue lock")
+                        .insert(
+                            0,
+                            PendingPull {
+                                attempts: job.attempts + 1,
+                                ..job
+                            },
+                        );
+                    emit_queued_pulls(h);
+                    continue;
+                }
+                h.log_error(&format!(
+                    "pending pull dispatch abandoned after {} attempts: {detail}",
+                    MAX_PULL_ATTEMPTS
+                ));
+                if let Err(write_err) = insert_failed_pull_entry(
+                    h,
+                    &job.node_id,
+                    &job.dir_id,
+                    job.files,
+                    &detail,
+                ) {
+                    h.log_error(&format!(
+                        "pending pull failure row persist failed: {write_err}"
+                    ));
+                }
+            }
+        }
+        emit_queued_pulls(h);
+    }
+}
+
 /// 清空进程内意图（插件下线，票 08）：排队发送批与待挂载拉取意图随停用作废
 ///
 /// 两者都只存在于内存：无行可查、用户无从重试，留到下次激活就是「凭空冒出
@@ -1306,6 +1663,12 @@ pub(crate) fn reset_volatile_intents() -> (usize, usize) {
         pending.clear();
         n
     };
+    // 下载排队作业与预留同样只存在于内存：随停用作废，避免重激活后凭空冒批
+    pending_pull_queue()
+        .lock()
+        .expect("pending pull queue lock")
+        .clear();
+    *pull_reserved().lock().expect("pull reserved lock") = 0;
     (queued, intents)
 }
 
@@ -1456,6 +1819,76 @@ where
     Ok(out)
 }
 
+/// 本端发起的下载失败行构造（排队批派发失败落终态用）
+fn pull_row(
+    node_id: &str,
+    batch_id: &str,
+    status: &str,
+    dir_id: &str,
+    files: Vec<PullFileSpec>,
+    detail: Option<String>,
+) -> TransferEntry {
+    let total_bytes = files.iter().map(|f| f.size).sum();
+    let wire_files = files
+        .iter()
+        .map(|f| serde_json::json!({ "path": f.rel_path, "size": f.size }))
+        .collect();
+    TransferEntry {
+        batch_id: batch_id.to_string(),
+        node_id: node_id.to_string(),
+        peer_name: String::new(),
+        direction: "receive".to_string(),
+        status: status.to_string(),
+        files: wire_files,
+        total_bytes,
+        transferred_bytes: 0,
+        rate_bps: 0.0,
+        detail,
+        reject_reason: None,
+        // wasm32 无本地时钟：时间戳由引擎事件补全；本地终态行以 0 落历史末尾
+        created_at_ms: 0,
+        updated_at_ms: 0,
+        retry_meta: Some(RetryMeta::Pull {
+            dir_id: dir_id.to_string(),
+            files,
+        }),
+        local_path: None,
+    }
+}
+
+/// 排队下载批派发失败后的终态行：batchId 由本地序号铸造（引擎从未见过），
+/// 携带 `retryMeta` 故用户可从历史直接重试。
+fn insert_failed_pull_entry<H>(
+    h: &H,
+    node_id: &str,
+    dir_id: &str,
+    files: Vec<PullFileSpec>,
+    detail: &str,
+) -> Result<serde_json::Value>
+where
+    H: HostStorage + HostPluginDatabase + HostLog + HostEvents + ?Sized,
+{
+    let mut guard = ensure_loaded(h);
+    let batch_id = loop {
+        let id = next_local_failure_id();
+        if !guard.iter().any(|e| e.batch_id == id) {
+            break id;
+        }
+    };
+    let row = pull_row(
+        node_id,
+        &batch_id,
+        "failed",
+        dir_id,
+        files,
+        Some(format!("pull dispatch failed: {detail}")),
+    );
+    let out = serde_json::to_value(&row)?;
+    let changed = transfer_store::merge_snapshot(&mut guard, std::slice::from_ref(&out));
+    flush(h, guard, changed, Persist::Now);
+    Ok(out)
+}
+
 /// 本地终态行序号（wasm32 无时钟）。仅在进程内保证递增；跨进程唯一性由
 /// [`insert_failed_send_entry`] 在持锁后对照在册行去重。
 static LOCAL_FAILURE_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -1593,10 +2026,10 @@ pub(crate) fn retry_task(h: &WasmHost, args: &serde_json::Value) -> Result<serde
             "retry rejected: send concurrency full, wait for a running transfer to finish"
         );
     }
-    let target = ensure_target(h, &node_id, endpoint)?;
 
     match meta {
         RetryMeta::Send { paths } => {
+            let target = ensure_target(h, &node_id, endpoint)?;
             let settings = settings_store::load(h)?;
             let new_batch = h.peer_send_files(&target, &send_payload(&settings, &paths))?;
             let now = 0u64; // 时间戳由引擎事件补全（updated_at_ms 单调性由 merge 保证）
@@ -1617,25 +2050,14 @@ pub(crate) fn retry_task(h: &WasmHost, args: &serde_json::Value) -> Result<serde
             Ok(updated)
         }
         RetryMeta::Pull { dir_id, files } => {
-            let values: Vec<serde_json::Value> = files
-                .iter()
-                .map(|f| serde_json::json!({ "relPath": f.rel_path, "size": f.size }))
-                .collect();
-            // 意图先于引擎调用入队（票 08）：`pull-started` 事件随引擎铸造
-            // batchId 即回流，事后入队会错过挂载窗口 → 新行永不可重试
-            let intent = RetryMeta::Pull {
-                dir_id: dir_id.clone(),
-                files: files.clone(),
-            };
-            remember_pull_intent(&node_id, intent.clone());
-            let n = match h.peer_pull_files(&target, &dir_id, &values) {
-                Ok(n) => n,
-                Err(e) => {
-                    withdraw_pull_intent(&node_id, &intent);
-                    return Err(anyhow::Error::new(e));
-                }
-            };
-            Ok(serde_json::json!({ "requeued": n }))
+            // 下载重试与首次下载同一条闸门：槽位内立即发起，其余排队（排队
+            // 行在任务面板可见，不存在「点了没反应」）
+            let (started, queued) = queue_pull_files(h, &node_id, endpoint, &dir_id, files)?;
+            Ok(serde_json::json!({
+                "requeued": started + queued,
+                "started": started,
+                "queued": queued,
+            }))
         }
     }
 }
@@ -1696,6 +2118,10 @@ pub(crate) fn cancel_receiving(
     let mut guard = ensure_loaded(h);
     let changed = transfer_store::mark_cancelled(&mut guard, &batch_id);
     flush(h, guard, changed, Persist::Now);
+    if changed {
+        // 本端取消下载即空出一个下载槽位（终态事件稍后确认）：立即补位
+        dispatch_pending_pulls(h);
+    }
     Ok(serde_json::json!({ "ok": hit || changed }))
 }
 
@@ -1784,7 +2210,6 @@ pub(crate) fn pull_files(
     let node_id =
         resolve_node(args, active_node).ok_or_else(|| anyhow::anyhow!("no active peer"))?;
     let endpoint = parse_endpoint(args.get("endpoint"))?;
-    let target = ensure_target(h, &node_id, endpoint)?;
 
     let specs: Vec<PullFileSpec> = names
         .iter()
@@ -1800,26 +2225,15 @@ pub(crate) fn pull_files(
             }
         })
         .collect();
-    let values: Vec<serde_json::Value> = specs
-        .iter()
-        .map(|f| serde_json::json!({ "relPath": f.rel_path, "size": f.size }))
-        .collect();
 
-    // 意图先于引擎调用入队（票 08）：`pull-started` 事件随引擎铸造 batchId
-    // 即回流，事后入队会错过挂载窗口 → 新行永不可重试
-    let intent = RetryMeta::Pull {
-        dir_id: dir_id.clone(),
-        files: specs.clone(),
-    };
-    remember_pull_intent(&node_id, intent.clone());
-    let n = match h.peer_pull_files(&target, &dir_id, &values) {
-        Ok(n) => n,
-        Err(e) => {
-            withdraw_pull_intent(&node_id, &intent);
-            return Err(anyhow::Error::new(e));
-        }
-    };
-    Ok(serde_json::json!({ "count": n }))
+    // 并发闸门（与发送同口径、独立槽位池）：槽位内的文件立即发起，其余按
+    // FIFO 排队；pull 终态空出槽位后由 dispatch_pending_pulls 补位。
+    let (started, queued) = queue_pull_files(h, &node_id, endpoint, &dir_id, specs)?;
+    Ok(serde_json::json!({
+        "count": started + queued,
+        "started": started,
+        "queued": queued,
+    }))
 }
 
 // ==================== 设置 / 注册表命令 ====================
@@ -2628,8 +3042,12 @@ mod tests {
         dial_calls: RefCell<Vec<serde_json::Value>>,
         /// peer_dial_addrs 调用记录（多地址拨号入参）
         dial_addrs_calls: RefCell<Vec<serde_json::Value>>,
+        /// peer_pull_files 调用记录（每次调用的 relPath 顺序；下载闸门切片断言用）
+        pull_calls: RefCell<Vec<Vec<String>>>,
         /// peer_send_files 前 N 次注入失败（dispatch 失败路径断言用）
         send_failures: Cell<usize>,
+        /// peer_pull_files 前 N 次注入失败（下载派发失败路径断言用）
+        pull_failures: Cell<usize>,
         /// 拨号失败注入（宿主错误文本；None = 正常铸句柄）——T20 错误分类断言用
         dial_failure: RefCell<Option<String>>,
         logs: RefCell<Vec<String>>,
@@ -2650,7 +3068,9 @@ mod tests {
                 send_calls: RefCell::new(vec![]),
                 dial_calls: RefCell::new(vec![]),
                 dial_addrs_calls: RefCell::new(vec![]),
+                pull_calls: RefCell::new(vec![]),
                 send_failures: Cell::new(0),
+                pull_failures: Cell::new(0),
                 dial_failure: RefCell::new(None),
                 logs: RefCell::new(vec![]),
             }
@@ -2882,9 +3302,27 @@ mod tests {
             &self,
             _session: &str,
             _dir_id: &str,
-            _files: &[serde_json::Value],
+            files: &[serde_json::Value],
         ) -> Result<u32, HostError> {
-            unimplemented!()
+            let rel_paths: Vec<String> = files
+                .iter()
+                .map(|f| {
+                    f.get("relPath")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .collect();
+            self.pull_calls.borrow_mut().push(rel_paths);
+            let fails = self.pull_failures.get();
+            if fails > 0 {
+                self.pull_failures.set(fails - 1);
+                return Err(HostError {
+                    code: -1,
+                    message: "injected pull failure".to_string(),
+                });
+            }
+            Ok(files.len() as u32)
         }
         fn peer_set_download_dir(&self, _path: &str) -> Result<(), HostError> {
             unimplemented!()
@@ -3606,6 +4044,15 @@ mod tests {
     #[test]
     fn reset_volatile_intents_clears_both_queues() {
         let _g = platform::test_lock().lock().unwrap();
+        // 进程内队列是全局静态：先归零，避免其他用例的残留改变计数基线
+        super::pending_sends()
+            .lock()
+            .expect("pending sends lock")
+            .clear();
+        super::pending_pulls()
+            .lock()
+            .expect("pending pulls lock")
+            .clear();
         {
             let mut queue = super::pending_sends().lock().expect("pending sends lock");
             queue.push(super::PendingSend {
@@ -3761,6 +4208,262 @@ mod tests {
             .expect("pending sends lock")
             .is_empty());
         super::device_bridge::drain_sessions();
+    }
+
+    // ==================== 下载并发闸门 ====================
+
+    fn seed_concurrency(h: &MockHost, n: u8) {
+        h.storage_set(
+            wasmnest_file_transfer_core::settings::SETTINGS_KEY,
+            &serde_json::json!({
+                "receivingPolicy": "ask",
+                "approvalTimeoutSec": 60,
+                "encryption": true,
+                "concurrency": n,
+            }),
+        )
+        .unwrap();
+    }
+
+    fn pull_endpoint(node: &str) -> super::DialEndpoint {
+        super::DialEndpoint {
+            node_id: node.to_string(),
+            addr: "127.0.0.1".to_string(),
+            port: 1,
+            ..Default::default()
+        }
+    }
+
+    fn reset_pull_gate() {
+        super::pending_pull_queue()
+            .lock()
+            .expect("pending pull queue lock")
+            .clear();
+        *super::pull_reserved().lock().expect("pull reserved lock") = 0;
+        super::pending_pulls()
+            .lock()
+            .expect("pending pulls lock")
+            .clear();
+        super::reset_store_for_test();
+        super::device_bridge::drain_sessions();
+    }
+
+    fn pull_spec(rel: &str) -> super::PullFileSpec {
+        super::PullFileSpec {
+            rel_path: rel.to_string(),
+            size: 1,
+        }
+    }
+
+    /// 槽位口径：只数本端发起（带 Pull retryMeta）的 running/pending 接收批；
+    /// 对端推送的入站接收不占下载槽位
+    #[test]
+    fn occupied_pull_slots_counts_only_local_pull_rows() {
+        let _g = platform::test_lock().lock().unwrap();
+        platform::set_for_test(Platform::Desktop);
+        reset_pull_gate();
+        let row = |batch: &str, meta: Option<serde_json::Value>, status: &str| {
+            let mut value = serde_json::json!({
+                "batchId": batch, "direction": "receive", "status": status,
+                "nodeId": "aa", "files": [],
+            });
+            if let Some(meta) = meta {
+                value["retryMeta"] = meta;
+            }
+            serde_json::from_value::<super::TransferEntry>(value).unwrap()
+        };
+        let pull_meta = serde_json::json!({
+            "kind": "pull", "dir_id": "docs", "files": [{ "relPath": "docs/a.bin", "size": 1 }],
+        });
+        let rows = vec![
+            row("pull-running", Some(pull_meta.clone()), "running"),
+            row("pull-pending", Some(pull_meta.clone()), "pending"),
+            row("pull-paused", Some(pull_meta.clone()), "paused"),
+            row("pull-terminal", Some(pull_meta), "completed"),
+            row("offer-running", None, "running"),
+        ];
+        assert_eq!(super::occupied_pull_slots(&rows), 2);
+    }
+
+    /// 下载闸门切片：槽位内的文件立即发起，其余按 FIFO 排队；意图逐文件压入
+    #[test]
+    fn queue_pull_files_slices_by_concurrency_and_queues_rest() {
+        let _g = platform::test_lock().lock().unwrap();
+        platform::set_for_test(Platform::Desktop);
+        reset_pull_gate();
+        let h = MockHost::new();
+        seed_concurrency(&h, 2);
+        let ep = pull_endpoint("node-pull");
+        super::device_bridge::remember_session(&ep, "handle-pull".to_string());
+
+        let files: Vec<super::PullFileSpec> =
+            (0..5).map(|i| pull_spec(&format!("docs/{i}.bin"))).collect();
+        let (started, queued) = super::queue_pull_files(&h, "node-pull", None, "docs", files)
+            .expect("切片派发");
+
+        assert_eq!((started, queued), (2, 3), "并发 2 时只发起前 2 个");
+        assert_eq!(h.pull_calls.borrow().len(), 1);
+        assert_eq!(
+            h.pull_calls.borrow()[0],
+            ["docs/0.bin", "docs/1.bin"],
+            "一次调用只带槽位内的文件"
+        );
+        assert_eq!(*super::pull_reserved().lock().expect("pull reserved lock"), 2);
+        assert_eq!(
+            super::pending_pulls()
+                .lock()
+                .expect("pending pulls lock")
+                .len(),
+            2,
+            "意图逐文件压入（不是整批一条）"
+        );
+        assert_eq!(super::queued_pull_entries().len(), 3, "排队清单可见");
+
+        // 槽位已被预留占满：再来一个文件只能排队，不再触达宿主
+        let (started, queued) =
+            super::queue_pull_files(&h, "node-pull", None, "docs", vec![pull_spec("docs/9.bin")])
+                .expect("排队");
+        assert_eq!((started, queued), (0, 1));
+        assert_eq!(h.pull_calls.borrow().len(), 1, "槽位满时不得发起");
+        assert_eq!(super::queued_pull_entries().len(), 4);
+        reset_pull_gate();
+    }
+
+    /// pull-started 入账：预留转真实占用，重试元数据挂到行上
+    #[test]
+    fn pull_started_attach_releases_reserved_slot() {
+        let _g = platform::test_lock().lock().unwrap();
+        platform::set_for_test(Platform::Desktop);
+        reset_pull_gate();
+        let h = MockHost::new();
+        drop(super::ensure_loaded(&h));
+        super::remember_pull_intent(
+            "node-pull",
+            super::RetryMeta::Pull {
+                dir_id: "docs".to_string(),
+                files: vec![pull_spec("docs/a.bin")],
+            },
+        );
+        *super::pull_reserved().lock().expect("pull reserved lock") = 1;
+        let ev = serde_json::json!({
+            "kind": "pull-started", "batchId": "pull-1", "nodeId": "node-pull",
+            "files": [{ "path": "docs/a.bin", "size": 1 }], "totalSize": 1u64, "tsMs": 5u64,
+        });
+        super::reduce_and_emit(&h, "receive", &ev);
+
+        assert_eq!(
+            *super::pull_reserved().lock().expect("pull reserved lock"),
+            0,
+            "入账后预留清零"
+        );
+        let guard = super::store().lock().expect("transfer store lock");
+        let row = guard
+            .iter()
+            .find(|e| e.batch_id == "pull-1")
+            .expect("pull 行已建");
+        assert!(row.retry_meta.is_some(), "意图已挂载为回放凭证");
+        assert_eq!(super::occupied_pull_slots(&guard), 1, "真实占用已入账");
+        drop(guard);
+        reset_pull_gate();
+    }
+
+    /// 下载批暂停/终态空出槽位后补位：event 回调内直接放行队首文件段
+    #[test]
+    fn dispatch_pending_pulls_refills_after_slot_freed() {
+        let _g = platform::test_lock().lock().unwrap();
+        platform::set_for_test(Platform::Desktop);
+        reset_pull_gate();
+        let h = MockHost::new();
+        seed_concurrency(&h, 1);
+        let ep = pull_endpoint("node-pull");
+        super::device_bridge::remember_session(&ep, "handle-pull".to_string());
+        drop(super::ensure_loaded(&h));
+        // 一个 running pull 占满唯一槽位
+        super::store()
+            .lock()
+            .expect("transfer store lock")
+            .push(
+                serde_json::from_value::<super::TransferEntry>(serde_json::json!({
+                    "batchId": "pull-1", "direction": "receive", "status": "running",
+                    "nodeId": "node-pull", "files": [{ "path": "docs/a.bin", "size": 1 }],
+                    "retryMeta": {
+                        "kind": "pull", "dir_id": "docs",
+                        "files": [{ "relPath": "docs/a.bin", "size": 1 }],
+                    },
+                }))
+                .unwrap(),
+            );
+        super::enqueue_pending_pulls(
+            &h,
+            "node-pull".to_string(),
+            None,
+            "docs".to_string(),
+            vec![pull_spec("docs/b.bin"), pull_spec("docs/c.bin")],
+        )
+        .unwrap();
+
+        super::dispatch_pending_pulls(&h);
+        assert!(h.pull_calls.borrow().is_empty(), "槽位满时不得派发");
+
+        // 暂停即空出一个槽位（终态事件确认前的乐观路径）：立即补位一个文件
+        let ev = serde_json::json!({
+            "kind": "paused", "batchId": "pull-1", "tsMs": 9u64,
+        });
+        super::reduce_and_emit(&h, "receive", &ev);
+
+        assert_eq!(h.pull_calls.borrow().len(), 1, "空槽后补位");
+        assert_eq!(h.pull_calls.borrow()[0], ["docs/b.bin"]);
+        assert_eq!(super::queued_pull_entries().len(), 1, "剩余 1 个继续排队");
+        reset_pull_gate();
+    }
+
+    /// 排队批派发失败用尽尝试：落 receive 失败行（带回放凭证），排队清空
+    #[test]
+    fn dispatch_pending_pulls_lands_terminal_row_after_failures() {
+        let _g = platform::test_lock().lock().unwrap();
+        platform::set_for_test(Platform::Desktop);
+        reset_pull_gate();
+        let h = MockHost::new();
+        seed_concurrency(&h, 3);
+        let ep = pull_endpoint("node-pull");
+        super::device_bridge::remember_session(&ep, "handle-pull".to_string());
+        super::enqueue_pending_pulls(
+            &h,
+            "node-pull".to_string(),
+            None,
+            "docs".to_string(),
+            vec![pull_spec("docs/a.bin")],
+        )
+        .unwrap();
+        h.pull_failures.set(usize::MAX);
+
+        super::dispatch_pending_pulls(&h);
+
+        assert_eq!(h.pull_calls.borrow().len(), 2, "MAX_PULL_ATTEMPTS=2 次尝试");
+        assert!(
+            super::pending_pull_queue()
+                .lock()
+                .expect("pending pull queue lock")
+                .is_empty(),
+            "用尽后不再排队"
+        );
+        let guard = super::store().lock().expect("transfer store lock");
+        let failed: Vec<&super::TransferEntry> = guard
+            .iter()
+            .filter(|e| e.direction == "receive" && e.is_terminal())
+            .collect();
+        assert_eq!(failed.len(), 1, "失败落终态行（历史可见）");
+        assert!(failed[0].retry_meta.is_some(), "终态行带回放凭证");
+        drop(guard);
+        assert_eq!(*super::pull_reserved().lock().expect("pull reserved lock"), 0);
+        assert!(
+            super::pending_pulls()
+                .lock()
+                .expect("pending pulls lock")
+                .is_empty(),
+            "失败批的意图已撤回"
+        );
+        reset_pull_gate();
     }
 
     /// 接收方向「开始接收」toast（验收 S-10-08）：首个 progress 把 pending 行

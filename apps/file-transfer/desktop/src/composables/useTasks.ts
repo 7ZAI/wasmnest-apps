@@ -57,9 +57,31 @@ function mapWireTask(raw: any): Task {
   }
 }
 
+/** 下载排队项（并发槽位满时插件排队，终态补位；payload = queued-pulls-changed） */
+export interface QueuedPull {
+  nodeId: string
+  relPath: string
+  size: number
+}
+
+/** 将排队清单 wire 载荷映射为内部模型（非数组/坏条目如实丢弃） */
+function mapQueuedPulls(raw: unknown): QueuedPull[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .map((item) => ({
+      nodeId: typeof item.nodeId === 'string' ? item.nodeId : '',
+      relPath: typeof item.relPath === 'string' ? item.relPath : '',
+      size: typeof item.size === 'number' ? item.size : 0,
+    }))
+    .filter((item) => item.relPath !== '')
+}
+
 export function useTasks(context: PluginContext) {
   /** 发送方向任务列表（批级） */
   const tasks = ref<Task[]>([]) as Ref<Task[]>
+  /** 下载排队清单（槽位满时可见；插件按文件粒度排队） */
+  const queuedPulls = ref<QueuedPull[]>([]) as Ref<QueuedPull[]>
   /** 活跃传输总速率（B/s） */
   const totalSpeed = ref(0) as Ref<number>
 
@@ -69,6 +91,7 @@ export function useTasks(context: PluginContext) {
   const peerName = ref('') as Ref<string>
 
   let dispTasks: Disposable | null = null
+  let dispQueuedPulls: Disposable | null = null
   let dispPeerCancelled: Disposable | null = null
 
   /** 任务/速率快照整表替换（对端名镜像自活跃条目，供迷你条展示） */
@@ -93,6 +116,16 @@ export function useTasks(context: PluginContext) {
       if (Array.isArray(data)) applySnapshot(data)
     } catch (e) {
       console.error('[File Transfer] list-tasks failed:', e)
+    }
+  }
+
+  /** 拉取下载排队清单（初始同步；后续由 queued-pulls-changed 事件整表替换） */
+  async function refreshQueued(): Promise<void> {
+    try {
+      const data = await context.commands.execute('file-transfer.list-queued-pulls', {})
+      queuedPulls.value = mapQueuedPulls(data)
+    } catch (e) {
+      console.error('[File Transfer] list-queued-pulls failed:', e)
     }
   }
 
@@ -207,23 +240,35 @@ export function useTasks(context: PluginContext) {
     dispTasks = context.events.on('plugin:file-transfer:tasks-changed', (payload: unknown) => {
       if (Array.isArray(payload)) applySnapshot(payload)
     })
+    // 下载排队清单：槽位释放/补位由插件整表推送（文件粒度）
+    dispQueuedPulls = context.events.on(
+      'plugin:file-transfer:queued-pulls-changed',
+      (payload: unknown) => {
+        queuedPulls.value = mapQueuedPulls(payload)
+      },
+    )
     // 对端取消：插件已把任务行落 cancelled 并归档历史，这里只补用户可感的提示
     dispPeerCancelled = context.events.on('plugin:file-transfer:peer-cancelled', () => {
       toast.info(context.i18n.t('transfer.task.cancelledToast'))
     })
     void refresh()
+    void refreshQueued()
   }
 
   function stop(): void {
     dispTasks?.dispose()
     dispTasks = null
+    dispQueuedPulls?.dispose()
+    dispQueuedPulls = null
     dispPeerCancelled?.dispose()
     dispPeerCancelled = null
     totalSpeed.value = 0
+    queuedPulls.value = []
   }
 
   return {
     tasks,
+    queuedPulls,
     totalSpeed,
     hasRunning,
     primaryTask,
@@ -231,6 +276,7 @@ export function useTasks(context: PluginContext) {
     peerId,
     peerName,
     refresh,
+    refreshQueued,
     queryPeer,
     sendPickedFiles,
     pickFiles,
