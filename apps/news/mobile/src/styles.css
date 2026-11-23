@@ -133,33 +133,8 @@ html:not(.dark) .news-ms-page {
   }
 }
 
-/* ==================== 顶栏 ==================== */
-/* 页标题在栏内居中，操作按钮靠右；两侧各留 92px 给两枚图标，标题过长时省略 */
-.news-mobile-header {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--news-space-1);
-  flex: none;
-  height: 52px;
-  padding-inline: var(--news-inline-pad);
-
-  background: var(--news-bg-card);
-}
-.news-mobile-title {
-  position: absolute;
-  inset-inline: calc(var(--news-inline-pad) + 92px);
-  overflow: hidden;
-  font-family: var(--news-font-display);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
+/* ==================== 图标按钮 ==================== */
+/* 详情返回沿用同一枚图标按钮；运行面首行只剩分段，操作收进右下角圆球 */
 .news-mobile-icon-btn {
   width: 44px;
   height: 44px;
@@ -194,7 +169,8 @@ html:not(.dark) .news-ms-page {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--news-inline-pad) calc(var(--news-space-6) + env(safe-area-inset-bottom, 0px));
+  /* 底部留出两枚圆球的竖向空间，最后一条卡片能滚到它们上方 */
+  padding: 0 var(--news-inline-pad) calc(132px + env(safe-area-inset-bottom, 0px));
   scroll-padding-top: var(--news-space-4);
 }
 /* 视图说明居中：一行短提示 + 数据截止时间，两端语义都不抢版面 */

@@ -1,57 +1,12 @@
 <template>
-  <div class="news-mobile-app" data-mobile-news-app data-testid="mobile-news-root">
-    <header class="news-mobile-header">
-      <b class="news-mobile-title" data-testid="mobile-news-title">{{ currentTitle }}</b>
-      <button
-        type="button"
-        class="news-mobile-icon-btn"
-        :title="t('news.toolbar.markAllRead')"
-        :aria-label="t('news.toolbar.markAllRead')"
-        data-mobile-news-mark-all-read
-        data-testid="mobile-news-mark-all-read"
-        :disabled="!canMarkAllRead"
-        @click="onMarkAllRead"
-      >
-        <svg
-          class="news-ic"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m3 12 5 5L21 4" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="news-mobile-icon-btn"
-        :title="t('news.toolbar.settings')"
-        :aria-label="t('news.toolbar.settings')"
-        data-mobile-news-settings
-        data-testid="mobile-news-settings"
-        @click="openSettings"
-      >
-        <svg
-          class="news-ic"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="3" />
-          <path
-            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
-          />
-        </svg>
-      </button>
-    </header>
-
+  <div
+    class="news-mobile-app"
+    data-mobile-news-app
+    data-testid="mobile-news-root"
+    @touchstart="onTouchStart"
+    @touchmove="onTouchMove"
+    @touchend="onTouchEnd"
+  >
     <nav class="news-mobile-tabbar" data-testid="mobile-news-tabbar">
       <button
         v-for="key in FEED_VIEWS"
@@ -73,41 +28,74 @@
       class="news-mobile-body"
       data-mobile-news-feed
       data-testid="mobile-news-feed"
-      @touchstart="onTouchStart"
-      @touchmove="onTouchMove"
-      @touchend="onTouchEnd"
     >
       <div
         class="news-mobile-pull"
-        :class="{ on: pullDistance > 4 || refreshing }"
+        :class="{ on: pullActive }"
         :style="{ height: `${pullDistance}px` }"
-        :data-news-pulling="pullDistance > 4 || refreshing"
+        :data-news-pulling="pullActive"
         data-mobile-news-pull
         data-testid="mobile-news-pull"
       >
-        <span>{{ refreshing ? t('news.toolbar.refreshing') : t('news.toolbar.refresh') }}</span>
+        <span>
+          {{
+            refreshing
+              ? t('news.toolbar.refreshing')
+              : pullDistance >= PULL_TRIGGER
+                ? t('news.pull.release')
+                : t('news.pull.down')
+          }}
+        </span>
       </div>
 
-      <p class="news-mobile-note">
-        <span>{{ t(hintKey) }}</span>
-        <span
-          v-if="generatedAt"
-          class="news-mobile-cutoff"
-          data-mobile-news-cutoff
-          data-testid="mobile-news-cutoff"
+      <!-- 抓取情况只在下拉时展开：默认首屏直接呈现新闻，不被配额 / 状态说明占版面 -->
+      <div v-if="pullActive" class="news-mobile-crawl" data-testid="mobile-news-crawl">
+        <p class="news-mobile-note">
+          <span>{{ t(hintKey) }}</span>
+          <span
+            v-if="generatedAt"
+            class="news-mobile-cutoff"
+            data-mobile-news-cutoff
+            data-testid="mobile-news-cutoff"
+          >
+            {{ t('news.feed.cutoff', { time: clockLabel(generatedAt) }) }}
+          </span>
+        </p>
+        <QuotaBar
+          v-if="view !== 'saved'"
+          :quota="quota"
+          :status="quotaStatus"
+          :status-error="quotaStatusError"
+        />
+        <QuotaTruncation :view="view" :quota="quota" />
+        <p
+          v-if="deferred > 0"
+          class="news-mobile-note"
+          role="status"
+          data-mobile-news-deferred
+          data-testid="mobile-news-deferred"
         >
-          {{ t('news.feed.cutoff', { time: clockLabel(generatedAt) }) }}
-        </span>
-      </p>
-
-      <QuotaBar
-        v-if="view !== 'saved'"
-        :quota="quota"
-        :status="quotaStatus"
-        :status-error="quotaStatusError"
-      />
-
-      <QuotaTruncation :view="view" :quota="quota" />
+          {{ t('news.banner.deferred', { count: deferred }) }}
+        </p>
+        <div
+          v-if="failedSources.length"
+          class="news-mobile-banner"
+          role="status"
+          data-mobile-news-banner
+          data-testid="mobile-news-banner"
+        >
+          <span>{{ t('news.pull.failed', { count: failedSources.length }) }}</span>
+          <button
+            type="button"
+            class="news-mobile-link-btn"
+            data-mobile-news-banner-open
+            data-testid="mobile-news-banner-open"
+            @click="openSettings"
+          >
+            {{ t('news.banner.openSettings') }}
+          </button>
+        </div>
+      </div>
 
       <div
         v-if="view === 'circles'"
@@ -148,25 +136,6 @@
         </button>
       </div>
 
-      <div
-        v-if="failedSources.length"
-        class="news-mobile-banner"
-        role="alert"
-        data-mobile-news-banner
-        data-testid="mobile-news-banner"
-      >
-        <span>{{ t('news.banner.failed', { count: failedSources.length }) }}</span>
-        <button
-          type="button"
-          class="news-mobile-link-btn"
-          data-mobile-news-banner-open
-          data-testid="mobile-news-banner-open"
-          @click="openSettings"
-        >
-          {{ t('news.banner.openSettings') }}
-        </button>
-      </div>
-
       <p
         v-if="error"
         class="news-mobile-error"
@@ -178,37 +147,6 @@
       </p>
 
       <template v-else>
-        <section
-          v-if="view === 'realtime'"
-          class="news-mobile-status"
-          data-mobile-news-status
-          data-testid="mobile-news-status"
-        >
-          <h3>{{ t('news.status.title') }}</h3>
-          <p v-if="!enabledSources.length" class="news-mobile-note">{{ t('news.status.empty') }}</p>
-          <ul v-else>
-            <li
-              v-for="source in enabledSources"
-              :key="source.id"
-              :class="{ failing: source.state.failCount >= 3 }"
-              :data-mobile-news-status-source="source.id"
-              :data-testid="`mobile-news-status-source-${source.id}`"
-            >
-              <span class="news-mobile-status-name">{{ source.name }}</span>
-              <span class="news-mobile-status-when">
-                {{
-                  source.state.lastFetchAt
-                    ? relativeOf(source.state.lastFetchAt)
-                    : t('news.status.never')
-                }}
-              </span>
-              <span v-if="source.state.lastErrorKind" class="news-mobile-status-reason">
-                {{ errorKindText(t, source.state.lastErrorKind) }}
-              </span>
-            </li>
-          </ul>
-        </section>
-
         <div v-if="loading && !items.length" class="news-mobile-empty" aria-busy="true">
           <span>{{ t('news.toolbar.refreshing') }}</span>
         </div>
@@ -346,6 +284,65 @@
       </div>
     </div>
 
+    <!-- 右下角圆球操作：顶栏只留分段，全部已读与设置收进拇指区 -->
+    <div
+      v-if="!selected"
+      class="news-mobile-fabs"
+      data-news-swipe-ignore
+      data-mobile-news-fabs
+      data-testid="mobile-news-fabs"
+    >
+      <button
+        type="button"
+        class="news-mobile-fab"
+        :class="{ 'is-muted': !canMarkAllRead }"
+        :title="t('news.toolbar.markAllRead')"
+        :aria-label="t('news.toolbar.markAllRead')"
+        data-mobile-news-mark-all-read
+        data-testid="mobile-news-mark-all-read"
+        :disabled="!canMarkAllRead"
+        @click="onMarkAllRead"
+      >
+        <svg
+          class="news-ic"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m3 12 5 5L21 4" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="news-mobile-fab is-primary"
+        :title="t('news.toolbar.settings')"
+        :aria-label="t('news.toolbar.settings')"
+        data-mobile-news-settings
+        data-testid="mobile-news-settings"
+        @click="openSettings"
+      >
+        <svg
+          class="news-ic"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+          />
+        </svg>
+      </button>
+    </div>
+
     <div
       v-if="copyFallbackUrl"
       class="news-mobile-fallback"
@@ -397,19 +394,21 @@ import NewsCard from './NewsCard.vue'
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
+import { createLifecycleGuard } from '../composables/useLifecycle'
+import { createSwipeTracker } from '../composables/useSwipe'
 import { UNGROUPED_CIRCLE_ID, type FeedView } from '../types'
 import { clockLabel, relativeLabel } from '../utils/format'
-import { errorKindText, errorText as errorTextOf } from '../utils/errors'
+import { errorText as errorTextOf } from '../utils/errors'
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
 
-const controller = useNewsFeed(context)
+const guard = createLifecycleGuard()
+const controller = useNewsFeed(context, guard)
 const {
   view,
   circleId,
   circles,
-  sources,
   items,
   generatedAt,
   now,
@@ -434,6 +433,7 @@ const {
   toggleRead,
   copyLink: copyLinkCommand,
   tickNow,
+  deferred,
 } = controller
 
 const HINT_KEYS: Record<FeedView, string> = {
@@ -453,18 +453,11 @@ const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
 const hintKey = computed(() => HINT_KEYS[view.value])
 const emptyKeys = computed(() => EMPTY_KEYS[view.value])
 const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
-const enabledSources = computed(() => sources.value.filter((source) => source.enabled))
-const currentTitle = computed(() => {
-  if (view.value !== 'circles') return t(`news.view.${view.value}`)
-  if (!circleId.value) return t('news.view.circles')
-  if (circleId.value === UNGROUPED_CIRCLE_ID) return t('news.view.ungrouped')
-  return (
-    circles.value.find((circle) => circle.id === circleId.value)?.name ?? t('news.view.circles')
-  )
-})
 
 const scrollEl = ref<HTMLElement | null>(null)
 const pullDistance = ref(0)
+const pullActive = computed(() => pullDistance.value > 4 || refreshing.value)
+const swipe = createSwipeTracker()
 let pullStartY = 0
 let pulling = false
 const PULL_TRIGGER = 52
@@ -483,28 +476,55 @@ function openSettings(): void {
   context.ui.openPage('settings')
 }
 
+function isSwipeIgnored(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest('input, textarea, select, .news-mobile-chips, [data-news-swipe-ignore]')
+  )
+}
+
 function onTouchStart(event: TouchEvent): void {
+  swipe.reset()
+  pulling = false
+  pullDistance.value = 0
+  if (selected.value || copyFallbackUrl.value || event.touches.length !== 1) return
+  if (isSwipeIgnored(event.target)) return
+  const point = event.touches[0]
+  swipe.start(point.clientX, point.clientY)
   const el = scrollEl.value
-  if (!el || el.scrollTop > 0 || event.touches.length !== 1) {
-    pulling = false
-    return
+  // 列表滚到顶才允许下拉；横向翻页与滚动位置无关。
+  if (!el || el.scrollTop <= 0) {
+    pullStartY = point.clientY
+    pulling = true
   }
-  pullStartY = event.touches[0].clientY
-  pulling = true
 }
 
 function onTouchMove(event: TouchEvent): void {
-  if (!pulling || event.touches.length !== 1) return
-  const delta = event.touches[0].clientY - pullStartY
-  if (delta <= 0) {
+  if (event.touches.length !== 1) return
+  const point = event.touches[0]
+  const axis = swipe.move(point.clientX, point.clientY)
+  if (axis === 'horizontal') {
+    pulling = false
     pullDistance.value = 0
     return
   }
+  if (!pulling || axis === 'none') return
+  const delta = point.clientY - pullStartY
   // 阻尼：拉半程，避免长列表里手势与滚动打架
-  pullDistance.value = Math.min(96, Math.round(delta * 0.5))
+  pullDistance.value = delta > 0 ? Math.min(96, Math.round(delta * 0.5)) : 0
 }
 
-async function onTouchEnd(): Promise<void> {
+async function onTouchEnd(event: TouchEvent): Promise<void> {
+  const point = event.changedTouches[0]
+  const direction = point ? swipe.end(point.clientX, point.clientY) : null
+  if (direction) {
+    const index = FEED_VIEWS.indexOf(view.value)
+    const next = index + (direction === 'left' ? 1 : -1)
+    if (next >= 0 && next < FEED_VIEWS.length) onSelectView(FEED_VIEWS[next])
+    pulling = false
+    pullDistance.value = 0
+    return
+  }
   if (!pulling) return
   pulling = false
   const shouldRefresh = pullDistance.value >= PULL_TRIGGER
@@ -527,10 +547,20 @@ function showToast(text: string): void {
 }
 
 async function onRefresh(): Promise<void> {
+  if (!guard.isActive()) return
   const outcome = await refresh()
-  if (!outcome) return
+  if (!outcome || !guard.isActive()) return
   if (outcome.blocked) {
     showToast(t('news.banner.blocked'))
+    return
+  }
+  if ((outcome.deferred ?? 0) > 0) {
+    showToast(
+      t('news.toast.refreshedPartial', {
+        newItems: outcome.newItems,
+        deferred: outcome.deferred,
+      }),
+    )
     return
   }
   showToast(t('news.toast.refreshed', { newItems: outcome.newItems }))
@@ -539,14 +569,17 @@ async function onRefresh(): Promise<void> {
 async function onMarkAllRead(): Promise<void> {
   try {
     const count = await markAllRead()
+    if (!guard.isActive()) return
     showToast(t('news.toast.markedAllRead', { count }))
   } catch (e) {
+    if (!guard.isActive()) return
     showToast(errorTextOf(t, e))
   }
 }
 
 async function copyLink(url: string): Promise<void> {
   const result = await copyLinkCommand(url)
+  if (!guard.isActive()) return
   if (result === 'copied') {
     showToast(t('news.toast.copied'))
   } else {
@@ -560,10 +593,18 @@ async function onAssistantFetch(): Promise<void> {
 }
 
 function onVisibility(): void {
-  if (document.visibilityState === 'visible') {
-    tickNow()
-    void refreshStale()
+  if (document.visibilityState !== 'visible') {
+    // 切后台只停本地时钟与补抓，不置失活：回到前台仍可继续使用同一实例。
+    if (clockTimer) {
+      clearInterval(clockTimer)
+      clockTimer = null
+    }
+    return
   }
+  if (!guard.isActive()) return
+  if (!clockTimer) clockTimer = setInterval(tickNow, 60_000)
+  tickNow()
+  void refreshStale()
 }
 
 let backSub: { dispose(): void } | null = null
@@ -592,6 +633,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   if (toastTimer) clearTimeout(toastTimer)
   if (clockTimer) clearInterval(clockTimer)
+  guard.deactivate('unmount')
 })
 </script>
 
@@ -606,6 +648,53 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
   color: var(--news-text-tertiary);
   transition: height 0.12s ease-out;
+}
+/* 抓取详情只在下拉时展开，默认首屏从这里直接进入新闻卡片 */
+.news-mobile-crawl {
+  max-width: 560px;
+  margin: 0 auto var(--news-space-2);
+  padding-bottom: var(--news-space-2);
+  border-bottom: 1px solid var(--news-border);
+}
+.news-mobile-fabs {
+  position: absolute;
+  right: calc(var(--news-inline-pad) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--news-space-6) + env(safe-area-inset-bottom, 0px));
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: var(--news-space-3);
+}
+.news-mobile-fab {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--news-border-strong);
+  border-radius: 50%;
+  background: var(--news-bg-card);
+  color: var(--news-text-secondary);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+  transition:
+    transform 120ms ease-out,
+    opacity 120ms ease-out;
+}
+.news-mobile-fab.is-primary {
+  border-color: transparent;
+  background: var(--news-accent);
+  color: var(--news-on-accent);
+}
+.news-mobile-fab.is-muted {
+  opacity: 0.55;
+}
+.news-mobile-fab:active {
+  transform: scale(0.94);
+}
+.news-mobile-fab:focus-visible {
+  outline: 2px solid var(--news-accent-ink);
+  outline-offset: 2px;
 }
 .news-mobile-cutoff {
   margin-inline-start: 0;
@@ -638,68 +727,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.news-mobile-status {
-  max-width: 560px;
-  margin: var(--news-space-1) auto var(--news-space-3);
-  padding: var(--news-space-4);
-  border: 1px solid var(--news-border);
-  border-radius: var(--news-radius-card);
-  background: var(--news-bg-card);
-}
-.news-mobile-status h3 {
-  margin: 0 0 var(--news-space-3);
-  font-family: var(--news-font-display);
-  font-size: var(--news-text-title);
-  font-weight: 600;
-  color: var(--news-text-primary);
-}
-.news-mobile-status ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-}
-.news-mobile-status li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--news-space-2);
-  flex-wrap: wrap;
-  padding: var(--news-space-2) 0;
-  border-bottom: 1px solid var(--news-border);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--news-text-tertiary);
-}
-.news-mobile-status li:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-.news-mobile-status li::before {
-  content: '';
-  flex: none;
-  width: 4px;
-  height: 4px;
-  border-radius: 1px;
-  background: var(--news-accent);
-}
-.news-mobile-status li.failing .news-mobile-status-name {
-  color: var(--news-danger);
-}
-.news-mobile-status-name {
-  font-size: var(--news-text-body);
-  font-weight: 500;
-  color: var(--news-text-secondary);
-}
-.news-mobile-status-when,
-.news-mobile-status-reason {
-  font-family: var(--news-font-mono);
-  font-size: var(--news-text-meta);
-  font-variant-numeric: tabular-nums;
-}
-.news-mobile-status-reason {
-  color: var(--news-danger);
 }
 .news-mobile-empty .news-mobile-primary {
   margin-top: var(--news-space-2);

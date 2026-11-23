@@ -18,9 +18,12 @@ const zhCN = {
   'news.toolbar.refreshing': '正在刷新',
   'news.toolbar.settings': '设置',
   'news.toolbar.close': '关闭',
-  'news.toolbar.markAllRead': '全部已读',
+  'news.toolbar.markAllRead': '全部标记已读',
   'news.toolbar.back': '返回',
   'news.toolbar.search': '搜索',
+  'news.pull.down': '下拉查看抓取情况并刷新',
+  'news.pull.release': '松开刷新',
+  'news.pull.failed': '{count} 个源抓取失败，详情在设置中',
 
   // ==================== 列表头 ====================
   'news.feed.todayHint': '过去 24 小时，按热度排序',
@@ -78,7 +81,7 @@ const zhCN = {
   'news.detail.copyFallbackClose': '知道了',
 
   // ==================== 设置 ====================
-  'news.settings.title': '新闻设置',
+  'news.settings.title': '设置',
   'news.settings.tab.sources': '源',
   'news.settings.tab.circles': '圈子',
   'news.settings.tab.ai': 'AI 摘要',
@@ -100,6 +103,7 @@ const zhCN = {
   'news.settings.sources.lastOk': '上次成功 {time}',
   'news.settings.sources.nextRetry': '下次重试 {time}',
   'news.settings.sources.failing': '连续失败 {count} 次',
+  'news.settings.sources.failedTitle': '抓取失败的源（{count}）',
   'news.settings.sources.experimental': '实验性',
   'news.settings.sources.credentialMissing': '缺少凭据',
   'news.settings.sources.retry': '立即重试',
@@ -193,8 +197,7 @@ const zhCN = {
 
   // ==================== 数据 ====================
   'news.settings.data.export': '导出 JSON',
-  'news.settings.data.exportHint':
-    '导出包含源、圈子、已读与收藏状态；明确排除凭据与 AI 密钥。',
+  'news.settings.data.exportHint': '导出包含源、圈子、已读与收藏状态；明确排除凭据与 AI 密钥。',
   'news.settings.data.exported': '导出内容已生成，可直接下载或复制',
   'news.settings.data.download': '下载文件',
   'news.settings.data.copy': '复制 JSON',
@@ -212,11 +215,11 @@ const zhCN = {
 
   // ==================== 关于 ====================
   'news.settings.about.version': '版本 {version}',
+  'news.settings.about.updateTitle': '版本更新',
   'news.settings.about.differencesTitle': '双端差异',
   'news.settings.about.differences':
     '桌面：激活期每 15 分钟自动抓取一次，复制链接走系统剪贴板。移动：没有宿主定时器，靠打开应用、回到前台与下拉刷新补抓；复制走浏览器剪贴板，失败时给出可选文本。',
-  'news.settings.about.noNotifications':
-    'v1 不发系统通知，也不内嵌网页阅读原文。',
+  'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
 
   // ==================== 状态条与横幅 ====================
   'news.status.title': '源状态',

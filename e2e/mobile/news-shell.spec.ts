@@ -94,20 +94,20 @@ describe('News（真机 · 移动宿主运行面）', () => {
       expectEqual(await phone().visible(tab(key)), true, `顶栏分段 ${key} 可见`)
     }
     expectEqual(await phone().attr(tab('today'), 'aria-current'), 'page', '默认落在今日')
-    expectEqual(await phone().visible('[data-testid="mobile-news-settings"]'), true, '设置入口可见')
+    expectEqual(await phone().visible('[data-testid="mobile-news-settings"]'), true, '设置圆球可见')
+    expectEqual(
+      await phone().exists('[data-testid="mobile-news-mark-all-read"]'),
+      true,
+      '全部已读圆球在场',
+    )
+    expectEqual(await phone().exists('[data-testid="mobile-news-title"]'), false, '顶栏不再显示标题')
   })
 
-  it('顶部分段切换：aria-current 随点击推进，实时视图出源状态条', async function () {
+  it('顶部分段切换：aria-current 随点击推进', async function () {
     this.timeout(120_000)
     await phone().tap(tab('realtime'))
     await phone().waitForAttr(tab('realtime'), 'aria-current', 'page', 15_000)
     expectEqual(await phone().attr(tab('today'), 'aria-current'), null, '切走后今日解除选中')
-    await phone().waitFor('[data-testid="mobile-news-status"]', 30_000)
-    expectEqual(
-      await phone().visible('[data-testid="mobile-news-status"]'),
-      true,
-      '实时源状态条可见',
-    )
 
     await phone().tap(tab('circles'))
     await phone().waitForAttr(tab('circles'), 'aria-current', 'page', 15_000)
@@ -134,6 +134,14 @@ describe('News（真机 · 移动宿主运行面）', () => {
     await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
   })
 
+  it('横向手势切页：运行面左右滑推进 / 回退分段', async function () {
+    this.timeout(120_000)
+    await phone().swipeHorizontal(FEED, 'left')
+    await phone().waitForAttr(tab('circles'), 'aria-current', 'page', 15_000)
+    await phone().swipeHorizontal(FEED, 'right')
+    await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
+  })
+
   it('设置二级页：宿主路由进入，系统返回回到运行面（不直接退出应用）', async function () {
     this.timeout(120_000)
     await openSettingsPage()
@@ -149,6 +157,16 @@ describe('News（真机 · 移动宿主运行面）', () => {
     // 切到「关于」页签不改变路由；返回键仍应回到运行面
     await phone().tap(settingsTab('about'))
     await phone().waitForAttr(settingsTab('about'), 'aria-selected', 'true', 15_000)
+    expectEqual(
+      await phone().exists('[data-testid="mobile-news-app-update"]'),
+      true,
+      '关于页含版本更新入口',
+    )
+    expectEqual(await phone().exists('[data-testid="sdk-app-update"]'), true, 'SDK 更新卡片在场')
+
+    // 设置页签同样支持横向手势：从「关于」右滑回到「数据」
+    await phone().swipeHorizontal(SETTINGS_PAGE, 'right')
+    await phone().waitForAttr(settingsTab('data'), 'aria-selected', 'true', 15_000)
 
     await backToSurface()
     expectEqual(await phone().visible(ROOT), true, '返回后仍在 News 运行面（未退出应用）')
@@ -211,7 +229,7 @@ describe('News（真机 · 移动宿主运行面）', () => {
 
     await phone().swipeDown(FEED, 140)
 
-    // 刷新结果只有三种诚实形态：成功 toast、失败 banner、加载错误；三者任一都算有反馈
+    // 刷新结果只有三种诚实形态：成功 toast、下拉面板里的失败提示、加载错误
     const hasToast = () => phone().visible('[data-testid="mobile-news-toast"]')
     const hasBanner = () => phone().visible('[data-testid="mobile-news-banner"]')
     const hasError = () => phone().visible('[data-testid="mobile-news-error"]')
@@ -224,7 +242,7 @@ describe('News（真机 · 移动宿主运行面）', () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
-    expectEqual(feedback, true, '下拉刷新后有显性反馈（toast / banner / error）')
+    expectEqual(feedback, true, '下拉刷新后有显性反馈（toast / 抓取提示 / error）')
     expectEqual(await phone().visible(ROOT), true, '刷新期间运行面未崩溃')
   })
 

@@ -348,6 +348,48 @@ export class MobileApp {
     await cdp.request('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
 
+  /**
+   * 在元素上横向拖动（左右切页手势）
+   *
+   * 与 swipeDown 同一条 CDP 触摸链，只换轴；应用在 touchstart/touchmove/touchend
+   * 里按位移主轴判定翻页，不会误触发下拉刷新。
+   */
+  async swipeHorizontal(
+    selector: string,
+    direction: 'left' | 'right',
+    distance = 160,
+  ): Promise<void> {
+    const rect = await this.rect(selector)
+    const cdp = this.requireCdp()
+    const y = rect.y + rect.height / 2
+    const sign = direction === 'left' ? -1 : 1
+    const startX = rect.x + rect.width / 2 - (sign * distance) / 2
+    const point = (
+      x: number,
+    ): { x: number; y: number; radiusX: number; radiusY: number; force: number } => ({
+      x,
+      y,
+      radiusX: 2,
+      radiusY: 2,
+      force: 1,
+    })
+
+    await cdp.request('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [point(startX)],
+    })
+    const steps = 8
+    for (let i = 1; i <= steps; i++) {
+      await sleep(30)
+      await cdp.request('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [point(startX + (sign * distance * i) / steps)],
+      })
+    }
+    await sleep(30)
+    await cdp.request('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
   /** 等待带有指定 aria-label 前缀的元素出现（壳层应用卡） */
   async waitForAriaLabelPrefix(prefix: string, timeout = MOBILE_TIMEOUT): Promise<void> {
     const deadline = Date.now() + timeout

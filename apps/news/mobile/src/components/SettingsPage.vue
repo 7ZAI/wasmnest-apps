@@ -1,5 +1,12 @@
 <template>
-  <div class="news-ms-page" data-mobile-news-settings-page data-testid="mobile-news-settings-page">
+  <div
+    class="news-ms-page"
+    data-mobile-news-settings-page
+    data-testid="mobile-news-settings-page"
+    @touchstart="onTouchStart"
+    @touchmove="onTouchMove"
+    @touchend="onTouchEnd"
+  >
     <p
       v-if="toastText"
       class="news-ms-toast"
@@ -41,6 +48,24 @@
       data-mobile-news-pane="sources"
       data-testid="mobile-news-pane-sources"
     >
+      <!-- 首页移除抓取详情后，失败源统一收口在这里（源列表仍逐条带错误分类与重试） -->
+      <section
+        v-if="failedSourceList.length"
+        class="news-ms-failed"
+        data-mobile-news-failed-sources
+        data-testid="mobile-news-failed-sources"
+      >
+        <h3>{{ t('news.settings.sources.failedTitle', { count: failedSourceList.length }) }}</h3>
+        <ul>
+          <li v-for="source in failedSourceList" :key="source.id">
+            <span>{{ source.name }}</span>
+            <span v-if="source.state.lastErrorKind">
+              {{ errorKindText(t, source.state.lastErrorKind) }}
+            </span>
+          </li>
+        </ul>
+      </section>
+
       <div class="news-ms-head">
         <h3>{{ t('news.settings.tab.sources') }}</h3>
         <button
@@ -469,6 +494,10 @@
       <h3>{{ t('news.settings.about.differencesTitle') }}</h3>
       <p class="news-ms-note">{{ t('news.settings.about.differences') }}</p>
       <p class="news-ms-note">{{ t('news.settings.about.noNotifications') }}</p>
+      <h3 class="news-ms-update-title">{{ t('news.settings.about.updateTitle') }}</h3>
+      <div class="news-ms-update" data-testid="mobile-news-app-update">
+        <AppUpdateSection :current-version="APP_VERSION" />
+      </div>
     </section>
   </div>
 </template>
@@ -481,9 +510,11 @@
  */
 import { computed, inject, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
+import AppUpdateSection from '@binblink/wasmnest-plugin-sdk-mobile/ui/app-update'
 import type { NewsSource } from '../types'
 import type { CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
+import { createSwipeTracker } from '../composables/useSwipe'
 import pkg from '../../package.json'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
 import { errorKindText, parseError } from '../utils/errors'
@@ -498,6 +529,37 @@ const APP_VERSION = pkg.version
 const TABS = ['sources', 'circles', 'ai', 'log', 'data', 'about'] as const
 type Tab = (typeof TABS)[number]
 const tab = ref<Tab>('sources')
+const swipe = createSwipeTracker()
+
+/** 表单控件与纵向滚动区不抢横向翻页手势。 */
+function isSwipeIgnored(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest('input, textarea, select, button, a, [data-news-swipe-ignore]')
+  )
+}
+
+function onTouchStart(event: TouchEvent): void {
+  swipe.reset()
+  if (event.touches.length !== 1 || isSwipeIgnored(event.target)) return
+  const point = event.touches[0]
+  swipe.start(point.clientX, point.clientY)
+}
+
+function onTouchMove(event: TouchEvent): void {
+  if (event.touches.length !== 1) return
+  const point = event.touches[0]
+  swipe.move(point.clientX, point.clientY)
+}
+
+function onTouchEnd(event: TouchEvent): void {
+  const point = event.changedTouches[0]
+  const direction = point ? swipe.end(point.clientX, point.clientY) : null
+  if (!direction) return
+  const index = TABS.indexOf(tab.value)
+  const next = index + (direction === 'left' ? 1 : -1)
+  if (next >= 0 && next < TABS.length) tab.value = TABS[next]
+}
 
 const {
   sources: sourceList,
@@ -548,6 +610,11 @@ function showToast(text: string): void {
 }
 
 const existingUrls = computed(() => sourceList.value.map((source) => source.url))
+const failedSourceList = computed(() =>
+  sourceList.value.filter(
+    (source) => source.enabled && (!!source.state.lastErrorKind || source.state.failCount >= 3),
+  ),
+)
 const keyMask = computed(() => {
   const current = aiSettings.value
   if (!current || !current.aiApiKeyLen) return ''
@@ -999,5 +1066,50 @@ onMounted(async () => {
   font-family: var(--news-font-mono);
   font-size: 12px;
   line-height: 1.6;
+}
+.news-ms-failed {
+  margin: var(--news-space-3) 0 var(--news-space-4);
+  padding: var(--news-space-3);
+  border-inline-start: 3px solid var(--news-danger);
+  border-radius: var(--news-radius-control);
+  background: var(--news-danger-soft);
+}
+.news-ms-failed h3 {
+  margin: 0 0 var(--news-space-2);
+  color: var(--news-danger);
+}
+.news-ms-failed ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--news-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.news-ms-failed li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--news-space-2);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--news-text-secondary);
+}
+.news-ms-failed li span:last-child {
+  color: var(--news-danger);
+}
+.news-ms-update-title {
+  margin: var(--news-space-4) 0 var(--news-space-2) !important;
+}
+/* SDK 更新卡片只认 --mobile-* token：在本页把它们桥到 news 自己的色板 */
+.news-ms-update {
+  --mobile-border: var(--news-border);
+  --mobile-bg-card: var(--news-bg-card);
+  --mobile-text-primary: var(--news-text-primary);
+  --mobile-text-secondary: var(--news-text-secondary);
+  --mobile-accent: var(--news-accent-ink);
+  --mobile-error: var(--news-danger);
+  --mobile-radius-lg: var(--news-radius-card);
+  --mobile-radius-md: var(--news-radius-control);
+  --mobile-touch-target-min: 44px;
 }
 </style>

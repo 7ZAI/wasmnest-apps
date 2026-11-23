@@ -15,9 +15,12 @@ const en: MessageTable = {
   'news.toolbar.refreshing': 'Refreshing',
   'news.toolbar.settings': 'Settings',
   'news.toolbar.close': 'Close',
-  'news.toolbar.markAllRead': 'Mark all read',
+  'news.toolbar.markAllRead': 'Mark all as read',
   'news.toolbar.back': 'Back',
   'news.toolbar.search': 'Search',
+  'news.pull.down': 'Pull down for fetch status and refresh',
+  'news.pull.release': 'Release to refresh',
+  'news.pull.failed': '{count} sources failed; details are in Settings',
 
   'news.feed.todayHint': 'Last 24 hours, ranked by heat',
   'news.feed.circlesHint': 'Filtered by circle, ranked by heat',
@@ -71,7 +74,7 @@ const en: MessageTable = {
   'news.detail.copyFallbackTitle': 'Copy failed. Select the link below manually.',
   'news.detail.copyFallbackClose': 'Got it',
 
-  'news.settings.title': 'News settings',
+  'news.settings.title': 'Settings',
   'news.settings.tab.sources': 'Sources',
   'news.settings.tab.circles': 'Circles',
   'news.settings.tab.ai': 'AI summary',
@@ -93,6 +96,7 @@ const en: MessageTable = {
   'news.settings.sources.lastOk': 'Last success {time}',
   'news.settings.sources.nextRetry': 'Next retry {time}',
   'news.settings.sources.failing': 'Failed {count} times in a row',
+  'news.settings.sources.failedTitle': 'Failing sources ({count})',
   'news.settings.sources.experimental': 'Experimental',
   'news.settings.sources.credentialMissing': 'Missing credentials',
   'news.settings.sources.retry': 'Retry now',
@@ -199,6 +203,7 @@ const en: MessageTable = {
     'This screen is read-only. Use the path above in the host. After enabling and restarting the host, scheduled fetches continue without the UI being open.',
 
   'news.settings.about.version': 'Version {version}',
+  'news.settings.about.updateTitle': 'Version update',
   'news.settings.about.differencesTitle': 'Desktop vs mobile',
   'news.settings.about.differences':
     'Desktop: refreshes every 15 minutes while active, and copies links through the system clipboard. Mobile: no host timer, so refresh happens on open, on returning to foreground and on pull-to-refresh; copying uses the browser clipboard with a selectable fallback.',
