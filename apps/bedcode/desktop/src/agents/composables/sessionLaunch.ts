@@ -10,6 +10,8 @@
  * 上不同；配置复用 / 终端尺寸 / 开终端窗必须走同一份实现，避免两条链
  * 各自漂移（例如忘了传 terminal size 或没入配置表）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
 /** 与 SessionConfigForm 的默认值同一份插件存储（上次成功保存的取值） */
@@ -44,7 +46,7 @@ export async function startSession(
 ): Promise<{ sessionId: string }> {
   const configId = await ensureConfig(context, opts)
   const size = await context.session.predictTerminalSize()
-  const created = (await context.commands.execute('session.create', {
+  const created = (await invokeCommand(context, COMMANDS.SESSION_CREATE, {
     configId,
     cols: size?.cols,
     rows: size?.rows,
@@ -53,7 +55,7 @@ export async function startSession(
   const sessionId = created?.sessionId ?? ''
   if (!sessionId) throw new Error('session.create returned no sessionId')
   let name = opts.name
-  const view = (await context.commands.execute('session.get', { sessionId })) as {
+  const view = (await invokeCommand(context, COMMANDS.SESSION_GET, { sessionId })) as {
     name?: unknown
   } | null
   if (view && typeof view.name === 'string' && view.name) name = view.name
@@ -63,7 +65,7 @@ export async function startSession(
 
 /** 同 (environment, workingDir, command) 配置复用；未命中新建（name 经 launch 域唯一化） */
 async function ensureConfig(context: PluginContext, opts: StartSessionOptions): Promise<string> {
-  const raw = (await context.commands.execute('session.config.list', {})) as unknown
+  const raw = (await invokeCommand(context, COMMANDS.SESSION_CONFIG_LIST, {})) as unknown
   const configs: SessionConfigLike[] = Array.isArray(raw) ? raw : []
   const same = (v: unknown, want: string) => v === want
   const hit = configs.find(
@@ -74,7 +76,7 @@ async function ensureConfig(context: PluginContext, opts: StartSessionOptions): 
       same(c.command, opts.command),
   )
   if (hit && typeof hit.id === 'string' && hit.id) return hit.id
-  const saved = (await context.commands.execute('session.config.upsert', {
+  const saved = (await invokeCommand(context, COMMANDS.SESSION_CONFIG_UPSERT, {
     name: opts.name,
     environment: opts.environment,
     workingDir: opts.workingDir,

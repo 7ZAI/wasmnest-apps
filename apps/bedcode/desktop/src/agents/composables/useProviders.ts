@@ -9,6 +9,8 @@
  *   save 命令在途），状态永远只回掩码；apply 的 stored 模式不发明文
  *   （guest 现读库内 key），inline / source / none 语义不变
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { onMounted, onUnmounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type {
@@ -70,7 +72,7 @@ export function useProviders(context: PluginContext) {
 
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-providers-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_PROVIDERS_STATE, {})
       state.value = (data?.state ?? null) as ProvidersDomainState | null
     } catch (e) {
       console.error('[Agent Hub] get-providers-state failed', e)
@@ -82,7 +84,7 @@ export function useProviders(context: PluginContext) {
     if (saving.value) return { status: 'busy' }
     saving.value = true
     try {
-      const data = await context.commands.execute('agent.save-preset', payload)
+      const data = await invokeCommand(context, COMMANDS.AGENT_SAVE_PRESET, payload)
       return { status: 'ok', data: (data ?? null) as SavePresetResult | null }
     } catch (e) {
       console.error('[Agent Hub] save-preset failed', e)
@@ -96,7 +98,7 @@ export function useProviders(context: PluginContext) {
     if (saving.value) return { status: 'busy' }
     saving.value = true
     try {
-      await context.commands.execute('agent.delete-preset', { id })
+      await invokeCommand(context, COMMANDS.AGENT_DELETE_PRESET, { id })
       return { status: 'ok', data: null }
     } catch (e) {
       console.error('[Agent Hub] delete-preset failed', id, e)
@@ -111,7 +113,7 @@ export function useProviders(context: PluginContext) {
     if (importing.value) return { status: 'busy' }
     importing.value = true
     try {
-      const data = await context.commands.execute('agent.import-providers', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_IMPORT_PROVIDERS, {})
       return { status: 'ok', data: (data ?? null) as ImportProvidersResult | null }
     } catch (e) {
       console.error('[Agent Hub] import-providers failed', e)
@@ -144,7 +146,7 @@ export function useProviders(context: PluginContext) {
     }
     applying.value = true
     try {
-      const data = await context.commands.execute('agent.apply-provider', {
+      const data = await invokeCommand(context, COMMANDS.AGENT_APPLY_PROVIDER, {
         id,
         targets,
         targetName,
@@ -173,7 +175,7 @@ export function useProviders(context: PluginContext) {
     if (fetchingModels.value) return { status: 'busy' }
     fetchingModels.value = true
     try {
-      const data = await context.commands.execute('agent.fetch-models', payload)
+      const data = await invokeCommand(context, COMMANDS.AGENT_FETCH_MODELS, payload)
       const result = (data ?? null) as FetchModelsResult | null
       if (!result || !Array.isArray(result.models)) {
         // guest 回了空回执：当作失败处理，不假装查到了模型

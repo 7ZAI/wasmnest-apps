@@ -9,6 +9,8 @@
  * 能力不可用（如桥接离线 / codex 版本低）不抛错，落在 `capabilities.*.reason`
  * 上由界面显性呈现（禁用的下拉 + 原因 title）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -59,7 +61,7 @@ export function useRunAgentControl(context: PluginContext) {
     }
     isLoading.value = true
     try {
-      const raw = (await context.commands.execute('run.agent.options', {
+      const raw = (await invokeCommand(context, COMMANDS.RUN_AGENT_OPTIONS, {
         runId,
       })) as AgentControlOptions | null
       if (seq !== loadSeq) return options.value
@@ -87,7 +89,7 @@ export function useRunAgentControl(context: PluginContext) {
     if (!runId || isApplying.value) return
     isApplying.value = true
     try {
-      const raw = (await context.commands.execute('run.agent.set', {
+      const raw = (await invokeCommand(context, COMMANDS.RUN_AGENT_SET, {
         runId,
         ...patch,
       })) as { applied?: { model?: string | null; thinkingLevel?: string | null } } | null

@@ -10,6 +10,7 @@
  * - 工作台：运行列表（标题 / agent / 状态）、终端主面把运行投影给终端组件、
  *   选 agent 启动（入参）、停止运行、项目不存在空态、无运行空态。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -124,7 +125,7 @@ function runRecord(id: string, status: string, active: boolean) {
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.list': () => ({
+    [COMMANDS.PROJECT_LIST]: () => ({
       projects: [
         projectRecord('p-1', '支付重构', {
           activeRuns: 2,
@@ -134,20 +135,20 @@ function defaultRoutes(): Record<string, Handler> {
         }),
       ],
     }),
-    'project.get': () => projectRecord('p-1', '支付重构'),
-    'project.create': () => ({ project: projectRecord('p-2', '新项目'), created: true }),
-    'project.open': () => projectRecord('p-1', '支付重构'),
-    'project.rename': () => projectRecord('p-1', '改名后'),
-    'project.remove': () => ({ removed: true, runsRemoved: 0 }),
-    'project.pick-dir': () => ({ picked: true, path: '/srv/picked' }),
-    'project.file-tree': () => ({
+    [COMMANDS.PROJECT_GET]: () => projectRecord('p-1', '支付重构'),
+    [COMMANDS.PROJECT_CREATE]: () => ({ project: projectRecord('p-2', '新项目'), created: true }),
+    [COMMANDS.PROJECT_OPEN]: () => projectRecord('p-1', '支付重构'),
+    [COMMANDS.PROJECT_RENAME]: () => projectRecord('p-1', '改名后'),
+    [COMMANDS.PROJECT_REMOVE]: () => ({ removed: true, runsRemoved: 0 }),
+    [COMMANDS.PROJECT_PICK_DIR]: () => ({ picked: true, path: '/srv/picked' }),
+    [COMMANDS.PROJECT_FILE_TREE]: () => ({
       children: [
         { name: 'src', nodeType: 'folder', path: 'src' },
         { name: 'README.md', nodeType: 'file', path: 'README.md' },
       ],
     }),
-    'project.file-content': () => ({ content: '# hello', fileName: 'README.md' }),
-    'project.git-log': () => ({
+    [COMMANDS.PROJECT_FILE_CONTENT]: () => ({ content: '# hello', fileName: 'README.md' }),
+    [COMMANDS.PROJECT_GIT_LOG]: () => ({
       isGitRepo: true,
       currentBranch: 'dev',
       truncated: false,
@@ -174,11 +175,11 @@ function defaultRoutes(): Record<string, Handler> {
         },
       ],
     }),
-    'run.list': () => ({ runs: [runRecord('r-1', 'running', true)] }),
-    'run.start': () => ({ runId: 'r-new', name: '支付重构', configId: 'cfg-1' }),
+    [COMMANDS.RUN_LIST]: () => ({ runs: [runRecord('r-1', 'running', true)] }),
+    [COMMANDS.RUN_START]: () => ({ runId: 'r-new', name: '支付重构', configId: 'cfg-1' }),
     // 运行内 agent 控制：默认给一条「可切」的画像（模型 + 思考等级）。
     // runId 回显请求值：拼屏时每格都取自己的清单，不能用固定 r-1 串味。
-    'run.agent.options': (args: { runId?: string }) => ({
+    [COMMANDS.RUN_AGENT_OPTIONS]: (args: { runId?: string }) => ({
       runId: args?.runId ?? 'r-1',
       agent: 'pi',
       current: { model: 'amd/x', thinkingLevel: 'high' },
@@ -192,17 +193,21 @@ function defaultRoutes(): Record<string, Handler> {
         thinking: { supported: true, channel: 'bridge', reason: null, message: null },
       },
     }),
-    'run.agent.set': (args: { runId?: string; model?: string; thinkingLevel?: string }) => ({
+    [COMMANDS.RUN_AGENT_SET]: (args: {
+      runId?: string
+      model?: string
+      thinkingLevel?: string
+    }) => ({
       runId: args?.runId ?? 'r-1',
       applied: { model: args?.model, thinkingLevel: args?.thinkingLevel },
     }),
-    'session.task.running-sessions': () => ({ sessions: [] }),
-    'agent.list-agents': () => ({
+    [COMMANDS.TASK_RUNNING_SESSIONS]: () => ({ sessions: [] }),
+    [COMMANDS.AGENT_LIST_AGENTS]: () => ({
       agents: [{ id: 'opencode', displayName: 'OpenCode', binary: 'opencode' }],
     }),
-    'agent.get-state': () => ({ state: { clis: { opencode: { status: 'ok' } } } }),
-    'agent.detect': () => ({}),
-    'session.close': () => ({ stopped: true }),
+    [COMMANDS.AGENT_GET_STATE]: () => ({ state: { clis: { opencode: { status: 'ok' } } } }),
+    [COMMANDS.AGENT_DETECT]: () => ({}),
+    [COMMANDS.SESSION_CLOSE]: () => ({ stopped: true }),
   }
 }
 
@@ -301,7 +306,7 @@ describe('ProjectListView（项目列表）', () => {
   })
 
   it('空态：无项目时给引导，不渲染空网格', async () => {
-    routes['project.list'] = () => ({ projects: [] })
+    routes[COMMANDS.PROJECT_LIST] = () => ({ projects: [] })
     const wrapper = mountView(ProjectListView)
     await flushPromises()
 
@@ -310,7 +315,10 @@ describe('ProjectListView（项目列表）', () => {
   })
 
   it('新建项目：提交目录后创建 + 跳进工作台', async () => {
-    routes['project.create'] = () => ({ project: projectRecord('p-2', '新项目'), created: true })
+    routes[COMMANDS.PROJECT_CREATE] = () => ({
+      project: projectRecord('p-2', '新项目'),
+      created: true,
+    })
     const wrapper = mountView(ProjectListView)
     await flushPromises()
 
@@ -319,7 +327,7 @@ describe('ProjectListView（项目列表）', () => {
     await wrapper.find('[data-testid="project-form-submit"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.create')[0][1]).toMatchObject({
+    expect(commandsTo(COMMANDS.PROJECT_CREATE)[0][1]).toMatchObject({
       environment: 'linux',
       workingDir: '/srv/new-app',
     })
@@ -328,7 +336,10 @@ describe('ProjectListView（项目列表）', () => {
   })
 
   it('重复目录：created=false 时提示「已带你过去」，同样进工作台', async () => {
-    routes['project.create'] = () => ({ project: projectRecord('p-1', '支付重构'), created: false })
+    routes[COMMANDS.PROJECT_CREATE] = () => ({
+      project: projectRecord('p-1', '支付重构'),
+      created: false,
+    })
     const wrapper = mountView(ProjectListView)
     await flushPromises()
 
@@ -349,7 +360,7 @@ describe('ProjectListView（项目列表）', () => {
     await wrapper.find('[data-testid="project-form-submit"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.create')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.PROJECT_CREATE)).toHaveLength(0)
     expect(wrapper.text()).toContain('project.form.required')
   })
 
@@ -376,7 +387,7 @@ describe('ProjectListView（项目列表）', () => {
     await save!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.rename')[0][1]).toEqual({ id: 'p-1', name: '改名后' })
+    expect(commandsTo(COMMANDS.PROJECT_RENAME)[0][1]).toEqual({ id: 'p-1', name: '改名后' })
     expect(toastSuccess).toHaveBeenCalledWith('project.toast.renamed')
   })
 
@@ -388,12 +399,12 @@ describe('ProjectListView（项目列表）', () => {
     await wrapper.find('[data-testid="project-remove-confirm"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.remove')[0][1]).toEqual({ id: 'p-1' })
+    expect(commandsTo(COMMANDS.PROJECT_REMOVE)[0][1]).toEqual({ id: 'p-1' })
     expect(toastSuccess).toHaveBeenCalledWith('project.toast.removed')
   })
 
   it('移除失败（有活跃运行）：走错误提示，不提示成功', async () => {
-    routes['project.remove'] = () => {
+    routes[COMMANDS.PROJECT_REMOVE] = () => {
       throw new Error('project has 1 active run(s)')
     }
     const wrapper = mountView(ProjectListView)
@@ -426,7 +437,7 @@ describe('ProjectListView（项目列表）', () => {
     await wrapper.get('[data-testid="project-card-start-coding"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.open')[0][1]).toEqual({ id: 'p-1' })
+    expect(commandsTo(COMMANDS.PROJECT_OPEN)[0][1]).toEqual({ id: 'p-1' })
     expect(storageSet).toHaveBeenCalledWith('project.workbench.mainView.p-1', 'terminal')
     expect(pushMock).toHaveBeenCalledWith('/projects/p-1')
     expect(toastError).not.toHaveBeenCalled()
@@ -439,14 +450,14 @@ describe('ProjectListView（项目列表）', () => {
     await wrapper.get('[data-testid="project-card-open-code"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.open')[0][1]).toEqual({ id: 'p-1' })
+    expect(commandsTo(COMMANDS.PROJECT_OPEN)[0][1]).toEqual({ id: 'p-1' })
     expect(storageSet).toHaveBeenCalledWith('project.workbench.mainView.p-1', 'files')
     expect(pushMock).toHaveBeenCalledWith('/projects/p-1')
     expect(toastError).not.toHaveBeenCalled()
   })
 
   it('查看项目失败：提示错误且不导航', async () => {
-    routes['project.open'] = () => {
+    routes[COMMANDS.PROJECT_OPEN] = () => {
       throw new Error('project not found')
     }
     const wrapper = mountView(ProjectListView)
@@ -460,7 +471,7 @@ describe('ProjectListView（项目列表）', () => {
   })
 
   it('进入失败：同样提示错误且不导航', async () => {
-    routes['project.open'] = () => {
+    routes[COMMANDS.PROJECT_OPEN] = () => {
       throw new Error('project not found')
     }
     const wrapper = mountView(ProjectListView)
@@ -481,7 +492,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
-    expect(commandsTo('run.list')[0][1]).toEqual({ projectId: 'p-1' })
+    expect(commandsTo(COMMANDS.RUN_LIST)[0][1]).toEqual({ projectId: 'p-1' })
     const items = wrapper.findAll('[data-testid="run-item"]')
     expect(items).toHaveLength(1)
     expect(items[0].text()).toContain('支付重构')
@@ -494,7 +505,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('终态运行不进运行列表：默认只把存活运行喂给终端组件', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-dead', 'error', false), runRecord('r-live', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -516,7 +527,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.findAll('[data-testid="run-item"]')).toHaveLength(1)
 
     // 用户在 CLI 里 exit → 宿主广播会话终态 → 工作台按事件重取运行，卡片消失（不自动跳别的运行）
-    routes['run.list'] = () => ({ runs: [runRecord('r-1', 'stopped', false)] })
+    routes[COMMANDS.RUN_LIST] = () => ({ runs: [runRecord('r-1', 'stopped', false)] })
     eventHandlers.get('session:stopped')?.forEach((handler) => handler())
     await flushPromises()
 
@@ -530,7 +541,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('无运行：给空态与引导，主面提示先选运行；右栏默认 Git 提交图', async () => {
-    routes['run.list'] = () => ({ runs: [] })
+    routes[COMMANDS.RUN_LIST] = () => ({ runs: [] })
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
@@ -549,7 +560,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('项目不存在（被移除 / 深链写错）：显性空态，不渲染三栏', async () => {
-    routes['project.get'] = () => null
+    routes[COMMANDS.PROJECT_GET] = () => null
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
@@ -558,7 +569,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('新建运行：选 agent → run.start 入参（项目 + agent），并选中新运行', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'stopped', false), runRecord('r-new', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -569,15 +580,15 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.find('[data-testid="run-agent-opencode"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('run.start')[0][1]).toMatchObject({
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toMatchObject({
       projectId: 'p-1',
       agentId: 'opencode',
     })
-    expect(commandsTo('run.start')[0][1]).toMatchObject({ cols: 120, rows: 30 })
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toMatchObject({ cols: 120, rows: 30 })
   })
 
   it('纯终端：不运行任何 agent，run.start 的 agentId 为空', async () => {
-    routes['run.list'] = () => ({ runs: [runRecord('r-new', 'running', true)] })
+    routes[COMMANDS.RUN_LIST] = () => ({ runs: [runRecord('r-new', 'running', true)] })
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
@@ -586,13 +597,13 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.find('[data-testid="run-terminal-option"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('run.start')[0][1]).toMatchObject({ projectId: 'p-1', agentId: '' })
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toMatchObject({ projectId: 'p-1', agentId: '' })
     expect(wrapper.find('[data-testid="run-terminal-option"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
   it('两条 running 运行来回切：终端组件每次收到的都是当前选中的运行', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'running', true), runRecord('r-2', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -618,7 +629,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.find('[data-testid="run-stop"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'r-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'r-1' })
   })
 
   it('检查器默认 Git 页签：读提交图；切到变更页签保留占位（文件入口已上移）', async () => {
@@ -626,7 +637,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     // 默认页签 = Git：进工作台即读提交图
-    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1)
     expect(wrapper.get('[data-testid="inspector-tab-git"]').attributes('aria-selected')).toBe(
       'true',
     )
@@ -735,7 +746,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('工程文件：左树打开多个只读标签，重复打开复用，关闭后切到相邻标签', async () => {
-    routes['project.file-tree'] = (args: any) =>
+    routes[COMMANDS.PROJECT_FILE_TREE] = (args: any) =>
       args.dirPath === 'src'
         ? { children: [{ name: 'main.ts', nodeType: 'file', path: 'src/main.ts' }] }
         : {
@@ -744,7 +755,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
               { name: 'README.md', nodeType: 'file', path: 'README.md' },
             ],
           }
-    routes['project.file-content'] = (args: any) => ({
+    routes[COMMANDS.PROJECT_FILE_CONTENT] = (args: any) => ({
       content: `// ${args.filePath}`,
       fileName: args.filePath.split('/').pop(),
     })
@@ -770,7 +781,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await treeNode('README.md').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.file-content').map((call) => call[1].filePath)).toEqual([
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT).map((call) => call[1].filePath)).toEqual([
       'src/main.ts',
       'README.md',
     ])
@@ -788,7 +799,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await treeNode('README.md').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-testid="file-tab"]')).toHaveLength(2)
-    expect(commandsTo('project.file-content')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(2)
 
     await wrapper.findAll('[data-testid="file-tab"]')[1].trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
@@ -799,7 +810,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.get('[data-testid="project-file-tab-content"]').text()).toContain(
       '// src/main.ts',
     )
-    expect(commandsTo('project.file-content')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(2)
 
     await tabs[0].get('[data-testid="file-tab-close"]').trigger('click')
     await flushPromises()
@@ -812,7 +823,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     storageGet.mockImplementation(async (key: string) =>
       key === 'project.workbench.mainView.p-1' ? 'files' : undefined,
     )
-    routes['project.file-content'] = () => {
+    routes[COMMANDS.PROJECT_FILE_CONTENT] = () => {
       throw new Error('read failed')
     }
 
@@ -827,7 +838,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await workspace.findAll('[data-testid="file-tree-item"]')[1].trigger('click')
     await flushPromises()
 
-    expect(commandsTo('project.file-content')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(1)
     expect(wrapper.find('[data-testid="project-file-tab-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="project-file-tab-retry"]').exists()).toBe(true)
   })
@@ -836,7 +847,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
-    expect(commandsTo('project.git-log')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)[0][1]).toEqual({
       projectId: 'p-1',
       limit: PROJECT_GIT_LIMIT,
     })
@@ -856,11 +867,11 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.get('[data-testid="inspector-tab-changes"]').trigger('click')
     await wrapper.get('[data-testid="inspector-tab-git"]').trigger('click')
     await flushPromises()
-    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1)
   })
 
   it('Git 页签：非仓库给引导空态；刷新按钮 force 重新取数', async () => {
-    routes['project.git-log'] = () => ({
+    routes[COMMANDS.PROJECT_GIT_LOG] = () => ({
       isGitRepo: false,
       currentBranch: null,
       commits: [],
@@ -879,7 +890,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     // 刷新是显式重取（空态也要能重新探测「是否已初始化仓库」）
     await wrapper.get('[data-testid="git-refresh"]').trigger('click')
     await flushPromises()
-    expect(commandsTo('project.git-log')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(2)
   })
 
   it('右栏页签偏好从 KV 读回：上次停在变更就不读提交图', async () => {
@@ -894,12 +905,12 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.get('[data-testid="inspector-tab-changes"]').attributes('aria-selected')).toBe(
       'true',
     )
-    expect(commandsTo('project.git-log')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(0)
 
     // 用户主动切到 Git 页签才取数
     await wrapper.get('[data-testid="inspector-tab-git"]').trigger('click')
     await flushPromises()
-    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1)
     expect(storageSet).toHaveBeenCalledWith('project.workbench.inspectorTab', 'git')
   })
 
@@ -914,8 +925,8 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(wrapper.get('[data-testid="inspector-tab-git"]').attributes('aria-selected')).toBe(
       'true',
     )
-    expect(commandsTo('project.file-tree')).toHaveLength(0)
-    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(0)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="git-commit-row"]')).toHaveLength(2)
   })
 
@@ -949,14 +960,14 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('只列探测确认已安装的 agent：未安装 / 无结论不进入启动清单', async () => {
-    routes['agent.list-agents'] = () => ({
+    routes[COMMANDS.AGENT_LIST_AGENTS] = () => ({
       agents: [
         { id: 'opencode', displayName: 'OpenCode', binary: 'opencode' },
         { id: 'gemini', displayName: 'Gemini CLI', binary: 'gemini' },
         { id: 'pi', displayName: 'Pi', binary: 'pi' },
       ],
     })
-    routes['agent.get-state'] = () => ({
+    routes[COMMANDS.AGENT_GET_STATE] = () => ({
       state: {
         clis: {
           opencode: { status: 'ok' },
@@ -981,7 +992,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   it('新建运行弹窗同步出首帧：用工作台已载清单，不等后台刷新（入场期不重排）', async () => {
     let releaseRefresh: (value: unknown) => void = () => {}
     let listCalls = 0
-    routes['agent.list-agents'] = () => {
+    routes[COMMANDS.AGENT_LIST_AGENTS] = () => {
       listCalls += 1
       if (listCalls === 1) {
         return { agents: [{ id: 'opencode', displayName: 'OpenCode', binary: 'opencode' }] }
@@ -991,7 +1002,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
         releaseRefresh = resolve
       })
     }
-    routes['agent.get-state'] = () => ({ state: { clis: { opencode: { status: 'ok' } } } })
+    routes[COMMANDS.AGENT_GET_STATE] = () => ({ state: { clis: { opencode: { status: 'ok' } } } })
 
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
@@ -1008,10 +1019,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('没有已安装 agent：空态给安装入口，终端仍可直接启动', async () => {
-    routes['agent.list-agents'] = () => ({
+    routes[COMMANDS.AGENT_LIST_AGENTS] = () => ({
       agents: [{ id: 'gemini', displayName: 'Gemini CLI', binary: 'gemini' }],
     })
-    routes['agent.get-state'] = () => ({
+    routes[COMMANDS.AGENT_GET_STATE] = () => ({
       state: { clis: { gemini: { status: 'not-installed' } } },
     })
 
@@ -1032,10 +1043,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('探测从未跑过（全 idle）：自动发起探测，事件回流后就地补出已装项', async () => {
-    routes['agent.list-agents'] = () => ({
+    routes[COMMANDS.AGENT_LIST_AGENTS] = () => ({
       agents: [{ id: 'opencode', displayName: 'OpenCode', binary: 'opencode' }],
     })
-    routes['agent.get-state'] = () => ({ state: { clis: { opencode: { status: 'idle' } } } })
+    routes[COMMANDS.AGENT_GET_STATE] = () => ({ state: { clis: { opencode: { status: 'idle' } } } })
 
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
@@ -1043,7 +1054,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     // 不能把「没检测过」定格成「没安装」
-    expect(commandsTo('agent.detect')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.AGENT_DETECT)).toHaveLength(1)
     expect(wrapper.find('[data-testid="run-agent-opencode"]').exists()).toBe(false)
 
     for (const handler of eventHandlers.get('plugin:bedcode:detection') ?? []) {
@@ -1190,7 +1201,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏：两条存活运行各一格，点格子换焦点，格子可独立开窗', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'running', true), runRecord('r-2', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1227,7 +1238,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏后运行控制下放到各格 header：主 header 不再显示焦点运行的模型 / 停止', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'running', true), runRecord('r-2', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1258,7 +1269,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏：每格模型下拉切的是该格运行，不是当前焦点运行', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'running', true), runRecord('r-2', 'running', true)],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1278,14 +1289,14 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     // 焦点仍在 r-1（第一格）；改第二格的模型必须落到 r-2
     await models[1].setValue('amd/y')
     await flushPromises()
-    expect(commandsTo('run.agent.set')[0][1]).toEqual({ runId: 'r-2', model: 'amd/y' })
+    expect(commandsTo(COMMANDS.RUN_AGENT_SET)[0][1]).toEqual({ runId: 'r-2', model: 'amd/y' })
   })
 
   it('拼屏：任务入口按每格自己的 is_supported 显示', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-1', 'running', true), runRecord('r-2', 'running', true)],
     })
-    routes['session.task.running-sessions'] = () => ({
+    routes[COMMANDS.TASK_RUNNING_SESSIONS] = () => ({
       sessions: [{ session_id: 'r-2', is_supported: true }],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1305,7 +1316,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏只铺存活运行：stopped / error 不进网格', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [
         runRecord('r-1', 'running', true),
         runRecord('r-2', 'stopped', false),
@@ -1324,7 +1335,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏：没有存活运行时给空态，不渲染空网格', async () => {
-    routes['run.list'] = () => ({ runs: [runRecord('r-1', 'stopped', false)] })
+    routes[COMMANDS.RUN_LIST] = () => ({ runs: [runRecord('r-1', 'stopped', false)] })
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
@@ -1336,7 +1347,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('拼屏：超过 4 条存活运行只铺 4 格并提示剩余数，点左栏可换入', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: ['r-1', 'r-2', 'r-3', 'r-4', 'r-5'].map((id) => runRecord(id, 'running', true)),
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1389,7 +1400,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
-    expect(commandsTo('run.agent.options')[0][1]).toEqual({ runId: 'r-1' })
+    expect(commandsTo(COMMANDS.RUN_AGENT_OPTIONS)[0][1]).toEqual({ runId: 'r-1' })
 
     const modelSelect = wrapper.get('[data-testid="agent-model-select"]')
     expect((modelSelect.element as HTMLSelectElement).value).toBe('amd/x')
@@ -1402,15 +1413,15 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
 
     await modelSelect.setValue('amd/y')
     await flushPromises()
-    expect(commandsTo('run.agent.set')[0][1]).toEqual({ runId: 'r-1', model: 'amd/y' })
+    expect(commandsTo(COMMANDS.RUN_AGENT_SET)[0][1]).toEqual({ runId: 'r-1', model: 'amd/y' })
 
     await thinkingSelect.setValue('low')
     await flushPromises()
-    expect(commandsTo('run.agent.set')[1][1]).toEqual({ runId: 'r-1', thinkingLevel: 'low' })
+    expect(commandsTo(COMMANDS.RUN_AGENT_SET)[1][1]).toEqual({ runId: 'r-1', thinkingLevel: 'low' })
   })
 
   it('能力不可用时下拉禁用，并把结构化 reason 放进 title（不静默隐藏）', async () => {
-    routes['run.agent.options'] = () => ({
+    routes[COMMANDS.RUN_AGENT_OPTIONS] = () => ({
       runId: 'r-1',
       agent: 'codex',
       current: { model: 'gpt-6-astra', thinkingLevel: null },
@@ -1443,7 +1454,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
   })
 
   it('task 队列入口：判据取后端 is_supported；点击把当前运行注入共享弹窗', async () => {
-    routes['session.task.running-sessions'] = () => ({
+    routes[COMMANDS.TASK_RUNNING_SESSIONS] = () => ({
       sessions: [{ session_id: 'r-1', is_supported: true }],
     })
     const wrapper = mountView(ProjectWorkbenchView)
@@ -1465,7 +1476,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.get('[data-testid="terminal-stop"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'r-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'r-1' })
   })
 
   // ==================== 跨项目隔离（KeepAlive 缓存下的实例归属） ====================
@@ -1481,9 +1492,9 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
    * 看到同一份运行与同一个终端。
    */
   it('被缓存的工作台只按自己的项目刷新：全局路由已切到别的项目也不串数据', async () => {
-    routes['project.get'] = (args: { id: string }) =>
+    routes[COMMANDS.PROJECT_GET] = (args: { id: string }) =>
       args.id === 'p-2' ? projectRecord('p-2', '另一个项目') : projectRecord('p-1', '支付重构')
-    routes['run.list'] = (args: { projectId: string }) =>
+    routes[COMMANDS.RUN_LIST] = (args: { projectId: string }) =>
       args.projectId === 'p-2'
         ? { runs: [{ ...runRecord('r-p2', 'running', true), projectId: 'p-2' }] }
         : { runs: [runRecord('r-1', 'running', true)] }
@@ -1502,8 +1513,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     // 不得用别的项目 id 取数，画面仍是自己的项目与运行（终端不切到别人的运行）
-    expect(commandsTo('project.get').filter((call) => call[1]?.id === 'p-2')).toHaveLength(0)
-    expect(commandsTo('run.list').filter((call) => call[1]?.projectId === 'p-2')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.PROJECT_GET).filter((call) => call[1]?.id === 'p-2')).toHaveLength(0)
+    expect(
+      commandsTo(COMMANDS.RUN_LIST).filter((call) => call[1]?.projectId === 'p-2'),
+    ).toHaveLength(0)
     expect(wrapper.text()).not.toContain('另一个项目')
     expect((wrapper.findComponent(TerminalStub).props('session') as { id: string }).id).toBe('r-1')
   })
@@ -1512,10 +1525,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
 
   /** 跨项目取数桩：不带 projectId = 全部项目（p-2 一条在前，p-1 一条；最新在前） */
   function crossProjectRoutes(): void {
-    routes['project.list'] = () => ({
+    routes[COMMANDS.PROJECT_LIST] = () => ({
       projects: [projectRecord('p-1', '支付重构'), projectRecord('p-2', '另一个项目')],
     })
-    routes['run.list'] = (args: { projectId?: string }) => {
+    routes[COMMANDS.RUN_LIST] = (args: { projectId?: string }) => {
       if (args?.projectId === 'p-2') {
         return { runs: [{ ...runRecord('r-p2', 'running', true), projectId: 'p-2' }] }
       }
@@ -1542,7 +1555,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
 
     // 单屏没有范围控件（单屏恒为本项目），首帧只取本项目
     expect(wrapper.find('[data-testid="run-tile-scope"]').exists()).toBe(false)
-    expect(lastArgs('run.list')).toEqual({ projectId: 'p-1' })
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({ projectId: 'p-1' })
 
     await wrapper.get('[data-testid="run-tile-toggle"]').trigger('click')
     await flushPromises()
@@ -1553,8 +1566,8 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     // 全量取数 = run.list 不带 projectId；项目名映射同时取回
-    expect(lastArgs('run.list')).toEqual({})
-    expect(commandsTo('project.list').length).toBeGreaterThan(0)
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({})
+    expect(commandsTo(COMMANDS.PROJECT_LIST).length).toBeGreaterThan(0)
 
     // 左栏：两个项目的运行都在，且各标归属
     const items = wrapper.findAll('[data-testid="run-item"]')
@@ -1589,9 +1602,9 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     // 停的是归属 p-2 的运行；刷新仍按全量，当前项目统计只刷本项目
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'r-p2' })
-    expect(lastArgs('run.list')).toEqual({})
-    expect(lastArgs('project.get')).toEqual({ id: 'p-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'r-p2' })
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({})
+    expect(lastArgs(COMMANDS.PROJECT_GET)).toEqual({ id: 'p-1' })
   })
 
   it('跨项目拼屏：切回「本项目」后按 projectId 重新取数，项目标注消失', async () => {
@@ -1606,7 +1619,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await wrapper.get('[data-testid="run-scope-project"]').trigger('click')
     await flushPromises()
 
-    expect(lastArgs('run.list')).toEqual({ projectId: 'p-1' })
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({ projectId: 'p-1' })
     expect(wrapper.findAll('[data-testid="run-item"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="run-item-project"]')).toHaveLength(0)
   })
@@ -1627,7 +1640,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="run-tile-scope"]').exists()).toBe(false)
-    expect(lastArgs('run.list')).toEqual({ projectId: 'p-1' })
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({ projectId: 'p-1' })
     expect(wrapper.findAll('[data-testid="run-item"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="run-item-project"]')).toHaveLength(0)
   })
@@ -1645,7 +1658,7 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
 
     expect(wrapper.get('[data-testid="run-tile-toggle"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('[data-testid="run-scope-all"]').attributes('aria-pressed')).toBe('true')
-    expect(lastArgs('run.list')).toEqual({})
+    expect(lastArgs(COMMANDS.RUN_LIST)).toEqual({})
     expect(wrapper.findAll('[data-testid="run-tile"]')).toHaveLength(2)
   })
 })

@@ -9,6 +9,8 @@
  * 视图态，不需要响应式深层代理之外的额外映射；同一节点重复展开时 `children`
  * 已存在就不再请求（目录内容在一次会话内视为稳定，刷新按钮显式作废）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -62,7 +64,7 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
   async function requestChildren(dirPath?: string): Promise<ProjectFileNode[]> {
     const id = projectId.value
     if (!id) return []
-    const raw = (await context.commands.execute('project.file-tree', {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_FILE_TREE, {
       projectId: id,
       // 根目录不传 dirPath（后端缺省 = 工作目录）
       ...(dirPath ? { dirPath } : {}),
@@ -128,7 +130,7 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
 
   /** 读取文件内容（二进制 / 超大文件由后端显性拒绝） */
   async function readFile(filePath: string): Promise<{ content: string; fileName: string }> {
-    const raw = (await context.commands.execute('project.file-content', {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_FILE_CONTENT, {
       projectId: projectId.value,
       filePath,
     })) as { content?: unknown; fileName?: unknown } | null

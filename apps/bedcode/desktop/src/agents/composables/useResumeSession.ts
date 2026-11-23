@@ -10,6 +10,8 @@
  * 失败一律留在弹窗内联呈现：命令生成失败（未知 agent / 不安全会话 ID）
  * 不静默给空命令，确认按钮由必填校验兜住。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { reactive, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { ResumeCommandInfo, UsageSessionRow } from '../types'
@@ -65,7 +67,7 @@ export function useResumeSession(context: PluginContext) {
     }
     loading.value = true
     try {
-      const info = (await context.commands.execute('agent.get-resume-command', {
+      const info = (await invokeCommand(context, COMMANDS.AGENT_GET_RESUME_COMMAND, {
         adapter: target.adapter,
         cliSessionId,
       })) as ResumeCommandInfo | null

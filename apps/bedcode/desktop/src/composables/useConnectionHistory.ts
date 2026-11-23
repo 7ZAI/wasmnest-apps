@@ -9,6 +9,8 @@
  * 方式与结果的展示文案映射全在本模块；内核只给原始记录（`connection_history`
  * 表经 host-auth 记录面读出）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -92,7 +94,7 @@ export function useConnectionHistory(context: PluginContext) {
   async function load(deviceId: string): Promise<void> {
     isLoading.value = true
     try {
-      const list = (await context.commands.execute('session.devices.history-list', {
+      const list = (await invokeCommand(context, COMMANDS.SESSION_DEVICES_HISTORY_LIST, {
         deviceId,
       })) as ConnectionHistoryEntry[] | undefined
       entries.value = Array.isArray(list) ? list : []
@@ -103,7 +105,7 @@ export function useConnectionHistory(context: PluginContext) {
 
   /** 清空指定设备的连接历史（成功后本地列表同步清空） */
   async function clear(deviceId: string): Promise<void> {
-    await context.commands.execute('session.devices.history-clear', { deviceId })
+    await invokeCommand(context, COMMANDS.SESSION_DEVICES_HISTORY_CLEAR, { deviceId })
     entries.value = []
   }
 

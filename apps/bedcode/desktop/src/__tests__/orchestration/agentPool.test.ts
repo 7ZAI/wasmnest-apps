@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { COMMANDS } from '@/commands'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import i18n from '@/i18n'
@@ -57,9 +58,9 @@ function makeContext(): PluginContext {
 function mountPool(profiles: AgentProfileView[], clis: AgentOption[] = CLI_OPTIONS) {
   execute.mockImplementation(async (command: string) => {
     switch (command) {
-      case 'agent.profile.list':
+      case COMMANDS.AGENT_PROFILE_LIST:
         return { profiles }
-      case 'agent.profile.options':
+      case COMMANDS.AGENT_PROFILE_OPTIONS:
         return {
           cli: 'pi',
           installed: true,
@@ -133,8 +134,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [PROFILE] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return {
           cli: 'pi',
           installed: true,
@@ -143,7 +144,7 @@ describe('AgentPoolArea', () => {
           thinkingLevels: ['high'],
         }
       }
-      if (command === 'agent.profile.create') return { profile: PROFILE }
+      if (command === COMMANDS.AGENT_PROFILE_CREATE) return { profile: PROFILE }
       throw new Error(`unexpected command: ${command}`)
     })
 
@@ -162,7 +163,7 @@ describe('AgentPoolArea', () => {
     await wrapper.find('[data-testid="orchestration-pool-save"]').trigger('click')
     await flushPromises()
 
-    const call = execute.mock.calls.find(([command]) => command === 'agent.profile.create')
+    const call = execute.mock.calls.find(([command]) => command === COMMANDS.AGENT_PROFILE_CREATE)
     expect(call).toBeTruthy()
     expect(call?.[1]).toMatchObject({
       name: '前端实现',
@@ -173,7 +174,7 @@ describe('AgentPoolArea', () => {
       enabled: true,
     })
     expect(
-      execute.mock.calls.filter(([command]) => command === 'agent.profile.list').length,
+      execute.mock.calls.filter(([command]) => command === COMMANDS.AGENT_PROFILE_LIST).length,
     ).toBeGreaterThanOrEqual(2)
     wrapper.unmount()
   })
@@ -182,11 +183,11 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return { cli: 'pi', installed: true, bridgeCapable: true, models: [], thinkingLevels: [] }
       }
-      if (command === 'agent.profile.create') {
+      if (command === COMMANDS.AGENT_PROFILE_CREATE) {
         throw { code: 'com.wasmnest.bedcode.orchestration.pool.error.profile-name-taken' }
       }
       throw new Error(`unexpected command: ${command}`)
@@ -208,11 +209,11 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return { cli: 'pi', installed: true, bridgeCapable: true, models: [], thinkingLevels: [] }
       }
-      if (command === 'agent.profile.create') {
+      if (command === COMMANDS.AGENT_PROFILE_CREATE) {
         throw { code: 'com.wasmnest.bedcode.orchestration.pool.error.profile-unregistered' }
       }
       throw new Error(`unexpected command: ${command}`)
@@ -234,20 +235,20 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([PROFILE])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [PROFILE] }
-      if (command === 'agent.profile.delete') return { deleted: true }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_DELETE) return { deleted: true }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return { cli: 'pi', installed: true, bridgeCapable: true, models: [], thinkingLevels: [] }
       }
       throw new Error(`unexpected command: ${command}`)
     })
 
     await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
-    expect(execute).not.toHaveBeenCalledWith('agent.profile.delete', expect.anything())
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_DELETE, expect.anything())
     await wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').trigger('click')
     await flushPromises()
 
-    expect(execute).toHaveBeenCalledWith('agent.profile.delete', { id: PROFILE.id })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_DELETE, { id: PROFILE.id })
     wrapper.unmount()
   })
 
@@ -255,8 +256,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([PROFILE])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [PROFILE] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return {
           cli: 'pi',
           installed: true,
@@ -265,7 +266,7 @@ describe('AgentPoolArea', () => {
           thinkingLevels: ['low', 'high'],
         }
       }
-      if (command === 'agent.profile.update') return { profile: PROFILE }
+      if (command === COMMANDS.AGENT_PROFILE_UPDATE) return { profile: PROFILE }
       throw new Error(`unexpected command: ${command}`)
     })
     execute.mockClear()
@@ -282,7 +283,7 @@ describe('AgentPoolArea', () => {
     await wrapper.find('[data-testid="orchestration-pool-save"]').trigger('click')
     await flushPromises()
 
-    const update = execute.mock.calls.find(([command]) => command === 'agent.profile.update')
+    const update = execute.mock.calls.find(([command]) => command === COMMANDS.AGENT_PROFILE_UPDATE)
     expect(update).toBeTruthy()
     expect(update?.[1]).toMatchObject({
       id: PROFILE.id,
@@ -291,7 +292,7 @@ describe('AgentPoolArea', () => {
       thinkingLevel: PROFILE.thinkingLevel,
     })
     expect(
-      execute.mock.calls.filter(([command]) => command === 'agent.profile.options'),
+      execute.mock.calls.filter(([command]) => command === COMMANDS.AGENT_PROFILE_OPTIONS),
     ).toHaveLength(1)
     wrapper.unmount()
   })
@@ -300,8 +301,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([PROFILE])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [PROFILE] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return {
           cli: 'pi',
           installed: true,
@@ -338,8 +339,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return {
           cli: 'claude',
           installed: true,
@@ -369,8 +370,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([], [...CLI_OPTIONS, claude])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [] }
-      if (command === 'agent.profile.options') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return {
           cli: 'claude',
           installed: true,
@@ -379,7 +380,7 @@ describe('AgentPoolArea', () => {
           thinkingLevels: ['high'],
         }
       }
-      if (command === 'agent.profile.create') return { profile: { ...PROFILE, cli: 'claude' } }
+      if (command === COMMANDS.AGENT_PROFILE_CREATE) return { profile: { ...PROFILE, cli: 'claude' } }
       throw new Error(`unexpected command: ${command}`)
     })
 
@@ -407,7 +408,7 @@ describe('AgentPoolArea', () => {
     await wrapper.find('[data-testid="orchestration-pool-save"]').trigger('click')
     await flushPromises()
 
-    const call = execute.mock.calls.find(([command]) => command === 'agent.profile.create')
+    const call = execute.mock.calls.find(([command]) => command === COMMANDS.AGENT_PROFILE_CREATE)
     expect(call?.[1]).toMatchObject({ name: '评审', cli: 'claude' })
     wrapper.unmount()
   })
@@ -426,8 +427,8 @@ describe('AgentPoolArea', () => {
     const wrapper = mountPool([PROFILE])
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'agent.profile.list') return { profiles: [PROFILE] }
-      if (command === 'agent.profile.delete') {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_DELETE) {
         throw { code: 'com.wasmnest.bedcode.orchestration.pool.error.profile-not-found' }
       }
       throw new Error(`unexpected command: ${command}`)

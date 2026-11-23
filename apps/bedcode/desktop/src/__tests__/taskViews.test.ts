@@ -10,7 +10,7 @@
  * - M1 常驻不取数：弹窗随激活常驻挂载，但只在可见时才发取数命令（避免每 webview
  *   常驻轮询后端）
  * - M2 取数走新命令命名空间：队列 / 当前任务 / 开关 / 预设四条各一次且带 session_id
- * - M3 入队：输入回车 → `session.task.queue-add` 收 {session_id, prompt}，随后重取队列
+ * - M3 入队：输入回车 → `task.queue-add` 收 {session_id, prompt}，随后重取队列
  * - M4 开关：目标值在 await 前固化（事件先于 invoke 返回到达也不回翻）
  * - M5 事件门：队列变更仅在可见时重取
  * - H1 历史视图挂载即拉六域数据（记录 / 定时 / 会话配置 / 运行中会话 / 任务队列 / 预设）
@@ -23,6 +23,7 @@
  * - H7 任务队列未执行任务可行内编辑：queue-update 收占位键 scope + 改写后 prompt
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -72,27 +73,27 @@ const TARGET = {
 /** 命令面路由：按新命令 id 返回最小可渲染载荷，并记录调用 */
 async function defaultExecute(command: string, args?: unknown) {
   switch (command) {
-    case 'session.task.queue-list':
+    case COMMANDS.TASK_QUEUE_LIST:
       return {
         tasks: [],
         active_task: null,
         session_id: (args as { session_id: string }).session_id,
       }
-    case 'session.task.history-list':
+    case COMMANDS.TASK_HISTORY_LIST:
       return { tasks: [], total: 0 }
-    case 'session.task.history-stats':
+    case COMMANDS.TASK_HISTORY_STATS:
       return { total: 0, completed: 0, success_rate: 0 }
-    case 'session.task.log-session':
+    case COMMANDS.TASK_LOG_SESSION:
       return taskLogDetail()
-    case 'agent.get-resume-command':
+    case COMMANDS.AGENT_GET_RESUME_COMMAND:
       return { command: 'claude --resume c-1', binary: 'claude', displayName: 'Claude Code' }
-    case 'agent.scan-usage':
+    case COMMANDS.AGENT_SCAN_USAGE:
       return { state: { status: 'syncing' } }
-    case 'agent.get-usage-state':
+    case COMMANDS.AGENT_GET_USAGE_STATE:
       return { state: { status: 'ok' } }
-    case 'session.task.targets':
+    case COMMANDS.TASK_TARGETS:
       return { targets: [TARGET] }
-    case 'session.task.preset-list':
+    case COMMANDS.TASK_PRESET_LIST:
       return {
         presets: [
           {
@@ -104,9 +105,9 @@ async function defaultExecute(command: string, args?: unknown) {
           },
         ],
       }
-    case 'session.task.session-settings':
+    case COMMANDS.TASK_SESSION_SETTINGS:
       return { auto_execute: false, auto_answer: false }
-    case 'session.task.running-sessions':
+    case COMMANDS.TASK_RUNNING_SESSIONS:
       return {
         sessions: [
           {
@@ -119,13 +120,13 @@ async function defaultExecute(command: string, args?: unknown) {
           },
         ],
       }
-    case 'session.task.scheduled-list':
+    case COMMANDS.TASK_SCHEDULED_LIST:
       return { jobs: [] }
-    case 'session.task.queue-add':
+    case COMMANDS.TASK_QUEUE_ADD:
       return { task_id: 't1', position: 0 }
-    case 'session.task.create-and-enqueue':
+    case COMMANDS.TASK_CREATE_AND_ENQUEUE:
       return { queue_id: 'q1', task_id: 't2', position: 0 }
-    case 'session.task.config-queues-list':
+    case COMMANDS.TASK_CONFIG_QUEUES_LIST:
       return {
         queues: [
           {
@@ -139,19 +140,19 @@ async function defaultExecute(command: string, args?: unknown) {
           },
         ],
       }
-    case 'session.task.config-queue-start':
+    case COMMANDS.TASK_CONFIG_QUEUE_START:
       return { session_id: 'new-sess-1' }
-    case 'session.task.config-queue-set-auto':
+    case COMMANDS.TASK_CONFIG_QUEUE_SET_AUTO:
       return { auto_mode: true }
-    case 'session.task.preset-enqueue':
+    case COMMANDS.TASK_PRESET_ENQUEUE:
       return { task_id: 't3', position: 0 }
-    case 'session.task.queue-update':
+    case COMMANDS.TASK_QUEUE_UPDATE:
       return { updated: true }
-    case 'session.task.queue-remove':
+    case COMMANDS.TASK_QUEUE_REMOVE:
       return { removed: true }
-    case 'session.task.preset-create':
+    case COMMANDS.TASK_PRESET_CREATE:
       return { preset_id: 'p2' }
-    case 'session.task.set-auto-mode':
+    case COMMANDS.TASK_SET_AUTO_MODE:
       return { ok: true }
     default:
       throw new Error(`unexpected command: ${command}`)
@@ -196,7 +197,7 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
 
     taskModalVisible.value = true
     await flushPromises()
-    expect(commandsTo('session.task.queue-list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.TASK_QUEUE_LIST)).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -206,16 +207,16 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
     await flushPromises()
 
     for (const id of [
-      'session.task.queue-list',
-      'session.task.history-list',
-      'session.task.session-settings',
+      COMMANDS.TASK_QUEUE_LIST,
+      COMMANDS.TASK_HISTORY_LIST,
+      COMMANDS.TASK_SESSION_SETTINGS,
     ]) {
       const calls = commandsTo(id)
       expect(calls, `${id} 应被调用`).toHaveLength(1)
       expect(calls[0][1]).toMatchObject({ session_id: SESSION_ID })
     }
     // 预设是全局列表：调用不带任何入参（不按会话过滤）
-    expect(commandsTo('session.task.preset-list')).toEqual([['session.task.preset-list']])
+    expect(commandsTo(COMMANDS.TASK_PRESET_LIST)).toEqual([[COMMANDS.TASK_PRESET_LIST]])
     wrapper.unmount()
   })
 
@@ -223,7 +224,7 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
     const wrapper = mountComponent(TaskQueueModal)
     taskModalVisible.value = true
     await flushPromises()
-    const queueCallsBefore = commandsTo('session.task.queue-list').length
+    const queueCallsBefore = commandsTo(COMMANDS.TASK_QUEUE_LIST).length
 
     const input = wrapper.find('textarea')
     expect(input.exists()).toBe(true)
@@ -231,10 +232,10 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
     await input.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
     await flushPromises()
 
-    expect(commandsTo('session.task.queue-add')).toEqual([
-      ['session.task.queue-add', { session_id: SESSION_ID, prompt: '跑一轮回归' }],
+    expect(commandsTo(COMMANDS.TASK_QUEUE_ADD)).toEqual([
+      [COMMANDS.TASK_QUEUE_ADD, { session_id: SESSION_ID, prompt: '跑一轮回归' }],
     ])
-    expect(commandsTo('session.task.queue-list').length).toBe(queueCallsBefore + 1)
+    expect(commandsTo(COMMANDS.TASK_QUEUE_LIST).length).toBe(queueCallsBefore + 1)
     wrapper.unmount()
   })
 
@@ -250,14 +251,14 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
 
     await switches[0].trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.set-auto-mode')).toEqual([
-      ['session.task.set-auto-mode', { session_id: SESSION_ID, auto_execute: true }],
+    expect(commandsTo(COMMANDS.TASK_SET_AUTO_MODE)).toEqual([
+      [COMMANDS.TASK_SET_AUTO_MODE, { session_id: SESSION_ID, auto_execute: true }],
     ])
 
     await switches[1].trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.set-auto-mode')[1]).toEqual([
-      'session.task.set-auto-mode',
+    expect(commandsTo(COMMANDS.TASK_SET_AUTO_MODE)[1]).toEqual([
+      COMMANDS.TASK_SET_AUTO_MODE,
       { session_id: SESSION_ID, auto_answer: true },
     ])
     wrapper.unmount()
@@ -284,18 +285,18 @@ describe('TaskQueueModal（终端工具栏任务弹窗）', () => {
     await flushPromises()
     expect(onEvent).toBeTruthy()
 
-    const before = commandsTo('session.task.queue-list').length
+    const before = commandsTo(COMMANDS.TASK_QUEUE_LIST).length
     taskModalVisible.value = false
     onEvent?.({ session_id: SESSION_ID })
     await flushPromises()
-    expect(commandsTo('session.task.queue-list')).toHaveLength(before)
+    expect(commandsTo(COMMANDS.TASK_QUEUE_LIST)).toHaveLength(before)
 
     taskModalVisible.value = true
     await flushPromises()
-    const afterOpen = commandsTo('session.task.queue-list').length
+    const afterOpen = commandsTo(COMMANDS.TASK_QUEUE_LIST).length
     onEvent?.({ session_id: SESSION_ID })
     await flushPromises()
-    expect(commandsTo('session.task.queue-list').length).toBeGreaterThan(afterOpen)
+    expect(commandsTo(COMMANDS.TASK_QUEUE_LIST).length).toBeGreaterThan(afterOpen)
     wrapper.unmount()
   })
 })
@@ -358,18 +359,18 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     taskModalVisible.value = false
   })
 
-  it('H1 挂载即拉六域数据（命令名全部落 session.task.* 命名空间）', async () => {
+  it('H1 挂载即拉六域数据（命令名全部落 task.* 命名空间）', async () => {
     const wrapper = mountComponent(TaskHistoryView)
     await flushPromises()
 
     for (const id of [
-      'session.task.history-list',
-      'session.task.history-stats',
-      'session.task.scheduled-list',
-      'session.task.targets',
-      'session.task.running-sessions',
-      'session.task.config-queues-list',
-      'session.task.preset-list',
+      COMMANDS.TASK_HISTORY_LIST,
+      COMMANDS.TASK_HISTORY_STATS,
+      COMMANDS.TASK_SCHEDULED_LIST,
+      COMMANDS.TASK_TARGETS,
+      COMMANDS.TASK_RUNNING_SESSIONS,
+      COMMANDS.TASK_CONFIG_QUEUES_LIST,
+      COMMANDS.TASK_PRESET_LIST,
     ]) {
       expect(commandsTo(id), `${id} 未被调用`).toHaveLength(1)
     }
@@ -398,8 +399,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     const wrapper = mountComponent(TaskHistoryView)
     await flushPromises()
 
-    const list = commandsTo('session.task.history-list')[0][1] as Record<string, unknown>
-    const stats = commandsTo('session.task.history-stats')[0][1] as Record<string, unknown>
+    const list = commandsTo(COMMANDS.TASK_HISTORY_LIST)[0][1] as Record<string, unknown>
+    const stats = commandsTo(COMMANDS.TASK_HISTORY_STATS)[0][1] as Record<string, unknown>
     expect(list).toEqual({ ...stats, limit: expect.any(Number), offset: expect.any(Number) })
     wrapper.unmount()
   })
@@ -416,10 +417,10 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await createBox().setValue('夜间跑一轮回归')
     await createBox().trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
     await flushPromises()
-    expect(commandsTo('session.task.preset-create')).toEqual([
-      ['session.task.preset-create', { prompt: '夜间跑一轮回归', project_id: '', agent_id: '' }],
+    expect(commandsTo(COMMANDS.TASK_PRESET_CREATE)).toEqual([
+      [COMMANDS.TASK_PRESET_CREATE, { prompt: '夜间跑一轮回归', project_id: '', agent_id: '' }],
     ])
-    expect(commandsTo('session.task.queue-add')).toEqual([])
+    expect(commandsTo(COMMANDS.TASK_QUEUE_ADD)).toEqual([])
     wrapper.unmount()
 
     // 默认目标已选中：创建直接按项目 + agent 入队
@@ -430,10 +431,10 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await createBox().setValue('白天跑冒烟')
     await createBox().trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
     await flushPromises()
-    expect(commandsTo('session.task.queue-add')).toEqual([
-      ['session.task.queue-add', { project_id: 'p1', agent_id: 'claude', prompt: '白天跑冒烟' }],
+    expect(commandsTo(COMMANDS.TASK_QUEUE_ADD)).toEqual([
+      [COMMANDS.TASK_QUEUE_ADD, { project_id: 'p1', agent_id: 'claude', prompt: '白天跑冒烟' }],
     ])
-    expect(commandsTo('session.task.preset-create')).toEqual([])
+    expect(commandsTo(COMMANDS.TASK_PRESET_CREATE)).toEqual([])
     wrapper.unmount()
   })
 
@@ -446,10 +447,10 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await addBtn?.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.task.preset-enqueue')).toEqual([
-      ['session.task.preset-enqueue', { preset_id: 'p1', project_id: 'p1', agent_id: 'claude' }],
+    expect(commandsTo(COMMANDS.TASK_PRESET_ENQUEUE)).toEqual([
+      [COMMANDS.TASK_PRESET_ENQUEUE, { preset_id: 'p1', project_id: 'p1', agent_id: 'claude' }],
     ])
-    expect(commandsTo('session.task.preset-enqueue-queue')).toEqual([])
+    expect(commandsTo(COMMANDS.TASK_PRESET_ENQUEUE_QUEUE)).toEqual([])
     wrapper.unmount()
   })
 
@@ -462,8 +463,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     expect(startBtn?.attributes('disabled')).toBeUndefined()
     await startBtn?.trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.config-queue-start')).toEqual([
-      ['session.task.config-queue-start', { queue_id: 'q1' }],
+    expect(commandsTo(COMMANDS.TASK_CONFIG_QUEUE_START)).toEqual([
+      [COMMANDS.TASK_CONFIG_QUEUE_START, { queue_id: 'q1' }],
     ])
 
     // 自动模式开关（开启 → auto_mode: true）
@@ -471,8 +472,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     expect(autoBtn).toBeTruthy()
     await autoBtn?.trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.config-queue-set-auto')).toEqual([
-      ['session.task.config-queue-set-auto', { queue_id: 'q1', auto_mode: true }],
+    expect(commandsTo(COMMANDS.TASK_CONFIG_QUEUE_SET_AUTO)).toEqual([
+      [COMMANDS.TASK_CONFIG_QUEUE_SET_AUTO, { queue_id: 'q1', auto_mode: true }],
     ])
     wrapper.unmount()
   })
@@ -493,14 +494,14 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await editBox.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
     await flushPromises()
 
-    expect(commandsTo('session.task.queue-update')).toEqual([
+    expect(commandsTo(COMMANDS.TASK_QUEUE_UPDATE)).toEqual([
       [
-        'session.task.queue-update',
+        COMMANDS.TASK_QUEUE_UPDATE,
         { session_id: 'q1', task_id: 'qt1', prompt: '改写后的任务内容' },
       ],
     ])
     // 保存后刷新任务队列区
-    expect(commandsTo('session.task.config-queues-list').length).toBeGreaterThanOrEqual(2)
+    expect(commandsTo(COMMANDS.TASK_CONFIG_QUEUES_LIST).length).toBeGreaterThanOrEqual(2)
     wrapper.unmount()
   })
 
@@ -516,13 +517,13 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H7-1 未执行任务可删除：队列 id / 会话 id 各自命中，删除后两区都刷新', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.running-sessions') {
+      if (command === COMMANDS.TASK_RUNNING_SESSIONS) {
         const base = (await defaultExecute(command, args)) as {
           sessions: Record<string, unknown>[]
         }
         return { sessions: base.sessions.map((s) => ({ ...s, queue_count: 1 })) }
       }
-      if (command === 'session.task.queue-list') {
+      if (command === COMMANDS.TASK_QUEUE_LIST) {
         return {
           tasks: [
             { id: 'st1', prompt: '会话队列任务', position: 1, status: 'pending', created_at: '' },
@@ -540,17 +541,17 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     expect(removeBtns, '任务队列与执行任务区都应提供删除').toHaveLength(2)
     await removeBtns[0].trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.queue-remove')).toEqual([
-      ['session.task.queue-remove', { session_id: 'q1', task_id: 'qt1' }],
+    expect(commandsTo(COMMANDS.TASK_QUEUE_REMOVE)).toEqual([
+      [COMMANDS.TASK_QUEUE_REMOVE, { session_id: 'q1', task_id: 'qt1' }],
     ])
-    expect(commandsTo('session.task.config-queues-list').length).toBeGreaterThanOrEqual(2)
-    expect(commandsTo('session.task.running-sessions').length).toBeGreaterThanOrEqual(2)
+    expect(commandsTo(COMMANDS.TASK_CONFIG_QUEUES_LIST).length).toBeGreaterThanOrEqual(2)
+    expect(commandsTo(COMMANDS.TASK_RUNNING_SESSIONS).length).toBeGreaterThanOrEqual(2)
 
     removeBtns = wrapper.findAll('[data-testid="queue-task-remove"]')
     await removeBtns[1].trigger('click')
     await flushPromises()
-    expect(commandsTo('session.task.queue-remove')[1]).toEqual([
-      'session.task.queue-remove',
+    expect(commandsTo(COMMANDS.TASK_QUEUE_REMOVE)[1]).toEqual([
+      COMMANDS.TASK_QUEUE_REMOVE,
       { session_id: SESSION_ID, task_id: 'st1' },
     ])
     wrapper.unmount()
@@ -558,7 +559,7 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H7-2 删除失败：顶部错误条显性提示，不静默回退', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.queue-remove') throw new Error('remove failed')
+      if (command === COMMANDS.TASK_QUEUE_REMOVE) throw new Error('remove failed')
       return defaultExecute(command, args)
     })
     const wrapper = mountComponent(TaskHistoryView)
@@ -571,7 +572,7 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H8 任务日志：点行进入详情，任务记录 / 原始 JSONL 页签都可看，可返回表格', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.history-list') return { tasks: [TASK_FIXTURE], total: 1 }
+      if (command === COMMANDS.TASK_HISTORY_LIST) return { tasks: [TASK_FIXTURE], total: 1 }
       return defaultExecute(command, args)
     })
     const wrapper = mountComponent(TaskHistoryView)
@@ -583,8 +584,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await flushPromises()
 
     // 详情按任务 id 取数（不信任前端缓存的整行）
-    expect(commandsTo('session.task.log-session')).toEqual([
-      ['session.task.log-session', { task_id: 'task-1' }],
+    expect(commandsTo(COMMANDS.TASK_LOG_SESSION)).toEqual([
+      [COMMANDS.TASK_LOG_SESSION, { task_id: 'task-1' }],
     ])
     // 任务记录：倒序（最后回复在最上面）
     expect(wrapper.findAll('.ah-msg .ah-msg-text').map((el) => el.text())).toEqual([
@@ -605,15 +606,15 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
   it('H9 未索引：给分类文案与扫描出路；扫描落定后自动重读并展示转写', async () => {
     let detailCalls = 0
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.history-list') return { tasks: [TASK_FIXTURE], total: 1 }
-      if (command === 'session.task.log-session') {
+      if (command === COMMANDS.TASK_HISTORY_LIST) return { tasks: [TASK_FIXTURE], total: 1 }
+      if (command === COMMANDS.TASK_LOG_SESSION) {
         detailCalls += 1
         return detailCalls === 1
           ? { ...taskLogDetail(), reason: 'not-indexed', log: null }
           : taskLogDetail()
       }
-      if (command === 'agent.scan-usage') return { state: { status: 'syncing' } }
-      if (command === 'agent.get-usage-state') return { state: { status: 'ok' } }
+      if (command === COMMANDS.AGENT_SCAN_USAGE) return { state: { status: 'syncing' } }
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) return { state: { status: 'ok' } }
       return defaultExecute(command, args)
     })
     const wrapper = mountComponent(TaskHistoryView)
@@ -630,8 +631,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await flushPromises()
 
     // 扫描走 Agent 管理的同一套命令；落定后自动重读详情
-    expect(commandsTo('agent.scan-usage')).toEqual([['agent.scan-usage', {}]])
-    expect(commandsTo('agent.get-usage-state').length).toBeGreaterThanOrEqual(1)
+    expect(commandsTo(COMMANDS.AGENT_SCAN_USAGE)).toEqual([[COMMANDS.AGENT_SCAN_USAGE, {}]])
+    expect(commandsTo(COMMANDS.AGENT_GET_USAGE_STATE).length).toBeGreaterThanOrEqual(1)
     expect(detailCalls).toBe(2)
     // 重读后不再是分类原因面，转写可见
     expect(wrapper.find('[data-testid="task-log-reason"]').exists()).toBe(false)
@@ -641,8 +642,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H10 无 CLI 会话：显性说明，恢复按钮禁用且不提供无效扫描', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.history-list') return { tasks: [TASK_FIXTURE], total: 1 }
-      if (command === 'session.task.log-session') {
+      if (command === COMMANDS.TASK_HISTORY_LIST) return { tasks: [TASK_FIXTURE], total: 1 }
+      if (command === COMMANDS.TASK_LOG_SESSION) {
         return {
           ...taskLogDetail(),
           adapter: '',
@@ -670,7 +671,7 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H11 详情「恢复会话」：按解析出的 CLI 会话生成命令，工作目录取任务行', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.history-list') return { tasks: [TASK_FIXTURE], total: 1 }
+      if (command === COMMANDS.TASK_HISTORY_LIST) return { tasks: [TASK_FIXTURE], total: 1 }
       return defaultExecute(command, args)
     })
     const wrapper = mountComponent(TaskHistoryView)
@@ -683,8 +684,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await wrapper.get('[data-testid="task-log-resume"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('agent.get-resume-command')).toEqual([
-      ['agent.get-resume-command', { adapter: 'claude', cliSessionId: 'c-1' }],
+    expect(commandsTo(COMMANDS.AGENT_GET_RESUME_COMMAND)).toEqual([
+      [COMMANDS.AGENT_GET_RESUME_COMMAND, { adapter: 'claude', cliSessionId: 'c-1' }],
     ])
     expect(wrapper.find('[data-testid="resume-dialog"]').exists()).toBe(true)
     expect(
@@ -695,7 +696,7 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
 
   it('H12 等待运行的任务：按占位键删除（不依赖真实会话）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.task.targets') {
+      if (command === COMMANDS.TASK_TARGETS) {
         return {
           targets: [
             {
@@ -726,8 +727,8 @@ describe('TaskHistoryView（侧边栏任务历史）', () => {
     await wrapper.get('[data-testid="pending-task-remove"]').trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.task.queue-remove')).toEqual([
-      ['session.task.queue-remove', { session_id: 'pending:p1:claude', task_id: 'pt1' }],
+    expect(commandsTo(COMMANDS.TASK_QUEUE_REMOVE)).toEqual([
+      [COMMANDS.TASK_QUEUE_REMOVE, { session_id: 'pending:p1:claude', task_id: 'pt1' }],
     ])
     wrapper.unmount()
   })

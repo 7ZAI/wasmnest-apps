@@ -11,6 +11,8 @@
  * - 联网搜索：skills.sh API（精确查询 + 逐词近似合并），同步命令，结果由
  *   组件持有（不进域状态——搜索是视图态，不应被事件回流覆盖）
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { onMounted, onUnmounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { logger } from '@/utils/frontendLogger'
@@ -35,7 +37,7 @@ export function useSkills(context: PluginContext) {
 
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-skills-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_SKILLS_STATE, {})
       applyState((data?.state ?? null) as SkillsDomainState | null)
     } catch (e) {
       console.error('[Agent Hub] get-skills-state failed', e)
@@ -53,7 +55,7 @@ export function useSkills(context: PluginContext) {
   /** 触发规范库扫描（枚举 + hash + 分发比对，结果经事件回流） */
   async function scan() {
     try {
-      await context.commands.execute('agent.scan-skills', {})
+      await invokeCommand(context, COMMANDS.AGENT_SCAN_SKILLS, {})
     } catch (e) {
       console.error('[Agent Hub] scan-skills failed', e)
     }
@@ -68,7 +70,7 @@ export function useSkills(context: PluginContext) {
    */
   async function readSkill(dir: string): Promise<SkillDetail | null> {
     try {
-      const data = await context.commands.execute('agent.read-skill', { dir })
+      const data = await invokeCommand(context, COMMANDS.AGENT_READ_SKILL, { dir })
       return (data ?? null) as SkillDetail | null
     } catch (e) {
       logger.error('[Agent Hub] read-skill failed', dir, e)
@@ -84,7 +86,7 @@ export function useSkills(context: PluginContext) {
     force = false,
   ): Promise<{ saved: boolean; conflict?: boolean; current?: string }> {
     try {
-      const data = await context.commands.execute('agent.save-skill', {
+      const data = await invokeCommand(context, COMMANDS.AGENT_SAVE_SKILL, {
         dir,
         baseContent,
         content,
@@ -102,7 +104,7 @@ export function useSkills(context: PluginContext) {
     if (distributing.value) return
     distributing.value = dir
     try {
-      await context.commands.execute('agent.distribute-skill', { dir, targets })
+      await invokeCommand(context, COMMANDS.AGENT_DISTRIBUTE_SKILL, { dir, targets })
     } catch (e) {
       console.error('[Agent Hub] distribute-skill failed', dir, e)
     } finally {
@@ -119,7 +121,7 @@ export function useSkills(context: PluginContext) {
    */
   async function deleteSkill(dir: string): Promise<{ started: boolean; error?: string }> {
     try {
-      await context.commands.execute('agent.delete-skill', { dir })
+      await invokeCommand(context, COMMANDS.AGENT_DELETE_SKILL, { dir })
       return { started: true }
     } catch (e) {
       logger.error('[Agent Hub] delete-skill failed', dir, e)
@@ -141,7 +143,7 @@ export function useSkills(context: PluginContext) {
     if (githubBusy.value) return null
     githubBusy.value = true
     try {
-      const data = await context.commands.execute('agent.install-github-skill', {
+      const data = await invokeCommand(context, COMMANDS.AGENT_INSTALL_GITHUB_SKILL, {
         url,
         overwrite,
         ...(skill ? { skill } : {}),
@@ -163,7 +165,7 @@ export function useSkills(context: PluginContext) {
    */
   async function searchRemote(query: string): Promise<SkillSearchResponse | null> {
     try {
-      const data = await context.commands.execute('agent.search-skills', { query })
+      const data = await invokeCommand(context, COMMANDS.AGENT_SEARCH_SKILLS, { query })
       return (data ?? null) as SkillSearchResponse | null
     } catch (e) {
       console.error('[Agent Hub] search-skills failed', e)
@@ -177,7 +179,7 @@ export function useSkills(context: PluginContext) {
    */
   async function importLocal(opts?: { path?: string; force?: boolean }): Promise<ImportSkillResult | null> {
     try {
-      const data = await context.commands.execute('agent.import-skill', opts ?? {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_IMPORT_SKILL, opts ?? {})
       return (data ?? null) as ImportSkillResult | null
     } catch (e) {
       console.error('[Agent Hub] import-skill failed', e)

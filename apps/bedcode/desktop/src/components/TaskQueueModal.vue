@@ -6,6 +6,8 @@
  * 全部通过插件 context.commands 调用 Rust WASM 后端，监听事件实时刷新。
  * 当前会话从宿主共享运行时 router 的 /terminal-window/:id 路由参数获取。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, computed, watch, onMounted, onUnmounted, inject, nextTick } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { taskModalSessionId, taskModalVisible } from '../state'
@@ -140,7 +142,7 @@ const displayTask = computed(() => {
 async function loadQueue() {
   if (!sessionId.value) return
   try {
-    const result: any = await context.commands.execute('session.task.queue-list', {
+    const result: any = await invokeCommand(context, COMMANDS.TASK_QUEUE_LIST, {
       session_id: sessionId.value,
     })
     queue.value = (result?.tasks as QueueItem[]) || []
@@ -154,7 +156,7 @@ async function loadQueue() {
 async function loadCurrentTask() {
   if (!sessionId.value) return
   try {
-    const result: any = await context.commands.execute('session.task.history-list', {
+    const result: any = await invokeCommand(context, COMMANDS.TASK_HISTORY_LIST, {
       session_id: sessionId.value,
     })
     const rows = (result?.tasks as HistoryRecord[]) || []
@@ -168,7 +170,7 @@ async function loadCurrentTask() {
 // 预设任务：全局列表（无会话/未选会话时在侧边栏创建）
 async function loadPresets() {
   try {
-    const result: any = await context.commands.execute('session.task.preset-list')
+    const result: any = await invokeCommand(context, COMMANDS.TASK_PRESET_LIST)
     presets.value = (result?.presets as PresetItem[]) || []
   } catch (e) {
     console.error('[Session Center/task] Failed to load presets:', e)
@@ -181,7 +183,7 @@ async function addPreset(presetId: string) {
   if (!sessionId.value || addingPresetId.value) return
   addingPresetId.value = presetId
   try {
-    await context.commands.execute('session.task.preset-enqueue', {
+    await invokeCommand(context, COMMANDS.TASK_PRESET_ENQUEUE, {
       session_id: sessionId.value,
       preset_id: presetId,
     })
@@ -199,7 +201,7 @@ async function addPreset(presetId: string) {
 async function loadSessionSettings() {
   if (!sessionId.value) return
   try {
-    const result: any = await context.commands.execute('session.task.session-settings', {
+    const result: any = await invokeCommand(context, COMMANDS.TASK_SESSION_SETTINGS, {
       session_id: sessionId.value,
     })
     autoExecute.value = result?.auto_execute === true
@@ -226,7 +228,7 @@ async function handleAdd() {
   const prompt = manualInput.value.trim()
   if (!sessionId.value || !prompt) return
   try {
-    await context.commands.execute('session.task.queue-add', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_ADD, {
       session_id: sessionId.value,
       prompt,
     })
@@ -243,7 +245,7 @@ async function handleAdd() {
 async function handleRemove(taskId: string) {
   if (!sessionId.value) return
   try {
-    await context.commands.execute('session.task.queue-remove', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_REMOVE, {
       session_id: sessionId.value,
       task_id: taskId,
     })
@@ -258,7 +260,7 @@ async function handleRemove(taskId: string) {
 async function handleCancelTask(taskId: string) {
   if (!sessionId.value) return
   try {
-    await context.commands.execute('session.task.queue-cancel', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_CANCEL, {
       session_id: sessionId.value,
       task_id: taskId,
     })
@@ -279,7 +281,7 @@ function handleClear() {
 async function confirmClear() {
   confirmingClear.value = false
   try {
-    await context.commands.execute('session.task.queue-clear', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_CLEAR, {
       session_id: sessionId.value,
     })
     queue.value = []
@@ -306,7 +308,7 @@ async function handleMove(index: number, direction: -1 | 1) {
 async function commitReorder(items: QueueItem[]) {
   if (!sessionId.value) return
   try {
-    await context.commands.execute('session.task.queue-reorder', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_REORDER, {
       session_id: sessionId.value,
       task_ids: items.map((i) => i.id),
     })
@@ -331,7 +333,7 @@ async function saveEdit() {
     return
   }
   try {
-    await context.commands.execute('session.task.queue-update', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_UPDATE, {
       session_id: sessionId.value,
       task_id: editingId.value,
       prompt,
@@ -351,7 +353,7 @@ async function toggleAutoExecute() {
   // 更新为 target，再用 !autoExecute.value 回写会把开关翻回旧值（开关看起来无变化）
   const target = !autoExecute.value
   try {
-    await context.commands.execute('session.task.set-auto-mode', {
+    await invokeCommand(context, COMMANDS.TASK_SET_AUTO_MODE, {
       session_id: sessionId.value,
       auto_execute: target,
     })
@@ -368,7 +370,7 @@ async function toggleAutoAnswer() {
   // 与 toggleAutoExecute 同理：目标值提前固化，避免事件与本地回写竞争翻转开关
   const target = !autoAnswer.value
   try {
-    await context.commands.execute('session.task.set-auto-mode', {
+    await invokeCommand(context, COMMANDS.TASK_SET_AUTO_MODE, {
       session_id: sessionId.value,
       auto_answer: target,
     })

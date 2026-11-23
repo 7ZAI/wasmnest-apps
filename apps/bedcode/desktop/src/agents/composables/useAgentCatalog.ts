@@ -5,6 +5,8 @@
  * 降级标记（不渲染空列表、不静默丢 agent）。挂载时调用一次，结果供概览/
  * 安装/统计/Skills/供应商各分区派生列表。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { BUILTIN_AGENTS } from '../registry'
@@ -80,7 +82,7 @@ export function useAgentCatalog(context: PluginContext): UseAgentCatalogReturn {
 
   async function load(): Promise<void> {
     try {
-      const res = await context.commands.execute('agent.list-agents')
+      const res = await invokeCommand(context, COMMANDS.AGENT_LIST_AGENTS)
       const parsed = parseAgentList(res)
       if (!parsed) throw new Error('invalid list-agents payload')
       agents.value = parsed

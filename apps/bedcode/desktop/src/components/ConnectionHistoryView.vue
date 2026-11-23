@@ -176,6 +176,8 @@
  * 取数红线（spec D2）：只经插件命令通道（`session.devices.history-*` /
  * `session.devices.paired-list`），不直调宿主 `list_connection_history`。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import Select from '@binblink/wasmnest-plugin-sdk-desktop/ui'
@@ -251,7 +253,7 @@ function backToDevices() {
 }
 
 async function loadDevices() {
-  const list = (await context.commands.execute('session.devices.paired-list', {})) as
+  const list = (await invokeCommand(context, COMMANDS.SESSION_DEVICES_PAIRED_LIST, {})) as
     PairedDeviceInfo[] | undefined
   devices.value = Array.isArray(list) ? list : []
   // 无路由参数时默认选第一台设备（与「从侧边栏点进来也能看到内容」一致）

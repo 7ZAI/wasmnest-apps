@@ -60,6 +60,8 @@
  * 本组件只负责格子自己的控制与展示，动作经事件交给工作台编排（停止要关终端、
  * 开窗要宿主发起、任务队列要注入共享弹窗）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { inject, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { RunView } from '@/composables/useProjects'
@@ -79,7 +81,7 @@ let taskSupportSeq = 0
 async function evaluateTaskSupport(): Promise<void> {
   const seq = ++taskSupportSeq
   try {
-    const result = (await context.commands.execute('session.task.running-sessions')) as {
+    const result = (await invokeCommand(context, COMMANDS.TASK_RUNNING_SESSIONS)) as {
       sessions?: { session_id?: string; is_supported?: boolean }[]
     } | null
     if (seq !== taskSupportSeq) return

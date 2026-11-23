@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { COMMANDS } from '@/commands'
 import { defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -231,9 +232,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   execute.mockImplementation(async (command: string) => {
     switch (command) {
-      case 'orchestration.meta':
+      case COMMANDS.ORCHESTRATION_META:
         return meta
-      case 'orchestration.list':
+      case COMMANDS.ORCHESTRATION_LIST:
         return {
           orchestrations: [
             {
@@ -255,11 +256,11 @@ beforeEach(() => {
             },
           ],
         }
-      case 'project.list':
+      case COMMANDS.PROJECT_LIST:
         return { projects: [{ id: 'p1', name: '项目' }] }
-      case 'orchestration.get':
+      case COMMANDS.ORCHESTRATION_GET:
         return view('awaiting-approval')
-      case 'orchestration.events':
+      case COMMANDS.ORCHESTRATION_EVENTS:
         return {
           events: [
             {
@@ -281,10 +282,10 @@ beforeEach(() => {
           ],
           nextSeq: 2,
         }
-      case 'orchestration.create':
+      case COMMANDS.ORCHESTRATION_CREATE:
         return { id: 'o-2', status: 'draft' }
-      case 'orchestration.approve':
-      case 'orchestration.update-plan':
+      case COMMANDS.ORCHESTRATION_APPROVE:
+      case COMMANDS.ORCHESTRATION_UPDATE_PLAN:
         return { id: 'o-1', status: 'awaiting-approval' }
       default:
         throw new Error(`unexpected command: ${command}`)
@@ -308,10 +309,10 @@ describe('OrchestrationListView', () => {
 
   it('空态可见；新建后跳到详情', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'orchestration.meta') return meta
-      if (command === 'project.list') return { projects: [{ id: 'p1', name: '项目' }] }
-      if (command === 'orchestration.list') return { orchestrations: [] }
-      if (command === 'orchestration.create') return { id: 'o-2', status: 'draft' }
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      if (command === COMMANDS.ORCHESTRATION_CREATE) return { id: 'o-2', status: 'draft' }
       throw new Error(`unexpected command: ${command}`)
     })
     const wrapper = mountView(OrchestrationListView)
@@ -324,7 +325,7 @@ describe('OrchestrationListView', () => {
     await wrapper.find('[data-testid="orchestration-create-submit"]').trigger('click')
     await flushPromises()
 
-    const created = execute.mock.calls.filter((call) => call[0] === 'orchestration.create')
+    const created = execute.mock.calls.filter((call) => call[0] === COMMANDS.ORCHESTRATION_CREATE)
     expect(created).toHaveLength(1)
     expect(created[0][1]).toMatchObject({
       projectId: 'p1',
@@ -368,17 +369,17 @@ describe('OrchestrationListView（池轮询生命周期）', () => {
 
   function mockCommands(detect: () => Promise<unknown>) {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'orchestration.meta') return noReadyMeta
-      if (command === 'orchestration.list') return { orchestrations: [] }
-      if (command === 'project.list') return { projects: [{ id: 'p1', name: '项目' }] }
-      if (command === 'agent.profile.list') return { profiles: [] }
-      if (command === 'agent.detect') return detect()
+      if (command === COMMANDS.ORCHESTRATION_META) return noReadyMeta
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_DETECT) return detect()
       throw new Error(`unexpected command: ${command}`)
     })
   }
 
   const metaCount = () =>
-    execute.mock.calls.filter(([command]) => command === 'orchestration.meta').length
+    execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_META).length
 
   async function openPoolAndRefresh(wrapper: ReturnType<typeof mountCachedList>) {
     await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
@@ -450,7 +451,7 @@ describe('OrchestrationDetailView', () => {
     expect(approve.attributes('disabled')).toBeUndefined()
     await approve.trigger('click')
     await flushPromises()
-    expect(execute.mock.calls.some((call) => call[0] === 'orchestration.approve')).toBe(true)
+    expect(execute.mock.calls.some((call) => call[0] === COMMANDS.ORCHESTRATION_APPROVE)).toBe(true)
     wrapper.unmount()
   })
 
@@ -464,7 +465,7 @@ describe('OrchestrationDetailView', () => {
 
     await wrapper.find('[data-testid="orchestration-plan-save"]').trigger('click')
     await flushPromises()
-    const calls = execute.mock.calls.filter((call) => call[0] === 'orchestration.update-plan')
+    const calls = execute.mock.calls.filter((call) => call[0] === COMMANDS.ORCHESTRATION_UPDATE_PLAN)
     expect(calls).toHaveLength(1)
     expect((calls[0][1] as { plan: { nodes: unknown[] } }).plan.nodes).toHaveLength(2)
     wrapper.unmount()
@@ -488,9 +489,9 @@ describe('OrchestrationDetailView', () => {
       at: '2026-11-05T00:00:01Z',
     }
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'orchestration.meta') return meta
-      if (command === 'orchestration.get') return view('completed')
-      if (command === 'orchestration.events') {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.ORCHESTRATION_GET) return view('completed')
+      if (command === COMMANDS.ORCHESTRATION_EVENTS) {
         const afterSeq = (args as { afterSeq?: number })?.afterSeq ?? 0
         return afterSeq === 0
           ? { events: firstPage, nextSeq: 500 }
@@ -502,7 +503,7 @@ describe('OrchestrationDetailView', () => {
     const wrapper = mountView(OrchestrationDetailView)
     await flushPromises()
 
-    const calls = execute.mock.calls.filter(([command]) => command === 'orchestration.events')
+    const calls = execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_EVENTS)
     expect(calls[0][1]).toMatchObject({ afterSeq: 0, limit: 500 })
     expect(calls[1][1]).toMatchObject({ afterSeq: 500, limit: 500 })
     expect(wrapper.findComponent(OrchestrationTimeline).props('events')).toHaveLength(501)
@@ -525,7 +526,7 @@ describe('OrchestrationDetailView', () => {
     await flushPromises()
 
     const count = () =>
-      execute.mock.calls.filter(([command]) => command === 'orchestration.get').length
+      execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_GET).length
     const before = count()
 
     await wrapper.setData({ show: false })
@@ -689,9 +690,9 @@ describe('StatusBadge（批准换档）', () => {
 describe('批准后的徽章同步（列表 + 详情）', () => {
   it('列表行徽章随 approved 换「已批准」', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'orchestration.meta') return meta
-      if (command === 'project.list') return { projects: [{ id: 'p1', name: '项目' }] }
-      if (command === 'orchestration.list') {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) {
         return {
           orchestrations: [
             {
@@ -728,9 +729,9 @@ describe('批准后的徽章同步（列表 + 详情）', () => {
     const approvedView = view('awaiting-approval')
     approvedView.orchestration.approved = true
     execute.mockImplementation(async (command: string) => {
-      if (command === 'orchestration.meta') return meta
-      if (command === 'orchestration.get') return approvedView
-      if (command === 'orchestration.events') return { events: [], nextSeq: 0 }
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.ORCHESTRATION_GET) return approvedView
+      if (command === COMMANDS.ORCHESTRATION_EVENTS) return { events: [], nextSeq: 0 }
       throw new Error(`unexpected command: ${command}`)
     })
     const wrapper = mountView(OrchestrationDetailView)

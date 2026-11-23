@@ -5,6 +5,7 @@
  * 树的展开态是视图态，但「懒加载一次 / 失败回退展开 / 全部收起」属于数据层
  * 编排，单测在这里锁住，避免只靠整页挂载用例兜底。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -21,13 +22,13 @@ let routes: Record<string, Handler>
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.file-tree': () => ({
+    [COMMANDS.PROJECT_FILE_TREE]: () => ({
       children: [
         { name: 'src', nodeType: 'folder', path: 'src' },
         { name: 'README.md', nodeType: 'file', path: 'README.md' },
       ],
     }),
-    'project.file-content': () => ({ content: 'hello', fileName: 'README.md' }),
+    [COMMANDS.PROJECT_FILE_CONTENT]: () => ({ content: 'hello', fileName: 'README.md' }),
   }
 }
 
@@ -82,7 +83,7 @@ describe('useProjectFiles', () => {
     const domain = useProjectFiles(makeContext(), ref('p-1'))
 
     await domain.loadRoot()
-    expect(commandsTo('project.file-tree')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)[0][1]).toEqual({
       projectId: 'p-1',
       excludeDirs: PROJECT_FILE_EXCLUDES,
     })
@@ -91,14 +92,14 @@ describe('useProjectFiles', () => {
 
     // 已加载：普通调用不重发（页签来回切不重复取数）
     await domain.loadRoot()
-    expect(commandsTo('project.file-tree')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(1)
 
     await domain.loadRoot(true)
-    expect(commandsTo('project.file-tree')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(2)
   })
 
   it('展开文件夹懒加载一次；收起再展开不重发；collapseAll 递归收起', async () => {
-    routes['project.file-tree'] = (args: any) =>
+    routes[COMMANDS.PROJECT_FILE_TREE] = (args: any) =>
       args.dirPath === 'src'
         ? { children: [{ name: 'main.ts', nodeType: 'file', path: 'src/main.ts' }] }
         : { children: [{ name: 'src', nodeType: 'folder', path: 'src' }] }
@@ -109,7 +110,7 @@ describe('useProjectFiles', () => {
 
     await domain.toggleNode(folder)
     expect(folder.expanded).toBe(true)
-    expect(commandsTo('project.file-tree')[1][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)[1][1]).toEqual({
       projectId: 'p-1',
       dirPath: 'src',
       excludeDirs: PROJECT_FILE_EXCLUDES,
@@ -121,7 +122,7 @@ describe('useProjectFiles', () => {
     expect(folder.expanded).toBe(false)
     await domain.toggleNode(folder)
     expect(folder.expanded).toBe(true)
-    expect(commandsTo('project.file-tree')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(2)
 
     domain.collapseAll()
     expect(folder.expanded).toBe(false)
@@ -130,7 +131,7 @@ describe('useProjectFiles', () => {
   })
 
   it('子目录读取失败：回退收起并上抛（不静默当空目录）', async () => {
-    routes['project.file-tree'] = (args: any) => {
+    routes[COMMANDS.PROJECT_FILE_TREE] = (args: any) => {
       if (args.dirPath === 'src') throw new Error('boom')
       return { children: [{ name: 'src', nodeType: 'folder', path: 'src' }] }
     }
@@ -145,7 +146,7 @@ describe('useProjectFiles', () => {
   })
 
   it('根目录读取失败：error 显性、树清空、isLoaded 保持 false（重试还能再取）', async () => {
-    routes['project.file-tree'] = () => {
+    routes[COMMANDS.PROJECT_FILE_TREE] = () => {
       throw new Error('denied')
     }
 
@@ -161,13 +162,13 @@ describe('useProjectFiles', () => {
     const domain = useProjectFiles(makeContext(), ref('p-1'))
 
     const file = await domain.readFile('README.md')
-    expect(commandsTo('project.file-content')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)[0][1]).toEqual({
       projectId: 'p-1',
       filePath: 'README.md',
     })
     expect(file).toEqual({ content: 'hello', fileName: 'README.md' })
 
-    routes['project.file-content'] = () => ({})
+    routes[COMMANDS.PROJECT_FILE_CONTENT] = () => ({})
     await expect(domain.readFile('ghost.txt')).rejects.toThrow(
       'project.file-content returned no content',
     )
@@ -187,7 +188,7 @@ describe('useProjectFiles', () => {
   it('加载中 force 刷新不被静默丢弃：新响应生效，旧响应被丢弃', async () => {
     let releaseFirst: ((value: unknown) => void) | null = null
     let calls = 0
-    routes['project.file-tree'] = () => {
+    routes[COMMANDS.PROJECT_FILE_TREE] = () => {
       calls += 1
       if (calls === 1) {
         return new Promise((resolve) => {
@@ -199,10 +200,10 @@ describe('useProjectFiles', () => {
 
     const domain = useProjectFiles(makeContext(), ref('p-1'))
     const first = domain.loadRoot()
-    await vi.waitFor(() => expect(commandsTo('project.file-tree')).toHaveLength(1))
+    await vi.waitFor(() => expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(1))
 
     const second = domain.loadRoot(true)
-    await vi.waitFor(() => expect(commandsTo('project.file-tree')).toHaveLength(2))
+    await vi.waitFor(() => expect(commandsTo(COMMANDS.PROJECT_FILE_TREE)).toHaveLength(2))
 
     releaseFirst!({ children: [{ name: 'stale', nodeType: 'file', path: 'stale' }] })
     await Promise.all([first, second])

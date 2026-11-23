@@ -11,6 +11,7 @@
  * - 编排：启动运行（网格预测透传 + 列表刷新）、启动失败不产生幽灵 id、
  *   目录选择取消不是错误、移除项目回执。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import {
@@ -32,23 +33,23 @@ const execute = vi.fn()
 /** 默认命令面路由（逐用例可覆盖单条） */
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.list': () => ({ projects: [project('p-1', '支付重构')] }),
-    'project.get': () => project('p-1', '支付重构'),
-    'project.create': () => ({ project: project('p-2', '新项目'), created: true }),
-    'project.open': () => project('p-1', '支付重构'),
-    'project.rename': () => project('p-1', '改名后'),
-    'project.remove': () => ({ removed: true, runsRemoved: 2 }),
-    'project.pick-dir': () => ({ picked: true, path: '/srv/picked' }),
-    'run.list': () => ({ runs: [run('r-1', 'running', true)] }),
-    'run.start': () => ({ runId: 'r-new', name: '支付重构', configId: 'cfg-1' }),
-    'agent.list-agents': () => ({
+    [COMMANDS.PROJECT_LIST]: () => ({ projects: [project('p-1', '支付重构')] }),
+    [COMMANDS.PROJECT_GET]: () => project('p-1', '支付重构'),
+    [COMMANDS.PROJECT_CREATE]: () => ({ project: project('p-2', '新项目'), created: true }),
+    [COMMANDS.PROJECT_OPEN]: () => project('p-1', '支付重构'),
+    [COMMANDS.PROJECT_RENAME]: () => project('p-1', '改名后'),
+    [COMMANDS.PROJECT_REMOVE]: () => ({ removed: true, runsRemoved: 2 }),
+    [COMMANDS.PROJECT_PICK_DIR]: () => ({ picked: true, path: '/srv/picked' }),
+    [COMMANDS.RUN_LIST]: () => ({ runs: [run('r-1', 'running', true)] }),
+    [COMMANDS.RUN_START]: () => ({ runId: 'r-new', name: '支付重构', configId: 'cfg-1' }),
+    [COMMANDS.AGENT_LIST_AGENTS]: () => ({
       agents: [
         { id: 'opencode', displayName: 'OpenCode', binary: 'opencode' },
         { id: 'pi', displayName: 'Pi', binary: 'pi' },
         { id: 'claude', displayName: 'Claude Code', binary: 'claude' },
       ],
     }),
-    'agent.get-state': () => ({
+    [COMMANDS.AGENT_GET_STATE]: () => ({
       state: {
         clis: {
           opencode: { status: 'ok' },
@@ -57,7 +58,7 @@ function defaultRoutes(): Record<string, Handler> {
         },
       },
     }),
-    'session.close': () => ({ stopped: true }),
+    [COMMANDS.SESSION_CLOSE]: () => ({ stopped: true }),
   }
 }
 
@@ -224,7 +225,7 @@ describe('取数：项目 / 运行 / agent', () => {
     await d.loadProjects()
     expect(d.projects.value.map((p) => p.id)).toEqual(['p-1'])
 
-    routes['project.list'] = () => ({})
+    routes[COMMANDS.PROJECT_LIST] = () => ({})
     await d.loadProjects()
     expect(d.projects.value).toEqual([])
   })
@@ -232,17 +233,17 @@ describe('取数：项目 / 运行 / agent', () => {
   it('运行列表：按 projectId 取；返回空数组时不残留上一次结果', async () => {
     const d = domain()
     await d.loadRuns('p-1')
-    expect(commandsTo('run.list')[0][1]).toEqual({ projectId: 'p-1' })
+    expect(commandsTo(COMMANDS.RUN_LIST)[0][1]).toEqual({ projectId: 'p-1' })
     expect(d.runs.value).toHaveLength(1)
 
-    routes['run.list'] = () => ({ runs: [] })
+    routes[COMMANDS.RUN_LIST] = () => ({ runs: [] })
     await d.loadRuns('p-1')
     expect(d.runs.value).toEqual([])
   })
 
   it('运行列表：错误状态对象在取数边界归一成 error（防终态运行被当成存活）', async () => {
     const d = domain()
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [
         {
           ...run('r-interrupted', 'running', true),
@@ -260,7 +261,7 @@ describe('取数：项目 / 运行 / agent', () => {
     await d.loadProject('p-1')
     expect(d.project.value?.id).toBe('p-1')
 
-    routes['project.get'] = () => null
+    routes[COMMANDS.PROJECT_GET] = () => null
     const missing = await d.loadProject('gone')
     expect(missing).toBeNull()
     expect(d.project.value).toBeNull()
@@ -277,7 +278,7 @@ describe('取数：项目 / 运行 / agent', () => {
   })
 
   it('探测取不到时不把整张清单打成空：全部按 unknown（允许尝试启动）', async () => {
-    routes['agent.get-state'] = () => {
+    routes[COMMANDS.AGENT_GET_STATE] = () => {
       throw new Error('detection not ready')
     }
     const d = domain()
@@ -307,22 +308,22 @@ describe('编排：启动 / 停止 / 目录选择 / 移除', () => {
     const created = await d.startRun('p-1', 'opencode')
 
     expect(created).toEqual({ runId: 'r-new', name: '支付重构' })
-    expect(commandsTo('run.start')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toEqual({
       projectId: 'p-1',
       agentId: 'opencode',
       cols: 140,
       rows: 36,
     })
     // 启动后必须重取运行列表（新运行要立刻出现在列表里）
-    expect(commandsTo('run.list')).toHaveLength(1)
-    expect(commandsTo('project.get')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.RUN_LIST)).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_GET)).toHaveLength(1)
   })
 
   it('纯终端：agentId = null 时 run.start 传空串（后端按无 agent 处理）', async () => {
     const d = domain()
     await d.startRun('p-1', null)
 
-    expect(commandsTo('run.start')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toEqual({
       projectId: 'p-1',
       agentId: '',
       cols: 140,
@@ -334,7 +335,7 @@ describe('编排：启动 / 停止 / 目录选择 / 移除', () => {
     predictTerminalSize.mockResolvedValueOnce(null)
     const d = domain()
     await d.startRun('p-1', 'pi')
-    expect(commandsTo('run.start')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.RUN_START)[0][1]).toEqual({
       projectId: 'p-1',
       agentId: 'pi',
       cols: undefined,
@@ -343,7 +344,7 @@ describe('编排：启动 / 停止 / 目录选择 / 移除', () => {
   })
 
   it('后端没给 runId → 抛错（不返回空 id 让界面去开一个空终端）', async () => {
-    routes['run.start'] = () => ({ name: 'x' })
+    routes[COMMANDS.RUN_START] = () => ({ name: 'x' })
     const d = domain()
     await expect(d.startRun('p-1', 'opencode')).rejects.toThrow('run.start returned no runId')
   })
@@ -351,36 +352,36 @@ describe('编排：启动 / 停止 / 目录选择 / 移除', () => {
   it('停止运行：走 session.close（运行是会话投影）+ 关终端窗 + 刷新列表', async () => {
     const d = domain()
     await d.stopRun('r-1', 'p-1')
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'r-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'r-1' })
     expect(closeTerminal).toHaveBeenCalledWith('r-1')
-    expect(commandsTo('run.list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.RUN_LIST)).toHaveLength(1)
   })
 
   it('目录选择：picked=true 返回路径，取消（picked=false）返回 null', async () => {
     const d = domain()
     expect(await d.pickDirectory()).toBe('/srv/picked')
 
-    routes['project.pick-dir'] = () => ({ picked: false, path: '' })
+    routes[COMMANDS.PROJECT_PICK_DIR] = () => ({ picked: false, path: '' })
     expect(await d.pickDirectory()).toBeNull()
 
-    routes['project.pick-dir'] = () => ({ picked: true, path: '   ' })
+    routes[COMMANDS.PROJECT_PICK_DIR] = () => ({ picked: true, path: '   ' })
     expect(await d.pickDirectory()).toBeNull()
   })
 
   it('建项目：created=false 时把既有项目回给界面（被带到已有项目）', async () => {
-    routes['project.create'] = () => ({ project: project('p-9', '既有'), created: false })
+    routes[COMMANDS.PROJECT_CREATE] = () => ({ project: project('p-9', '既有'), created: false })
     const d = domain()
     const result = await d.createProject({ environment: 'linux', workingDir: '/srv/app' })
     expect(result.created).toBe(false)
     expect(result.project.id).toBe('p-9')
-    expect(commandsTo('project.create')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_CREATE)[0][1]).toEqual({
       environment: 'linux',
       workingDir: '/srv/app',
       name: undefined,
       wslDistro: undefined,
     })
     // 建完要刷列表（新建或命中已有都会改变排序）
-    expect(commandsTo('project.list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_LIST)).toHaveLength(1)
   })
 
   it('移除项目：回执含级联删除的运行数', async () => {
@@ -389,7 +390,7 @@ describe('编排：启动 / 停止 / 目录选择 / 移除', () => {
   })
 
   it('活跃运行数来自运行列表的 active 位（与项目卡同一判据）', async () => {
-    routes['run.list'] = () => ({
+    routes[COMMANDS.RUN_LIST] = () => ({
       runs: [run('r-1', 'running', true), run('r-2', 'stopped', false), run('r-3', 'error', false)],
     })
     const d = domain()

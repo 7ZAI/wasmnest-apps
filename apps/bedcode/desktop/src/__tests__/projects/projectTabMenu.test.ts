@@ -1,6 +1,7 @@
 /**
  * 标签栏：VS Code 化渲染、标签右键菜单、批量关闭作用域、中键关闭
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -24,14 +25,14 @@ let routes: Record<string, Handler>
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.file-tree': () => ({
+    [COMMANDS.PROJECT_FILE_TREE]: () => ({
       children: [
         { name: 'a.ts', nodeType: 'file', path: 'a.ts' },
         { name: 'b.ts', nodeType: 'file', path: 'b.ts' },
         { name: 'c.ts', nodeType: 'file', path: 'c.ts' },
       ],
     }),
-    'project.file-content': (args: any) => ({
+    [COMMANDS.PROJECT_FILE_CONTENT]: (args: any) => ({
       content: `// ${args.filePath}`,
       fileName: args.filePath,
     }),
@@ -248,7 +249,7 @@ describe('标签栏与右键菜单', () => {
     await tabOf(w, 'b.ts').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
     expect(tabOf(w, 'a.ts').attributes('aria-selected')).toBe('true')
-    expect(commandsTo('project.file-content')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(2)
   })
 
   it('齿轮打开设置浮层，改字号即时生效且不重读文件', async () => {
@@ -273,7 +274,7 @@ describe('标签栏与右键菜单', () => {
     const content = w.get('[data-testid="project-file-tab-content"]').element
     const styledRoot = content.closest('[style*="--code-font-size"]') as HTMLElement | null
     expect(styledRoot?.getAttribute('style')).toContain('--code-font-size: 16px')
-    expect(commandsTo('project.file-content')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(1)
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
@@ -288,7 +289,7 @@ describe('标签栏与右键菜单', () => {
     await openFile(w, 'b.ts')
     await openFile(w, 'a.ts')
 
-    expect(commandsTo('project.file-content')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_FILE_CONTENT)).toHaveLength(2)
     expect(w.findAll('[data-testid="file-tab"]')).toHaveLength(2)
     expect(tabOf(w, 'a.ts').attributes('aria-selected')).toBe('true')
   })

@@ -230,6 +230,8 @@
  * 渲染/写入/IME/设置同步逻辑逐字等价（行为契约以宿主 terminal-flow 集成
  * 测试 + 01/02 各域单测为准）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import { toast } from 'vue-sonner'
 import { Terminal } from '@xterm/xterm'
@@ -417,7 +419,7 @@ async function invokeResize(
   rows: number,
   force: boolean,
 ): Promise<ResizeOutcome> {
-  const result = await context.commands.execute('session.action.resize', {
+  const result = await invokeCommand(context, COMMANDS.SESSION_ACTION_RESIZE, {
     sessionId,
     cols,
     rows,
@@ -603,13 +605,13 @@ function sendAck(sessionId: string): void {
   ackedThroughOffset = offset
   pendingAckBytes = 0
   lastAckSentAt = Date.now()
-  void Promise.resolve(context.commands.execute('session.output.ack', { sessionId, offset })).catch(
-    (e) => {
-      console.warn(
-        `[bedcode] output ack failed session=${sessionId} offset=${offset}: ${describeCommandError(e)}`,
-      )
-    },
-  )
+  void Promise.resolve(
+    invokeCommand(context, COMMANDS.SESSION_OUTPUT_ACK, { sessionId, offset }),
+  ).catch((e) => {
+    console.warn(
+      `[bedcode] output ack failed session=${sessionId} offset=${offset}: ${describeCommandError(e)}`,
+    )
+  })
 }
 
 /** ack 节流回发（F1）：阈值达标 / 空闲兜底 / 首次 → 回发；否则挂定时器等兜底 */
@@ -670,7 +672,7 @@ function clearParked(sessionId: string): void {
  * 无需翻插件日志。**纯诊断**：失败仅留痕，绝不影响拉取链路。
  */
 function logUnparkWatermarks(sessionId: string, parkedMs: number): void {
-  void Promise.resolve(context.commands.execute('session.output.watermarks', { sessionId }))
+  void Promise.resolve(invokeCommand(context, COMMANDS.SESSION_OUTPUT_WATERMARKS, { sessionId }))
     .then((res: unknown) => {
       const entries = (res as { entries?: unknown })?.entries
       const row = Array.isArray(entries)
@@ -714,7 +716,7 @@ async function pullOnce(): Promise<boolean> {
   const sessionId = props.session.id
   try {
     for (let i = 0; i < OUTPUT_PULL_MAX_BATCHES; i++) {
-      const res: unknown = await context.commands.execute('session.output.pull', {
+      const res: unknown = await invokeCommand(context, COMMANDS.SESSION_OUTPUT_PULL, {
         sessionId,
         fromOffset: outputCursor,
       })
@@ -1166,7 +1168,7 @@ function initTerminal() {
     // （与互调 api `session-input` 同一实现）；身份令牌 + 激活门由
     // app 命令通道保证。保持迁移前的「尽力投递」语义（不 await、
     // 不阻塞 xterm 渲染管线）。
-    void context.commands.execute('session.input', {
+    void invokeCommand(context, COMMANDS.SESSION_INPUT, {
       sessionId: props.session.id,
       data,
     })

@@ -8,6 +8,7 @@
  * - 入口：按钮经 `context.navigate('/network')` 跳转；旧宿主无该能力时显性提示。
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import i18n from '@/i18n'
@@ -33,7 +34,7 @@ function makeContext(options: Options = {}): PluginContext {
     },
     commands: {
       execute: vi.fn(async (command: string) => {
-        if (command === 'session.relay.config') {
+        if (command === COMMANDS.SESSION_RELAY_CONFIG) {
           if (options.config instanceof Error) throw options.config
           return (
             options.config ?? {
@@ -44,7 +45,7 @@ function makeContext(options: Options = {}): PluginContext {
             }
           )
         }
-        if (command === 'session.relay.migration') {
+        if (command === COMMANDS.SESSION_RELAY_MIGRATION) {
           if (options.migration instanceof Error) throw options.migration
           return options.migration ?? { state: 'none' }
         }

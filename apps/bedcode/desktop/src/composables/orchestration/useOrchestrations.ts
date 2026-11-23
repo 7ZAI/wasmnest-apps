@@ -4,6 +4,8 @@
  * 红线与其余域一致：只经 `context.commands.execute`，不直连网络 / 文件 / 导航。
  * 本模块不做文案映射——错误上抛，由视图经 `resolvePluginErrorText` 转提示。
  */
+import { COMMANDS, type BedcodeCommandId } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type {
   EventsResponse,
@@ -34,52 +36,52 @@ export interface OrchestrationReceipt {
 }
 
 export function useOrchestrations(context: PluginContext) {
-  const execute = <T>(command: string, args: unknown): Promise<T> =>
-    context.commands.execute(command, args) as Promise<T>
+  const execute = <T>(command: BedcodeCommandId, args: unknown): Promise<T> =>
+    invokeCommand<T>(context, command, args)
 
   return {
-    meta: () => execute<MetaView>('orchestration.meta', {}),
+    meta: () => execute<MetaView>(COMMANDS.ORCHESTRATION_META, {}),
 
     list: async (projectId?: string): Promise<ListItemView[]> => {
       const raw = await execute<{ orchestrations: ListItemView[] }>(
-        'orchestration.list',
+        COMMANDS.ORCHESTRATION_LIST,
         projectId ? { projectId } : {},
       )
       return raw.orchestrations
     },
 
-    get: (id: string) => execute<OrchestrationView>('orchestration.get', { id }),
+    get: (id: string) => execute<OrchestrationView>(COMMANDS.ORCHESTRATION_GET, { id }),
 
     create: (input: OrchestrationCreateInput) =>
-      execute<OrchestrationReceipt>('orchestration.create', input),
+      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_CREATE, input),
 
     updatePlan: (id: string, plan: Plan) =>
-      execute<OrchestrationReceipt>('orchestration.update-plan', { id, plan }),
+      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_UPDATE_PLAN, { id, plan }),
 
-    approve: (id: string) => execute<OrchestrationReceipt>('orchestration.approve', { id }),
+    approve: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_APPROVE, { id }),
 
     plan: (id: string, agentProfileId?: string) =>
       execute<OrchestrationReceipt>(
-        'orchestration.plan',
+        COMMANDS.ORCHESTRATION_PLAN,
         agentProfileId ? { id, agentProfileId } : { id },
       ),
 
-    start: (id: string) => execute<OrchestrationReceipt>('orchestration.start', { id }),
+    start: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_START, { id }),
 
-    pause: (id: string) => execute<OrchestrationReceipt>('orchestration.pause', { id }),
+    pause: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_PAUSE, { id }),
 
-    resume: (id: string) => execute<OrchestrationReceipt>('orchestration.resume', { id }),
+    resume: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RESUME, { id }),
 
-    cancel: (id: string) => execute<OrchestrationReceipt>('orchestration.cancel', { id }),
+    cancel: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_CANCEL, { id }),
 
     retryNode: (id: string, nodeKey: string) =>
-      execute<OrchestrationReceipt>('orchestration.retry-node', { id, nodeKey }),
+      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RETRY_NODE, { id, nodeKey }),
 
     skipNode: (id: string, nodeKey: string) =>
-      execute<OrchestrationReceipt>('orchestration.skip-node', { id, nodeKey }),
+      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_SKIP_NODE, { id, nodeKey }),
 
     events: (id: string, afterSeq = 0, limit?: number) =>
-      execute<EventsResponse>('orchestration.events', {
+      execute<EventsResponse>(COMMANDS.ORCHESTRATION_EVENTS, {
         id,
         afterSeq,
         ...(limit ? { limit } : {}),

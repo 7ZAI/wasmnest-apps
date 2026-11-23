@@ -1,6 +1,7 @@
 /**
  * 左右分屏：创建 / 合并、活动侧落点、宽度门禁、空态与项目切换
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -19,14 +20,14 @@ let routes: Record<string, Handler>
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.file-tree': () => ({
+    [COMMANDS.PROJECT_FILE_TREE]: () => ({
       children: [
         { name: 'a.ts', nodeType: 'file', path: 'a.ts' },
         { name: 'b.ts', nodeType: 'file', path: 'b.ts' },
         { name: 'c.ts', nodeType: 'file', path: 'c.ts' },
       ],
     }),
-    'project.file-content': (args: any) => ({
+    [COMMANDS.PROJECT_FILE_CONTENT]: (args: any) => ({
       content: `// ${args.filePath}`,
       fileName: args.filePath,
     }),
@@ -253,7 +254,7 @@ describe('副屏空态与项目切换', () => {
   })
 
   it('单侧读取失败不影响另一侧', async () => {
-    routes['project.file-content'] = (args: any) => {
+    routes[COMMANDS.PROJECT_FILE_CONTENT] = (args: any) => {
       if (args.filePath === 'b.ts') throw new Error('read failed')
       return { content: `// ${args.filePath}`, fileName: args.filePath }
     }

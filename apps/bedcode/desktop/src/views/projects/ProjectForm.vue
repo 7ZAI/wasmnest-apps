@@ -90,6 +90,8 @@
  * 命令）；本组件只额外发一条只读枚举命令（`session.environment.wsl-distros`），
  * 不持有任何写通道。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { platform } from '@tauri-apps/plugin-os'
@@ -185,7 +187,7 @@ async function loadWslDistros(): Promise<void> {
   wslLoading.value = true
   wslError.value = ''
   try {
-    const raw = (await context.commands.execute('session.environment.wsl-distros', {})) as {
+    const raw = (await invokeCommand(context, COMMANDS.SESSION_ENVIRONMENT_WSL_DISTROS, {})) as {
       distros?: unknown
     }
     wslDistros.value = Array.isArray(raw?.distros) ? (raw.distros as string[]) : []

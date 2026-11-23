@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { COMMANDS } from '@/commands'
 import { effectScope } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import {
@@ -19,8 +20,8 @@ function fakeContext(response: (command: string, args: Record<string, unknown>) 
 describe('useOrchestrations（命令映射）', () => {
   it('meta / list / get / 变更命令使用约定的命令名与入参', async () => {
     const { context, execute } = fakeContext((command) => {
-      if (command === 'orchestration.list') return { orchestrations: [] }
-      if (command === 'orchestration.meta') return { statuses: [] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      if (command === COMMANDS.ORCHESTRATION_META) return { statuses: [] }
       return { id: 'o1', status: 'awaiting-approval' }
     })
     const api = useOrchestrations(context)
@@ -52,20 +53,20 @@ describe('useOrchestrations（命令映射）', () => {
     await api.events('o1', 3)
 
     expect(execute.mock.calls.map(([command]) => command)).toEqual([
-      'orchestration.meta',
-      'orchestration.list',
-      'orchestration.list',
-      'orchestration.get',
-      'orchestration.create',
-      'orchestration.update-plan',
-      'orchestration.approve',
-      'orchestration.start',
-      'orchestration.pause',
-      'orchestration.resume',
-      'orchestration.cancel',
-      'orchestration.retry-node',
-      'orchestration.skip-node',
-      'orchestration.events',
+      COMMANDS.ORCHESTRATION_META,
+      COMMANDS.ORCHESTRATION_LIST,
+      COMMANDS.ORCHESTRATION_LIST,
+      COMMANDS.ORCHESTRATION_GET,
+      COMMANDS.ORCHESTRATION_CREATE,
+      COMMANDS.ORCHESTRATION_UPDATE_PLAN,
+      COMMANDS.ORCHESTRATION_APPROVE,
+      COMMANDS.ORCHESTRATION_START,
+      COMMANDS.ORCHESTRATION_PAUSE,
+      COMMANDS.ORCHESTRATION_RESUME,
+      COMMANDS.ORCHESTRATION_CANCEL,
+      COMMANDS.ORCHESTRATION_RETRY_NODE,
+      COMMANDS.ORCHESTRATION_SKIP_NODE,
+      COMMANDS.ORCHESTRATION_EVENTS,
     ])
     expect(execute.mock.calls[1][1]).toEqual({})
     expect(execute.mock.calls[2][1]).toEqual({ projectId: 'p1' })

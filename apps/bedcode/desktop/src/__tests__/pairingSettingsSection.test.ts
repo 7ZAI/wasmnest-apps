@@ -11,6 +11,7 @@
  * - C4 保存失败：以错误文案提示；成功路径必须有成功提示（两者互斥）
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -25,9 +26,9 @@ const seed = devMock.pairing
 
 async function defaultExecute(command: string, _args?: unknown) {
   switch (command) {
-    case 'session.settings.ttl.get':
+    case COMMANDS.SESSION_SETTINGS_TTL_GET:
       return seed.ttls
-    case 'session.settings.ttl.set':
+    case COMMANDS.SESSION_SETTINGS_TTL_SET:
       return seed.ttls
     default:
       throw new Error(`unexpected command: ${command}`)
@@ -79,7 +80,7 @@ describe('PairingSettingsSection（设置页配对分组正文）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.settings.ttl.get')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_SETTINGS_TTL_GET)).toHaveLength(1)
     const [qr, code] = inputs(wrapper)
     expect((qr.element as HTMLInputElement).value).toBe(String(seed.ttls.qrTokenTtl))
     expect((code.element as HTMLInputElement).value).toBe(String(seed.ttls.pairingCodeTtl))
@@ -95,13 +96,13 @@ describe('PairingSettingsSection（设置页配对分组正文）', () => {
     const { toast } = await import('vue-sonner')
 
     await setValueAndBlur(qr, '600')
-    expect(commandsTo('session.settings.ttl.set')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_SETTINGS_TTL_SET)[0][1]).toEqual({
       key: 'qrTokenTtl',
       value: 600,
     })
 
     await setValueAndBlur(code, '120')
-    expect(commandsTo('session.settings.ttl.set')[1][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_SETTINGS_TTL_SET)[1][1]).toEqual({
       key: 'pairingCodeTtl',
       value: 120,
     })
@@ -114,14 +115,14 @@ describe('PairingSettingsSection（设置页配对分组正文）', () => {
     const [qr, code] = inputs(wrapper)
 
     await setValueAndBlur(qr, '10')
-    expect(commandsTo('session.settings.ttl.set')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_SETTINGS_TTL_SET)[0][1]).toEqual({
       key: 'qrTokenTtl',
       value: 60,
     })
     expect((qr.element as HTMLInputElement).value).toBe('60')
 
     await setValueAndBlur(code, '99999')
-    expect(commandsTo('session.settings.ttl.set')[1][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_SETTINGS_TTL_SET)[1][1]).toEqual({
       key: 'pairingCodeTtl',
       value: 3600,
     })
@@ -132,7 +133,7 @@ describe('PairingSettingsSection（设置页配对分组正文）', () => {
     const wrapper = mountView()
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.settings.ttl.set') throw new Error('denied')
+      if (command === COMMANDS.SESSION_SETTINGS_TTL_SET) throw new Error('denied')
       return defaultExecute(command)
     })
     const { toast } = await import('vue-sonner')

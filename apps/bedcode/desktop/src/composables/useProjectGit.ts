@@ -6,6 +6,8 @@
  * Git 视图就不该触发一次 git 进程。图形布局不在数据层：提交列表是纯数据，
  * 车道 / 连线由 `utils/gitGraph` 的纯函数按拓扑序推导。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -82,7 +84,7 @@ export function useProjectGit(context: PluginContext, projectId: Ref<string>) {
     isLoading.value = true
     error.value = null
     try {
-      const raw = (await context.commands.execute('project.git-log', {
+      const raw = (await invokeCommand(context, COMMANDS.PROJECT_GIT_LOG, {
         projectId: id,
         limit: PROJECT_GIT_LIMIT,
       })) as {

@@ -6,6 +6,8 @@
  * 动作一律 emit 给宿主组件（useInstall 单实例在 AgentHubView），
  * 状态经 `plugin:bedcode:install` 事件回流。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { resolvePluginErrorText } from '@/utils/pluginError'
@@ -81,7 +83,7 @@ async function loadCommands() {
   for (const agent of agentList.value) {
     const cli = agent.id
     try {
-      const d = await context.commands.execute('agent.describe-install', {
+      const d = await invokeCommand(context, COMMANDS.AGENT_DESCRIBE_INSTALL, {
         cli,
         mirror: useMirror.value,
       })
@@ -192,7 +194,7 @@ async function onAddCustom() {
   const url = customUrl.value.trim()
   if (!url) return
   try {
-    await context.commands.execute('agent.add-custom-source', { url })
+    await invokeCommand(context, COMMANDS.AGENT_ADD_CUSTOM_SOURCE, { url })
     customUrl.value = ''
     customError.value = null
   } catch (e) {
@@ -204,7 +206,7 @@ async function onAddCustom() {
 
 async function onRemoveCustom(url: string) {
   try {
-    await context.commands.execute('agent.remove-custom-source', { url })
+    await invokeCommand(context, COMMANDS.AGENT_REMOVE_CUSTOM_SOURCE, { url })
   } catch (e) {
     console.error('[Agent Hub] remove-custom-source failed', e)
   }

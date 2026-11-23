@@ -8,6 +8,7 @@
  * 以及 refresh 从未探测过（state=null）时自动触发首轮探测。
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -19,10 +20,10 @@ import type { AgentHubState } from '../../agents/types'
 const execute = vi.fn(
   async (command: string, _args?: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
     switch (command) {
-      case 'agent.get-state':
+      case COMMANDS.AGENT_GET_STATE:
         return { state: null }
-      case 'agent.detect':
-      case 'agent.request-auth':
+      case COMMANDS.AGENT_DETECT:
+      case COMMANDS.AGENT_REQUEST_AUTH:
         return null
       default:
         throw new Error(`unexpected command: ${command}`)
@@ -81,8 +82,8 @@ beforeEach(() => {
   emitDetection = null
   vi.useFakeTimers()
   execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-    if (command === 'agent.get-state') return { state: null }
-    if (command === 'agent.detect' || command === 'agent.request-auth') return null
+    if (command === COMMANDS.AGENT_GET_STATE) return { state: null }
+    if (command === COMMANDS.AGENT_DETECT || command === COMMANDS.AGENT_REQUEST_AUTH) return null
     throw new Error(`unexpected command: ${command}`)
   })
 })
@@ -95,18 +96,18 @@ describe('D1 挂载与首轮探测', () => {
   it('state 为 null 时自动发起一次探测（spec §3 首轮自动探测）', async () => {
     const { wrapper } = mountDetection()
     await flushPromises()
-    expect(execute).toHaveBeenCalledWith('agent.detect', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_DETECT, {})
     wrapper.unmount()
   })
 
   it('反例：已有持久化状态时不重复探测', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
       return null
     })
     const { d, wrapper } = mountDetection()
     await flushPromises()
-    expect(execute).not.toHaveBeenCalledWith('agent.detect', {})
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_DETECT, {})
     expect(d.detecting.value).toBe(false)
     expect(d.state.value?.env?.node).toBe('v22')
     wrapper.unmount()
@@ -165,8 +166,8 @@ describe('D3 超时兜底（25s）', () => {
     // 兜底 refresh 必须拉到一份已收敛态（真实场景：guest 早已写完 storage，
     // 只是最终态事件丢失）。此处返回 ok 态以隔离「兜底后重新探测」分支。
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
-      if (command === 'agent.detect') return null
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_DETECT) return null
       throw new Error(`unexpected command: ${command}`)
     })
     const { d, wrapper } = mountDetection()
@@ -178,18 +179,18 @@ describe('D3 超时兜底（25s）', () => {
 
     await vi.advanceTimersByTimeAsync(24_000)
     expect(d.detecting.value).toBe(true)
-    expect(execute).not.toHaveBeenCalledWith('agent.get-state', {})
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_GET_STATE, {})
 
     await vi.advanceTimersByTimeAsync(1_000)
     expect(d.detecting.value).toBe(false)
-    expect(execute).toHaveBeenCalledWith('agent.get-state', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_GET_STATE, {})
     expect(d.state.value?.env?.node).toBe('v22')
     wrapper.unmount()
   })
 
   it('反例：事件在 25s 内收敛则不触发兜底 refresh', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
       return null
     })
     const { d, wrapper } = mountDetection()
@@ -204,13 +205,13 @@ describe('D3 超时兜底（25s）', () => {
     await vi.advanceTimersByTimeAsync(30_000)
 
     expect(d.detecting.value).toBe(false)
-    expect(execute).not.toHaveBeenCalledWith('agent.get-state', {})
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_GET_STATE, {})
     wrapper.unmount()
   })
 
   it('兜底只在 detecting 期间挂表：初始非 detecting 时 30s 后不刷新', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
       return null
     })
     const { wrapper } = mountDetection()
@@ -223,7 +224,7 @@ describe('D3 超时兜底（25s）', () => {
 
   it('卸载时清理定时器（不再触发 refresh）', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
       return null
     })
     const { d, wrapper } = mountDetection()
@@ -241,8 +242,8 @@ describe('D3 超时兜底（25s）', () => {
 describe('D4 探测失败不卡死', () => {
   it('detect 命令抛错 → detecting 复位', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
-      if (command === 'agent.detect') throw new Error('boom')
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_DETECT) throw new Error('boom')
       return null
     })
     const { d, wrapper } = mountDetection()
@@ -255,7 +256,7 @@ describe('D4 探测失败不卡死', () => {
 
   it('重复 detect 在 detecting 期间被忽略（不重复发命令）', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
       return null
     })
     const { d, wrapper } = mountDetection()
@@ -265,14 +266,14 @@ describe('D4 探测失败不卡死', () => {
     execute.mockClear()
     await d.detect()
     await d.detect()
-    expect(execute).not.toHaveBeenCalledWith('agent.detect', {})
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_DETECT, {})
     wrapper.unmount()
   })
 
   it('requestAuth 只发命令，失败不影响 detecting', async () => {
     execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
-      if (command === 'agent.get-state') return { state: state(1, 'ok') }
-      if (command === 'agent.request-auth') throw new Error('denied')
+      if (command === COMMANDS.AGENT_GET_STATE) return { state: state(1, 'ok') }
+      if (command === COMMANDS.AGENT_REQUEST_AUTH) throw new Error('denied')
       return null
     })
     const { d, wrapper } = mountDetection()
@@ -280,7 +281,7 @@ describe('D4 探测失败不卡死', () => {
     await d.requestAuth()
     await flushPromises()
     expect(d.detecting.value).toBe(false)
-    expect(execute).toHaveBeenCalledWith('agent.request-auth', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_REQUEST_AUTH, {})
     wrapper.unmount()
   })
 })

@@ -15,6 +15,7 @@
  * - F5 合法条目（含前后空白）→ status: ok 且 models 已 trim
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
@@ -57,7 +58,7 @@ describe('useProviders.fetchModels（模型列表查询条目校验）', () => {
     const api = mountComposable()
 
     const res = await api.fetchModels({ url: 'https://u/v1/models', presetId: 3, apiKey: 'k' })
-    expect(execute).toHaveBeenCalledWith('agent.fetch-models', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_FETCH_MODELS, {
       url: 'https://u/v1/models',
       presetId: 3,
       apiKey: 'k',

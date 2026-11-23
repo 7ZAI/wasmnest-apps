@@ -21,6 +21,8 @@
  * `session-stopped-from-mobile` 两个监听是**死链**（全仓无 emit 点），随宿主文件
  * 一并删除，不做迁移。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import type { Disposable, PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { toast } from 'vue-sonner'
 
@@ -129,7 +131,7 @@ export function startDeviceNotifications(context: PluginContext): Disposable {
   // 启动期种子化：在线设备在激活前已连接（长驻 WS），不预置会误吞其真实断开提示
   void (async () => {
     try {
-      const reply = (await context.commands.execute('session.devices.connect-list', {})) as {
+      const reply = (await invokeCommand(context, COMMANDS.SESSION_DEVICES_CONNECT_LIST, {})) as {
         connections?: DeviceEventPayload[]
       }
       const list = Array.isArray(reply?.connections) ? reply.connections : []

@@ -4,12 +4,14 @@
  * 只放两处**必须一致**的展示与判定：
  * - 运行状态 → 圆点颜色 / 状态文案 / 文案色（两处各写一份必然漂移）；
  * - 运行时长（从 startedAt 起算，每秒推进）；
- * - 任务域适配判定（判据取后端 `session.task.running-sessions` 的 is_supported，
+ * - 任务域适配判定（判据取后端 `task.running-sessions` 的 is_supported，
  *   不在前端 hardcode agent 白名单——权威来源是 Rust 侧 AGENT_PROFILES）。
  *
  * 设置面板的取值/写回不在这里：它绑的是 `TerminalPreview` 暴露的 ref（主题/字号/
  * 字间距），由视图层用一个 writable computed 接通即可，比在这里再包一层更短。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, onUnmounted, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -119,7 +121,7 @@ export function useTerminalChrome(options: TerminalChromeOptions) {
       return
     }
     try {
-      const result = (await context.commands.execute('session.task.running-sessions')) as {
+      const result = (await invokeCommand(context, COMMANDS.TASK_RUNNING_SESSIONS)) as {
         sessions?: { session_id?: string; is_supported?: boolean }[]
       } | null
       if (seq !== taskSupportSeq) return

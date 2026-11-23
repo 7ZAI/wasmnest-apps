@@ -24,6 +24,8 @@
  * 两者都先经 `normalizeSessionStatus` 归一：`session.list` 的错误态是对象而非
  * 字符串，直接比对会把所有历史错误会话误算成运行中（虚报计数的根因）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -132,7 +134,7 @@ export function useSessionCenter(context: PluginContext) {
 
   /** 配置列表：插件私有库真源（命令通道） */
   async function loadConfigs(): Promise<void> {
-    const raw = await context.commands.execute('session.config.list', {})
+    const raw = await invokeCommand(context, COMMANDS.SESSION_CONFIG_LIST, {})
     configs.value = Array.isArray(raw) ? (raw as SessionConfigDto[]) : []
   }
 
@@ -144,7 +146,7 @@ export function useSessionCenter(context: PluginContext) {
    * 下游（过滤 / 状态点 / 删除语义）才不必各自重复防御。
    */
   async function loadSessions(): Promise<void> {
-    const raw = (await context.commands.execute('session.list', {})) as {
+    const raw = (await invokeCommand(context, COMMANDS.SESSION_LIST, {})) as {
       sessions?: Array<SessionDto & { status: unknown }>
     } | null
     const rows = Array.isArray(raw?.sessions) ? raw.sessions : []
@@ -168,7 +170,7 @@ export function useSessionCenter(context: PluginContext) {
    */
   async function startConfig(configId: string): Promise<void> {
     const size = await context.session.predictTerminalSize()
-    await context.commands.execute('session.create', {
+    await invokeCommand(context, COMMANDS.SESSION_CREATE, {
       configId,
       cols: size?.cols,
       rows: size?.rows,
@@ -190,21 +192,21 @@ export function useSessionCenter(context: PluginContext) {
 
   /** 停止会话（保留记录）：`session.close` 由插件 WASM 转 host-session 原语 */
   async function stopSession(sessionId: string): Promise<void> {
-    await context.commands.execute('session.close', { sessionId })
+    await invokeCommand(context, COMMANDS.SESSION_CLOSE, { sessionId })
     await context.session.closeTerminal(sessionId)
     await loadSessions()
   }
 
   /** 移除会话（连同记录）：`session.action.remove` */
   async function removeSession(sessionId: string): Promise<void> {
-    await context.commands.execute('session.action.remove', { sessionId })
+    await invokeCommand(context, COMMANDS.SESSION_ACTION_REMOVE, { sessionId })
     await context.session.closeTerminal(sessionId)
     await loadSessions()
   }
 
   /** 重启会话（同一 id 重建并启动） */
   async function restartSession(sessionId: string): Promise<void> {
-    await context.commands.execute('session.action.restart', { sessionId })
+    await invokeCommand(context, COMMANDS.SESSION_ACTION_RESTART, { sessionId })
     await loadSessions()
   }
 
@@ -212,13 +214,13 @@ export function useSessionCenter(context: PluginContext) {
 
   /** 写入配置（`id` 命中即覆盖，未命中显性报错；缺省 id 新建） */
   async function saveConfig(draft: ConfigDraft): Promise<void> {
-    await context.commands.execute('session.config.upsert', draft)
+    await invokeCommand(context, COMMANDS.SESSION_CONFIG_UPSERT, draft)
     await loadConfigs()
   }
 
   /** 删除配置 */
   async function removeConfig(id: string): Promise<void> {
-    await context.commands.execute('session.config.delete', { id })
+    await invokeCommand(context, COMMANDS.SESSION_CONFIG_DELETE, { id })
     await loadConfigs()
   }
 

@@ -5,6 +5,7 @@
  * 覆盖：工作目录取日志项目、环境默认值、恢复命令生成（成功 / 缺会话 ID /
  * guest 拒绝）、必填校验（fail-visible 不发命令）、配置复用命中、启动失败内联错误。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { useResumeSession } from '../../agents/composables/useResumeSession'
@@ -63,7 +64,7 @@ describe('useResumeSession show', () => {
   it('工作目录取日志项目；环境取 formDefaults；恢复命令由 guest 生成', async () => {
     storageGet.mockResolvedValue({ environment: 'wsl2', workingDir: '/ignored' })
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.get-resume-command') return RESUME_INFO
+      if (cmd === COMMANDS.AGENT_GET_RESUME_COMMAND) return RESUME_INFO
       return null
     })
     const s = useResumeSession(makeContext())
@@ -74,7 +75,7 @@ describe('useResumeSession show', () => {
     expect(s.form.environment).toBe('wsl2')
     expect(s.form.command).toBe('claude --resume s-1')
     expect(s.agentName.value).toBe('Claude Code')
-    expect(execute).toHaveBeenCalledWith('agent.get-resume-command', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_GET_RESUME_COMMAND, {
       adapter: 'claude',
       cliSessionId: 's-1',
     })
@@ -95,7 +96,7 @@ describe('useResumeSession show', () => {
     expect(s.open.value).toBe(true)
     expect(s.form.command).toBe('')
     expect(s.error.value).toBe('hub.lg.resume.unsupported')
-    expect(execute).not.toHaveBeenCalledWith('agent.get-resume-command', expect.anything())
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_GET_RESUME_COMMAND, expect.anything())
   })
 
   it('guest 拒绝（未知 agent / 不安全 ID）：命令留空并报错，确认由必填校验兜住', async () => {
@@ -121,13 +122,13 @@ describe('useResumeSession submit', () => {
     const out = await s.submit()
     expect(out).toBeNull()
     expect(s.error.value).toBe('hub.lg.resume.required')
-    expect(execute).not.toHaveBeenCalledWith('session.config.list', expect.anything())
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.SESSION_CONFIG_LIST, expect.anything())
   })
 
   it('配置复用：同 (env, dir, command) 命中 → 不 upsert，直接 create + 开终端', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.get-resume-command') return RESUME_INFO
-      if (cmd === 'session.config.list') {
+      if (cmd === COMMANDS.AGENT_GET_RESUME_COMMAND) return RESUME_INFO
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) {
         return [
           {
             id: 'cfg-1',
@@ -137,16 +138,16 @@ describe('useResumeSession submit', () => {
           },
         ]
       }
-      if (cmd === 'session.create') return { sessionId: 's-9' }
-      if (cmd === 'session.get') return { name: '恢复 · 修复登录' }
+      if (cmd === COMMANDS.SESSION_CREATE) return { sessionId: 's-9' }
+      if (cmd === COMMANDS.SESSION_GET) return { name: '恢复 · 修复登录' }
       return null
     })
     const s = useResumeSession(makeContext())
     await s.show(sessionRow())
     const out = await s.submit()
     expect(out).toEqual({ sessionId: 's-9' })
-    expect(execute).not.toHaveBeenCalledWith('session.config.upsert', expect.anything())
-    expect(execute).toHaveBeenCalledWith('session.create', {
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.SESSION_CONFIG_UPSERT, expect.anything())
+    expect(execute).toHaveBeenCalledWith(COMMANDS.SESSION_CREATE, {
       configId: 'cfg-1',
       cols: 120,
       rows: 40,
@@ -158,16 +159,16 @@ describe('useResumeSession submit', () => {
 
   it('配置未命中：upsert 新建（载荷逐字段）→ create 用新 configId', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.get-resume-command') return RESUME_INFO
-      if (cmd === 'session.config.list') return []
-      if (cmd === 'session.config.upsert') return { id: 'cfg-new' }
-      if (cmd === 'session.create') return { sessionId: 's-10' }
+      if (cmd === COMMANDS.AGENT_GET_RESUME_COMMAND) return RESUME_INFO
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) return []
+      if (cmd === COMMANDS.SESSION_CONFIG_UPSERT) return { id: 'cfg-new' }
+      if (cmd === COMMANDS.SESSION_CREATE) return { sessionId: 's-10' }
       return null
     })
     const s = useResumeSession(makeContext())
     await s.show(sessionRow())
     await s.submit()
-    expect(execute).toHaveBeenCalledWith('session.config.upsert', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.SESSION_CONFIG_UPSERT, {
       name: 'Claude Code',
       environment: 'linux',
       workingDir: '/work/proj',
@@ -175,15 +176,15 @@ describe('useResumeSession submit', () => {
       autoStart: false,
     })
     expect(execute).toHaveBeenCalledWith(
-      'session.create',
+      COMMANDS.SESSION_CREATE,
       expect.objectContaining({ configId: 'cfg-new' }),
     )
   })
 
   it('启动失败：内联错误 + 返回 null，弹窗保持打开', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.get-resume-command') return RESUME_INFO
-      if (cmd === 'session.config.list') return []
+      if (cmd === COMMANDS.AGENT_GET_RESUME_COMMAND) return RESUME_INFO
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) return []
       throw new Error('spawn failed')
     })
     const s = useResumeSession(makeContext())

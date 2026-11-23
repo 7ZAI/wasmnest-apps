@@ -18,6 +18,7 @@
  * 发往 guest 的命令名与入参；不测内部实现、不测 mock 自身。
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -1080,7 +1081,7 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
     await flushPromises()
     await w.get('[data-testid="import-hub-presets"]').trigger('click')
     await flushPromises()
-    expect(execute).toHaveBeenCalledWith('agent.import-presets', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_IMPORT_PRESETS, {})
     expect(toastCalls.filter((c) => c.level === 'error')).toHaveLength(0)
     expect(toastCalls.some((c) => c.level === 'success')).toBe(true)
     w.unmount()
@@ -1753,7 +1754,7 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
 
   it('详情头卡「恢复会话」：生成恢复命令并弹窗展示（工作目录 = 日志项目）', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.get-resume-command') {
+      if (cmd === COMMANDS.AGENT_GET_RESUME_COMMAND) {
         return { command: 'claude --resume c-1', binary: 'claude', displayName: 'Claude Code' }
       }
       return null
@@ -1767,8 +1768,8 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     await w.get('[data-testid="lg-resume"]').trigger('click')
     await flushPromises()
 
-    expect(callsTo('agent.get-resume-command')).toEqual([
-      ['agent.get-resume-command', { adapter: 'claude', cliSessionId: 'c-1' }],
+    expect(callsTo(COMMANDS.AGENT_GET_RESUME_COMMAND)).toEqual([
+      [COMMANDS.AGENT_GET_RESUME_COMMAND, { adapter: 'claude', cliSessionId: 'c-1' }],
     ])
     expect(w.find('[data-testid="resume-dialog"]').exists()).toBe(true)
     expect((w.get('[data-testid="resume-working-dir"]').element as HTMLInputElement).value).toBe(
@@ -3092,7 +3093,7 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('node 缺失：仍给安装按钮（走 nodeMissing 链式引导），并并列展示白名单命令', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.describe-install') return { command: 'npm i -g @anthropic-ai/claude-code' }
+      if (cmd === COMMANDS.AGENT_DESCRIBE_INSTALL) return { command: 'npm i -g @anthropic-ai/claude-code' }
       return null
     })
     const w = mountInstall({
@@ -3165,7 +3166,7 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('已装但生效副本由外部管理器持有（C 口径）→ 不给「更新」按钮，展示外部原地更新命令', async () => {
     execute.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd !== 'agent.describe-install') return null
+      if (cmd !== COMMANDS.AGENT_DESCRIBE_INSTALL) return null
       if (args?.cli === 'pi') {
         return {
           command:
@@ -3363,7 +3364,7 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('自定义源添加失败：命令原文不进界面，只显示友好 i18n', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.add-custom-source') throw new Error('npm exploded')
+      if (cmd === COMMANDS.AGENT_ADD_CUSTOM_SOURCE) throw new Error('npm exploded')
       return null
     })
     const w = mountInstall()
@@ -3605,7 +3606,7 @@ describe('A7-3 StatsTab：数据清空两击确认', () => {
     // （清空是破坏性动作，确认前不得触达命令面）
     expect(w.text()).toContain('hub.st.clearDataAsk')
     expect(clearData).not.toHaveBeenCalled()
-    expect(callsTo('agent.clear-usage-data')).toHaveLength(0)
+    expect(callsTo(COMMANDS.AGENT_CLEAR_USAGE_DATA)).toHaveLength(0)
     // 第二击：点「确认清空」
     const confirm = w.findAll('button').find((b) => b.text() === 'hub.st.clearDataConfirm')
     expect(confirm, '确认按钮应存在').toBeTruthy()
@@ -4779,7 +4780,7 @@ describe('A14 NodeBootstrapDialog：确认 / 进行 / 失败 / 完成', () => {
     await flushPromises()
     await w.get('[data-testid="boot-start"]').trigger('click')
     expect(w.emitted('start')).toBeTruthy()
-    expect(callsTo('agent.bootstrap-env')).toHaveLength(0)
+    expect(callsTo(COMMANDS.AGENT_BOOTSTRAP_ENV)).toHaveLength(0)
     w.unmount()
   })
 
@@ -4937,7 +4938,7 @@ describe('A15 OverviewTab：安装 / 升级 / 移除入口与旧目录提示', (
     expect(btn.text()).toBe('hub.env.node.install')
     await btn.trigger('click')
     expect(w.emitted('bootstrap-start')).toBeTruthy()
-    expect(callsTo('agent.bootstrap-env')).toHaveLength(0)
+    expect(callsTo(COMMANDS.AGENT_BOOTSTRAP_ENV)).toHaveLength(0)
     w.unmount()
   })
 
@@ -5035,15 +5036,15 @@ describe('A16 链式安装：nodeMissing → 引导 → 自动重入安装', () 
     const installs: Array<Record<string, unknown> | undefined> = []
     execute.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       switch (cmd) {
-        case 'agent.get-state':
+        case COMMANDS.AGENT_GET_STATE:
           return { state: detection() }
-        case 'agent.get-install-state':
+        case COMMANDS.AGENT_GET_INSTALL_STATE:
           return { state: { active: null, last: null, mirror: null, updates: {} } }
-        case 'agent.get-bootstrap-state':
+        case COMMANDS.AGENT_GET_BOOTSTRAP_STATE:
           return { state: { phase: 'idle', active: false, version: 'v24.22.1' }, plan: bootPlan() }
-        case 'agent.describe-install':
+        case COMMANDS.AGENT_DESCRIBE_INSTALL:
           return { command: 'npm i -g @anthropic-ai/claude-code' }
-        case 'agent.install': {
+        case COMMANDS.AGENT_INSTALL: {
           installs.push(args)
           if (installs.length === 1) {
             // 前置闸门：缺 node（业务码信封，ADR 0030）
@@ -5051,7 +5052,7 @@ describe('A16 链式安装：nodeMissing → 引导 → 自动重入安装', () 
           }
           return { started: true }
         }
-        case 'agent.bootstrap-env':
+        case COMMANDS.AGENT_BOOTSTRAP_ENV:
           return {
             state: {
               phase: 'done',

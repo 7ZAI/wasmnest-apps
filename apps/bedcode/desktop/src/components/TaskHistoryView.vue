@@ -11,6 +11,8 @@
  * 通过 inject('pluginContext') 获取 PluginContext，
  * 调用 Rust 后端命令查询数据，监听事件实时更新
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, onMounted, onUnmounted, inject, computed, watch, nextTick } from 'vue'
 // 开源 Vue3 日期/时间选择组件（替代原生 datetime-local，样式随宿主主题定制）
 import Datepicker from '@vuepic/vue-datepicker'
@@ -54,7 +56,7 @@ interface TaskRecord {
 }
 
 /**
- * 任务日志详情载荷（`session.task.log-session` 返回）
+ * 任务日志详情载荷（`task.log-session` 返回）
  *
  * `reason` 是**机器可读的「看不到内容」分类**（guest `task/log.rs`）：
  * null = 读到转写；其余三档界面各给对应文案与出路，不用空对话冒充「无内容」。
@@ -148,7 +150,7 @@ interface PresetItem {
   created_at: string
 }
 
-/** 任务目标（项目 × 受支持 agent；后端 `session.task.targets` 的唯一选择源） */
+/** 任务目标（项目 × 受支持 agent；后端 `task.targets` 的唯一选择源） */
 interface TaskTarget {
   project_id: string
   project_name: string | null
@@ -497,7 +499,7 @@ const pendingError = ref('')
 async function removePendingTask(target: TaskTarget, item: QueueItem) {
   pendingError.value = ''
   try {
-    await context.commands.execute('session.task.queue-remove', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_REMOVE, {
       session_id: target.pending_session_id,
       task_id: item.id,
     })
@@ -529,7 +531,7 @@ function queueLabel(q: ConfigQueue): string {
 
 async function loadTargets(opts: { silent?: boolean } = {}) {
   try {
-    const result: any = await context.commands.execute('session.task.targets')
+    const result: any = await invokeCommand(context, COMMANDS.TASK_TARGETS)
     targets.value = (result?.targets as TaskTarget[]) ?? []
     // 失效选择回退：项目/agent 任一不在清单里就清空 agent（保留项目让用户重选）
     if (
@@ -578,7 +580,7 @@ async function loadRunningSessions(opts: { silent?: boolean } = {}) {
   // 原生下拉在禁用瞬间无法展开（表现为“点击只闪加载、下拉不弹出”）
   if (!opts.silent) currentLoading.value = true
   try {
-    const result: any = await context.commands.execute('session.task.running-sessions')
+    const result: any = await invokeCommand(context, COMMANDS.TASK_RUNNING_SESSIONS)
     const sessions: RunningSession[] = (result?.sessions ?? []).map((s: any) => ({
       ...s,
       queue: [],
@@ -589,7 +591,7 @@ async function loadRunningSessions(opts: { silent?: boolean } = {}) {
       sessions.map(async (s) => {
         if ((s.queue_count ?? 0) > 0) {
           try {
-            const q: any = await context.commands.execute('session.task.queue-list', {
+            const q: any = await invokeCommand(context, COMMANDS.TASK_QUEUE_LIST, {
               session_id: s.session_id,
             })
             s.queue = (q?.tasks as QueueItem[]) ?? []
@@ -646,13 +648,13 @@ async function createTask() {
   createError.value = ''
   try {
     if (!target || createAsPreset.value) {
-      await context.commands.execute('session.task.preset-create', {
+      await invokeCommand(context, COMMANDS.TASK_PRESET_CREATE, {
         prompt,
         project_id: target?.project_id ?? '',
         agent_id: target?.agent_id ?? '',
       })
     } else {
-      await context.commands.execute('session.task.queue-add', {
+      await invokeCommand(context, COMMANDS.TASK_QUEUE_ADD, {
         project_id: target.project_id,
         agent_id: target.agent_id,
         prompt,
@@ -677,7 +679,7 @@ async function createTask() {
 
 async function loadPresets() {
   try {
-    const result: any = await context.commands.execute('session.task.preset-list')
+    const result: any = await invokeCommand(context, COMMANDS.TASK_PRESET_LIST)
     presets.value = (result?.presets as PresetItem[]) || []
   } catch (e) {
     console.error('[Session Center/task] Failed to load presets:', e)
@@ -699,7 +701,7 @@ async function addPresetToQueue(presetId: string) {
   }
   presetError.value = ''
   try {
-    await context.commands.execute('session.task.preset-enqueue', {
+    await invokeCommand(context, COMMANDS.TASK_PRESET_ENQUEUE, {
       preset_id: presetId,
       project_id: target.project_id,
       agent_id: target.agent_id,
@@ -716,7 +718,7 @@ async function addPresetToQueue(presetId: string) {
 
 async function loadConfigQueues() {
   try {
-    const result: any = await context.commands.execute('session.task.config-queues-list')
+    const result: any = await invokeCommand(context, COMMANDS.TASK_CONFIG_QUEUES_LIST)
     configQueues.value = (result?.queues as ConfigQueue[]) ?? []
   } catch (e) {
     console.error('[Session Center/task] Failed to load config queues:', e)
@@ -730,7 +732,7 @@ async function startConfigQueue(queueId: string) {
   startingQueueId.value = queueId
   configQueueError.value = ''
   try {
-    await context.commands.execute('session.task.config-queue-start', { queue_id: queueId })
+    await invokeCommand(context, COMMANDS.TASK_CONFIG_QUEUE_START, { queue_id: queueId })
     // 启动后队列离开 ready 列表、新会话出现在运行中/执行任务区
     await Promise.all([loadConfigQueues(), loadRunningSessions()])
   } catch (e) {
@@ -747,7 +749,7 @@ async function toggleConfigQueueAutoMode(q: ConfigQueue) {
   q.auto_mode = !prev
   configQueueError.value = ''
   try {
-    const result: any = await context.commands.execute('session.task.config-queue-set-auto', {
+    const result: any = await invokeCommand(context, COMMANDS.TASK_CONFIG_QUEUE_SET_AUTO, {
       queue_id: q.id,
       auto_mode: q.auto_mode,
     })
@@ -779,7 +781,7 @@ async function saveEditTask() {
   }
   configQueueError.value = ''
   try {
-    await context.commands.execute('session.task.queue-update', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_UPDATE, {
       session_id: editingTaskScope.value,
       task_id: editingTaskId.value,
       prompt,
@@ -807,7 +809,7 @@ function cancelEditTask() {
 async function removeQueueTask(scopeKey: string, item: QueueItem) {
   taskRemoveError.value = ''
   try {
-    await context.commands.execute('session.task.queue-remove', {
+    await invokeCommand(context, COMMANDS.TASK_QUEUE_REMOVE, {
       session_id: scopeKey,
       task_id: item.id,
     })
@@ -822,7 +824,7 @@ async function removeQueueTask(scopeKey: string, item: QueueItem) {
 async function deletePreset(presetId: string) {
   presetError.value = ''
   try {
-    await context.commands.execute('session.task.preset-delete', { preset_id: presetId })
+    await invokeCommand(context, COMMANDS.TASK_PRESET_DELETE, { preset_id: presetId })
     await loadPresets()
   } catch (e) {
     console.error('[Session Center/task] Failed to delete preset:', e)
@@ -854,7 +856,7 @@ async function saveEditPreset() {
   }
   presetError.value = ''
   try {
-    await context.commands.execute('session.task.preset-update', {
+    await invokeCommand(context, COMMANDS.TASK_PRESET_UPDATE, {
       preset_id: editingPresetId.value,
       prompt,
       project_id: editingPresetProjectId.value,
@@ -927,7 +929,7 @@ function buildFilter() {
 async function loadTasks() {
   loading.value = true
   try {
-    const result = await context.commands.execute('session.task.history-list', {
+    const result = await invokeCommand(context, COMMANDS.TASK_HISTORY_LIST, {
       ...buildFilter(),
       limit,
       offset: offset.value,
@@ -943,7 +945,7 @@ async function loadTasks() {
 
 async function loadStats() {
   try {
-    const result = await context.commands.execute('session.task.history-stats', buildFilter())
+    const result = await invokeCommand(context, COMMANDS.TASK_HISTORY_STATS, buildFilter())
     stats.value = result ?? null
   } catch (e) {
     console.error('[Session Center/task] Failed to load stats:', e)
@@ -998,7 +1000,7 @@ function nextPage() {
 /**
  * 打开某条任务的日志详情
  *
- * 任务行本身不存对话：详情经 `session.task.log-session` 由后端把任务行解析成
+ * 任务行本身不存对话：详情经 `task.log-session` 由后端把任务行解析成
  * CLI 会话 id（运行记录 agent_session_id / 任务行 claude_sid），再复用 Agent
  * 管理日志的同一份转写解析（对话事件流 + 原始 JSONL）。
  */
@@ -1024,7 +1026,7 @@ async function loadTaskLog() {
   logLoading.value = true
   logError.value = ''
   try {
-    const data = await context.commands.execute('session.task.log-session', { task_id: task.id })
+    const data = await invokeCommand(context, COMMANDS.TASK_LOG_SESSION, { task_id: task.id })
     logDetail.value = data as TaskLogDetail
   } catch (e) {
     console.error('[Session Center/task] Failed to load task log:', e)
@@ -1047,11 +1049,11 @@ async function scanUsageAndRetry() {
   usageScanning.value = true
   logError.value = ''
   try {
-    await context.commands.execute('agent.scan-usage', {})
+    await invokeCommand(context, COMMANDS.AGENT_SCAN_USAGE, {})
     const deadline = Date.now() + 180_000
     let status = ''
     while (Date.now() < deadline) {
-      const state = (await context.commands.execute('agent.get-usage-state', {})) as {
+      const state = (await invokeCommand(context, COMMANDS.AGENT_GET_USAGE_STATE, {})) as {
         state?: { status?: string }
       } | null
       status = state?.state?.status ?? ''
@@ -1156,7 +1158,7 @@ async function toggleSessionFlag(s: RunningSession, key: 'auto_execute' | 'auto_
   const prev = s[key]
   s[key] = !prev
   try {
-    const result: any = await context.commands.execute('session.task.set-auto-mode', {
+    const result: any = await invokeCommand(context, COMMANDS.TASK_SET_AUTO_MODE, {
       session_id: s.session_id,
       auto_execute: s.auto_execute,
       auto_answer: s.auto_answer,
@@ -1176,7 +1178,7 @@ async function toggleSessionFlag(s: RunningSession, key: 'auto_execute' | 'auto_
 async function loadJobs() {
   jobsLoading.value = true
   try {
-    const result = await context.commands.execute('session.task.scheduled-list')
+    const result = await invokeCommand(context, COMMANDS.TASK_SCHEDULED_LIST)
     jobs.value = (result?.jobs ?? []).map((j: any) => ({
       ...j,
       prompts: parsePrompts(j.prompts),
@@ -1246,7 +1248,7 @@ async function submitJob() {
   creatingJob.value = true
   errorMessage.value = ''
   try {
-    const result = await context.commands.execute('session.task.scheduled-create', {
+    const result = await invokeCommand(context, COMMANDS.TASK_SCHEDULED_CREATE, {
       name: formName.value.trim() || undefined,
       project_id: target.project_id,
       agent_id: target.agent_id,
@@ -1279,7 +1281,7 @@ async function submitJob() {
 async function deleteJob(jobId: string) {
   errorMessage.value = ''
   try {
-    await context.commands.execute('session.task.scheduled-delete', { job_id: jobId })
+    await invokeCommand(context, COMMANDS.TASK_SCHEDULED_DELETE, { job_id: jobId })
     await loadJobs()
   } catch (e) {
     console.error('[Session Center/task] Failed to delete scheduled job:', e)
@@ -1294,7 +1296,7 @@ async function clearFinished() {
   errorMessage.value = ''
   try {
     for (const job of executed) {
-      await context.commands.execute('session.task.scheduled-delete', { job_id: job.id })
+      await invokeCommand(context, COMMANDS.TASK_SCHEDULED_DELETE, { job_id: job.id })
     }
     await loadJobs()
   } catch (e) {
@@ -1324,7 +1326,7 @@ async function resetJob(jobId: string) {
   }
   errorMessage.value = ''
   try {
-    await context.commands.execute('session.task.scheduled-reset', {
+    await invokeCommand(context, COMMANDS.TASK_SCHEDULED_RESET, {
       job_id: jobId,
       trigger_at: dateToUtc(resetTriggerAt.value),
     })

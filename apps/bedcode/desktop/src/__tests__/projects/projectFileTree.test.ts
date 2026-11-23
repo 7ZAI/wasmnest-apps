@@ -1,6 +1,7 @@
 /**
  * 文件树视图：类型图标、工具栏动作、无障碍名称
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -25,7 +26,7 @@ let routes: Record<string, Handler>
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.file-tree': () => ({
+    [COMMANDS.PROJECT_FILE_TREE]: () => ({
       children: [
         { name: 'src', nodeType: 'folder', path: 'src' },
         { name: 'main.ts', nodeType: 'file', path: 'src/main.ts' },

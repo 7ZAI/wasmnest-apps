@@ -9,6 +9,7 @@
  *   概览卡片据此展示
  * - install(cli, mirror)：既有安装面不被卸载改动（回归见证）
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
@@ -75,19 +76,19 @@ describe('U1 uninstall 命令分发', () => {
     const s = mountInstall()
     const ok = await s.uninstall('codex')
     expect(ok).toEqual({ ok: true })
-    expect(execute).toHaveBeenCalledWith('agent.uninstall', { cli: 'codex' })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_UNINSTALL, { cli: 'codex' })
   })
 
   it('反例：guest 拒绝（如并发 run）→ { ok:false, error:友好文案 } 且不抛', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'agent.uninstall') throw new Error('another run is active')
+      if (cmd === COMMANDS.AGENT_UNINSTALL) throw new Error('another run is active')
       return null
     })
     const s = mountInstall()
     const ok = await s.uninstall('pi')
     expect(ok.ok).toBe(false)
     expect(ok.error).toBe('hub.card.uninstallFailed')
-    expect(execute).toHaveBeenCalledWith('agent.uninstall', { cli: 'pi' })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_UNINSTALL, { cli: 'pi' })
   })
 
   it('反例：命令原文不进返回值（错误只进日志，error 为友好 i18n 文案）', async () => {
@@ -104,7 +105,7 @@ describe('U1 uninstall 命令分发', () => {
   it('回归：install 仍走 agent.install（卸载不改变既有安装面）', async () => {
     const s = mountInstall()
     await s.install('claude', true)
-    expect(execute).toHaveBeenCalledWith('agent.install', { cli: 'claude', mirror: true })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_INSTALL, { cli: 'claude', mirror: true })
   })
 })
 

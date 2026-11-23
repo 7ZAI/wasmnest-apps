@@ -5,32 +5,34 @@
  * 后端已把 `profile-*` 业务码映射为注册后的完整 i18n key 信封，前端统一走
  * `resolvePluginErrorText` 解析，不再自持码表。
  */
+import { COMMANDS, type BedcodeCommandId } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 import type { AgentProfileInput, AgentProfileOptions, AgentProfileView } from './types'
 
 export function useAgentProfiles(context: PluginContext) {
-  const execute = <T>(command: string, args: unknown): Promise<T> =>
-    context.commands.execute(command, args) as Promise<T>
+  const execute = <T>(command: BedcodeCommandId, args: unknown): Promise<T> =>
+    invokeCommand<T>(context, command, args)
 
   return {
     list: async (): Promise<AgentProfileView[]> => {
-      const raw = await execute<{ profiles: AgentProfileView[] }>('agent.profile.list', {})
+      const raw = await execute<{ profiles: AgentProfileView[] }>(COMMANDS.AGENT_PROFILE_LIST, {})
       return raw.profiles ?? []
     },
     create: async (input: AgentProfileInput): Promise<AgentProfileView> => {
-      const raw = await execute<{ profile: AgentProfileView }>('agent.profile.create', input)
+      const raw = await execute<{ profile: AgentProfileView }>(COMMANDS.AGENT_PROFILE_CREATE, input)
       return raw.profile
     },
     update: async (id: string, input: AgentProfileInput): Promise<AgentProfileView> => {
-      const raw = await execute<{ profile: AgentProfileView }>('agent.profile.update', {
+      const raw = await execute<{ profile: AgentProfileView }>(COMMANDS.AGENT_PROFILE_UPDATE, {
         id,
         ...input,
       })
       return raw.profile
     },
-    remove: (id: string) => execute<{ deleted: boolean }>('agent.profile.delete', { id }),
-    options: (cli: string) => execute<AgentProfileOptions>('agent.profile.options', { cli }),
+    remove: (id: string) => execute<{ deleted: boolean }>(COMMANDS.AGENT_PROFILE_DELETE, { id }),
+    options: (cli: string) => execute<AgentProfileOptions>(COMMANDS.AGENT_PROFILE_OPTIONS, { cli }),
   }
 }
 

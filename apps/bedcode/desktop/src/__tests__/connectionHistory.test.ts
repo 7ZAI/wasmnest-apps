@@ -10,6 +10,7 @@
  * - C4 取数失败：以错误文案提示，不静默（页面停在空态而非假成功）
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -35,13 +36,13 @@ const seed = devMock.pairing
 
 async function defaultExecute(command: string, args?: unknown) {
   switch (command) {
-    case 'session.devices.paired-list':
+    case COMMANDS.SESSION_DEVICES_PAIRED_LIST:
       return seed.pairedDevices
-    case 'session.devices.history-list': {
+    case COMMANDS.SESSION_DEVICES_HISTORY_LIST: {
       const deviceId = (args as { deviceId: string }).deviceId
       return seed.history.filter((e) => e.deviceId === deviceId)
     }
-    case 'session.devices.history-clear':
+    case COMMANDS.SESSION_DEVICES_HISTORY_CLEAR:
       return { cleared: true }
     default:
       throw new Error(`unexpected command: ${command}`)
@@ -91,7 +92,7 @@ describe('ConnectionHistoryView（连接历史页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.devices.history-list')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_HISTORY_LIST)[0][1]).toEqual({
       deviceId: seed.pairedDevices[0].id,
     })
 
@@ -112,7 +113,7 @@ describe('ConnectionHistoryView（连接历史页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.devices.history-list')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_HISTORY_LIST)[0][1]).toEqual({
       deviceId: seed.pairedDevices[0].id,
     })
     expect(wrapper.text()).toContain('Pixel 9')
@@ -135,7 +136,7 @@ describe('ConnectionHistoryView（连接历史页面）', () => {
     await confirm!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.devices.history-clear')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_HISTORY_CLEAR)[0][1]).toEqual({
       deviceId: seed.pairedDevices[0].id,
     })
     expect(wrapper.text()).not.toContain('192.168.1.50:52000')
@@ -146,7 +147,7 @@ describe('ConnectionHistoryView（连接历史页面）', () => {
   it('C4 取数失败：以错误文案提示且停在空态（不静默、不显示假数据）', async () => {
     routeState.query = { deviceId: seed.pairedDevices[0].id }
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.devices.history-list') throw new Error('boom')
+      if (command === COMMANDS.SESSION_DEVICES_HISTORY_LIST) throw new Error('boom')
       return defaultExecute(command)
     })
     const { toast } = await import('vue-sonner')

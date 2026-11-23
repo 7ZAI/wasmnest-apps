@@ -5,6 +5,8 @@
  * 合并并发请求，保证一次会话里同一文件只发一次读取命令。条目上限 12，超出淘汰
  * 最久未访问项；读取失败不写缓存，下次仍可重试。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import type { Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -48,7 +50,7 @@ export function useFileContentCache(context: PluginContext, projectId: Ref<strin
   }
 
   async function readFromCommand(path: string): Promise<CachedFileEntry> {
-    const raw = (await context.commands.execute('project.file-content', {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_FILE_CONTENT, {
       projectId: projectId.value,
       filePath: path,
     })) as { content?: unknown; fileName?: unknown } | null

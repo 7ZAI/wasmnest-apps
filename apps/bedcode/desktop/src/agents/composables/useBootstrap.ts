@@ -10,6 +10,8 @@
  * - `remove()` 是 P4 的移除环境（删版本目录 + 摘 PATH，保留 npm 全局目录与缓存）；
  *   与 `start()` 共用 guest 侧串行锁（在途安装 / 引导时返回 busy）
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, onUnmounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { resolvePluginErrorText } from '@/utils/pluginError'
@@ -38,7 +40,7 @@ export function useBootstrap(context: PluginContext) {
 
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-bootstrap-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_BOOTSTRAP_STATE, {})
       if (data?.state) state.value = data.state as BootstrapState
       if (data?.plan) plan.value = data.plan as BootstrapPlan
     } catch (e) {
@@ -54,7 +56,7 @@ export function useBootstrap(context: PluginContext) {
     if (starting.value) return { ok: true }
     starting.value = true
     try {
-      const data = await context.commands.execute('agent.bootstrap-env', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_BOOTSTRAP_ENV, {})
       if (data?.state) state.value = data.state as BootstrapState
       return { ok: true }
     } catch (e) {
@@ -69,7 +71,7 @@ export function useBootstrap(context: PluginContext) {
   /** 取消在途引导（guest 侧 kill 进程 + 清临时物，幂等） */
   async function cancel() {
     try {
-      await context.commands.execute('agent.cancel-bootstrap', {})
+      await invokeCommand(context, COMMANDS.AGENT_CANCEL_BOOTSTRAP, {})
     } catch (e) {
       console.error('[Agent Hub] cancel-bootstrap failed', e)
     }
@@ -86,7 +88,7 @@ export function useBootstrap(context: PluginContext) {
     if (removing.value) return { ok: true }
     removing.value = true
     try {
-      const data = await context.commands.execute('agent.remove-env', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_REMOVE_ENV, {})
       if (data?.state) state.value = data.state as BootstrapState
       return { ok: true, removed: data?.removed === true }
     } catch (e) {

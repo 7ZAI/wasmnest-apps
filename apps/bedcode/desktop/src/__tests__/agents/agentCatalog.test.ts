@@ -7,6 +7,7 @@
  * - 概览/安装/统计/Skills/供应商列表由清单派生（合成第五个 agent 验证）
  * - 未知 agent 的图标回退（通用占位，不白屏）
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
@@ -203,7 +204,7 @@ describe('list-agents 载荷', () => {
 describe('useAgentCatalog', () => {
   it('成功：顺序/能力来自后端，派生 Skills 与供应商目标', async () => {
     execute.mockImplementation(async (command) =>
-      command === 'agent.list-agents' ? { agents: CATALOG } : null,
+      command === COMMANDS.AGENT_LIST_AGENTS ? { agents: CATALOG } : null,
     )
     const catalog = useAgentCatalog(makeContext())
     await catalog.load()
@@ -315,7 +316,7 @@ describe('列表由清单派生', () => {
 
   it('AgentHubView：清单成功时概览渲染后端全量（含合成 agent）', async () => {
     execute.mockImplementation(async (command) => {
-      if (command === 'agent.list-agents') return { agents: CATALOG }
+      if (command === COMMANDS.AGENT_LIST_AGENTS) return { agents: CATALOG }
       return null
     })
     const w = mountComponent(AgentHubView)
@@ -328,7 +329,7 @@ describe('列表由清单派生', () => {
 
   it('AgentHubView：清单失败时上屏降级横幅，仍渲染内置四家', async () => {
     execute.mockImplementation(async (command) => {
-      if (command === 'agent.list-agents') throw new Error('host unavailable')
+      if (command === COMMANDS.AGENT_LIST_AGENTS) throw new Error('host unavailable')
       return null
     })
     const w = mountComponent(AgentHubView)

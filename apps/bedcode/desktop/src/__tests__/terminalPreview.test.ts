@@ -30,6 +30,7 @@
  * 插件写自家会话输入走自有命令通道）；真实键盘事件链在 happy-dom 不可靠。
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
@@ -123,14 +124,14 @@ function makeContext(): TestContext {
   /** 插件事件订阅表：`events.on` 登记 / 释放按真实语义走（供 `__emitEvent` 触发） */
   const eventHandlers = new Map<string, ((payload: unknown) => void)[]>()
   const execute = vi.fn(async (cmd: string) => {
-    if (cmd === 'session.output.pull') {
+    if (cmd === COMMANDS.SESSION_OUTPUT_PULL) {
       const next = pullResponses.shift()
       return next === undefined ? null : next
     }
-    if (cmd === 'session.output.watermarks') {
+    if (cmd === COMMANDS.SESSION_OUTPUT_WATERMARKS) {
       return { entries: watermarkRows, count: watermarkRows.length }
     }
-    if (cmd === 'session.action.resize') return { status: 'applied', canonical: { kind: 'desktop' } }
+    if (cmd === COMMANDS.SESSION_ACTION_RESIZE) return { status: 'applied', canonical: { kind: 'desktop' } }
     return null
   })
   return {
@@ -244,7 +245,7 @@ async function mountRunning() {
     attachTo: document.body,
   })
   // 就绪信号：轮询已发起（pull 命令被调）+ xterm 挂载
-  await vi.waitFor(() => expect(context.commands.execute).toHaveBeenCalledWith('session.output.pull', expect.anything()), {
+  await vi.waitFor(() => expect(context.commands.execute).toHaveBeenCalledWith(COMMANDS.SESSION_OUTPUT_PULL, expect.anything()), {
     timeout: 2000,
   })
   await flushAsync()
@@ -326,7 +327,7 @@ function countCalls(context: TestContext, cmd: string): number {
 function ackCalls(context: TestContext): { sessionId: string; offset: number }[] {
   return vi
     .mocked(context.commands.execute)
-    .mock.calls.filter(([c]) => c === 'session.output.ack')
+    .mock.calls.filter(([c]) => c === COMMANDS.SESSION_OUTPUT_ACK)
     .map(([, args]) => args as { sessionId: string; offset: number })
 }
 
@@ -354,7 +355,7 @@ describe('TerminalPreview（插件版组装）', () => {
     expect(wrapper!.element.querySelector('.xterm')).toBeTruthy()
     // 轮询经插件命令面拉取（票 04 撤宿主 Channel 桥：无 caps.output，断言 pull 命令）
     expect(context.commands.execute).toHaveBeenCalledWith(
-      'session.output.pull',
+      COMMANDS.SESSION_OUTPUT_PULL,
       expect.objectContaining({ sessionId: 'sess-1', fromOffset: 0 }),
     )
     // expose 的响应式状态初始值 = accessor 初始值（wrapper.vm 对 exposed ref 自动解包）
@@ -380,8 +381,8 @@ describe('TerminalPreview（插件版组装）', () => {
     await flushAsync()
     await new Promise((r) => setTimeout(r, 50))
     expect(wrapper!.element.querySelector('.xterm')).toBeTruthy()
-    expect(countCalls(context, 'session.action.resize')).toBe(0)
-    expect(countCalls(context, 'session.output.pull')).toBe(0)
+    expect(countCalls(context, COMMANDS.SESSION_ACTION_RESIZE)).toBe(0)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(0)
   })
 
   it('输出数据帧经写入管线渲染到 xterm buffer（DOM 渲染器文本可读）', async () => {
@@ -418,7 +419,7 @@ describe('TerminalPreview（插件版组装）', () => {
 
     // 游标已推进：下一次拉取带上 nextOffset（续拉不重复）
     const pullArgs = vi.mocked(context.commands.execute).mock.calls
-      .filter(([cmd]) => cmd === 'session.output.pull')
+      .filter(([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL)
       .map(([, args]) => args)
     expect(pullArgs.some((args) => (args as { fromOffset?: number }).fromOffset === text.length)).toBe(true)
   })
@@ -454,7 +455,7 @@ describe('TerminalPreview（插件版组装）', () => {
     )
     // 游标落回 nextOffset（后续拉取不带旧游标）
     const pullArgs = vi.mocked(context.commands.execute).mock.calls
-      .filter(([cmd]) => cmd === 'session.output.pull')
+      .filter(([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL)
       .map(([, args]) => args)
     expect(pullArgs.some((args) => (args as { fromOffset?: number }).fromOffset === 12)).toBe(true)
     warnSpy.mockRestore()
@@ -551,12 +552,12 @@ describe('TerminalPreview（插件版组装）', () => {
     expect(document.querySelector('.xterm')).toBeNull()
 
     const pullCalls = vi.mocked(context.commands.execute).mock.calls.filter(
-      ([cmd]) => cmd === 'session.output.pull',
+      ([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL,
     ).length
     // 等待超过轮询快档间隔（100ms）——卸载后不再有新的 pull 调用
     await new Promise((r) => setTimeout(r, 350))
     const pullCallsAfter = vi.mocked(context.commands.execute).mock.calls.filter(
-      ([cmd]) => cmd === 'session.output.pull',
+      ([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL,
     ).length
     expect(pullCallsAfter).toBe(pullCalls)
 
@@ -572,8 +573,8 @@ describe('TerminalPreview（插件版组装）', () => {
     const execute = vi.mocked(context.commands.execute)
     let resizeCalls = 0
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'session.output.pull') return null
-      if (cmd === 'session.action.resize') {
+      if (cmd === COMMANDS.SESSION_OUTPUT_PULL) return null
+      if (cmd === COMMANDS.SESSION_ACTION_RESIZE) {
         resizeCalls += 1
         if (resizeCalls === 1) {
           // 真实形状：命令通道抛非 Error 对象（旧实现日志里显示成 `{}`，无法定位）
@@ -611,7 +612,7 @@ describe('TerminalPreview（插件版组装）', () => {
     // applied（PTY 尺寸从不跟随网格 → 输出换行错位格式混乱，实测日志 3× WARN）。
     // 真实形状：{ sessionId, cols, rows, force, requester: { kind: 'desktop' } }
     const resizePayloads = execute.mock.calls
-      .filter(([cmd]) => cmd === 'session.action.resize')
+      .filter(([cmd]) => cmd === COMMANDS.SESSION_ACTION_RESIZE)
       .map(([, arg]) => arg)
     expect(resizePayloads.length).toBeGreaterThan(0)
     for (const payload of resizePayloads) {
@@ -685,7 +686,7 @@ describe('TerminalPreview（插件版组装）', () => {
     // 换会话后的拉取：新会话 id + 从环起点重放（不复用上一条会话的游标）
     const pulls = vi
       .mocked(context.commands.execute)
-      .mock.calls.filter(([cmd]) => cmd === 'session.output.pull')
+      .mock.calls.filter(([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL)
       .map(([, args]) => args as { sessionId?: string; fromOffset?: number })
     expect(pulls.some((args) => args.sessionId === 'sess-2' && args.fromOffset === 0)).toBe(true)
   })
@@ -716,7 +717,7 @@ describe('TerminalPreview（插件版组装）', () => {
     })
     const pulls = vi
       .mocked(context.commands.execute)
-      .mock.calls.filter(([cmd]) => cmd === 'session.output.pull')
+      .mock.calls.filter(([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL)
       .map(([, args]) => args as { sessionId?: string })
     expect(pulls.some((args) => args.sessionId === 'sess-2')).toBe(false)
   })
@@ -727,7 +728,7 @@ describe('TerminalPreview（插件版组装）', () => {
       const context = await mountRunning()
       // 换成「会话已不在册 / 缺 PTY」的失败面：命令直接 reject（宿主信封形状）
       vi.mocked(context.commands.execute).mockImplementation(async (cmd: string) => {
-        if (cmd === 'session.output.pull') {
+        if (cmd === COMMANDS.SESSION_OUTPUT_PULL) {
           throw { code: 'host.internal', params: { plugin: 'com.wasmnest.bedcode' } }
         }
         return null
@@ -743,13 +744,13 @@ describe('TerminalPreview（插件版组装）', () => {
         { timeout: 3000 },
       )
       // 失败次数上限是「轮询 tick 级」的，只作下限 sanity（不绑死具体 tick 数）
-      expect(countCalls(context, 'session.output.pull')).toBeGreaterThanOrEqual(
+      expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBeGreaterThanOrEqual(
         OUTPUT_PULL_MAX_FAILURES,
       )
-      const attempts = countCalls(context, 'session.output.pull')
+      const attempts = countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)
       // 达上限即停：等一个慢档周期后不再有新的 pull
       await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(countCalls(context, 'session.output.pull')).toBe(attempts)
+      expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(attempts)
       // 失败只在首次与停机时各 warn 一次（不按 tick 刷日志）
       const pullWarns = warn.mock.calls
         .map(([message]) => String(message))
@@ -780,7 +781,7 @@ describe('TerminalPreview（插件版组装）', () => {
       },
       attachTo: document.body,
     })
-    await vi.waitFor(() => expect(countCalls(context, 'session.output.pull')).toBe(1), {
+    await vi.waitFor(() => expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(1), {
       timeout: 2000,
     })
 
@@ -928,7 +929,7 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
       () => {
         const pullArgs = vi
           .mocked(context.commands.execute)
-          .mock.calls.filter(([cmd]) => cmd === 'session.output.pull')
+          .mock.calls.filter(([cmd]) => cmd === COMMANDS.SESSION_OUTPUT_PULL)
           .map(([, args]) => args as { fromOffset?: number })
         expect(pullArgs.some((args) => args.fromOffset === 12)).toBe(true)
         expect(pullArgs.some((args) => args.fromOffset === 8)).toBe(false)
@@ -940,21 +941,21 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
 
   it('F4 输入即时拉取：按键写入后立即触发一轮 pull（不等 50 ms 轮询）', async () => {
     const context = await mountRunning()
-    const pullsBefore = countCalls(context, 'session.output.pull')
+    const pullsBefore = countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)
     pressKey(wrapper!, 65)
     await new Promise((r) => setTimeout(r, 30))
     // 输入已投递
-    expect(countCalls(context, 'session.input')).toBeGreaterThan(0)
+    expect(countCalls(context, COMMANDS.SESSION_INPUT)).toBeGreaterThan(0)
     // 30 ms < 50 ms 轮询间隔：新增 pull 只可能来自输入即时拉取
-    expect(countCalls(context, 'session.output.pull')).toBeGreaterThan(pullsBefore)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBeGreaterThan(pullsBefore)
   })
 
   it('F5 接线：快档 50 ms 轮询在接线处生效（260 ms 内至少 3 轮新 pull）', async () => {
     const context = await mountRunning()
-    const before = countCalls(context, 'session.output.pull')
+    const before = countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)
     // 50 ms 快档 → 260 ms 内约 5 tick；旧 100 ms/500 ms 节奏只能拿到 0-2
     await new Promise((r) => setTimeout(r, 260))
-    expect(countCalls(context, 'session.output.pull') - before).toBeGreaterThanOrEqual(3)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL) - before).toBeGreaterThanOrEqual(3)
   })
 
   it('G2 驻留退出：取一次水位快照并把观测计数打进 info 日志', async () => {
@@ -991,7 +992,7 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
     })
 
     // 驻留退出（抑制后拉到数据）→ 拉一次水位诊断快照，且仅一次
-    await vi.waitFor(() => expect(countCalls(context, 'session.output.watermarks')).toBe(1), {
+    await vi.waitFor(() => expect(countCalls(context, COMMANDS.SESSION_OUTPUT_WATERMARKS)).toBe(1), {
       timeout: 2000,
     })
     // 快照内容进日志：驻留时长 + 退出后未确认量 + 累计驻留/抑制/环淘汰计数
@@ -1060,40 +1061,40 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
     const subscribed = vi.mocked(context.events.on).mock.calls.map((call) => String(call[0]))
     expect(subscribed).toContain('session:output-available')
 
-    const before = countCalls(context, 'session.output.pull')
+    const before = countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)
 
     // 非本会话：不拉（同一插件实例可能同时挂多个终端组件）
     context.__emitEvent('session:output-available', { sessionId: 'sess-other' })
-    expect(countCalls(context, 'session.output.pull')).toBe(before)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(before)
 
     // 命中：**同步**发起一轮（不等 50 ms 快档轮询）——「空闲期新输出到达」的延迟补偿
     context.__emitEvent('session:output-available', { sessionId: 'sess-1' })
-    expect(countCalls(context, 'session.output.pull')).toBe(before + 1)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(before + 1)
 
     // 脏载荷不炸（宿主契约是 JSON：形状不对按「无通知」处理）
     context.__emitEvent('session:output-available', null)
     context.__emitEvent('session:output-available', {})
-    expect(countCalls(context, 'session.output.pull')).toBe(before + 1)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(before + 1)
 
     // 卸载释放订阅：此后事件不再触发拉取（不残留回调）
     wrapper!.unmount()
     wrapper = null
     context.__emitEvent('session:output-available', { sessionId: 'sess-1' })
-    expect(countCalls(context, 'session.output.pull')).toBe(before + 1)
+    expect(countCalls(context, COMMANDS.SESSION_OUTPUT_PULL)).toBe(before + 1)
   })
 
   it('Ctrl+C 有选区：复制选区并给成功反馈，不向 PTY 发中断', async () => {
     const context = await mountWithOutput('hello terminal\r\nworld')
     selectTerminalText(0, 0, 5)
     const { writeText } = stubClipboard()
-    const before = countCalls(context, 'session.input')
+    const before = countCalls(context, COMMANDS.SESSION_INPUT)
 
     pressCopyChord(wrapper!)
     await flushAsync()
 
     expect(writeText).toHaveBeenCalledWith('hello')
     expect(toast.success).toHaveBeenCalledWith('session.terminal.selectionCopied')
-    expect(countCalls(context, 'session.input')).toBe(before)
+    expect(countCalls(context, COMMANDS.SESSION_INPUT)).toBe(before)
   })
 
   it('Ctrl+C 无选区：仍向 PTY 发送中断，不触碰剪贴板', async () => {
@@ -1105,7 +1106,7 @@ describe('TerminalPreview 输出背压（ack 窗口 / 驻留）', () => {
 
     expect(writeText).not.toHaveBeenCalled()
     expect(context.commands.execute).toHaveBeenCalledWith(
-      'session.input',
+      COMMANDS.SESSION_INPUT,
       expect.objectContaining({ data: '\x03' }),
     )
   })

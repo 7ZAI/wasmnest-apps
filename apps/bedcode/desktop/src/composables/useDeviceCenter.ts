@@ -21,6 +21,8 @@
  * 原样透传事件名，无映射）——用旧连字符名 `device-connected` 会导致在线事件
  * 永远收不到（历史连接不进在线区）且断开事件丢失（在线残留）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import {
@@ -197,7 +199,7 @@ export function useDeviceCenter(context: PluginContext) {
    * - 一个可用地址都没有 → 置空（页面显示「未选择」）并清掉存储里的死值
    */
   async function loadNetwork(): Promise<void> {
-    const info = (await context.commands.execute('session.network.info', {})) as
+    const info = (await invokeCommand(context, COMMANDS.SESSION_NETWORK_INFO, {})) as
       | LocalNetworkInfo
       | undefined
     port.value = info?.port ?? 0
@@ -249,7 +251,7 @@ export function useDeviceCenter(context: PluginContext) {
   async function generateCode(): Promise<PairingCodeInfo | null> {
     isGenerating.value = true
     try {
-      const info = (await context.commands.execute('session.pairing.generate', {})) as
+      const info = (await invokeCommand(context, COMMANDS.SESSION_PAIRING_GENERATE, {})) as
         | PairingCodeInfo
         | null
       pairingCode.value = info ?? null
@@ -265,7 +267,7 @@ export function useDeviceCenter(context: PluginContext) {
 
   /** 恢复当前有效配对码（进入页面时调用）→ 是否有活跃码 */
   async function restoreCode(): Promise<boolean> {
-    const info = (await context.commands.execute('session.pairing.status', {})) as
+    const info = (await invokeCommand(context, COMMANDS.SESSION_PAIRING_STATUS, {})) as
       | PairingCodeInfo
       | null
     if (info && info.code) {
@@ -282,7 +284,7 @@ export function useDeviceCenter(context: PluginContext) {
     stopCodeCountdown()
     pairingCode.value = null
     remainingSeconds.value = 0
-    await context.commands.execute('session.pairing.clear', {})
+    await invokeCommand(context, COMMANDS.SESSION_PAIRING_CLEAR, {})
   }
 
   // ==================== QR ====================
@@ -345,7 +347,7 @@ export function useDeviceCenter(context: PluginContext) {
   async function generateQr(host?: string): Promise<void> {
     isQrLoading.value = true
     try {
-      const info = (await context.commands.execute('session.qr.generate', {
+      const info = (await invokeCommand(context, COMMANDS.SESSION_QR_GENERATE, {
         host: host ?? selectedHost.value ?? undefined,
       })) as QrConnectionInfo | null
       applyQrInfo(info)
@@ -356,7 +358,7 @@ export function useDeviceCenter(context: PluginContext) {
 
   /** 恢复现有二维码（不重新生成）→ 是否恢复成功 */
   async function restoreQr(host?: string): Promise<boolean> {
-    const info = (await context.commands.execute('session.qr.info', {
+    const info = (await invokeCommand(context, COMMANDS.SESSION_QR_INFO, {
       host: host ?? selectedHost.value ?? undefined,
     })) as QrConnectionInfo | null
     if (info && info.token) {
@@ -372,7 +374,7 @@ export function useDeviceCenter(context: PluginContext) {
     qrData.value = null
     qrRemainingSeconds.value = 0
     qrWanError.value = null
-    await context.commands.execute('session.qr.clear', {})
+    await invokeCommand(context, COMMANDS.SESSION_QR_CLEAR, {})
   }
 
   /**
@@ -413,7 +415,7 @@ export function useDeviceCenter(context: PluginContext) {
   async function loadDevices(): Promise<void> {
     isLoading.value = true
     try {
-      const list = (await context.commands.execute('session.devices.paired-list', {})) as
+      const list = (await invokeCommand(context, COMMANDS.SESSION_DEVICES_PAIRED_LIST, {})) as
         | PairedDeviceInfo[]
         | undefined
       devices.value = Array.isArray(list) ? list : []
@@ -424,7 +426,7 @@ export function useDeviceCenter(context: PluginContext) {
 
   /** 移除设备（撤销信任：真源内核 `pairings` 表经插件后端写，行为与今天一致） */
   async function removeDevice(deviceId: string): Promise<void> {
-    await context.commands.execute('session.devices.revoke', { id: deviceId })
+    await invokeCommand(context, COMMANDS.SESSION_DEVICES_REVOKE, { id: deviceId })
     await loadDevices()
   }
 
@@ -440,7 +442,7 @@ export function useDeviceCenter(context: PluginContext) {
    * - 超出宽限期的旧 token 自然验不过，届时相关设备需重新配对。
    */
   async function rotateSigningKey(): Promise<RotateKeyResult> {
-    const result = (await context.commands.execute('session.auth.rotate-key', {})) as
+    const result = (await invokeCommand(context, COMMANDS.SESSION_AUTH_ROTATE_KEY, {})) as
       | RotateKeyResult
       | undefined
     if (!result?.rotated || !result.kid) {
@@ -464,7 +466,7 @@ export function useDeviceCenter(context: PluginContext) {
    * 故此处抛错，调用方按「状态未知」呈现而不是按「未就位」呈现。
    */
   async function loadAuthCenterStatus(): Promise<AuthCenterStatus> {
-    const status = (await context.commands.execute('session.auth.center-status', {})) as
+    const status = (await invokeCommand(context, COMMANDS.SESSION_AUTH_CENTER_STATUS, {})) as
       | AuthCenterStatus
       | undefined
     if (!status || typeof status.registered !== 'boolean') {

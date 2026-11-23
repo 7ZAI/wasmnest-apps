@@ -25,6 +25,7 @@
  *   （回归 2026-11-06 桌面端虚报三十余个运行中会话）
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -42,24 +43,24 @@ const seed = devMock.session
 /** 命令面路由：按命令 id 返演示数据，并记录调用（断言入参） */
 async function defaultExecute(command: string, args?: unknown) {
   switch (command) {
-    case 'session.config.list':
+    case COMMANDS.SESSION_CONFIG_LIST:
       return seed.configs
     // 票 08：会话列表改走插件自有命令通道（宿主 context.session.list 已退役）
-    case 'session.list':
+    case COMMANDS.SESSION_LIST:
       return { sessions: seed.sessions }
-    case 'session.config.upsert':
+    case COMMANDS.SESSION_CONFIG_UPSERT:
       return args
-    case 'session.config.delete':
+    case COMMANDS.SESSION_CONFIG_DELETE:
       return { removed: true }
-    case 'session.create':
+    case COMMANDS.SESSION_CREATE:
       return { sessionId: 'mock-session-new' }
-    case 'session.close':
+    case COMMANDS.SESSION_CLOSE:
       return { sessionId: (args as { sessionId: string }).sessionId, stopped: true }
-    case 'session.action.remove':
+    case COMMANDS.SESSION_ACTION_REMOVE:
       return { sessionId: (args as { sessionId: string }).sessionId, removed: true }
-    case 'session.action.restart':
+    case COMMANDS.SESSION_ACTION_RESTART:
       return { sessionId: (args as { sessionId: string }).sessionId }
-    case 'session.environment.wsl-distros':
+    case COMMANDS.SESSION_ENVIRONMENT_WSL_DISTROS:
       return { distros: seed.wslDistros }
     default:
       throw new Error(`unexpected command: ${command}`)
@@ -146,9 +147,9 @@ describe('SessionCenterView（会话中心页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.config.list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_CONFIG_LIST)).toHaveLength(1)
     // 票 08：会话列表也走命令通道（宿主 context.session.list 已退役）
-    expect(commandsTo('session.list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_LIST)).toHaveLength(1)
 
     const text = wrapper.text()
     // 两张配置卡片：名称 + 环境徽标 + 命令
@@ -170,8 +171,8 @@ describe('SessionCenterView（会话中心页面）', () => {
     await flushPromises()
 
     expect(predictTerminalSize).toHaveBeenCalledTimes(1)
-    const [command, args] = commandsTo('session.create')[0] as [string, Record<string, unknown>]
-    expect(command).toBe('session.create')
+    const [command, args] = commandsTo(COMMANDS.SESSION_CREATE)[0] as [string, Record<string, unknown>]
+    expect(command).toBe(COMMANDS.SESSION_CREATE)
     expect(args).toMatchObject({
       configId: seed.configs[0].id,
       cols: 120,
@@ -222,7 +223,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     await confirm!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'mock-session-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'mock-session-1' })
     expect(closeTerminal).toHaveBeenCalledWith('mock-session-1')
   })
 
@@ -242,8 +243,8 @@ describe('SessionCenterView（会话中心页面）', () => {
     await confirm!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.close')[0][1]).toEqual({ sessionId: 'mock-session-1' })
-    expect(commandsTo('session.action.remove')[0][1]).toEqual({ sessionId: 'mock-session-1' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'mock-session-1' })
+    expect(commandsTo(COMMANDS.SESSION_ACTION_REMOVE)[0][1]).toEqual({ sessionId: 'mock-session-1' })
     expect(closeTerminal).toHaveBeenCalledWith('mock-session-1')
   })
 
@@ -257,7 +258,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     await restartBtn!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.action.restart')[0][1]).toEqual({ sessionId: 'mock-session-1' })
+    expect(commandsTo(COMMANDS.SESSION_ACTION_RESTART)[0][1]).toEqual({ sessionId: 'mock-session-1' })
   })
 
   it('C7 编辑保存：upsert 收到既有 id 与逐字段同形草稿，并把取值存为下次新建默认值', async () => {
@@ -273,8 +274,8 @@ describe('SessionCenterView（会话中心页面）', () => {
     await saveBtn!.trigger('click')
     await flushPromises()
 
-    const [command, draft] = commandsTo('session.config.upsert')[0] as [string, Record<string, unknown>]
-    expect(command).toBe('session.config.upsert')
+    const [command, draft] = commandsTo(COMMANDS.SESSION_CONFIG_UPSERT)[0] as [string, Record<string, unknown>]
+    expect(command).toBe(COMMANDS.SESSION_CONFIG_UPSERT)
     expect(draft).toEqual({
       id: 'mock-config-1',
       name: 'claude-dev',
@@ -306,7 +307,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     await flushPromises()
 
     // 前端拦截：空名称不再发往插件（避免 host.internal 通用错误）
-    expect(commandsTo('session.config.upsert')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.SESSION_CONFIG_UPSERT)).toHaveLength(0)
     expect(wrapper.text()).toContain('session.form.nameRequired')
     // 弹窗保持打开，用户可继续填写
     expect(findButton(wrapper, 'session.button.create')).toBeTruthy()
@@ -326,11 +327,11 @@ describe('SessionCenterView（会话中心页面）', () => {
     await findButton(wrapper, 'session.button.create')!.trigger('click')
     await flushPromises()
 
-    const [command, draft] = commandsTo('session.config.upsert')[0] as [
+    const [command, draft] = commandsTo(COMMANDS.SESSION_CONFIG_UPSERT)[0] as [
       string,
       Record<string, unknown>,
     ]
-    expect(command).toBe('session.config.upsert')
+    expect(command).toBe(COMMANDS.SESSION_CONFIG_UPSERT)
     expect(draft).toEqual({
       id: undefined,
       name: 'new-config',
@@ -386,8 +387,8 @@ describe('SessionCenterView（会话中心页面）', () => {
       },
     ]
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.config.list') return seed.configs
-      if (command === 'session.list') return { sessions: history }
+      if (command === COMMANDS.SESSION_CONFIG_LIST) return seed.configs
+      if (command === COMMANDS.SESSION_LIST) return { sessions: history }
       return null
     })
 
@@ -409,8 +410,8 @@ describe('SessionCenterView（会话中心页面）', () => {
 
   it('C14 错误态归一：对象形态的会话仍是可删除的诊断记录（不因归一而丢失）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.config.list') return seed.configs
-      if (command === 'session.list') {
+      if (command === COMMANDS.SESSION_CONFIG_LIST) return seed.configs
+      if (command === COMMANDS.SESSION_LIST) {
         return {
           sessions: [
             {
@@ -422,8 +423,8 @@ describe('SessionCenterView（会话中心页面）', () => {
           ],
         }
       }
-      if (command === 'session.action.remove') return { removed: true }
-      if (command === 'session.close') return { stopped: true }
+      if (command === COMMANDS.SESSION_ACTION_REMOVE) return { removed: true }
+      if (command === COMMANDS.SESSION_CLOSE) return { stopped: true }
       return args
     })
 
@@ -441,8 +442,8 @@ describe('SessionCenterView（会话中心页面）', () => {
     await delBtn!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.close')).toHaveLength(0)
-    expect(commandsTo('session.action.remove')[0][1]).toEqual({ sessionId: 'mock-session-err' })
+    expect(commandsTo(COMMANDS.SESSION_CLOSE)).toHaveLength(0)
+    expect(commandsTo(COMMANDS.SESSION_ACTION_REMOVE)[0][1]).toEqual({ sessionId: 'mock-session-err' })
   })
 
   it('C9 启动失败：以错误文案提示且撤下操作遮罩（不静默、不卡在遮罩）', async () => {
@@ -450,7 +451,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     await flushPromises()
 
     execute.mockImplementationOnce(async (command: string) => {
-      if (command === 'session.create') throw new Error('spawn failed')
+      if (command === COMMANDS.SESSION_CREATE) throw new Error('spawn failed')
       return null
     })
     const { toast } = await import('vue-sonner')
@@ -470,8 +471,8 @@ describe('SessionCenterView（会话中心页面）', () => {
     await flushPromises()
 
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.close') throw new Error('close failed')
-      if (command === 'session.config.list') return seed.configs
+      if (command === COMMANDS.SESSION_CLOSE) throw new Error('close failed')
+      if (command === COMMANDS.SESSION_CONFIG_LIST) return seed.configs
       return null
     })
     const { toast } = await import('vue-sonner')
@@ -486,7 +487,7 @@ describe('SessionCenterView（会话中心页面）', () => {
     await flushPromises()
 
     // 停止失败即中止：不得留下「记录已删、进程仍在」的半成品状态
-    expect(commandsTo('session.action.remove')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.SESSION_ACTION_REMOVE)).toHaveLength(0)
     expect(toast.error).toHaveBeenCalledWith('session.error.deleteFailed')
   })
 })

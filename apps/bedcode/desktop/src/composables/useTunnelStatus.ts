@@ -22,6 +22,7 @@ import {
   type TunnelStatusSnapshot,
   type TunnelStatusSummary,
 } from '@/utils/tunnelStatus'
+import { COMMANDS, type BedcodeCommandId } from '@/commands'
 
 /** 只依赖命令通道（便于单测注入替身） */
 export interface TunnelStatusEnv {
@@ -74,7 +75,7 @@ export function useTunnelStatus(env: TunnelStatusEnv | null | undefined): Tunnel
   const relayError = ref<string | null>(null)
   const wanPolicyError = ref<string | null>(null)
 
-  async function run(command: string, args: Record<string, unknown> = {}): Promise<void> {
+  async function run(command: BedcodeCommandId, args: Record<string, unknown> = {}): Promise<void> {
     if (!env) {
       status.value = null
       error.value = 'tunnel status unavailable on this host'
@@ -101,7 +102,7 @@ export function useTunnelStatus(env: TunnelStatusEnv | null | undefined): Tunnel
   async function relayArgs(): Promise<Record<string, unknown>> {
     if (!env) return {}
     try {
-      const view = (await env.commands.execute('session.relay.config')) as RelayConfigView
+      const view = (await env.commands.execute(COMMANDS.SESSION_RELAY_CONFIG)) as RelayConfigView
       relay.value = view
       relayError.value = view.centerError
       wanPolicyError.value = view.wanPolicyError ?? null
@@ -134,9 +135,9 @@ export function useTunnelStatus(env: TunnelStatusEnv | null | undefined): Tunnel
     wanPolicyError,
     prepare: async () => {
       const args = await relayArgs()
-      await run('session.tunnel.prepare', args)
+      await run(COMMANDS.SESSION_TUNNEL_PREPARE, args)
     },
-    refresh: () => run('session.tunnel.status'),
+    refresh: () => run(COMMANDS.SESSION_TUNNEL_STATUS),
   }
 }
 

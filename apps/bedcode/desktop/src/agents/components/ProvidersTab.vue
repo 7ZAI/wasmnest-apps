@@ -12,6 +12,8 @@
  * 设计真源：原型 `.scratch/agent-hub/prototype/index.html` #a-pv（页头双动作 +
  * 安全横幅 + 预设表格 + 应用卡）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -417,7 +419,7 @@ async function importHubPresets() {
   if (importingHub.value) return
   importingHub.value = true
   try {
-    const res = (await context.commands.execute('agent.import-presets', {})) as
+    const res = (await invokeCommand(context, COMMANDS.AGENT_IMPORT_PRESETS, {})) as
       | { imported?: number; skipped?: number }
       | null
     toast.success(t('hub.pv.importHubDone', { n: res?.imported ?? 0, s: res?.skipped ?? 0 }))

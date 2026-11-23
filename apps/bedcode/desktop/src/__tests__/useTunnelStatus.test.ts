@@ -13,6 +13,7 @@
  * | W3 | 宿主无隧道面 / prepare 失败 | 返回失败原因（调用方落日志），不抛 |
  * | W4 | dev-shell 无命令面 | no-op（不能把缺面当失败） |
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi } from 'vitest'
 import {
   warmUpTunnelIngress,
@@ -58,16 +59,16 @@ const centerConfig: RelayConfigView = {
 describe('warmUpTunnelIngress', () => {
   it('W1 应用启动即按中心地址准备隧道（无需先打开设备页）', async () => {
     const { env, calls } = makeEnv({
-      'session.relay.config': () => centerConfig,
-      'session.tunnel.prepare': () => ({ started: true }),
+      [COMMANDS.SESSION_RELAY_CONFIG]: () => centerConfig,
+      [COMMANDS.SESSION_TUNNEL_PREPARE]: () => ({ started: true }),
     })
 
     const error = await warmUpTunnelIngress(env)
 
     expect(error).toBeNull()
     expect(calls.map((call) => call.command)).toEqual([
-      'session.relay.config',
-      'session.tunnel.prepare',
+      COMMANDS.SESSION_RELAY_CONFIG,
+      COMMANDS.SESSION_TUNNEL_PREPARE,
     ])
     expect(calls[1]?.args).toEqual({
       relayAddrs: centerConfig.relayAddrs,
@@ -77,16 +78,16 @@ describe('warmUpTunnelIngress', () => {
 
   it('W2 中心不可用时仍按仅 LAN 预热（中心错误不冒充隧道失败）', async () => {
     const { env, calls } = makeEnv({
-      'session.relay.config': () => {
+      [COMMANDS.SESSION_RELAY_CONFIG]: () => {
         throw new Error('center down')
       },
-      'session.tunnel.prepare': () => ({ started: true }),
+      [COMMANDS.SESSION_TUNNEL_PREPARE]: () => ({ started: true }),
     })
 
     const error = await warmUpTunnelIngress(env)
 
     expect(error).toBeNull()
-    expect(calls.find((call) => call.command === 'session.tunnel.prepare')?.args).toEqual({
+    expect(calls.find((call) => call.command === COMMANDS.SESSION_TUNNEL_PREPARE)?.args).toEqual({
       relayAddrs: [],
       allowWan: true,
     })
@@ -94,8 +95,8 @@ describe('warmUpTunnelIngress', () => {
 
   it('W3 prepare 失败 → 返回原因（调用方落日志，不阻断首屏）', async () => {
     const { env } = makeEnv({
-      'session.relay.config': () => centerConfig,
-      'session.tunnel.prepare': () => {
+      [COMMANDS.SESSION_RELAY_CONFIG]: () => centerConfig,
+      [COMMANDS.SESSION_TUNNEL_PREPARE]: () => {
         throw new Error('host tunnel unavailable')
       },
     })

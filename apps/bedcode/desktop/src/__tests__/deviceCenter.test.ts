@@ -38,6 +38,7 @@
  * - C13 配对码倒计时归零：自动清除后端状态（防过期码复用）
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive, ref } from 'vue'
@@ -83,31 +84,31 @@ const RELAY_ADDR =
  */
 async function defaultExecute(command: string, args?: unknown): Promise<unknown> {
   switch (command) {
-    case 'session.network.info':
+    case COMMANDS.SESSION_NETWORK_INFO:
       return seed.network
-    case 'session.devices.paired-list':
+    case COMMANDS.SESSION_DEVICES_PAIRED_LIST:
       return seed.pairedDevices
-    case 'session.pairing.generate':
+    case COMMANDS.SESSION_PAIRING_GENERATE:
       return seed.pairingCode
-    case 'session.pairing.status':
+    case COMMANDS.SESSION_PAIRING_STATUS:
       return seed.pairingCode
-    case 'session.pairing.clear':
+    case COMMANDS.SESSION_PAIRING_CLEAR:
       return { cleared: true }
     // 默认无活跃 QR（本用例组自行指定恢复/生成路径，避免「恢复」静默掩盖「生成」）
-    case 'session.qr.info':
+    case COMMANDS.SESSION_QR_INFO:
       return null
-    case 'session.qr.generate':
+    case COMMANDS.SESSION_QR_GENERATE:
       return seed.qr
-    case 'session.qr.clear':
+    case COMMANDS.SESSION_QR_CLEAR:
       return { cleared: true }
-    case 'session.devices.revoke':
+    case COMMANDS.SESSION_DEVICES_REVOKE:
       return { removed: true, kind: 'pairing' }
-    case 'session.auth.rotate-key':
+    case COMMANDS.SESSION_AUTH_ROTATE_KEY:
       return { rotated: true, kid: 'g2', previousKid: 'g1' }
-    case 'session.auth.center-status':
+    case COMMANDS.SESSION_AUTH_CENTER_STATUS:
       return { registered: true, centerId: 'authc-1234' }
     // T18：relay 地址真源 = 网络配置中心（本用例给中心值）
-    case 'session.relay.config':
+    case COMMANDS.SESSION_RELAY_CONFIG:
       return {
         configured: true,
         relayAddrs: [RELAY_ADDR],
@@ -116,8 +117,8 @@ async function defaultExecute(command: string, args?: unknown): Promise<unknown>
         allowWan: true,
         wanPolicyError: null,
       }
-    case 'session.tunnel.prepare':
-    case 'session.tunnel.status':
+    case COMMANDS.SESSION_TUNNEL_PREPARE:
+    case COMMANDS.SESSION_TUNNEL_STATUS:
       return seed.tunnel
     default:
       throw new Error(`unexpected command: ${command} (args=${JSON.stringify(args)})`)
@@ -198,8 +199,8 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.network.info')).toHaveLength(1)
-    expect(commandsTo('session.devices.paired-list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_NETWORK_INFO)).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_PAIRED_LIST)).toHaveLength(1)
 
     // 端口回显 + 两台配对设备（默认 Tab 为「设备配对」，设备卡片需切 Tab 才渲染）
     expect(wrapper.text()).toContain('9000')
@@ -219,7 +220,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await findButton(wrapper, 'pairing.code.generate')!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.pairing.generate')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_PAIRING_GENERATE)).toHaveLength(1)
     expect(wrapper.text()).toContain('123456')
     // 倒计时徽标 = 剩余秒 + 秒文案 key
     expect(wrapper.text()).toContain('60pairing.time.seconds')
@@ -230,7 +231,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await flushPromises()
 
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.pairing.generate') return null
+      if (command === COMMANDS.SESSION_PAIRING_GENERATE) return null
       return defaultExecute(command)
     })
     const { toast } = await import('vue-sonner')
@@ -251,7 +252,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await findButton(wrapper, 'pairing.button.cancel')!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.pairing.clear')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_PAIRING_CLEAR)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('123456')
   })
 
@@ -263,7 +264,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await flushPromises()
 
     // 未持久化过 host → 自动选第一个可用 IPv4（与宿主原页同口径）
-    expect(commandsTo('session.qr.generate')[0][1]).toEqual({ host: seed.network.addresses[0] })
+    expect(commandsTo(COMMANDS.SESSION_QR_GENERATE)[0][1]).toEqual({ host: seed.network.addresses[0] })
     expect(wrapper.find('canvas').exists()).toBe(true)
 
     const QRCode = (await import('qrcode')).default
@@ -297,20 +298,20 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5b 已有活跃 QR：进入页面恢复展示（不重新生成 token）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.info') return seed.qr
+      if (command === COMMANDS.SESSION_QR_INFO) return seed.qr
       return defaultExecute(command)
     })
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.qr.info')).toHaveLength(1)
-    expect(commandsTo('session.qr.generate')).toHaveLength(0)
+    expect(commandsTo(COMMANDS.SESSION_QR_INFO)).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_QR_GENERATE)).toHaveLength(0)
     expect(wrapper.find('canvas').exists()).toBe(true)
   })
 
   it('C5c Tab 切走再切回：canvas 元素重建后按现有载荷重绘（QR 不空白）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.info') return seed.qr
+      if (command === COMMANDS.SESSION_QR_INFO) return seed.qr
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -387,7 +388,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
       ticket: 'ticket-once',
     }
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') return { ...seed.qr, peer }
+      if (command === COMMANDS.SESSION_QR_GENERATE) return { ...seed.qr, peer }
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -413,9 +414,9 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
     // 外网码依赖隧道通道：生成前必须先幂等 prepare（否则换网 / 重激活后拿不到 peer）
     const order = execute.mock.calls.map((c) => c[0])
-    const prepareAt = order.indexOf('session.tunnel.prepare')
+    const prepareAt = order.indexOf(COMMANDS.SESSION_TUNNEL_PREPARE)
     expect(prepareAt).toBeGreaterThanOrEqual(0)
-    expect(prepareAt).toBeLessThan(order.indexOf('session.qr.generate'))
+    expect(prepareAt).toBeLessThan(order.indexOf(COMMANDS.SESSION_QR_GENERATE))
 
     const QRCode = (await import('qrcode')).default
     expect(wrapper.find('canvas').exists()).toBe(true)
@@ -426,7 +427,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5l 外网页生成命令失败：toast + 可见错误上屏（不静默停在占位态）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') throw new Error('auth center unavailable')
+      if (command === COMMANDS.SESSION_QR_GENERATE) throw new Error('auth center unavailable')
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -449,7 +450,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5m 外网页 peer 未产出：不出码但原因可见（toast + 提示），不是空占位', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') {
+      if (command === COMMANDS.SESSION_QR_GENERATE) {
         return { ...seed.qr, peerError: 'tunnel node has no dialable address' }
       }
       return defaultExecute(command)
@@ -482,7 +483,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
       ticket: 'ticket-once',
     }
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') return { ...seed.qr, peer }
+      if (command === COMMANDS.SESSION_QR_GENERATE) return { ...seed.qr, peer }
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -506,7 +507,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5d 路由 KeepAlive 切回（重新激活）时重绘二维码', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.info') return seed.qr
+      if (command === COMMANDS.SESSION_QR_INFO) return seed.qr
       return defaultExecute(command)
     })
     // 复刻宿主路由出口：KeepAlive 按 key 缓存页面，切走 deactivate、切回 activate（不重建）
@@ -550,7 +551,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
       ticket: 'ticket-once',
     }
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') return { ...seed.qr, peer }
+      if (command === COMMANDS.SESSION_QR_GENERATE) return { ...seed.qr, peer }
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -590,7 +591,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5f peer 残缺：局域网 Tab 不受影响仍出 v1 码；外网 Tab 显性报错（不静默退回）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') {
+      if (command === COMMANDS.SESSION_QR_GENERATE) {
         return { ...seed.qr, peer: { nodeId: 'n', addrs: [], ticket: 't' } }
       }
       return defaultExecute(command)
@@ -622,7 +623,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C5g 恢复路径的 peer 残缺：外网 Tab 显性失败，局域网 Tab 仍可出码', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.info') {
+      if (command === COMMANDS.SESSION_QR_INFO) {
         return { ...seed.qr, peer: { nodeId: 'n', addrs: ['/ip4/0.0.0.0/tcp/1/p2p/x'], ticket: 't' } }
       }
       return defaultExecute(command)
@@ -649,7 +650,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
       ticket: 'ticket-once',
     }
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.generate') return { ...seed.qr, peer }
+      if (command === COMMANDS.SESSION_QR_GENERATE) return { ...seed.qr, peer }
       return defaultExecute(command)
     })
     const writeText = vi.fn(async () => {})
@@ -740,10 +741,10 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
     await fireEvent('device:connected', { fingerprint: 'fp-new' })
 
-    expect(commandsTo('session.pairing.clear')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_PAIRING_CLEAR)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('123456')
     // onMounted 一次 + 事件驱动一次
-    expect(commandsTo('session.devices.paired-list')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_PAIRED_LIST)).toHaveLength(2)
   })
 
   it('C9 撤销设备：确认后调 session.devices.revoke 并重新取列表', async () => {
@@ -765,10 +766,10 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await confirm!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.devices.revoke')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_REVOKE)[0][1]).toEqual({
       id: seed.pairedDevices[0].id,
     })
-    expect(commandsTo('session.devices.paired-list')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_PAIRED_LIST)).toHaveLength(2)
     const { toast } = await import('vue-sonner')
     expect(toast.success).toHaveBeenCalledWith('pairing.device.removed')
   })
@@ -780,7 +781,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await flushPromises()
 
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.devices.revoke') throw new Error('revoke failed')
+      if (command === COMMANDS.SESSION_DEVICES_REVOKE) throw new Error('revoke failed')
       return defaultExecute(command)
     })
     const { toast } = await import('vue-sonner')
@@ -796,7 +797,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
     expect(toast.error).toHaveBeenCalledWith('pairing.error.revokeFailed')
     expect(toast.success).not.toHaveBeenCalled()
-    expect(commandsTo('session.devices.paired-list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_PAIRED_LIST)).toHaveLength(1)
   })
 
   it('C11 查看历史：跳转同插件历史目录并带上设备 id', async () => {
@@ -831,7 +832,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     vi.useFakeTimers()
     try {
       execute.mockImplementation(async (command: string) => {
-        if (command === 'session.pairing.generate') {
+        if (command === COMMANDS.SESSION_PAIRING_GENERATE) {
           return { code: '111111', created_at: '2026-09-20T05:00:00Z', expires_in: 1 }
         }
         return defaultExecute(command)
@@ -846,7 +847,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
       await vi.advanceTimersByTimeAsync(2000)
 
-      expect(commandsTo('session.pairing.clear')).toHaveLength(1)
+      expect(commandsTo(COMMANDS.SESSION_PAIRING_CLEAR)).toHaveLength(1)
       expect(wrapper.text()).not.toContain('111111')
     } finally {
       vi.useRealTimers()
@@ -857,7 +858,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C14 轮换入场密钥：确认后调 session.auth.rotate-key 并以代次提示成功', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.rotate-key') {
+      if (command === COMMANDS.SESSION_AUTH_ROTATE_KEY) {
         return { rotated: true, kid: 'g2', previousKid: 'g1' }
       }
       return defaultExecute(command)
@@ -879,14 +880,14 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await confirm!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.auth.rotate-key')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_AUTH_ROTATE_KEY)).toHaveLength(1)
     // 提示携带新代次（kid 只是代次标识，不含密钥材料）
     expect(toast.success).toHaveBeenCalledWith('pairing.key.rotatedTo')
   })
 
   it('C15 轮换不触发设备列表重取（轮换不撤销，上一密钥在宽限期继续验签）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.rotate-key') {
+      if (command === COMMANDS.SESSION_AUTH_ROTATE_KEY) {
         return { rotated: true, kid: 'g2', previousKid: 'g1' }
       }
       return defaultExecute(command)
@@ -906,7 +907,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await flushPromises()
 
     // 只在初始加载取过一次列表（与撤销的 C9 相反）
-    expect(commandsTo('session.devices.paired-list')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_DEVICES_PAIRED_LIST)).toHaveLength(1)
   })
 
   it('C16 轮换失败（命令报错）：以错误文案提示，不误报成功', async () => {
@@ -915,7 +916,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await findButton(wrapper, 'pairing.tab.devices')!.trigger('click')
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.rotate-key') throw new Error('rotate failed')
+      if (command === COMMANDS.SESSION_AUTH_ROTATE_KEY) throw new Error('rotate failed')
       return defaultExecute(command)
     })
     const { toast } = await import('vue-sonner')
@@ -938,7 +939,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     // UI 捕获后走错误文案——宁可报失败也不能让用户以为密钥已换
     for (const bad of [{}, { rotated: false, kid: 'g2' }, { rotated: true }, { rotated: true, kid: '' }]) {
       execute.mockImplementation(async (command: string) => {
-        if (command === 'session.auth.rotate-key') return bad
+        if (command === COMMANDS.SESSION_AUTH_ROTATE_KEY) return bad
         return defaultExecute(command)
       })
       const wrapper = mountView()
@@ -948,7 +949,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
       const { toast } = await import('vue-sonner')
       vi.clearAllMocks()
       execute.mockImplementation(async (command: string) => {
-        if (command === 'session.auth.rotate-key') return bad
+        if (command === COMMANDS.SESSION_AUTH_ROTATE_KEY) return bad
         return defaultExecute(command)
       })
 
@@ -971,13 +972,13 @@ describe('DeviceCenterView（设备与配对页面）', () => {
   it('C18 中心已就位：不显示横幅（正向断言先行，避免恒真）', async () => {
     const wrapper = mountView()
     await flushPromises()
-    expect(commandsTo('session.auth.center-status')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_AUTH_CENTER_STATUS)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('pairing.center.notReadyTitle')
   })
 
   it('C19 中心未就位：横幅点名「入站会被拒」并给出修复指引', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.center-status') {
+      if (command === COMMANDS.SESSION_AUTH_CENTER_STATUS) {
         return { registered: false, error: 'permission denied' }
       }
       return defaultExecute(command)
@@ -993,7 +994,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C20 横幅不随 Tab 切换隐藏（入站拒绝与当前看哪个 Tab 无关）', async () => {
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.center-status') return { registered: false }
+      if (command === COMMANDS.SESSION_AUTH_CENTER_STATUS) return { registered: false }
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -1014,7 +1015,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     // 页面因此呈现「状态未知」而不是给出「重建产物」的误导指引
     for (const bad of [undefined, {}, { registered: 'yes' }]) {
       execute.mockImplementation(async (command: string) => {
-        if (command === 'session.auth.center-status') return bad
+        if (command === COMMANDS.SESSION_AUTH_CENTER_STATUS) return bad
         return defaultExecute(command)
       })
       const wrapper = mountView()
@@ -1033,7 +1034,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
   it('C22 点刷新会重读就位状态（修完立刻看到横幅消失）', async () => {
     let registered = false
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.auth.center-status') return { registered }
+      if (command === COMMANDS.SESSION_AUTH_CENTER_STATUS) return { registered }
       return defaultExecute(command)
     })
     const wrapper = mountView()
@@ -1045,7 +1046,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await findButton(wrapper, 'pairing.button.refresh')!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.auth.center-status')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.SESSION_AUTH_CENTER_STATUS)).toHaveLength(2)
     expect(wrapper.text()).not.toContain('pairing.center.notReadyTitle')
   })
 
@@ -1075,7 +1076,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
   it('C25 当前无可用 IPv4：不显示陈旧地址，显示「未选择」并清掉存储里的死值', async () => {
     storageGet.mockResolvedValue('192.168.9.99')
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.network.info') return { port: 9000, addresses: [] }
+      if (command === COMMANDS.SESSION_NETWORK_INFO) return { port: 9000, addresses: [] }
       return defaultExecute(command, args)
     })
     const wrapper = mountView()
@@ -1090,28 +1091,28 @@ describe('DeviceCenterView（设备与配对页面）', () => {
   it('C26 点刷新：重读网络信息（地址变了即显示最新）并重组活跃二维码载荷', async () => {
     // 首次进入：无存储值 → 自动选首个地址；同时恢复一个活跃二维码（host 为旧地址）
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.qr.info') return { ...seed.qr, host: seed.network.addresses[0] }
+      if (command === COMMANDS.SESSION_QR_INFO) return { ...seed.qr, host: seed.network.addresses[0] }
       return defaultExecute(command)
     })
     const wrapper = mountView()
     await flushPromises()
-    expect(commandsTo('session.network.info')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_NETWORK_INFO)).toHaveLength(1)
     expect(wrapper.text()).toContain(`${seed.network.addresses[0]}:${seed.network.port}`)
 
     // 期间换网：本机只剩 10.9.9.9
     execute.mockImplementation(async (command: string) => {
-      if (command === 'session.network.info') return { port: 9000, addresses: ['10.9.9.9'] }
-      if (command === 'session.qr.info') return { ...seed.qr, host: '10.9.9.9' }
+      if (command === COMMANDS.SESSION_NETWORK_INFO) return { port: 9000, addresses: ['10.9.9.9'] }
+      if (command === COMMANDS.SESSION_QR_INFO) return { ...seed.qr, host: '10.9.9.9' }
       return defaultExecute(command)
     })
     await findButton(wrapper, 'pairing.button.refresh')!.trigger('click')
     await flushPromises()
 
-    expect(commandsTo('session.network.info')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.SESSION_NETWORK_INFO)).toHaveLength(2)
     expect(wrapper.text()).toContain('10.9.9.9:9000')
     expect(wrapper.text()).not.toContain(`${seed.network.addresses[0]}:${seed.network.port}`)
     // 二维码载荷随新地址重组（token 不变）
-    expect(commandsTo('session.qr.info').at(-1)![1]).toEqual({ host: '10.9.9.9' })
+    expect(commandsTo(COMMANDS.SESSION_QR_INFO).at(-1)![1]).toEqual({ host: '10.9.9.9' })
   })
 
   it('C27 隧道状态栏：宿主快照 → 传输模式文案 + 「已加密」常量徽标', async () => {
@@ -1119,7 +1120,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     await flushPromises()
 
     // prepare 只在进入页面时调一次（幂等写配置 + 暴露）
-    expect(commandsTo('session.tunnel.prepare')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.SESSION_TUNNEL_PREPARE)).toHaveLength(1)
     expect(wrapper.find('[data-testid="pairing-tunnel-status"]').text()).toBe(
       'pairing.tunnel.ready',
     )
@@ -1133,7 +1134,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const prepare = commandsTo('session.tunnel.prepare')
+    const prepare = commandsTo(COMMANDS.SESSION_TUNNEL_PREPARE)
     expect(prepare).toHaveLength(1)
     expect(prepare[0][1]).toEqual({ relayAddrs: [RELAY_ADDR], allowWan: true })
     expect(wrapper.find('[data-testid="pairing-tunnel-relay-source"]').exists()).toBe(false)
@@ -1141,7 +1142,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C27b2 未配置中心地址时显式传空数组 + allowWan（不再让后端重复等中心）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.relay.config') {
+      if (command === COMMANDS.SESSION_RELAY_CONFIG) {
         return {
           configured: false,
           relayAddrs: [],
@@ -1156,7 +1157,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(commandsTo('session.tunnel.prepare').at(-1)![1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_TUNNEL_PREPARE).at(-1)![1]).toEqual({
       relayAddrs: [],
       allowWan: true,
     })
@@ -1165,7 +1166,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C27b3 WAN 注册表读不到时显性可见（策略按默认 true 继续）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.relay.config') {
+      if (command === COMMANDS.SESSION_RELAY_CONFIG) {
         return {
           configured: true,
           relayAddrs: [RELAY_ADDR],
@@ -1187,7 +1188,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C27c 中心不可用、正在用缓存时显性提示（T18）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.relay.config') {
+      if (command === COMMANDS.SESSION_RELAY_CONFIG) {
         return {
           configured: true,
           relayAddrs: [RELAY_ADDR],
@@ -1205,7 +1206,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     expect(badge.text()).toBe('pairing.tunnel.relayCache')
     expect(badge.attributes('title')).toBe('api call host error: timeout')
     // 缓存地址仍要传给后端，否则「缓存兜底」只停在界面上
-    expect(commandsTo('session.tunnel.prepare').at(-1)![1]).toEqual({
+    expect(commandsTo(COMMANDS.SESSION_TUNNEL_PREPARE).at(-1)![1]).toEqual({
       relayAddrs: [RELAY_ADDR],
       allowWan: true,
     })
@@ -1213,7 +1214,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C28 隧道不可用：命令失败 → 显性「隧道不可用」，不退化成「就绪」', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.tunnel.prepare' || command === 'session.tunnel.status') {
+      if (command === COMMANDS.SESSION_TUNNEL_PREPARE || command === COMMANDS.SESSION_TUNNEL_STATUS) {
         throw new Error('tunnel unavailable outside wasm runtime')
       }
       return defaultExecute(command, args)
@@ -1228,7 +1229,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C29 peer 未产出：局域网 Tab 出 v1 码；外网 Tab 显示「仅内网」原因（不静默）', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.qr.generate') {
+      if (command === COMMANDS.SESSION_QR_GENERATE) {
         // 后端不产出残缺 peer：只有 peerError
         return { ...seed.qr, peerError: 'tunnel node addrs unavailable' }
       }
@@ -1254,7 +1255,7 @@ describe('DeviceCenterView（设备与配对页面）', () => {
 
   it('C29b QR 载荷里的中继降级 / 关闭外网不再是死字段', async () => {
     execute.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'session.qr.generate') {
+      if (command === COMMANDS.SESSION_QR_GENERATE) {
         return {
           ...seed.qr,
           relayError: 'api call host error: timeout',

@@ -21,6 +21,8 @@
  * - 数据清空（票 07）：clearData 清会话聚合 + 解析水位（guest 侧同事务），
  *   保留策略为全量保留不自动过期，清空只由用户显式触发
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { resolvePluginErrorText } from '@/utils/pluginError'
@@ -98,7 +100,7 @@ export function useUsage(context: PluginContext) {
 
   async function reloadSources() {
     try {
-      const data = await context.commands.execute('agent.list-usage-sources', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_LIST_USAGE_SOURCES, {})
       sources.value = ((data as { sources: UsageSource[] })?.sources ?? []) as UsageSource[]
     } catch (e) {
       console.error('[Agent Hub] list-usage-sources failed', e)
@@ -108,7 +110,7 @@ export function useUsage(context: PluginContext) {
   /** 添加目录：返回 { ok, error? }（guest 校验失败经命令拒绝 → 友好文案，不携带原文） */
   async function addSource(name: string, path: string): Promise<{ ok: boolean; error?: string }> {
     try {
-      const data = await context.commands.execute('agent.add-usage-source', { name, path })
+      const data = await invokeCommand(context, COMMANDS.AGENT_ADD_USAGE_SOURCE, { name, path })
       applyState((data as { state: UsageDomainState })?.state ?? null)
       await reloadSources()
       return { ok: true }
@@ -131,7 +133,7 @@ export function useUsage(context: PluginContext) {
     error?: string
   }> {
     try {
-      const data = (await context.commands.execute('agent.pick-source-dir', {})) as {
+      const data = (await invokeCommand(context, COMMANDS.AGENT_PICK_SOURCE_DIR, {})) as {
         picked?: boolean
         path?: string
       } | null
@@ -145,7 +147,7 @@ export function useUsage(context: PluginContext) {
 
   async function removeSource(name: string): Promise<{ ok: boolean; error?: string }> {
     try {
-      const data = await context.commands.execute('agent.remove-usage-source', { name })
+      const data = await invokeCommand(context, COMMANDS.AGENT_REMOVE_USAGE_SOURCE, { name })
       applyState((data as { state: UsageDomainState })?.state ?? null)
       await reloadSources()
       return { ok: true }
@@ -162,7 +164,7 @@ export function useUsage(context: PluginContext) {
     path: string,
   ): Promise<{ ok: boolean; error?: string }> {
     try {
-      const data = await context.commands.execute('agent.add-usage-source-path', { name, path })
+      const data = await invokeCommand(context, COMMANDS.AGENT_ADD_USAGE_SOURCE_PATH, { name, path })
       applyState((data as { state: UsageDomainState })?.state ?? null)
       await reloadSources()
       return { ok: true }
@@ -182,7 +184,7 @@ export function useUsage(context: PluginContext) {
     path: string,
   ): Promise<{ ok: boolean; error?: string }> {
     try {
-      const data = await context.commands.execute('agent.remove-usage-source-path', {
+      const data = await invokeCommand(context, COMMANDS.AGENT_REMOVE_USAGE_SOURCE_PATH, {
         name,
         path,
       })
@@ -263,7 +265,7 @@ export function useUsage(context: PluginContext) {
 
   /** 拉取一页原始数据（offset/limit 固定由调用方给） */
   async function fetchPage(offset: number): Promise<UsageSessionPage | null> {
-    const data = await context.commands.execute('agent.list-usage-sessions', {
+    const data = await invokeCommand(context, COMMANDS.AGENT_LIST_USAGE_SESSIONS, {
       offset,
       limit: PAGE_SIZE,
       ...buildQuery(),
@@ -311,7 +313,7 @@ export function useUsage(context: PluginContext) {
 
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-usage-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_USAGE_STATE, {})
       applyState((data?.state ?? null) as UsageDomainState | null)
     } catch (e) {
       console.error('[Agent Hub] get-usage-state failed', e)
@@ -382,7 +384,7 @@ export function useUsage(context: PluginContext) {
     // 手动/重试扫描允许再次自动触发：autoScanDone 只锁「已成功发起的自动扫描」
     autoScanDone = true
     try {
-      const data = await context.commands.execute('agent.scan-usage', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_SCAN_USAGE, {})
       applyState((data?.state ?? null) as UsageDomainState | null)
     } catch (e) {
       // 发起失败 → 释放自动扫描锁，下次 idle 回流可重试
@@ -405,7 +407,7 @@ export function useUsage(context: PluginContext) {
     const seq = ++statsSeq
     statsLoading.value = true
     try {
-      const data = await context.commands.execute('agent.get-usage-stats', {
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_USAGE_STATS, {
         days: statsDays.value,
       })
       if (seq !== statsSeq) return
@@ -429,7 +431,7 @@ export function useUsage(context: PluginContext) {
   async function openSession(id: number) {
     openingSession.value = true
     try {
-      const data = await context.commands.execute('agent.read-usage-session', { id })
+      const data = await invokeCommand(context, COMMANDS.AGENT_READ_USAGE_SESSION, { id })
       openedSession.value = (data ?? null) as UsageSessionDetail | null
     } catch (e) {
       console.error('[Agent Hub] read-usage-session failed', id, e)
@@ -457,7 +459,7 @@ export function useUsage(context: PluginContext) {
     if (clearing.value) return { ok: false }
     clearing.value = true
     try {
-      const data = await context.commands.execute('agent.clear-usage-data', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_CLEAR_USAGE_DATA, {})
       applyState((data?.state ?? null) as UsageDomainState | null)
       await Promise.all([reloadStats(), reloadSessions()])
       return { ok: true }

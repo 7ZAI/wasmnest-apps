@@ -11,6 +11,7 @@
  * ⑦ `mountPreview` 不等待数据即返回句柄（首帧先骨架）；
  * ⑧ `entry.ts` 源码导出 `mountPreview` 且契约关键字段在场（L5 drift 锁的 app 侧前提）。
  */
+import { COMMANDS } from '@/commands'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -84,8 +85,8 @@ function makeEnv(options: EnvOptions = {}): EnvHarness {
     appStorageGet: async <T = unknown,>(): Promise<T | undefined> => undefined as T,
     appInvoke: async <T = unknown,>(command: string, ...args: unknown[]): Promise<T> => {
       calls.push({ command, args })
-      if (command === 'session.list') return (await resolveSessionList()) as T
-      if (command === 'session.config.list') return (await resolveConfigList()) as T
+      if (command === COMMANDS.SESSION_LIST) return (await resolveSessionList()) as T
+      if (command === COMMANDS.SESSION_CONFIG_LIST) return (await resolveConfigList()) as T
       throw new Error(`预览不得调用该命令: ${command}`)
     },
   }
@@ -240,7 +241,7 @@ describe('PreviewCard 只读无副作用', () => {
     expect(windowListenerSpy).not.toHaveBeenCalled()
     expect(documentListenerSpy).not.toHaveBeenCalled()
     // 只读命令白名单：无 session.create / session.close / session.action.*
-    expect(calls.map((c) => c.command).sort()).toEqual(['session.config.list', 'session.list'])
+    expect(calls.map((c) => c.command).sort()).toEqual([COMMANDS.SESSION_CONFIG_LIST, COMMANDS.SESSION_LIST])
     // 预览环境是收窄面（宿主机契约）：没有宿主 invoke / 写存储 / 事件出口
     expect('invoke' in env).toBe(false)
     expect('appStorageSet' in env).toBe(false)
@@ -257,8 +258,8 @@ describe('PreviewCard 只读无副作用', () => {
     expect(source).not.toMatch(/addEventListener/)
     expect(source).not.toMatch(/session\.(create|close|action\.)/)
     // 只读命令确实只用这两条
-    expect(source).toContain("'session.list'")
-    expect(source).toContain("'session.config.list'")
+    expect(source).toContain("COMMANDS.SESSION_LIST")
+    expect(source).toContain("COMMANDS.SESSION_CONFIG_LIST")
   })
 })
 

@@ -101,6 +101,8 @@
  * - WSL 枚举走插件命令通道 → 宿主 `host-platform.wsl-distros` 原语（插件禁直调
  *   宿主命令面）。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import Select from '@binblink/wasmnest-plugin-sdk-desktop/ui'
@@ -225,7 +227,7 @@ async function loadWslDistros(): Promise<void> {
   wslLoading.value = true
   wslError.value = ''
   try {
-    const raw = (await context.commands.execute('session.environment.wsl-distros', {})) as {
+    const raw = (await invokeCommand(context, COMMANDS.SESSION_ENVIRONMENT_WSL_DISTROS, {})) as {
       distros?: unknown
     }
     const list = Array.isArray(raw?.distros) ? (raw.distros as string[]) : []

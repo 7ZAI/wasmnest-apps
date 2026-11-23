@@ -99,6 +99,8 @@
  */
 import { computed, inject, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 
 /** `session.relay.config` 回执（字段与 Rust `relay_center::relay_config_view` 对齐） */
 interface RelayConfigView {
@@ -149,14 +151,15 @@ function openCenter(): void {
 onMounted(async () => {
   // 两段独立：迁移状态读不到不该把配置状态一起打成失败
   try {
-    const view = (await context.commands.execute('session.relay.config')) as RelayConfigView
+    const view = (await invokeCommand(context, COMMANDS.SESSION_RELAY_CONFIG)) as RelayConfigView
     config.value = view
   } catch (error) {
     loadError.value = messageOf(error)
   }
   try {
-    migration.value = (await context.commands.execute(
-      'session.relay.migration',
+    migration.value = (await invokeCommand(
+      context,
+      COMMANDS.SESSION_RELAY_MIGRATION,
     )) as MigrationStatus
   } catch {
     // 迁移状态是附加信息：读不到不影响「当前配置」的呈现

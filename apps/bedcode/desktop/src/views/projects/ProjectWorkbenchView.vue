@@ -1065,6 +1065,8 @@
  * header 上**：它们只对某一条运行生效，挂在全局 header 会被误读成对所有格生效。
  * 主 header 只留拼屏开关、终端设置与作用于焦点终端的动作。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import {
   computed,
   inject,
@@ -1341,7 +1343,7 @@ const crossProject = computed(() => tileMode.value && tileScope.value === 'all')
 const projectNames = ref<Record<string, string>>({})
 
 async function loadProjectNames(): Promise<void> {
-  const raw = (await context.commands.execute('project.list', {})) as {
+  const raw = (await invokeCommand(context, COMMANDS.PROJECT_LIST, {})) as {
     projects?: { id?: string; name?: string }[]
   } | null
   const map: Record<string, string> = {}

@@ -19,6 +19,7 @@
  * - 卸载置 `disposed` 标志，晚到的命令结果不再写状态。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { COMMANDS } from '@/commands'
 import i18n, { MESSAGE_NAMESPACE } from '../i18n'
 import type { AppPreviewEnv } from '../entry'
 
@@ -195,7 +196,7 @@ const lastRouteLabel = computed(() =>
  */
 async function load(): Promise<void> {
   try {
-    const rawSessions = await props.env.appInvoke<unknown>('session.list', {})
+    const rawSessions = await props.env.appInvoke<unknown>(COMMANDS.SESSION_LIST, {})
     if (disposed) return
     const list = mapSessions(rawSessions)
     if (list.length === 0) {
@@ -207,7 +208,7 @@ async function load(): Promise<void> {
 
     // 工作区路径只是附加信息：配置读失败不让整张卡变「不可用」
     try {
-      const rawConfigs = await props.env.appInvoke<unknown>('session.config.list', {})
+      const rawConfigs = await props.env.appInvoke<unknown>(COMMANDS.SESSION_CONFIG_LIST, {})
       if (disposed) return
       workspaceDirs.value = mapWorkspaceDirs(rawConfigs)
     } catch (e) {

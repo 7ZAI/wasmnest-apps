@@ -7,6 +7,8 @@
  *   （output_path 文件增量回显；guest 端截断尾部 16KB 限制载荷），
  *   终态事件到达后停止轮询并回放 last.output
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { onUnmounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { parsePluginError, resolvePluginErrorText } from '@/utils/pluginError'
@@ -59,7 +61,7 @@ export function useInstall(context: PluginContext) {
 
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-install-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_INSTALL_STATE, {})
       state.value = (data?.state ?? null) as InstallDomainState | null
       if (state.value?.last) {
         output.value = state.value.last.output
@@ -84,7 +86,7 @@ export function useInstall(context: PluginContext) {
 
   async function poll() {
     try {
-      const data = await context.commands.execute('agent.get-run-output', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_RUN_OUTPUT, {})
       if (data?.status === 'running') {
         output.value = data.output ?? null
       }
@@ -98,7 +100,7 @@ export function useInstall(context: PluginContext) {
     if (speedTesting.value) return
     speedTesting.value = true
     try {
-      await context.commands.execute('agent.speed-test', {})
+      await invokeCommand(context, COMMANDS.AGENT_SPEED_TEST, {})
     } catch (e) {
       console.error('[Agent Hub] speed-test failed', e)
     } finally {
@@ -109,7 +111,7 @@ export function useInstall(context: PluginContext) {
   /** 持久切换 npm 源（改写 ~/.npmrc，guest 端先备份）；target 为候选源 URL */
   async function applyMirror(target: string) {
     try {
-      await context.commands.execute('agent.apply-mirror', { target })
+      await invokeCommand(context, COMMANDS.AGENT_APPLY_MIRROR, { target })
     } catch (e) {
       console.error('[Agent Hub] apply-mirror failed', e)
     }
@@ -118,7 +120,7 @@ export function useInstall(context: PluginContext) {
   /** 还原 ~/.npmrc 备份；结果经事件回流 */
   async function restoreNpmrc() {
     try {
-      await context.commands.execute('agent.restore-npmrc', {})
+      await invokeCommand(context, COMMANDS.AGENT_RESTORE_NPMRC, {})
     } catch (e) {
       console.error('[Agent Hub] restore-npmrc failed', e)
     }
@@ -129,7 +131,7 @@ export function useInstall(context: PluginContext) {
     if (checking.value) return
     checking.value = true
     try {
-      await context.commands.execute('agent.check-updates', {})
+      await invokeCommand(context, COMMANDS.AGENT_CHECK_UPDATES, {})
     } catch (e) {
       console.error('[Agent Hub] check-updates failed', e)
     } finally {
@@ -143,7 +145,7 @@ export function useInstall(context: PluginContext) {
    */
   async function install(cli: string, useMirror: boolean): Promise<InstallStartResult> {
     try {
-      await context.commands.execute('agent.install', { cli, mirror: useMirror })
+      await invokeCommand(context, COMMANDS.AGENT_INSTALL, { cli, mirror: useMirror })
       return { ok: true }
     } catch (e) {
       // ADR 0030：原文只进日志；业务码交给调用方分流（链式引导 / 普通失败）
@@ -164,7 +166,7 @@ export function useInstall(context: PluginContext) {
    */
   async function uninstall(cli: CliId): Promise<{ ok: boolean; error?: string }> {
     try {
-      await context.commands.execute('agent.uninstall', { cli })
+      await invokeCommand(context, COMMANDS.AGENT_UNINSTALL, { cli })
       return { ok: true }
     } catch (e) {
       // ADR 0030：详情只进日志；失败原因（guest 业务码优先）交调用方显示友好文案
@@ -175,7 +177,7 @@ export function useInstall(context: PluginContext) {
 
   async function cancelRun() {
     try {
-      await context.commands.execute('agent.cancel-run', {})
+      await invokeCommand(context, COMMANDS.AGENT_CANCEL_RUN, {})
     } catch (e) {
       console.error('[Agent Hub] cancel-run failed', e)
     }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import {
   computed,
   inject,
@@ -98,7 +100,7 @@ async function load(options: { quiet?: boolean } = {}) {
   try {
     const [loadedMeta, loadedProjects] = await Promise.all([
       api.meta(),
-      context.commands.execute('project.list', {}) as Promise<{ projects: ProjectOption[] }>,
+      invokeCommand(context, COMMANDS.PROJECT_LIST, {}) as Promise<{ projects: ProjectOption[] }>,
     ])
     meta.value = loadedMeta
     projects.value = loadedProjects.projects ?? []
@@ -159,7 +161,7 @@ function startPoolPoll() {
 async function refreshPoolAgents() {
   const lifecycle = lifecycleSeq
   try {
-    await context.commands.execute('agent.detect', {})
+    await invokeCommand(context, COMMANDS.AGENT_DETECT, {})
   } catch (error) {
     console.error('[orchestration] agent detect failed', error)
   }

@@ -5,6 +5,7 @@
  * 配置复用命中（不再 upsert）、未命中新建（upsert 载荷逐字段）、启动失败内联错误。
  * AgentDescriptor.binary 的解析与回退一并在此覆盖（parseAgentList / fallbackAgents）。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { useLaunchSession } from '../../agents/composables/useLaunchSession'
@@ -86,11 +87,11 @@ describe('useLaunchSession submit', () => {
 
   it('配置复用：同 (env, dir, command) 命中 → 不 upsert，直接 create + 开终端', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'session.config.list') {
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) {
         return [{ id: 'cfg-1', environment: 'linux', workingDir: '/w', command: 'pi' }]
       }
-      if (cmd === 'session.create') return { sessionId: 's-1' }
-      if (cmd === 'session.get') return { name: 'Pi (2)' }
+      if (cmd === COMMANDS.SESSION_CREATE) return { sessionId: 's-1' }
+      if (cmd === COMMANDS.SESSION_GET) return { name: 'Pi (2)' }
       return null
     })
     const s = useLaunchSession(makeContext())
@@ -99,8 +100,8 @@ describe('useLaunchSession submit', () => {
     s.form.command = 'pi'
     const out = await s.submit()
     expect(out).toEqual({ sessionId: 's-1' })
-    expect(execute).not.toHaveBeenCalledWith('session.config.upsert', expect.anything())
-    expect(execute).toHaveBeenCalledWith('session.create', {
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.SESSION_CONFIG_UPSERT, expect.anything())
+    expect(execute).toHaveBeenCalledWith(COMMANDS.SESSION_CREATE, {
       configId: 'cfg-1',
       cols: 120,
       rows: 40,
@@ -112,10 +113,10 @@ describe('useLaunchSession submit', () => {
 
   it('配置未命中：upsert 新建（载荷逐字段）→ create 用新 configId', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'session.config.list') return []
-      if (cmd === 'session.config.upsert') return { id: 'cfg-new' }
-      if (cmd === 'session.create') return { sessionId: 's-2' }
-      if (cmd === 'session.get') return null
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) return []
+      if (cmd === COMMANDS.SESSION_CONFIG_UPSERT) return { id: 'cfg-new' }
+      if (cmd === COMMANDS.SESSION_CREATE) return { sessionId: 's-2' }
+      if (cmd === COMMANDS.SESSION_GET) return null
       return null
     })
     const s = useLaunchSession(makeContext())
@@ -123,7 +124,7 @@ describe('useLaunchSession submit', () => {
     s.form.workingDir = '/w2'
     s.form.command = 'pi'
     await s.submit()
-    expect(execute).toHaveBeenCalledWith('session.config.upsert', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.SESSION_CONFIG_UPSERT, {
       name: 'Pi',
       environment: 'linux',
       workingDir: '/w2',
@@ -131,14 +132,14 @@ describe('useLaunchSession submit', () => {
       autoStart: false,
     })
     expect(execute).toHaveBeenCalledWith(
-      'session.create',
+      COMMANDS.SESSION_CREATE,
       expect.objectContaining({ configId: 'cfg-new' }),
     )
   })
 
   it('启动失败：内联错误 + 返回 null，弹窗保持打开', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === 'session.config.list') return []
+      if (cmd === COMMANDS.SESSION_CONFIG_LIST) return []
       throw new Error('spawn failed')
     })
     const s = useLaunchSession(makeContext())

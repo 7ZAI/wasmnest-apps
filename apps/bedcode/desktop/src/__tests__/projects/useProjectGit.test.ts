@@ -4,6 +4,7 @@
  * 只验外部行为：发哪条命令、入参形状、返回被解析成什么状态、错误是否显性、
  * 非仓库是否被当成正常空态而不是错误。
  */
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -30,7 +31,7 @@ function commitRecord(hash: string, overrides: Record<string, unknown> = {}) {
 
 function defaultRoutes(): Record<string, Handler> {
   return {
-    'project.git-log': () => ({
+    [COMMANDS.PROJECT_GIT_LOG]: () => ({
       isGitRepo: true,
       currentBranch: 'dev',
       truncated: false,
@@ -109,7 +110,7 @@ describe('useProjectGit', () => {
     const domain = useProjectGit(makeContext(), ref('p-1'))
     await domain.load()
 
-    expect(commandsTo('project.git-log')[0][1]).toEqual({
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)[0][1]).toEqual({
       projectId: 'p-1',
       limit: PROJECT_GIT_LIMIT,
     })
@@ -124,7 +125,7 @@ describe('useProjectGit', () => {
   })
 
   it('非 git 仓库：isGitRepo=false、空历史，不是错误', async () => {
-    routes['project.git-log'] = () => ({
+    routes[COMMANDS.PROJECT_GIT_LOG] = () => ({
       isGitRepo: false,
       currentBranch: null,
       commits: [],
@@ -141,7 +142,7 @@ describe('useProjectGit', () => {
   })
 
   it('已加载：普通调用不重发；force 才重新取数；truncated 保留', async () => {
-    routes['project.git-log'] = () => ({
+    routes[COMMANDS.PROJECT_GIT_LOG] = () => ({
       isGitRepo: true,
       currentBranch: 'dev',
       truncated: true,
@@ -152,14 +153,14 @@ describe('useProjectGit', () => {
     expect(domain.truncated.value).toBe(true)
 
     await domain.load()
-    expect(commandsTo('project.git-log')).toHaveLength(1)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1)
 
     await domain.load(true)
-    expect(commandsTo('project.git-log')).toHaveLength(2)
+    expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(2)
   })
 
   it('读取失败：显性上抛、清空历史、不标记已加载', async () => {
-    routes['project.git-log'] = () => {
+    routes[COMMANDS.PROJECT_GIT_LOG] = () => {
       throw new Error('git missing')
     }
     const domain = useProjectGit(makeContext(), ref('p-1'))
@@ -187,7 +188,7 @@ describe('useProjectGit', () => {
   it('加载中 force 刷新不被静默丢弃：新响应生效，旧响应被丢弃', async () => {
     let releaseFirst: ((value: unknown) => void) | null = null
     let calls = 0
-    routes['project.git-log'] = () => {
+    routes[COMMANDS.PROJECT_GIT_LOG] = () => {
       calls += 1
       if (calls === 1) {
         return new Promise((resolve) => {
@@ -204,10 +205,10 @@ describe('useProjectGit', () => {
 
     const domain = useProjectGit(makeContext(), ref('p-1'))
     const first = domain.load()
-    await vi.waitFor(() => expect(commandsTo('project.git-log')).toHaveLength(1))
+    await vi.waitFor(() => expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(1))
 
     const second = domain.load(true)
-    await vi.waitFor(() => expect(commandsTo('project.git-log')).toHaveLength(2))
+    await vi.waitFor(() => expect(commandsTo(COMMANDS.PROJECT_GIT_LOG)).toHaveLength(2))
 
     releaseFirst!({
       isGitRepo: true,

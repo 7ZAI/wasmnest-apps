@@ -15,6 +15,8 @@
  *
  * 本模块只做「取数 + 编排」，不含文案与弹窗：错误上抛由视图层转成用户可见提示。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -203,7 +205,7 @@ export function useProjects(context: PluginContext) {
 
   /** 项目列表（后端已按最近活动倒序） */
   async function loadProjects(): Promise<void> {
-    const raw = (await context.commands.execute('project.list', {})) as {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_LIST, {})) as {
       projects?: ProjectView[]
     } | null
     projects.value = Array.isArray(raw?.projects) ? raw!.projects! : []
@@ -216,7 +218,7 @@ export function useProjects(context: PluginContext) {
    * 工作台整页炸掉，它该显示一条可读的「已不存在」。
    */
   async function loadProject(id: string): Promise<ProjectView | null> {
-    const raw = (await context.commands.execute('project.get', { id })) as ProjectView | null
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_GET, { id })) as ProjectView | null
     project.value = raw ?? null
     return project.value
   }
@@ -233,8 +235,9 @@ export function useProjects(context: PluginContext) {
    * 记录本身仍留在会话域（移动端 REST / 会话视图仍可读历史）。
    */
   async function loadRuns(projectId?: string): Promise<void> {
-    const raw = (await context.commands.execute(
-      'run.list',
+    const raw = (await invokeCommand(
+      context,
+      COMMANDS.RUN_LIST,
       projectId === undefined ? {} : { projectId },
     )) as {
       runs?: RunView[]
@@ -250,7 +253,7 @@ export function useProjects(context: PluginContext) {
    * 时全部按 `unknown`（允许尝试启动），而不是把整张清单打成空。
    */
   async function loadAgents(): Promise<void> {
-    const listed = (await context.commands.execute('agent.list-agents', {})) as {
+    const listed = (await invokeCommand(context, COMMANDS.AGENT_LIST_AGENTS, {})) as {
       agents?: { id?: string; displayName?: string; binary?: string }[]
     } | null
     const detection = await context.commands
@@ -300,7 +303,7 @@ export function useProjects(context: PluginContext) {
 
   /** 建项目（同目录同环境已存在 → `created:false` 并返回既有项目） */
   async function createProject(draft: ProjectDraft): Promise<CreateProjectResult> {
-    const raw = (await context.commands.execute('project.create', {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_CREATE, {
       environment: draft.environment,
       workingDir: draft.workingDir,
       name: draft.name || undefined,
@@ -313,7 +316,7 @@ export function useProjects(context: PluginContext) {
 
   /** 打开项目（刷新最近打开时间，列表顺序随之变化） */
   async function openProject(id: string): Promise<ProjectView> {
-    const raw = (await context.commands.execute('project.open', { id })) as ProjectView | null
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_OPEN, { id })) as ProjectView | null
     if (!raw?.id) throw new Error('project.open returned no project')
     project.value = raw
     return raw
@@ -321,7 +324,7 @@ export function useProjects(context: PluginContext) {
 
   /** 改名（只改展示名，与目录解耦） */
   async function renameProject(id: string, name: string): Promise<ProjectView> {
-    const raw = (await context.commands.execute('project.rename', {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_RENAME, {
       id,
       name,
     })) as ProjectView | null
@@ -333,7 +336,7 @@ export function useProjects(context: PluginContext) {
 
   /** 移除项目（不动磁盘文件；有活跃运行时后端显性拒绝） */
   async function removeProject(id: string): Promise<{ removed: boolean; runsRemoved: number }> {
-    const raw = (await context.commands.execute('project.remove', { id })) as {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_REMOVE, { id })) as {
       removed?: boolean
       runsRemoved?: number
     } | null
@@ -343,7 +346,7 @@ export function useProjects(context: PluginContext) {
 
   /** 宿主目录选择框：返回选中路径；取消 → `null`（取消不是错误） */
   async function pickDirectory(): Promise<string | null> {
-    const raw = (await context.commands.execute('project.pick-dir', {})) as {
+    const raw = (await invokeCommand(context, COMMANDS.PROJECT_PICK_DIR, {})) as {
       picked?: boolean
       path?: string
     } | null
@@ -371,7 +374,7 @@ export function useProjects(context: PluginContext) {
     options: { allRuns?: boolean } = {},
   ): Promise<{ runId: string; name: string }> {
     const size = await context.session.predictTerminalSize()
-    const raw = (await context.commands.execute('run.start', {
+    const raw = (await invokeCommand(context, COMMANDS.RUN_START, {
       projectId,
       agentId: agentId ?? '',
       cols: size?.cols,
@@ -393,7 +396,7 @@ export function useProjects(context: PluginContext) {
     projectId: string,
     options: { allRuns?: boolean } = {},
   ): Promise<void> {
-    await context.commands.execute('session.close', { sessionId: runId })
+    await invokeCommand(context, COMMANDS.SESSION_CLOSE, { sessionId: runId })
     await context.session.closeTerminal(runId)
     await Promise.all([options.allRuns ? loadRuns() : loadRuns(projectId), loadProject(projectId)])
   }

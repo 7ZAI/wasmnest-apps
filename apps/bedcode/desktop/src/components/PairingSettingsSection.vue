@@ -56,6 +56,8 @@
  * 宿主原「默认端口」项不在本分组：端口属宿主服务器引擎配置（ADR 0022 裁剪线——
  * 认证域设置项之外的宿主引擎设置），插件无写入原语，该项由宿主设置页系统分组承载。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { inject, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -72,7 +74,7 @@ const qrTokenTtl = ref(300)
 const pairingCodeTtl = ref(60)
 
 async function loadTtls() {
-  const info = (await context.commands.execute('session.settings.ttl.get', {})) as
+  const info = (await invokeCommand(context, COMMANDS.SESSION_SETTINGS_TTL_GET, {})) as
     { qrTokenTtl: number; pairingCodeTtl: number } | undefined
   if (!info) return
   if (typeof info.qrTokenTtl === 'number') qrTokenTtl.value = info.qrTokenTtl
@@ -94,7 +96,7 @@ async function saveTtl(key: 'qrTokenTtl' | 'pairingCodeTtl', committed: number):
     pairingCodeTtl.value = value
   }
   try {
-    await context.commands.execute('session.settings.ttl.set', { key, value })
+    await invokeCommand(context, COMMANDS.SESSION_SETTINGS_TTL_SET, { key, value })
     toast.success(t('pairing.settings.saved'))
   } catch (e) {
     console.error('[Device Center] save pairing settings failed:', e)

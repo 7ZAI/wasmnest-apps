@@ -20,6 +20,7 @@
  * - U12 扫描在途对账：卡在 syncing 时按间隔回拉状态复原，终态停表、卸载清表
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -56,17 +57,17 @@ function row(i: number): UsageSessionRow {
 /** 命令面：list-usage-sessions 按 offset/limit 切片（真实 guest 语义） */
 const execute = vi.fn(async (command: string, args?: Record<string, unknown>) => {
   switch (command) {
-    case 'agent.get-usage-state':
+    case COMMANDS.AGENT_GET_USAGE_STATE:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.get-usage-stats':
+    case COMMANDS.AGENT_GET_USAGE_STATS:
       return null
-    case 'agent.list-usage-sessions': {
+    case COMMANDS.AGENT_LIST_USAGE_SESSIONS: {
       const offset = Number(args?.offset ?? 0)
       const limit = Number(args?.limit ?? PAGE_SIZE)
       const all = Array.from({ length: TOTAL }, (_, i) => row(i + 1))
       return { sessions: all.slice(offset, offset + limit), total: all.length }
     }
-    case 'agent.list-usage-sources':
+    case COMMANDS.AGENT_LIST_USAGE_SOURCES:
       return {
         sources: [
           {
@@ -77,19 +78,19 @@ const execute = vi.fn(async (command: string, args?: Record<string, unknown>) =>
           },
         ],
       }
-    case 'agent.scan-usage':
+    case COMMANDS.AGENT_SCAN_USAGE:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.add-usage-source':
+    case COMMANDS.AGENT_ADD_USAGE_SOURCE:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.remove-usage-source':
+    case COMMANDS.AGENT_REMOVE_USAGE_SOURCE:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.add-usage-source-path':
+    case COMMANDS.AGENT_ADD_USAGE_SOURCE_PATH:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.remove-usage-source-path':
+    case COMMANDS.AGENT_REMOVE_USAGE_SOURCE_PATH:
       return { state: { status: 'ok' } as unknown as UsageDomainState }
-    case 'agent.read-usage-session':
+    case COMMANDS.AGENT_READ_USAGE_SESSION:
       return { session: row(1), events: [], raw: [] }
-    case 'agent.clear-usage-data':
+    case COMMANDS.AGENT_CLEAR_USAGE_DATA:
       return { state: { status: 'idle' } as unknown as UsageDomainState }
     default:
       throw new Error(`unexpected command: ${command}`)
@@ -125,24 +126,24 @@ function mountUsage(): { usage: UseUsageReturn; wrapper: ReturnType<typeof mount
 }
 
 const ids = (list: { id: number }[]) => list.map((s) => s.id)
-const listCalls = () => execute.mock.calls.filter((c) => c[0] === 'agent.list-usage-sessions')
+const listCalls = () => execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_LIST_USAGE_SESSIONS)
 
 beforeEach(() => {
   vi.clearAllMocks()
   emitUsage = null
   execute.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     switch (command) {
-      case 'agent.get-usage-state':
+      case COMMANDS.AGENT_GET_USAGE_STATE:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.get-usage-stats':
+      case COMMANDS.AGENT_GET_USAGE_STATS:
         return null
-      case 'agent.list-usage-sessions': {
+      case COMMANDS.AGENT_LIST_USAGE_SESSIONS: {
         const offset = Number(args?.offset ?? 0)
         const limit = Number(args?.limit ?? PAGE_SIZE)
         const all = Array.from({ length: TOTAL }, (_, i) => row(i + 1))
         return { sessions: all.slice(offset, offset + limit), total: all.length }
       }
-      case 'agent.list-usage-sources':
+      case COMMANDS.AGENT_LIST_USAGE_SOURCES:
         return {
           sources: [
             {
@@ -153,19 +154,19 @@ beforeEach(() => {
             },
           ],
         }
-      case 'agent.scan-usage':
+      case COMMANDS.AGENT_SCAN_USAGE:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.add-usage-source':
+      case COMMANDS.AGENT_ADD_USAGE_SOURCE:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.remove-usage-source':
+      case COMMANDS.AGENT_REMOVE_USAGE_SOURCE:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.add-usage-source-path':
+      case COMMANDS.AGENT_ADD_USAGE_SOURCE_PATH:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.remove-usage-source-path':
+      case COMMANDS.AGENT_REMOVE_USAGE_SOURCE_PATH:
         return { state: { status: 'ok' } as unknown as UsageDomainState }
-      case 'agent.read-usage-session':
+      case COMMANDS.AGENT_READ_USAGE_SESSION:
         return { session: row(1), events: [], raw: [] }
-      case 'agent.clear-usage-data':
+      case COMMANDS.AGENT_CLEAR_USAGE_DATA:
         return { state: { status: 'idle' } as unknown as UsageDomainState }
       default:
         throw new Error(`unexpected command: ${command}`)
@@ -245,7 +246,7 @@ describe('U3 看板时间窗（服务端切片）', () => {
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     expect(usage.statsDays.value).toBe(30)
-    const args = execute.mock.calls.filter((c) => c[0] === 'agent.get-usage-stats').at(-1)?.[1]
+    const args = execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_GET_USAGE_STATS).at(-1)?.[1]
     expect(args).toEqual({ days: 30 })
     wrapper.unmount()
   })
@@ -257,10 +258,10 @@ describe('U3 看板时间窗（服务端切片）', () => {
     await flushPromises()
     expect(usage.statsDays.value).toBe(7)
 
-    const after = execute.mock.calls.filter((c) => c[0] === 'agent.get-usage-stats').length
+    const after = execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_GET_USAGE_STATS).length
     await usage.setStatsDays(7)
     await flushPromises()
-    expect(execute.mock.calls.filter((c) => c[0] === 'agent.get-usage-stats')).toHaveLength(after)
+    expect(execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_GET_USAGE_STATS)).toHaveLength(after)
     wrapper.unmount()
   })
 
@@ -277,7 +278,7 @@ describe('U3 看板时间窗（服务端切片）', () => {
       byHour: [],
     })
     execute.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
-      if (command === 'agent.get-usage-stats') {
+      if (command === COMMANDS.AGENT_GET_USAGE_STATS) {
         const days = Number(args?.days)
         if (days === 7) {
           await new Promise<void>((r) => gates.set(days, r))
@@ -285,7 +286,7 @@ describe('U3 看板时间窗（服务端切片）', () => {
         }
         return emptyStats(30)
       }
-      if (command === 'agent.get-usage-state') {
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) {
         return { state: { status: 'ok' } as unknown as UsageDomainState }
       }
       return null
@@ -415,7 +416,7 @@ describe('U7 打开 / 关闭会话详情', () => {
 
     await usage.openSession(7)
     await flushPromises()
-    expect(execute).toHaveBeenCalledWith('agent.read-usage-session', { id: 7 })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_READ_USAGE_SESSION, { id: 7 })
     expect(usage.openedSession.value?.session.id).toBe(1)
     expect(usage.openingSession.value).toBe(false)
 
@@ -444,7 +445,7 @@ describe('U8 日志来源增删', () => {
     await flushPromises()
     const r = await usage.addSource('demo', '/tmp/demo')
     expect(r).toEqual({ ok: true })
-    expect(execute).toHaveBeenCalledWith('agent.add-usage-source', { name: 'demo', path: '/tmp/demo' })
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_ADD_USAGE_SOURCE, { name: 'demo', path: '/tmp/demo' })
     expect(usage.state.value?.status).toBe('ok')
     wrapper.unmount()
   })
@@ -474,7 +475,7 @@ describe('U8 日志来源增删', () => {
     execute.mockResolvedValueOnce({ picked: true, path: '/home/u/.pi/sessions' } as never)
     const r = await usage.pickSourceDir()
     expect(r).toEqual({ ok: true, picked: true, path: '/home/u/.pi/sessions' })
-    expect(execute).toHaveBeenCalledWith('agent.pick-source-dir', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_PICK_SOURCE_DIR, {})
     wrapper.unmount()
   })
 
@@ -501,11 +502,11 @@ describe('U8 日志来源增删', () => {
     await flushPromises()
     const r = await usage.addSourcePath('pi', '/home/u/extra')
     expect(r).toEqual({ ok: true })
-    expect(execute).toHaveBeenCalledWith('agent.add-usage-source-path', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_ADD_USAGE_SOURCE_PATH, {
       name: 'pi',
       path: '/home/u/extra',
     })
-    expect(execute).toHaveBeenCalledWith('agent.list-usage-sources', {})
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_LIST_USAGE_SOURCES, {})
     wrapper.unmount()
   })
 
@@ -523,7 +524,7 @@ describe('U8 日志来源增删', () => {
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     expect(await usage.removeSourcePath('pi', '/home/u/extra')).toEqual({ ok: true })
-    expect(execute).toHaveBeenCalledWith('agent.remove-usage-source-path', {
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_REMOVE_USAGE_SOURCE_PATH, {
       name: 'pi',
       path: '/home/u/extra',
     })
@@ -538,16 +539,16 @@ describe('U8 日志来源增删', () => {
 describe('U9 自动扫描：发起失败后可再次自动触发（P3-7）', () => {
   it('首次 idle 自动扫描；发起失败后锁被释放，每次 idle 回流都会重试', async () => {
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.get-usage-state') return { state: { status: 'idle' } as unknown as UsageDomainState }
-      if (command === 'agent.scan-usage') throw new Error('scan down')
-      if (command === 'agent.list-usage-sessions') return { sessions: [] as UsageSessionRow[], total: 0 }
-      if (command === 'agent.list-usage-sources') return { sources: [] }
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) return { state: { status: 'idle' } as unknown as UsageDomainState }
+      if (command === COMMANDS.AGENT_SCAN_USAGE) throw new Error('scan down')
+      if (command === COMMANDS.AGENT_LIST_USAGE_SESSIONS) return { sessions: [] as UsageSessionRow[], total: 0 }
+      if (command === COMMANDS.AGENT_LIST_USAGE_SOURCES) return { sources: [] }
       return null
     }) as never)
 
     const { wrapper } = mountUsage()
     await flushPromises()
-    const scanCalls = () => execute.mock.calls.filter((c) => c[0] === 'agent.scan-usage').length
+    const scanCalls = () => execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_SCAN_USAGE).length
     // refresh 拿到 idle → 自动发起一次
     expect(scanCalls()).toBe(1)
 
@@ -566,10 +567,10 @@ describe('U9 自动扫描：发起失败后可再次自动触发（P3-7）', () 
     const { usage, wrapper } = mountUsage()
     await usage.scan()
     await flushPromises()
-    const before = execute.mock.calls.filter((c) => c[0] === 'agent.scan-usage').length
+    const before = execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_SCAN_USAGE).length
     emitUsage?.({ status: 'idle' })
     await flushPromises()
-    expect(execute.mock.calls.filter((c) => c[0] === 'agent.scan-usage')).toHaveLength(before)
+    expect(execute.mock.calls.filter((c) => c[0] === COMMANDS.AGENT_SCAN_USAGE)).toHaveLength(before)
     wrapper.unmount()
   })
 })
@@ -586,7 +587,7 @@ describe('U10 适配器降级清单', () => {
   /** 造一个带指定 adapters 的状态并让它成为当前 state */
   async function withAdapters(adapters: Record<string, unknown>) {
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.get-usage-state') {
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) {
         return {
           state: { status: 'ok', home: '/home/u', authGranted: true, adapters } as unknown as UsageDomainState,
         }
@@ -641,7 +642,7 @@ describe('U10 适配器降级清单', () => {
 describe('U11 CLI 会话数据状态', () => {
   async function withState(state: Record<string, unknown>) {
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.get-usage-state') {
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) {
         return { state: state as unknown as UsageDomainState }
       }
       return null
@@ -739,16 +740,16 @@ describe('U12 数据清空', () => {
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     const before = {
-      stats: callsOf('agent.get-usage-stats').length,
-      sessions: callsOf('agent.list-usage-sessions').length,
+      stats: callsOf(COMMANDS.AGENT_GET_USAGE_STATS).length,
+      sessions: callsOf(COMMANDS.AGENT_LIST_USAGE_SESSIONS).length,
     }
     const r = await usage.clearData()
     await flushPromises()
     expect(r).toEqual({ ok: true })
-    expect(callsOf('agent.clear-usage-data')).toHaveLength(1)
-    expect(callsOf('agent.get-usage-stats').length).toBe(before.stats + 1)
+    expect(callsOf(COMMANDS.AGENT_CLEAR_USAGE_DATA)).toHaveLength(1)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATS).length).toBe(before.stats + 1)
     // 清空后重拉看板 + 日志首屏各一次（两份列表时代是 +2）
-    expect(callsOf('agent.list-usage-sessions').length).toBe(before.sessions + 1)
+    expect(callsOf(COMMANDS.AGENT_LIST_USAGE_SESSIONS).length).toBe(before.sessions + 1)
     expect(usage.clearing.value).toBe(false)
     wrapper.unmount()
   })
@@ -757,8 +758,8 @@ describe('U12 数据清空', () => {
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.clear-usage-data') throw new Error('db locked')
-      if (command === 'agent.list-usage-sessions') {
+      if (command === COMMANDS.AGENT_CLEAR_USAGE_DATA) throw new Error('db locked')
+      if (command === COMMANDS.AGENT_LIST_USAGE_SESSIONS) {
         const all = Array.from({ length: TOTAL }, (_, i) => row(i + 1))
         return { sessions: all.slice(0, PAGE_SIZE), total: all.length }
       }
@@ -767,15 +768,15 @@ describe('U12 数据清空', () => {
     await usage.reloadSessions()
     await flushPromises()
     const before = {
-      stats: callsOf('agent.get-usage-stats').length,
-      sessions: callsOf('agent.list-usage-sessions').length,
+      stats: callsOf(COMMANDS.AGENT_GET_USAGE_STATS).length,
+      sessions: callsOf(COMMANDS.AGENT_LIST_USAGE_SESSIONS).length,
       list: ids(usage.logSessions.value),
     }
     const r = await usage.clearData()
     await flushPromises()
     expect(r).toEqual({ ok: false })
-    expect(callsOf('agent.get-usage-stats').length).toBe(before.stats)
-    expect(callsOf('agent.list-usage-sessions').length).toBe(before.sessions)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATS).length).toBe(before.stats)
+    expect(callsOf(COMMANDS.AGENT_LIST_USAGE_SESSIONS).length).toBe(before.sessions)
     // 失败不得把已有列表清空
     expect(ids(usage.logSessions.value)).toEqual(before.list)
     expect(usage.clearing.value).toBe(false)
@@ -786,7 +787,7 @@ describe('U12 数据清空', () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.clear-usage-data') {
+      if (command === COMMANDS.AGENT_CLEAR_USAGE_DATA) {
         await gate
         return { state: { status: 'idle' } as unknown as UsageDomainState }
       }
@@ -799,7 +800,7 @@ describe('U12 数据清空', () => {
     // 第一次仍在途（clearing 为真）→ 第二次直接被拒，不落到命令面
     const second = await usage.clearData()
     expect(second).toEqual({ ok: false })
-    expect(callsOf('agent.clear-usage-data')).toHaveLength(1)
+    expect(callsOf(COMMANDS.AGENT_CLEAR_USAGE_DATA)).toHaveLength(1)
     release()
     expect(await first).toEqual({ ok: true })
     wrapper.unmount()
@@ -826,34 +827,34 @@ describe('U12 扫描卡在「扫描中…」时状态必须能自己复原', () 
   it('正例：状态卡在 syncing → 定期回拉 get-usage-state 带回终态', async () => {
     let pulled = 0
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.get-usage-state') {
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) {
         pulled += 1
         // 第一次回拉（挂载）给在途，之后 guest 已把失活扫描落 error
         return { state: stateOf(pulled === 1 ? 'syncing' : 'error', 'scan-interrupted') }
       }
-      if (command === 'agent.scan-usage') return { state: stateOf('syncing') }
-      if (command === 'agent.list-usage-sources') return { sources: [] }
-      if (command === 'agent.list-usage-sessions') return { sessions: [], total: 0 }
+      if (command === COMMANDS.AGENT_SCAN_USAGE) return { state: stateOf('syncing') }
+      if (command === COMMANDS.AGENT_LIST_USAGE_SOURCES) return { sources: [] }
+      if (command === COMMANDS.AGENT_LIST_USAGE_SESSIONS) return { sessions: [], total: 0 }
       return null
     }) as never)
 
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     expect(usage.state.value?.status).toBe('syncing')
-    const before = callsOf('agent.get-usage-state').length
+    const before = callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length
 
     // 推进一个对账间隔 → 触发回拉，终态随之落地
     await vi.advanceTimersByTimeAsync(SCAN_WATCHDOG_INTERVAL_MS)
     await flushPromises()
-    expect(callsOf('agent.get-usage-state').length).toBeGreaterThan(before)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length).toBeGreaterThan(before)
     expect(usage.state.value?.status, '对账必须把卡住的 syncing 拉回终态').toBe('error')
     expect(usage.state.value?.error).toBe('scan-interrupted')
 
     // 终态后停表：再推进多个间隔不再回拉
-    const after = callsOf('agent.get-usage-state').length
+    const after = callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length
     await vi.advanceTimersByTimeAsync(SCAN_WATCHDOG_INTERVAL_MS * 3)
     await flushPromises()
-    expect(callsOf('agent.get-usage-state').length).toBe(after)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length).toBe(after)
     wrapper.unmount()
   })
 
@@ -861,27 +862,27 @@ describe('U12 扫描卡在「扫描中…」时状态必须能自己复原', () 
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     expect(usage.state.value?.status).toBe('ok')
-    const before = callsOf('agent.get-usage-state').length
+    const before = callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length
     await vi.advanceTimersByTimeAsync(SCAN_WATCHDOG_INTERVAL_MS * 2)
     await flushPromises()
-    expect(callsOf('agent.get-usage-state').length).toBe(before)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length).toBe(before)
     wrapper.unmount()
   })
 
   it('卸载即清表（面板关掉后不留后台轮询）', async () => {
     execute.mockImplementation((async (command: string) => {
-      if (command === 'agent.get-usage-state') return { state: stateOf('syncing') }
-      if (command === 'agent.list-usage-sources') return { sources: [] }
-      if (command === 'agent.list-usage-sessions') return { sessions: [], total: 0 }
+      if (command === COMMANDS.AGENT_GET_USAGE_STATE) return { state: stateOf('syncing') }
+      if (command === COMMANDS.AGENT_LIST_USAGE_SOURCES) return { sources: [] }
+      if (command === COMMANDS.AGENT_LIST_USAGE_SESSIONS) return { sessions: [], total: 0 }
       return null
     }) as never)
     const { usage, wrapper } = mountUsage()
     await flushPromises()
     expect(usage.state.value?.status).toBe('syncing')
     wrapper.unmount()
-    const after = callsOf('agent.get-usage-state').length
+    const after = callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length
     await vi.advanceTimersByTimeAsync(SCAN_WATCHDOG_INTERVAL_MS * 3)
     await flushPromises()
-    expect(callsOf('agent.get-usage-state').length, '卸载后不得继续对账').toBe(after)
+    expect(callsOf(COMMANDS.AGENT_GET_USAGE_STATE).length, '卸载后不得继续对账').toBe(after)
   })
 })

@@ -10,6 +10,8 @@
  *   则强制复位并拉 storage 权威态——杜绝事件丢失/卡住时 UI 永久"检测中"
  *   （实测复现：storage 已 ok，界面因事件乱序/丢失卡 detecting）
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, onUnmounted } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { AgentHubState } from '../types'
@@ -33,7 +35,7 @@ export function useDetection(context: PluginContext) {
    */
   async function refresh() {
     try {
-      const data = await context.commands.execute('agent.get-state', {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_GET_STATE, {})
       state.value = (data?.state ?? null) as AgentHubState | null
       if (!state.value) {
         await detect()
@@ -85,7 +87,7 @@ export function useDetection(context: PluginContext) {
     detecting.value = true
     armSettleTimeout()
     try {
-      await context.commands.execute('agent.detect', {})
+      await invokeCommand(context, COMMANDS.AGENT_DETECT, {})
     } catch (e) {
       console.error('[Agent Hub] detect failed', e)
       detecting.value = false
@@ -96,7 +98,7 @@ export function useDetection(context: PluginContext) {
   /** 目录授权：guest 侧一次批量弹窗，结果随状态事件回流 */
   async function requestAuth() {
     try {
-      await context.commands.execute('agent.request-auth', {})
+      await invokeCommand(context, COMMANDS.AGENT_REQUEST_AUTH, {})
     } catch (e) {
       console.error('[Agent Hub] request-auth failed', e)
     }

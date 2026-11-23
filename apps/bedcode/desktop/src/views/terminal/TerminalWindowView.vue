@@ -36,7 +36,7 @@
            配合工具栏按钮的 whitespace-nowrap 防文字换行溢出 -->
       <div class="flex items-center gap-1.5 shrink-0">
         <!-- 任务队列入口（D5 静态工具栏：仅任务域适配的 agent 会话显示，
-             判据取后端 session.task.running-sessions 的 is_supported 字段，
+             判据取后端 task.running-sessions 的 is_supported 字段，
              不在前端 hardcode 白名单——权威来源是 Rust 侧 AGENT_PROFILES） -->
         <template v-if="taskSupported">
           <div class="w-px h-4 bg-[var(--border-strong)] mx-0.5 shrink-0"></div>
@@ -258,6 +258,8 @@
  * - 窗口几何/贴靠/就绪事件与关闭由宿主 `context.session.openTerminal` 原语持有，
  *   本视图只做窗口内交互（贴靠跟随/最小化/最大化/关闭）——逻辑逐字迁入。
  */
+import { COMMANDS } from '@/commands'
+import { invokeCommand } from '@/commands/invoke'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { toast } from 'vue-sonner'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -383,7 +385,7 @@ async function loadSessionInfo() {
   try {
     // 票 08：宿主不再有会话数据命令面，单会话读取走本插件命令通道
     // （`session.get` → 登记域视图，与互调 api `session-get` 同实现）
-    const result = (await context.commands.execute('session.get', {
+    const result = (await invokeCommand(context, COMMANDS.SESSION_GET, {
       sessionId,
     })) as SessionInfo | null
     session.value = result as SessionInfo
@@ -409,7 +411,7 @@ let unlistenFocus: UnlistenFn | null = null
 /** 停止当前会话并关闭窗口（停止编排归本插件命令面 `session.close`） */
 async function stopSession() {
   try {
-    await context.commands.execute('session.close', { sessionId })
+    await invokeCommand(context, COMMANDS.SESSION_CLOSE, { sessionId })
     await context.session.closeTerminal(sessionId)
     toast.info(t('session.terminal.stopped'))
     await appWindow.close()

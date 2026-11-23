@@ -19,6 +19,7 @@
  * - C10 注销：dispose 后两条订阅被释放，事件不再产生任何提示
  */
 
+import { COMMANDS } from '@/commands'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -243,7 +244,7 @@ describe('startDeviceNotifications', () => {
       connections: [{ fingerprint: 'fp-seeded' }, { fingerprint: null }],
     })
     const disposable = startDeviceNotifications(context)
-    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('session.devices.connect-list', {}))
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith(COMMANDS.SESSION_DEVICES_CONNECT_LIST, {}))
 
     // 基线内设备重复上线静默
     handlers.get('device:connected')!({ fingerprint: 'fp-seeded' })

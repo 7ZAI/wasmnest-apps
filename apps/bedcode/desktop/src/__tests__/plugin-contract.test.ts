@@ -23,6 +23,7 @@ import router, { DEFAULT_ROUTE } from '@/router'
 import { messages } from '@/i18n'
 import { mechanismZhCN, mechanismEn } from '@/i18n/mechanism'
 import { createAppContext } from '@/appContext'
+import { COMMANDS } from '@/commands'
 import { sidebarMenuItems, MENU_ORDERS } from '@/composables/useSidebarMenu'
 import { settingsSections, SECTION_ORDERS } from '@/composables/useSettingsSections'
 
@@ -231,41 +232,40 @@ describe('C1 工程身份五处一致', () => {
       'session.settings.ttl.set',
       'session.auth.rotate-key',
       'session.auth.center-status',
-      'session.task.scheduler-tick',
-      'session.task.cleanup-project-hooks',
-      'session.task.get-status',
-      'session.task.history-list',
-      'session.task.history-stats',
-      'session.task.log-session',
-      'session.task.running-sessions',
-      'session.task.set-platform',
-      'session.task.set-auto-mode',
-      'session.task.session-settings',
-      'session.task.supported-agents',
-      'session.task.session-configs',
-      'session.task.config-queues-list',
-      'session.task.config-queue-start',
-      'session.task.config-queue-set-auto',
-      'session.task.targets',
-      'session.task.preset-list',
-      'session.task.preset-create',
-      'session.task.preset-delete',
-      'session.task.preset-update',
-      'session.task.preset-enqueue',
-      'session.task.preset-enqueue-queue',
-      'session.task.queue-list',
-      'session.task.queue-add',
-      'session.task.create-and-enqueue',
-      'session.task.queue-cancel',
-      'session.task.queue-remove',
-      'session.task.queue-clear',
-      'session.task.queue-update',
-      'session.task.queue-reorder',
+      'task.cleanup-project-hooks',
+      'task.get-status',
+      'task.history-list',
+      'task.history-stats',
+      'task.log-session',
+      'task.running-sessions',
+      'task.set-platform',
+      'task.set-auto-mode',
+      'task.session-settings',
+      'task.supported-agents',
+      'task.session-configs',
+      'task.config-queues-list',
+      'task.config-queue-start',
+      'task.config-queue-set-auto',
+      'task.targets',
+      'task.preset-list',
+      'task.preset-create',
+      'task.preset-delete',
+      'task.preset-update',
+      'task.preset-enqueue',
+      'task.preset-enqueue-queue',
+      'task.queue-list',
+      'task.queue-add',
+      'task.create-and-enqueue',
+      'task.queue-cancel',
+      'task.queue-remove',
+      'task.queue-clear',
+      'task.queue-update',
+      'task.queue-reorder',
       // 票 16：定时任务域（scheduled）四条
-      'session.task.scheduled-list',
-      'session.task.scheduled-create',
-      'session.task.scheduled-delete',
-      'session.task.scheduled-reset',
+      'task.scheduled-list',
+      'task.scheduled-create',
+      'task.scheduled-delete',
+      'task.scheduled-reset',
       // T18：网络配置中心消费面（只读投影 + 迁移状态）
       'session.relay.config',
       'session.relay.migration',
@@ -361,7 +361,6 @@ describe('C1 工程身份五处一致', () => {
       'orchestration.retry-node',
       'orchestration.skip-node',
       'orchestration.events',
-      'session.orchestration.tick',
     ])
     // ABI v29（HTTP 路由代码注册下沉）：manifest `contributes.httpEndpoints` 静态声明面
     // 已退役（用户裁定 ④：不通过声明配置路由，插件代码运行时注册）。
@@ -694,21 +693,31 @@ describe('C6 前端调用面与后端/文案同源（票 17）', () => {
     if (!file.endsWith('.rs')) continue
     const source = readFileSync(resolve(surfaceDir, file), 'utf-8')
     for (const m of source.matchAll(/const [A-Z0-9_]+: &str = "([^"]+)";/g)) {
-      surfaceIds.add(m[1])
+      const id = m[1]
+      // 退役线（`apps-vX.Y.Z`）与命令 id 同形解析，但不在命令面上。
+      if (id.startsWith('apps-v')) continue
+      surfaceIds.add(id)
     }
   }
 
-  it('前端调用的每条命令在 Rust 分派表里有同名臂（改名/漏臂即红）', () => {
-    // 票 15/16 把 28 条任务命令从 `auto-task.*` 改指 `session.task.*`：调用点与
-    // 后端臂只有一处跟上，现象是运行期「unknown command」，编译期抓不到
+  it('前端引用的命令常量都在生成表与 Rust 命令面里（改名/漏臂即红）', () => {
+    // 命令调用统一走生成表常量后，不能再靠解析调用点的字符串字面量。这里从代码里
+    // 收集 `COMMANDS.<KEY>` 引用：键必须存在于生成物，解析出的 id 必须存在于 Rust
+    // 命令面——任何一侧改名漏跟都会在这里点名。
     expect(
       surfaceIds.size,
       'command_surface 常量解析失败（常量形态变了要同步改本用例）',
     ).toBeGreaterThan(100)
     const called = new Set<string>()
+    const unknownKeys: string[] = []
     for (const { code } of frontendSources()) {
-      for (const m of code.matchAll(/commands\.execute\(\s*'([\w.-]+)'/g)) called.add(m[1])
+      for (const m of code.matchAll(/COMMANDS\.([A-Z0-9_]+)/g)) {
+        const id = COMMANDS[m[1] as keyof typeof COMMANDS]
+        if (typeof id === 'string') called.add(id)
+        else unknownKeys.push(m[1])
+      }
     }
+    expect(unknownKeys, `引用了生成表中不存在的命令常量: ${unknownKeys.join(', ')}`).toEqual([])
     expect(called.size).toBeGreaterThan(20)
     const dangling = [...called].filter((id) => !surfaceIds.has(id))
     expect(dangling, `前端调用了后端不存在的命令: ${dangling.join(', ')}`).toEqual([])
