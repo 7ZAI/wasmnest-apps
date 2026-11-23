@@ -440,8 +440,8 @@ mod tests {
     fn fixed_key_b() -> Vec<u8> {
         (0u8..=0x1f).collect()
     }
-    mod adr_0033_d4;
+    mod legacy_wire_format;
     mod rfc_7515_a_1_test_vector;
+    mod rotation_grace;
     mod sign_verify_roundtrip_both;
-    mod wire_adr_0033;
 }

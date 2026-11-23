@@ -240,8 +240,8 @@ mod tests {
         r.is_active = true;
         r
     }
-    mod adr_0033_0;
     mod native_path_fails_without;
+    mod signature_verification;
     mod valid_token_allows_with;
     mod wrong_issuer_denies;
 }

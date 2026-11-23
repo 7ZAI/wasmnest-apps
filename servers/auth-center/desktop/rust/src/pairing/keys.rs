@@ -321,7 +321,7 @@ impl SecretStore for MockSecretStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    mod adr_0033_d4;
     mod first_call_generates_and;
     mod native;
+    mod rotation;
 }
