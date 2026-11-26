@@ -8,7 +8,7 @@ import { createI18n } from 'vue-i18n'
 import zhCN from './zh-CN'
 import en from './en'
 
-export const messages: Record<string, Record<string, string>> = {
+export const messages = {
   'zh-CN': zhCN,
   en,
 }
@@ -20,8 +20,10 @@ const i18n = createI18n({
   messages,
 })
 
+export type AppLocale = keyof typeof messages
+
 /** 宿主 locale → 本 app 支持的 locale */
-export function normalizeLocale(locale: string): string {
+export function normalizeLocale(locale: string): AppLocale {
   return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
 }
 

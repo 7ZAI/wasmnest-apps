@@ -103,10 +103,18 @@ pub fn job_cancel(job_id: &str) -> Result<bool, String> {
 
 /// 打开一条 16 kHz 单声道采集流
 pub fn audio_open() -> Result<String, String> {
-    let config = json!({
+    audio_open_with_ring(None)
+}
+
+/// 打开采集流并指定帧环容量（字节）
+pub fn audio_open_with_ring(ring_bytes: Option<u32>) -> Result<String, String> {
+    let mut config = json!({
         "targetSampleRate": 16_000,
         "targetChannels": 1,
     });
+    if let Some(ring_bytes) = ring_bytes {
+        config["ringBytes"] = json!(ring_bytes);
+    }
     host_audio::open(&config.to_string())
 }
 
@@ -126,7 +134,11 @@ pub fn audio_close(stream_id: &str) -> Result<(), String> {
 }
 
 /// 拉取采集帧：`(pcm, next_offset, truncated)`
-pub fn audio_fetch(stream_id: &str, from_offset: u64, max_bytes: u32) -> Result<(Vec<u8>, u64, bool), String> {
+pub fn audio_fetch(
+    stream_id: &str,
+    from_offset: u64,
+    max_bytes: u32,
+) -> Result<(Vec<u8>, u64, bool), String> {
     let result = host_audio::ring_fetch(stream_id, from_offset, max_bytes)?;
     Ok((result.data, result.next_offset, result.truncated))
 }

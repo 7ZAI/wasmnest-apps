@@ -37,6 +37,12 @@ pub fn remote_key() -> Option<String> {
     }
 }
 
+/// 读取远端密钥快照用于失败回滚（不落日志）
+pub fn remote_key_snapshot() -> Result<Option<String>, String> {
+    WasmHost
+        .auth_secret_get(REMOTE_KEY)
+        .map_err(|error| format!("read remote key: {error}"))
+}
 /// 写入 / 删除远端密钥（`None` = 不修改；空串 = 删除）
 pub fn apply_remote_key(patch: Option<&str>) -> Result<(), String> {
     match patch {
@@ -50,33 +56,32 @@ pub fn apply_remote_key(patch: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// 读取设置（损坏时回落默认并留痕）
-pub fn load() -> SpeechSettings {
+/// 读取设置；宿主失败或内容损坏必须显性报错，避免覆盖真实数据
+pub fn load() -> Result<SpeechSettings, String> {
     match WasmHost.storage_get(SETTINGS_KEY) {
-        Ok(Some(value)) => serde_json::from_value::<SpeechSettings>(value).unwrap_or_else(|err| {
-            WasmHost.log_warn(&format!("speech: settings unreadable, using defaults: {err}"));
-            SpeechSettings::default()
-        }),
-        Ok(None) => SpeechSettings::default(),
-        Err(err) => {
-            WasmHost.log_warn(&format!("speech: storage read failed, using defaults: {err}"));
-            SpeechSettings::default()
-        }
+        Ok(Some(value)) => serde_json::from_value::<SpeechSettings>(value)
+            .map_err(|error| format!("settings-unreadable: {error}")),
+        Ok(None) => Ok(SpeechSettings::default()),
+        Err(error) => Err(format!("settings-read-failed: {error}")),
     }
 }
 
 /// 保存设置
 pub fn save(settings: &SpeechSettings) -> Result<(), String> {
-    let value: Value = serde_json::to_value(settings).map_err(|err| format!("serialize settings: {err}"))?;
+    let value: Value =
+        serde_json::to_value(settings).map_err(|err| format!("serialize settings: {err}"))?;
     WasmHost
         .storage_set(SETTINGS_KEY, &value)
         .map_err(|err| format!("save settings: {err}"))
 }
 
-/// 设置视图（不含密钥明文）
+/// 设置视图（不含凭据明文）
 pub fn view(settings: &SpeechSettings) -> Value {
     serde_json::json!({
         "settings": settings,
         "hasKey": has_remote_key(),
+        "hasAppId": crate::xfyun::credentials::has_app_id(),
+        "hasApiKey": crate::xfyun::credentials::has_api_key(),
+
     })
 }

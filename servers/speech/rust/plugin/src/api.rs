@@ -8,7 +8,7 @@ use wasmnest_plugin_api::host::HostBus;
 use wasmnest_plugin_api::plugin_api;
 
 use wasmnest_speech_core::{
-    choose_channel, parse_request, Channel, SettingsPatch, SpeechError, SpeechSettings,
+    choose_channel, parse_request, Channel, Provider, SettingsPatch, SpeechError, SpeechSettings,
 };
 
 use crate::host;
@@ -16,27 +16,63 @@ use crate::jobs;
 use crate::records;
 use crate::remote;
 use crate::settings as service_settings;
+use crate::xfyun;
 use crate::SpeechPlugin;
 
-fn err(err: SpeechError) -> String {
-    format!("{}: {}", err.kind(), err)
+fn err(error: SpeechError) -> String {
+    format!(
+        "{}: {}",
+        error.kind(),
+        wasmnest_speech_core::redact_secrets_in_text(&error.to_string())
+    )
 }
 
-/// 读取设置（密钥只回 hasKey）
+/// 读取设置（凭据只回 has 标志）
 pub fn settings_get() -> Result<Value, String> {
-    let settings = service_settings::load();
+    let settings = service_settings::load()?;
     Ok(service_settings::view(&settings))
 }
 
-/// 合并设置补丁并写入（可选写入/清除远端 Key）
+/// 合并设置补丁并写入（可选写入/清除远端凭据）
 pub fn settings_set(patch: Value) -> Result<Value, String> {
-    let patch: SettingsPatch = serde_json::from_value(patch)
-        .map_err(|err| format!("invalid-settings: {err}"))?;
-    let base = service_settings::load();
+    let patch: SettingsPatch =
+        serde_json::from_value(patch).map_err(|error| format!("invalid-settings: {error}"))?;
+    let base = service_settings::load()?;
     let next = patch.apply(&base).map_err(err)?;
-    service_settings::apply_remote_key(patch.api_key())
-        .map_err(|message| format!("auth-failed: {message}"))?;
-    service_settings::save(&next)?;
+    let previous_remote_key = service_settings::remote_key_snapshot()?;
+    let previous_xfyun = xfyun::credentials::snapshot()?;
+    let credentials = patch.xfyun_credentials();
+    let write_credentials = || {
+        service_settings::apply_remote_key(patch.api_key())
+            .map_err(|message| format!("auth-failed: {message}"))?;
+        if let Some(credentials) = credentials {
+            xfyun::credentials::apply_patch(credentials.app_id(), credentials.api_key())
+                .map_err(|message| format!("auth-failed: {message}"))?;
+        }
+        Ok::<_, String>(())
+    };
+    if let Err(error) = write_credentials().and_then(|()| service_settings::save(&next)) {
+        let mut rollback_errors = Vec::new();
+        if let Err(rollback_error) =
+            service_settings::apply_remote_key(previous_remote_key.as_deref())
+        {
+            rollback_errors.push(format!(
+                "remote credential rollback failed: {rollback_error}"
+            ));
+        }
+        if let Err(rollback_error) = xfyun::credentials::apply_patch(
+            previous_xfyun.0.as_deref(),
+            previous_xfyun.1.as_deref(),
+        ) {
+            rollback_errors.push(format!(
+                "xfyun credential rollback failed: {rollback_error}"
+            ));
+        }
+        if rollback_errors.is_empty() {
+            return Err(error);
+        }
+        return Err(format!("{error}; {}", rollback_errors.join("; ")));
+    }
     Ok(service_settings::view(&next))
 }
 
@@ -59,12 +95,9 @@ pub fn models_remove(model_id: &str) -> Result<Value, String> {
 
 /// 通道可用性（不发真实请求，避免页面打开就触网）
 pub fn channels_probe() -> Result<Value, String> {
-    let settings = service_settings::load();
+    let settings = service_settings::load()?;
     let local_ready = settings.local.enabled
         && host::is_model_installed(&settings.local.model_id).unwrap_or(false);
-    let remote_ready = settings.remote.enabled
-        && !settings.remote.endpoint.trim().is_empty()
-        && service_settings::has_remote_key();
     Ok(json!({
         "channels": [
             {
@@ -78,15 +111,58 @@ pub fn channels_probe() -> Result<Value, String> {
                     })
                 },
             },
-            {
-                "channel": "remote",
-                "available": remote_ready,
-                "reason": if remote_ready { Value::Null } else {
-                    Value::String("remote provider disabled or missing endpoint/key".to_string())
-                },
-            },
+            remote_probe(&settings),
         ],
     }))
+}
+
+fn remote_probe(settings: &SpeechSettings) -> Value {
+    let provider = settings.remote.provider;
+    let endpoint = settings.remote.endpoint.trim();
+    let has_key = service_settings::has_remote_key();
+    let has_app_id = xfyun::credentials::has_app_id();
+    let has_api_key = xfyun::credentials::has_api_key();
+    let clock_ok = xfyun::clock::trusted_date(xfyun::clock::now_ms()).is_ok();
+    let last_error = (provider == Provider::XfyunRtasr)
+        .then(xfyun::last_error)
+        .flatten();
+    let readiness = if !settings.remote.enabled {
+        "not-enabled"
+    } else if endpoint.is_empty()
+        || settings.remote.model.trim().is_empty()
+        || (provider == Provider::XfyunRtasr && !endpoint.starts_with("wss://"))
+        || (provider == Provider::OpenAi
+            && !(endpoint.starts_with("http://") || endpoint.starts_with("https://")))
+    {
+        "not-configured"
+    } else if match provider {
+        Provider::XfyunRtasr => !(has_app_id && has_api_key),
+        Provider::OpenAi => !has_key,
+    } {
+        "missing-credentials"
+    } else if provider == Provider::XfyunRtasr && !clock_ok {
+        "clock-unavailable"
+    } else if last_error.is_some() {
+        "last-failed"
+    } else {
+        "ready"
+    };
+    let available = readiness == "ready";
+    let credentials = if provider == Provider::XfyunRtasr {
+        json!({ "appId": has_app_id, "apiKey": has_api_key })
+    } else {
+        json!({ "appId": has_app_id, "apiKey": has_key })
+    };
+    json!({
+        "channel": "remote",
+        "available": available,
+        "reason": if available { Value::Null } else { Value::String(readiness.to_string()) },
+        "provider": provider.as_str(),
+        "readiness": readiness,
+        "credentials": credentials,
+        "clockOk": clock_ok,
+        "lastError": last_error,
+    })
 }
 
 /// 记录列表
@@ -105,16 +181,28 @@ pub fn records_list(limit: Option<Value>) -> Vec<Value> {
 /// 提交识别任务
 pub fn submit(request: Value) -> Result<Value, String> {
     let input = parse_request(&request).map_err(err)?;
-    let settings = service_settings::load();
+    let settings = service_settings::load()?;
     let local_ready = settings.local.enabled
         && host::is_model_installed(&settings.local.model_id).unwrap_or(false);
     let remote_ready = settings.remote.enabled
         && !settings.remote.endpoint.trim().is_empty()
-        && service_settings::has_remote_key();
-    let channel = choose_channel(&settings, input.mode_override, local_ready, remote_ready)
-        .map_err(err)?;
+        && match settings.remote.provider {
+            Provider::OpenAi => service_settings::has_remote_key(),
+            Provider::XfyunRtasr => {
+                xfyun::credentials::has_all()
+                    && xfyun::clock::trusted_date(xfyun::clock::now_ms()).is_ok()
+            }
+        };
+    let channel =
+        choose_channel(&settings, input.mode_override, local_ready, remote_ready).map_err(err)?;
     let language = input.language.clone().or_else(|| {
-        let language = settings.local.language.clone();
+        let language = match channel {
+            Channel::Local => settings.local.language.clone(),
+            Channel::Remote => match settings.remote.provider {
+                Provider::XfyunRtasr => settings.remote.xfyun.language.clone(),
+                Provider::OpenAi => settings.local.language.clone(),
+            },
+        };
         (language != "auto").then_some(language)
     });
 
@@ -131,10 +219,7 @@ fn submit_local(
 ) -> Result<Value, String> {
     let pcm = input.audio.to_local_pcm().map_err(err)?;
     if !host::is_model_installed(&settings.local.model_id).unwrap_or(false) {
-        return Err(format!(
-            "model-not-installed: {}",
-            settings.local.model_id
-        ));
+        return Err(format!("model-not-installed: {}", settings.local.model_id));
     }
     let session = host::open_session(&json!({
         "modelId": settings.local.model_id,
@@ -176,7 +261,22 @@ fn submit_remote(
     input: &wasmnest_speech_core::TranscribeInput,
     language: Option<String>,
 ) -> Result<Value, String> {
-    let audio_bytes = input.audio.decode().map(|bytes| bytes.len() as u64).map_err(err)?;
+    match settings.remote.provider {
+        Provider::XfyunRtasr => xfyun::submit(settings, input, language),
+        Provider::OpenAi => submit_openai(settings, input, language),
+    }
+}
+
+fn submit_openai(
+    settings: &SpeechSettings,
+    input: &wasmnest_speech_core::TranscribeInput,
+    language: Option<String>,
+) -> Result<Value, String> {
+    let audio_bytes = input
+        .audio
+        .decode()
+        .map(|bytes| bytes.len() as u64)
+        .map_err(err)?;
     match remote::transcribe(
         settings,
         &input.audio,
@@ -204,7 +304,10 @@ fn submit_remote(
                 language,
                 String::new(),
                 Vec::new(),
-                Some((error.kind().to_string(), error.to_string())),
+                Some((
+                    error.kind().to_string(),
+                    wasmnest_speech_core::redact_secrets_in_text(&error.to_string()),
+                )),
                 0,
                 audio_bytes,
                 input.caller_tag.clone(),
@@ -214,8 +317,9 @@ fn submit_remote(
     }
 }
 
-/// 查询任务（本地任务会同步 host-stt 状态）
+/// 查询任务（本地任务同步 host-stt 状态；讯飞任务推进会话）
 pub fn result(job_id: &str) -> Result<Value, String> {
+    xfyun::sync_job(job_id)?;
     jobs::status(job_id)
 }
 

@@ -1,0 +1,336 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import SpeechSurface from '../components/SpeechSurface.vue'
+import { cryptoInitError } from '../activation'
+import { messages } from '../i18n'
+import type { RecordEntry, SettingsView } from '../composables/useSpeechService'
+
+const NAMESPACE = 'com.wasmnest.speech'
+
+function makeI18n(locale = 'zh-CN') {
+  const prefixed: Record<string, string> = {}
+  for (const [key, value] of Object.entries(messages['zh-CN'])) {
+    prefixed[`${NAMESPACE}.${key}`] = value
+  }
+  const enPrefixed: Record<string, string> = {}
+  for (const [key, value] of Object.entries(messages.en)) {
+    enPrefixed[`${NAMESPACE}.${key}`] = value
+  }
+  return createI18n({
+    legacy: false,
+    locale,
+    fallbackLocale: 'zh-CN',
+    messages: { 'zh-CN': prefixed, en: enPrefixed },
+  })
+}
+
+const VIEW: SettingsView = {
+  settings: {
+    remote: {
+      enabled: true,
+      provider: 'openai-compatible',
+      adapter: 'openai-compatible',
+      endpoint: 'https://api.example.com/v1/audio/transcriptions',
+      model: 'whisper-1',
+      language: 'auto',
+      contextPrompt: '',
+      allowInsecure: false,
+    },
+  },
+  readiness: { ready: true, reasons: [], provider: 'openai-compatible' },
+  credentialState: 'set',
+}
+
+const RECORDS: RecordEntry[] = [
+  {
+    id: 'r1',
+    createdAt: 0,
+    channel: 'remote',
+    provider: 'openai-compatible',
+    modelId: 'whisper-1',
+    language: 'zh',
+    audioBytes: 2048,
+    textChars: 12,
+    elapsedMs: 0,
+    errorKind: null,
+    caller: 'bedcode',
+  },
+  {
+    id: 'r2',
+    createdAt: 1_700_000_000_000,
+    channel: 'remote',
+    provider: 'openai-compatible',
+    modelId: 'whisper-1',
+    language: null,
+    audioBytes: 4096,
+    textChars: 0,
+    elapsedMs: 800,
+    errorKind: 'auth-failed',
+    caller: null,
+  },
+]
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  while (mounted.length > 0) mounted.pop()?.unmount()
+  vi.restoreAllMocks()
+})
+
+beforeEach(() => {
+  cryptoInitError.value = null
+})
+
+interface MockOptions {
+  view?: SettingsView
+  records?: RecordEntry[]
+  settingsSetResult?: unknown
+  settingsGetResult?: unknown
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => {
+    resolve = settle
+  })
+  return { promise, resolve }
+}
+
+function mountSurface(options: MockOptions = {}) {
+  const view = options.view ?? VIEW
+  const execute = vi.fn(async (command: string) => {
+    if (command === 'speech.settings-get') return options.settingsGetResult ?? view
+    if (command === 'speech.records-list') return options.records ?? RECORDS
+    if (command === 'speech.settings-set') {
+      return options.settingsSetResult ?? { ok: true, ...view }
+    }
+    if (command === 'speech.channels-probe') {
+      return { readiness: view.readiness, credentialState: view.credentialState }
+    }
+    return undefined
+  })
+  const context = {
+    id: NAMESPACE,
+    commands: { execute },
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  }
+  const wrapper = mount(SpeechSurface, {
+    global: {
+      plugins: [makeI18n()],
+      provide: { pluginContext: context },
+    },
+  })
+  mounted.push(wrapper)
+  return { wrapper, execute }
+}
+
+describe('SpeechSurface（移动运行面）', () => {
+  it('渲染五项：状态、配置、凭据、记录与常驻本地不可用说明', async () => {
+    const { wrapper } = mountSurface()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="mobile-speech-surface"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-probe"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-provider"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-endpoint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-model"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-language"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-credential"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-records"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-speech-local-unavailable"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已就绪')
+    expect(wrapper.text()).toContain('本地识别不可用')
+    expect(wrapper.text()).toContain('wss')
+  })
+
+  it('渲染记录元数据：时间未知、失败分类与调用方回退', async () => {
+    const { wrapper } = mountSurface()
+    await flushPromises()
+
+    const records = wrapper.find('[data-testid="mobile-speech-records"]')
+    expect(records.text()).toContain('未知时间')
+    expect(records.text()).toContain('2.0 KiB')
+    expect(records.text()).toContain('鉴权失败')
+    expect(records.text()).toContain('bedcode')
+    expect(records.text()).toContain('未标注')
+  })
+
+  it('空记录显示空态，不用空表冒充正常数据', async () => {
+    const { wrapper } = mountSurface({ records: [] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无识别记录')
+  })
+
+  it('无录音、试识别或文件选择入口', async () => {
+    const { wrapper } = mountSurface()
+    await flushPromises()
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    const buttonText = wrapper.findAll('button').map((button) => button.text())
+    expect(buttonText.some((text) => /录音|试识别/.test(text))).toBe(false)
+  })
+
+  it('新装可启用远端通道，禁用后仍可重新启用并保存', async () => {
+    const disabledView: SettingsView = {
+      ...VIEW,
+      settings: { remote: { ...VIEW.settings.remote, enabled: false } },
+      readiness: {
+        ready: false,
+        reasons: ['not-enabled', 'no-credential'],
+        provider: 'openai-compatible',
+      },
+      credentialState: 'unset',
+    }
+    const { wrapper, execute } = mountSurface({ view: disabledView })
+    await flushPromises()
+
+    const enabled = wrapper.find('[data-testid="mobile-speech-enabled"]')
+    expect(enabled.exists()).toBe(true)
+    expect((enabled.element as HTMLInputElement).checked).toBe(false)
+    await enabled.setValue(false)
+    await enabled.setValue(true)
+    await wrapper.find('#speech-api-key').setValue('sk-test-12345678')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(execute).toHaveBeenCalledWith(
+      'speech.settings-set',
+      expect.objectContaining({ remote: expect.objectContaining({ enabled: true }) }),
+    )
+  })
+
+  it('初始化未完成时禁止编辑，迟到结果不覆盖已经产生的草稿', async () => {
+    const pending = deferred<SettingsView>()
+    const { wrapper } = mountSurface({ settingsGetResult: pending.promise })
+    await flushPromises()
+
+    const endpoint = wrapper.find('[data-testid="mobile-speech-endpoint"]')
+    expect(wrapper.find('.settings-fields').attributes('disabled')).toBeDefined()
+    expect((endpoint.element as HTMLInputElement).disabled).toBe(false)
+    await endpoint.setValue('https://draft.example.com/v1/audio/transcriptions')
+    pending.resolve(VIEW)
+    await flushPromises()
+
+    expect((endpoint.element as HTMLInputElement).value).toBe(
+      'https://draft.example.com/v1/audio/transcriptions',
+    )
+    expect((endpoint.element as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('必填语义随启用状态变化，校验错误有关联与可见摘要', async () => {
+    const { wrapper } = mountSurface({
+      view: {
+        ...VIEW,
+        settings: { remote: { ...VIEW.settings.remote, endpoint: '' } },
+      },
+    })
+    await flushPromises()
+
+    const endpoint = wrapper.find('[data-testid="mobile-speech-endpoint"]')
+    expect((endpoint.element as HTMLInputElement).required).toBe(true)
+    expect(endpoint.attributes('aria-required')).toBe('true')
+    const focus = vi.spyOn(endpoint.element as HTMLInputElement, 'focus')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const errorId = endpoint.attributes('aria-describedby')?.split(' ').slice(-1)[0]
+    expect(errorId).toBe('speech-endpoint-error')
+    expect(wrapper.find(`#${errorId}`).text()).toContain('必须填写识别端点')
+    expect(wrapper.find('[data-testid="mobile-speech-form-error"]').attributes('role')).toBe(
+      'alert',
+    )
+    expect(focus).toHaveBeenCalledOnce()
+
+    await wrapper.find('[data-testid="mobile-speech-enabled"]').setValue(false)
+    expect((endpoint.element as HTMLInputElement).required).toBe(false)
+    expect(endpoint.attributes('aria-required')).toBe('false')
+  })
+
+  it('会话密钥重启后的不可读凭据要求重新录入后才能启用', async () => {
+    const { wrapper, execute } = mountSurface({
+      view: { ...VIEW, credentialState: 'unreadable' },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('应用重启后旧密文无法解密')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('启用远端通道时必须录入 API Key')
+    expect(execute).not.toHaveBeenCalledWith('speech.settings-set', expect.anything())
+
+    await wrapper.find('#speech-api-key').setValue('sk-restarted-12345678')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith(
+      'speech.settings-set',
+      expect.objectContaining({ apiKey: 'sk-restarted-12345678' }),
+    )
+  })
+
+  it('端点为空时提交被拦截且不写后端', async () => {
+    const { wrapper, execute } = mountSurface({
+      view: {
+        ...VIEW,
+        settings: {
+          remote: { ...VIEW.settings.remote, endpoint: '' },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('启用远端通道时必须填写识别端点')
+    expect(execute).not.toHaveBeenCalledWith('speech.settings-set', expect.anything())
+  })
+
+  it('合法提交保存设置，API Key 携带 nonce', async () => {
+    const { wrapper, execute } = mountSurface()
+    await flushPromises()
+
+    await wrapper.find('#speech-api-key').setValue('sk-test-12345678')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(execute).toHaveBeenCalledWith(
+      'speech.settings-set',
+      expect.objectContaining({
+        remote: expect.objectContaining({
+          enabled: true,
+          endpoint: VIEW.settings.remote.endpoint,
+          model: 'whisper-1',
+          language: 'auto',
+        }),
+        allowInsecure: false,
+        apiKey: 'sk-test-12345678',
+        apiKeyNonce: expect.stringMatching(/^[0-9a-f]{48}$/),
+      }),
+    )
+    expect(wrapper.text()).toContain('设置已保存')
+  })
+
+  it('清除已保存密钥只提交空串', async () => {
+    const { wrapper, execute } = mountSurface()
+    await flushPromises()
+
+    const clearButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === '清除已保存密钥')
+    expect(clearButton).toBeTruthy()
+    await clearButton!.trigger('click')
+    await flushPromises()
+
+    expect(execute).toHaveBeenCalledWith('speech.settings-set', { apiKey: '' })
+    expect(wrapper.text()).toContain('已清除保存的密钥')
+  })
+
+  it('探测按钮只读就绪状态', async () => {
+    const { wrapper, execute } = mountSurface()
+    await flushPromises()
+    await wrapper.find('[data-testid="mobile-speech-probe"]').trigger('click')
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith('speech.channels-probe')
+  })
+})

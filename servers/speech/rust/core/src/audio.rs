@@ -41,6 +41,7 @@ fn default_container() -> String {
 impl AudioInput {
     /// 解码并做体积/容器基础校验
     pub fn decode(&self) -> Result<Vec<u8>> {
+        ensure_decoded_audio_size(&self.data_base64)?;
         let bytes = decode_base64(&self.data_base64)?;
         if bytes.is_empty() {
             return Err(SpeechError::AudioInvalid("audio is empty".to_string()));
@@ -117,7 +118,7 @@ pub fn validate_pcm_shape(bytes: &[u8], sample_rate: u32, channels: u16) -> Resu
             "pcm channels must be {CHANNELS}, got {channels}"
         )));
     }
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(SpeechError::AudioInvalid(
             "pcm byte length must be even for s16le".to_string(),
         ));
@@ -128,7 +129,9 @@ pub fn validate_pcm_shape(bytes: &[u8], sample_rate: u32, channels: u16) -> Resu
 /// 从 WAV 中提取 16 kHz 单声道 S16LE PCM（只接受 PCM / 16-bit）
 pub fn parse_pcm_wav(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err(SpeechError::AudioInvalid("not a RIFF/WAVE file".to_string()));
+        return Err(SpeechError::AudioInvalid(
+            "not a RIFF/WAVE file".to_string(),
+        ));
     }
     let mut fmt: Option<(u32, u16, u16)> = None;
     let mut data: Option<&[u8]> = None;
@@ -153,7 +156,9 @@ pub fn parse_pcm_wav(bytes: &[u8]) -> Result<Vec<u8>> {
         match id {
             b"fmt " => {
                 if size < 16 {
-                    return Err(SpeechError::AudioInvalid("wav fmt chunk too short".to_string()));
+                    return Err(SpeechError::AudioInvalid(
+                        "wav fmt chunk too short".to_string(),
+                    ));
                 }
                 let format = u16::from_le_bytes([bytes[body_start], bytes[body_start + 1]]);
                 let channels = u16::from_le_bytes([bytes[body_start + 2], bytes[body_start + 3]]);
@@ -179,9 +184,12 @@ pub fn parse_pcm_wav(bytes: &[u8]) -> Result<Vec<u8>> {
         offset = body_end + (size & 1);
     }
     if fmt.is_none() {
-        return Err(SpeechError::AudioInvalid("wav missing fmt chunk".to_string()));
+        return Err(SpeechError::AudioInvalid(
+            "wav missing fmt chunk".to_string(),
+        ));
     }
-    let data = data.ok_or_else(|| SpeechError::AudioInvalid("wav missing data chunk".to_string()))?;
+    let data =
+        data.ok_or_else(|| SpeechError::AudioInvalid("wav missing data chunk".to_string()))?;
     let mut out = data.to_vec();
     out.truncate(out.len() - (out.len() % 2));
     Ok(out)
@@ -211,6 +219,25 @@ pub fn wrap_pcm_as_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     out
 }
 
+/// 在分配解码缓冲区前，按标准 base64 编码长度拒绝超限音频
+pub fn ensure_decoded_audio_size(value: &str) -> Result<()> {
+    let padding = value.bytes().rev().take_while(|byte| *byte == b'=').count();
+    let significant = value.len() - padding;
+    let estimate = match significant % 4 {
+        0 => significant / 4 * 3,
+        2 => significant / 4 * 3 + 1,
+        3 => significant / 4 * 3 + 2,
+        _ => return Ok(()),
+    };
+    if estimate > MAX_AUDIO_BYTES {
+        return Err(SpeechError::AudioTooLarge {
+            bytes: estimate,
+            limit: MAX_AUDIO_BYTES,
+        });
+    }
+    Ok(())
+}
+
 /// 解码 base64（标准字母表）
 pub fn decode_base64(value: &str) -> Result<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
@@ -218,7 +245,7 @@ pub fn decode_base64(value: &str) -> Result<Vec<u8>> {
         .map_err(|err| SpeechError::AudioInvalid(format!("invalid base64 audio: {err}")))
 }
 
-/// 编码 base64（标准字母表）
+/// 编码 base64（标准字母表；远端 multipart 音频上载使用）
 pub fn encode_base64(value: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(value)
 }
@@ -283,6 +310,27 @@ mod tests {
     }
 
     #[test]
+    fn encoded_size_preflight_accepts_exact_limit_and_rejects_one_byte_over() {
+        ensure_decoded_audio_size(&encode_base64(&vec![0u8; MAX_AUDIO_BYTES])).unwrap();
+        let error =
+            ensure_decoded_audio_size(&encode_base64(&vec![0u8; MAX_AUDIO_BYTES + 1])).unwrap_err();
+        assert_eq!(error.kind(), "audio-too-large");
+        match error {
+            SpeechError::AudioTooLarge { bytes, limit } => {
+                assert_eq!(bytes, MAX_AUDIO_BYTES + 1);
+                assert_eq!(limit, MAX_AUDIO_BYTES);
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn encoded_size_preflight_leaves_malformed_short_input_to_decoder() {
+        ensure_decoded_audio_size("A").unwrap();
+        assert_eq!(decode_base64("A").unwrap_err().kind(), "audio-invalid");
+    }
+
+    #[test]
     fn local_rejects_mp3() {
         let input = AudioInput {
             container: "mp3".to_string(),
@@ -290,7 +338,10 @@ mod tests {
             channels: None,
             data_base64: encode_base64(b"ID3"),
         };
-        assert_eq!(input.to_local_pcm().unwrap_err().kind(), "audio-unsupported-local");
+        assert_eq!(
+            input.to_local_pcm().unwrap_err().kind(),
+            "audio-unsupported-local"
+        );
     }
 
     #[test]

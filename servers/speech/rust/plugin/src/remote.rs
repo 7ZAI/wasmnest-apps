@@ -8,7 +8,10 @@ use serde_json::{json, Value};
 use wasmnest_plugin_api::host::{HostHttp, HostLog};
 use wasmnest_plugin_api::WasmHost;
 
-use wasmnest_speech_core::{encode_base64, AudioInput, SpeechError, SpeechSettings};
+use wasmnest_speech_core::{
+    build_multipart, encode_base64, map_http_status, redact_secrets_in_text, AudioInput,
+    MultipartAudio, SpeechError, SpeechSettings,
+};
 
 /// 远端结果
 #[derive(Debug, Clone)]
@@ -51,38 +54,36 @@ pub fn transcribe(
         SpeechError::ProviderNotConfigured("remote api key is not set".to_string())
     })?;
     let (bytes, filename, mime) = audio.to_remote_body()?;
+    let multipart = build_multipart(
+        &multipart_boundary()?,
+        settings.remote.model.trim(),
+        language,
+        prompt,
+        &MultipartAudio {
+            filename: &filename,
+            mime,
+            bytes: &bytes,
+        },
+    )?;
     let started = std::time::Instant::now();
-
-    let boundary = format!("----wasmnest-speech-{}", crate::records::now_ms());
-    let mut body = Vec::with_capacity(bytes.len() + 512);
-    push_field(&mut body, &boundary, "model", settings.remote.model.trim());
-    if let Some(language) = language {
-        push_field(&mut body, &boundary, "language", language);
-    }
-    if let Some(prompt) = prompt.filter(|value| !value.trim().is_empty()) {
-        push_field(&mut body, &boundary, "prompt", prompt);
-    }
-    body.extend_from_slice(
-        format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n"
-        )
-        .as_bytes(),
-    );
-    body.extend_from_slice(&bytes);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
 
     let request = json!({
         "method": "POST",
         "url": endpoint,
         "headers": {
             "Authorization": format!("Bearer {key}"),
-            "Content-Type": format!("multipart/form-data; boundary={boundary}"),
+            "Content-Type": multipart.content_type,
         },
-        "bodyBase64": encode_base64(&body),
+        "bodyBase64": encode_base64(&multipart.body),
     });
     let envelope = WasmHost
         .http_fetch(&request)
-        .map_err(|err| SpeechError::Network(format!("remote request failed: {err}")))?
+        .map_err(|err| {
+            SpeechError::Network(format!(
+                "remote request failed: {}",
+                redact_secrets_in_text(&err.to_string())
+            ))
+        })?
         .ok_or_else(|| SpeechError::Network("remote request returned empty result".to_string()))?;
     let status = envelope
         .get("status")
@@ -93,13 +94,7 @@ pub fn transcribe(
         .and_then(|value| value.as_str())
         .unwrap_or_default();
     if !(200..300).contains(&status) {
-        let summary = truncate(response_body, 200);
-        return Err(match status {
-            401 | 403 => SpeechError::AuthFailed(format!("HTTP {status}: {summary}")),
-            429 => SpeechError::RateLimited(format!("HTTP {status}: {summary}")),
-            408 | 500..=599 => SpeechError::ProviderError(format!("HTTP {status}: {summary}")),
-            _ => SpeechError::ProviderError(format!("HTTP {status}: {summary}")),
-        });
+        return Err(map_http_status(status, response_body.len()));
     }
     let parsed: Value = serde_json::from_str(response_body)
         .map_err(|err| SpeechError::ProtocolMismatch(format!("invalid JSON body: {err}")))?;
@@ -123,13 +118,12 @@ pub fn transcribe(
     })
 }
 
-fn push_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &str) {
-    body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n")
-            .as_bytes(),
-    );
-    body.extend_from_slice(value.as_bytes());
-    body.extend_from_slice(b"\r\n");
+fn multipart_boundary() -> Result<String, SpeechError> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|_| {
+        SpeechError::Internal("multipart boundary randomness unavailable".to_string())
+    })?;
+    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn parse_transcript(parsed: &Value) -> Result<(String, Vec<Value>), SpeechError> {
@@ -194,10 +188,17 @@ fn parse_transcript(parsed: &Value) -> Result<(String, Vec<Value>), SpeechError>
     Ok((text, segments))
 }
 
-fn truncate(value: &str, max: usize) -> String {
-    let mut out: String = value.chars().take(max).collect();
-    if value.chars().count() > max {
-        out.push('…');
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multipart_boundaries_are_unique_hex_values() {
+        let first = multipart_boundary().unwrap();
+        let second = multipart_boundary().unwrap();
+
+        assert_eq!(first.len(), 32);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(first, second);
     }
-    out
 }

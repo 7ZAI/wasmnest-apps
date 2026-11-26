@@ -22,6 +22,9 @@ pub struct RecordEntry {
     pub created_at: u64,
     /// local | remote
     pub channel: String,
+    /// 远端供应商（旧记录无该键，按 openai 解释）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// 模型 id / 供应商模型名
     pub model_id: String,
     /// 实际语种
@@ -72,7 +75,9 @@ pub fn list(limit: usize) -> Vec<Value> {
 fn load() -> Vec<RecordEntry> {
     match WasmHost.storage_get(RECORDS_KEY) {
         Ok(Some(value)) => serde_json::from_value(value).unwrap_or_else(|err| {
-            WasmHost.log_warn(&format!("speech: records unreadable, starting empty: {err}"));
+            WasmHost.log_warn(&format!(
+                "speech: records unreadable, starting empty: {err}"
+            ));
             Vec::new()
         }),
         Ok(None) => Vec::new(),

@@ -43,7 +43,7 @@ pub fn dispatch(name: &str, args: Value) -> anyhow::Result<Value> {
         }
         "speech.test-submit" => api::submit(args).map_err(anyhow::Error::msg),
         "speech.capture-start" => {
-            let settings = service_settings::load();
+            let settings = service_settings::load().map_err(anyhow::Error::msg)?;
             capture::start(&settings).map_err(anyhow::Error::msg)
         }
         "speech.capture-pull" => capture::pull().map_err(anyhow::Error::msg),

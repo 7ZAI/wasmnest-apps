@@ -2,7 +2,7 @@
 //!
 //! 给平台内其他应用提供「音频字节 → 文本」的识别服务：
 //! - 本地：宿主 `host-stt`（whisper.cpp）异步任务；
-//! - 远端：OpenAI 兼容 multipart（经 `host-http` 的 `bodyBase64`）；
+//! - 远端：OpenAI 兼容 multipart 或讯飞语音听写（流式 WebSocket）；
 //! - 互调面在 [`api`]，页面命令在 [`commands`]；
 //! - 诊断录音在 [`capture`]，只允许服务自己的 UI 触发。
 
@@ -14,6 +14,7 @@ mod jobs;
 mod records;
 mod remote;
 mod settings;
+mod xfyun;
 
 use wasmnest_plugin_api::types::PluginManifest;
 use wasmnest_plugin_api::{BusMessage, WasmHost, WasmPlugin};
@@ -35,21 +36,24 @@ impl WasmPlugin for SpeechPlugin {
         // 互调 api 面：订阅本 trait 声明的全部请求 topic。失败即激活失败——
         // 订不到就是「调用方永远等不到回执」的静默断裂。
         api::SpeechApiDispatcher::register()?;
-        let settings = settings::load();
+        let settings = settings::load().map_err(anyhow::Error::msg)?;
         let has_model = host::has_installed_model().unwrap_or(false);
         WasmHost.log_info(&format!(
-            "speech activated: mode={} local_model={} local_installed={} remote_enabled={} remote_key={}",
+            "speech activated: mode={} local_model={} local_installed={} remote_enabled={} remote_provider={} remote_key={} xfyun_credentials={}",
             settings.mode.as_str(),
             settings.local.model_id,
             has_model,
             settings.remote.enabled,
-            settings::has_remote_key()
+            settings.remote.provider.as_str(),
+            settings::has_remote_key(),
+            xfyun::credentials::has_all()
         ));
         Ok(())
     }
 
     fn deactivate() -> anyhow::Result<()> {
         let _ = capture::abort();
+        xfyun::deactivate();
         WasmHost.log_info("speech deactivated");
         Ok(())
     }
@@ -61,6 +65,10 @@ impl WasmPlugin for SpeechPlugin {
     fn on_message(msg: &BusMessage) -> anyhow::Result<()> {
         api::SpeechApiDispatcher::dispatch::<Self>(msg)?;
         Ok(())
+    }
+
+    fn on_ws_message(handle: &str, kind: &str, payload: &[u8]) -> anyhow::Result<()> {
+        xfyun::on_ws_message(handle, kind, payload)
     }
 }
 

@@ -7,9 +7,12 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import type { AppMountEnv } from '../entry'
 import {
+  applyProviderChange,
   buildPatch,
   formFromSettings,
   validateForm,
+  type FormError,
+  type Provider,
   type SettingsForm,
   type SpeechSettings,
 } from './settingsForm'
@@ -33,19 +36,45 @@ export interface ModelStatus {
   message?: string | null
 }
 
+export type SessionState =
+  | 'idle'
+  | 'connecting'
+  | 'streaming'
+  | 'finalizing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export type Readiness =
+  | 'not-enabled'
+  | 'not-configured'
+  | 'missing-credentials'
+  | 'clock-unavailable'
+  | 'ready'
+  | 'last-failed'
+
 export interface ChannelProbe {
   channel: 'local' | 'remote'
   available: boolean
   reason?: string | null
+  provider?: Provider
+  readiness?: Readiness
+  credentials?: { appId: boolean; apiKey: boolean }
+  clockOk?: boolean
+  lastError?: string | null
 }
 
 export interface JobView {
   jobId: string
   state: 'running' | 'completed' | 'failed' | 'cancelled'
   channel: 'local' | 'remote'
+  provider?: Provider | null
   modelId: string
   language?: string | null
   text?: string | null
+  partialText?: string | null
+  seq?: number
+  sessionState?: SessionState | null
   segments?: Array<{ text: string; startMs: number; endMs: number; isFinal: boolean }>
   error?: { kind: string; message: string } | null
   elapsedMs: number
@@ -56,6 +85,7 @@ export interface RecordEntry {
   id: string
   createdAt: number
   channel: 'local' | 'remote'
+  provider?: Provider | null
   modelId: string
   language?: string | null
   audioBytes: number
@@ -65,15 +95,31 @@ export interface RecordEntry {
   callerTag?: string | null
 }
 
+export interface CaptureView extends Partial<Omit<JobView, 'jobId'>> {
+  offset: number
+  bytes: number
+  level: { rms: number; peak: number; windowSamples: number } | null
+  truncated: boolean
+  autoFinished?: boolean
+  jobId?: string
+}
+
 export interface CaptureState {
   bytes: number
   level: number | null
   truncated: boolean
+  provider: Provider | null
+  sessionState: SessionState
+  partialText: string
+  seq: number
+  error: { kind: string; message: string } | null
 }
 
 export function useSpeechService(env: AppMountEnv) {
   const settings = ref<SpeechSettings | null>(null)
   const hasKey = ref(false)
+  const hasAppId = ref(false)
+  const hasApiKey = ref(false)
   const models = ref<ModelInfo[]>([])
   const channels = ref<ChannelProbe[]>([])
   const records = ref<RecordEntry[]>([])
@@ -82,21 +128,42 @@ export function useSpeechService(env: AppMountEnv) {
   const loading = ref(false)
   const busy = ref(false)
   const saved = ref(false)
-  const formError = ref<string | null>(null)
+  const formError = ref<FormError | null>(null)
   const recording = ref(false)
-  const capture = reactive<CaptureState>({ bytes: 0, level: null, truncated: false })
+  const capture = reactive<CaptureState>({
+    bytes: 0,
+    level: null,
+    truncated: false,
+    provider: null,
+    sessionState: 'idle',
+    partialText: '',
+    seq: 0,
+    error: null,
+  })
   const modelStatuses = reactive<Record<string, ModelStatus>>({})
   const form = reactive<SettingsForm>(formFromSettings(defaultSettings()))
 
   const modelTimers = new Map<string, number>()
   let captureTimer: number | null = null
   let jobTimer: number | null = null
+  let capturePullPromise: Promise<void> | null = null
+  let startCapturePromise: Promise<void> | null = null
+  let captureGeneration = 0
+  let disposed = false
+  let lastCaptureSeq = 0
 
   function defaultSettings(): SpeechSettings {
     return {
       mode: 'auto',
       local: { enabled: true, modelId: 'small', language: 'auto' },
-      remote: { enabled: false, endpoint: '', adapter: 'openai-compatible', model: 'whisper-1' },
+      remote: {
+        enabled: false,
+        provider: 'openai',
+        endpoint: '',
+        adapter: 'openai-compatible',
+        model: 'whisper-1',
+        xfyun: { language: 'auto' },
+      },
     }
   }
 
@@ -105,13 +172,20 @@ export function useSpeechService(env: AppMountEnv) {
     Object.assign(form, formFromSettings(source))
   }
 
-  function setError(err: unknown): void {
+  function storedCredentials(): { appId: boolean; apiKey: boolean } {
+    return {
+      appId: hasAppId.value,
+      apiKey: hasApiKey.value,
+    }
+  }
+
+  function setError(value: unknown): void {
     error.value =
-      typeof err === 'string'
-        ? err
-        : err instanceof Error
-          ? err.message
-          : JSON.stringify(err)
+      typeof value === 'string'
+        ? value
+        : value instanceof Error
+          ? value.message
+          : JSON.stringify(value)
   }
 
   async function loadAll(): Promise<void> {
@@ -119,19 +193,26 @@ export function useSpeechService(env: AppMountEnv) {
     error.value = null
     try {
       const [settingsView, modelView, channelView, recordView] = await Promise.all([
-        env.appInvoke<{ settings: SpeechSettings; hasKey: boolean }>('speech.settings-get'),
+        env.appInvoke<{
+          settings: SpeechSettings
+          hasKey: boolean
+          hasAppId?: boolean
+          hasApiKey?: boolean
+        }>('speech.settings-get'),
         env.appInvoke<{ models: ModelInfo[] }>('speech.models-list'),
         env.appInvoke<{ channels: ChannelProbe[] }>('speech.channels-probe'),
         env.appInvoke<RecordEntry[]>('speech.records-list', { limit: 50 }),
       ])
       settings.value = settingsView.settings
       hasKey.value = settingsView.hasKey
+      hasAppId.value = settingsView.hasAppId ?? false
+      hasApiKey.value = settingsView.hasApiKey ?? false
       syncForm(settingsView.settings)
       models.value = modelView.models
       channels.value = channelView.channels
       records.value = recordView
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     } finally {
       loading.value = false
     }
@@ -141,16 +222,16 @@ export function useSpeechService(env: AppMountEnv) {
     try {
       const view = await env.appInvoke<{ models: ModelInfo[] }>('speech.models-list')
       models.value = view.models
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
   }
 
   async function loadRecords(): Promise<void> {
     try {
       records.value = await env.appInvoke<RecordEntry[]>('speech.records-list', { limit: 50 })
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
   }
 
@@ -158,35 +239,49 @@ export function useSpeechService(env: AppMountEnv) {
     try {
       const view = await env.appInvoke<{ channels: ChannelProbe[] }>('speech.channels-probe')
       channels.value = view.channels
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
+  }
+
+  function setProvider(provider: Provider): void {
+    applyProviderChange(form, provider)
+    formError.value = null
+    saved.value = false
   }
 
   async function save(): Promise<boolean> {
     busy.value = true
     error.value = null
     saved.value = false
-    formError.value = validateForm(form, hasKey.value)
+    formError.value = validateForm(form, hasKey.value, storedCredentials())
     if (formError.value) {
       busy.value = false
       return false
     }
     try {
-      const view = await env.appInvoke<{ settings: SpeechSettings; hasKey: boolean }>(
-        'speech.settings-set',
-        buildPatch(form),
-      )
+      const view = await env.appInvoke<{
+        settings: SpeechSettings
+        hasKey: boolean
+        hasAppId?: boolean
+        hasApiKey?: boolean
+      }>('speech.settings-set', buildPatch(form))
       settings.value = view.settings
       hasKey.value = view.hasKey
+      hasAppId.value = view.hasAppId ?? hasAppId.value
+      hasApiKey.value = view.hasApiKey ?? hasApiKey.value
       form.apiKey = ''
       form.clearKey = false
+      form.xfyunAppId = ''
+      form.xfyunApiKey = ''
+      form.clearXfyunAppId = false
+      form.clearXfyunApiKey = false
       syncForm(view.settings)
       saved.value = true
       await probeChannels()
       return true
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
       return false
     } finally {
       busy.value = false
@@ -200,8 +295,8 @@ export function useSpeechService(env: AppMountEnv) {
       modelStatuses[modelId] = status
       await loadModels()
       startModelPolling(modelId)
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
   }
 
@@ -215,9 +310,9 @@ export function useSpeechService(env: AppMountEnv) {
           stopModelTimer(modelId)
           await loadModels()
         }
-      } catch (err) {
+      } catch (value) {
         stopModelTimer(modelId)
-        setError(err)
+        setError(value)
       }
     }, 800)
     modelTimers.set(modelId, timer)
@@ -236,67 +331,133 @@ export function useSpeechService(env: AppMountEnv) {
       await env.appInvoke('speech.model-remove', { modelId })
       await loadModels()
       await probeChannels()
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
   }
 
-  async function startCapture(): Promise<void> {
-    error.value = null
+  function resetCaptureView(): void {
     capture.bytes = 0
     capture.level = null
     capture.truncated = false
-    try {
-      await env.appInvoke('speech.capture-start')
-      recording.value = true
-      captureTimer = window.setInterval(() => {
-        void pullCapture()
-      }, 250)
-    } catch (err) {
-      recording.value = false
-      setError(err)
-    }
+    capture.provider = null
+    capture.sessionState = 'idle'
+    capture.partialText = ''
+    capture.seq = 0
+    capture.error = null
+    lastCaptureSeq = 0
   }
 
-  async function pullCapture(): Promise<void> {
-    if (!recording.value) return
-    try {
-      const view = await env.appInvoke<{
-        bytes: number
-        level: { rms: number; peak: number; windowSamples: number } | null
-        truncated: boolean
-      }>('speech.capture-pull')
-      capture.bytes = view.bytes
-      capture.level = view.level ? view.level.rms : null
-      capture.truncated = capture.truncated || view.truncated
-    } catch (err) {
-      recording.value = false
-      setError(err)
-      await abortCapture()
-    }
+  function startCapture(): Promise<void> {
+    if (startCapturePromise) return startCapturePromise
+    error.value = null
+    resetCaptureView()
+    const generation = ++captureGeneration
+    const operation = (async () => {
+      try {
+        const view = await env.appInvoke<{
+          provider?: Provider
+          sessionState?: SessionState
+        }>('speech.capture-start')
+        if (disposed || generation !== captureGeneration) {
+          await env.appInvoke('speech.capture-abort').catch(() => undefined)
+          return
+        }
+        capture.provider = view?.provider ?? null
+        capture.sessionState = view?.sessionState ?? 'idle'
+        recording.value = true
+        captureTimer = window.setInterval(() => {
+          void pullCapture()
+        }, 250)
+      } catch (value) {
+        if (!disposed && generation === captureGeneration) {
+          recording.value = false
+          setError(value)
+        }
+      } finally {
+        startCapturePromise = null
+      }
+    })()
+    startCapturePromise = operation
+    return operation
+  }
+
+  function pullCapture(): Promise<void> {
+    if (capturePullPromise) return capturePullPromise
+    if (!recording.value) return Promise.resolve()
+    const generation = captureGeneration
+    const operation = (async () => {
+      try {
+        const view = await env.appInvoke<CaptureView>('speech.capture-pull')
+        if (disposed || generation !== captureGeneration || !recording.value) return
+        if (view.autoFinished && view.jobId) {
+          const { channel, modelId, state, elapsedMs } = view
+          if (!channel || !modelId || !state || elapsedMs === undefined) {
+            recording.value = false
+            clearCaptureTimer()
+            setError('auto-finished capture returned incomplete job metadata')
+            return
+          }
+          // 软上限到点：宿主侧已按用户停止同路径收尾并建任务，切到任务轮询
+          recording.value = false
+          clearCaptureTimer()
+          job.value = { ...view, jobId: view.jobId, channel, modelId, state, elapsedMs }
+          startJobPolling(view.jobId)
+          await loadRecords()
+          return
+        }
+        capture.bytes = view.bytes
+        capture.level = view.level ? view.level.rms : null
+        capture.truncated = capture.truncated || view.truncated
+        if (view.provider) {
+          capture.provider = view.provider
+          capture.sessionState = view.sessionState ?? 'streaming'
+          capture.error = view.error ?? null
+          const seq = view.seq ?? 0
+          if (seq > lastCaptureSeq) {
+            lastCaptureSeq = seq
+            capture.partialText = view.partialText ?? ''
+            capture.seq = seq
+          }
+        }
+      } catch (value) {
+        if (!disposed && generation === captureGeneration && recording.value) {
+          recording.value = false
+          setError(value)
+          await abortCapture()
+        }
+      } finally {
+        capturePullPromise = null
+      }
+    })()
+    capturePullPromise = operation
+    return operation
   }
 
   async function stopCapture(): Promise<void> {
     if (!recording.value) return
     recording.value = false
+    captureGeneration += 1
     clearCaptureTimer()
     try {
       const view = await env.appInvoke<JobView & { audioBytes?: number }>('speech.capture-stop')
+      if (disposed) return
       job.value = { ...view, state: view.state ?? 'running' }
       startJobPolling(view.jobId)
       await loadRecords()
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      if (!disposed) setError(value)
     }
   }
 
   async function abortCapture(): Promise<void> {
     recording.value = false
+    captureGeneration += 1
     clearCaptureTimer()
     try {
       await env.appInvoke('speech.capture-abort')
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      if (!disposed) setError(value)
     }
   }
 
@@ -316,12 +477,12 @@ export function useSpeechService(env: AppMountEnv) {
           }
           await loadRecords()
         }
-      } catch (err) {
+      } catch (value) {
         if (jobTimer !== null) {
           window.clearInterval(jobTimer)
           jobTimer = null
         }
-        setError(err)
+        setError(value)
       }
     }
     void poll()
@@ -337,8 +498,8 @@ export function useSpeechService(env: AppMountEnv) {
       await env.appInvoke('speech.job-cancel', { jobId: id })
       const view = await env.appInvoke<JobView>('speech.job-result', { jobId: id })
       job.value = view
-    } catch (err) {
-      setError(err)
+    } catch (value) {
+      setError(value)
     }
   }
 
@@ -362,6 +523,8 @@ export function useSpeechService(env: AppMountEnv) {
   }
 
   onBeforeUnmount(() => {
+    disposed = true
+    captureGeneration += 1
     clearTimers()
     if (recording.value) {
       void abortCapture()
@@ -369,7 +532,9 @@ export function useSpeechService(env: AppMountEnv) {
   })
 
   const localChannel = computed(() => channels.value.find((channel) => channel.channel === 'local'))
-  const remoteChannel = computed(() => channels.value.find((channel) => channel.channel === 'remote'))
+  const remoteChannel = computed(() =>
+    channels.value.find((channel) => channel.channel === 'remote'),
+  )
   const installedModels = computed(() => models.value.filter((model) => model.installed))
   const selectedModelInstalled = computed(() =>
     models.value.some((model) => model.id === form.localModel && model.installed),
@@ -378,6 +543,8 @@ export function useSpeechService(env: AppMountEnv) {
   return {
     settings,
     hasKey,
+    hasAppId,
+    hasApiKey,
     models,
     channels,
     records,
@@ -399,6 +566,7 @@ export function useSpeechService(env: AppMountEnv) {
     loadModels,
     loadRecords,
     probeChannels,
+    setProvider,
     save,
     downloadModel,
     removeModel,

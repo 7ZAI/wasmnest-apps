@@ -215,4 +215,257 @@ describe('speech entry contract', () => {
     await handle.unmount()
     root.remove()
   })
+
+  it('renders the xfyun provider fields and readiness', async () => {
+    const xfyunSettings = {
+      mode: 'auto',
+      local: { enabled: true, modelId: 'small', language: 'auto' },
+      remote: {
+        enabled: true,
+        provider: 'xfyun-rtasr',
+        endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
+        adapter: 'openai-compatible',
+        model: 'rtasr',
+        xfyun: { language: 'zh' },
+      },
+    }
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: xfyunSettings,
+            hasKey: false,
+            hasAppId: true,
+            hasApiKey: false,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return {
+            channels: [
+              {
+                channel: 'remote',
+                available: false,
+                provider: 'xfyun-rtasr',
+                readiness: 'missing-credentials',
+                credentials: { appId: true, apiKey: false },
+                clockOk: true,
+                lastError: null,
+              },
+            ],
+          }
+        case 'speech.records-list':
+          return []
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(
+      root.querySelector<HTMLInputElement>('[data-testid="speech-provider-xfyun"]')?.checked,
+    ).toBe(true)
+    expect(root.querySelector('[data-testid="speech-xfyun-appid"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="speech-xfyun-apikey"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="speech-xfyun-apisecret"]')).toBeNull()
+    expect(
+      root.querySelector<HTMLInputElement>('[data-testid="speech-endpoint"]')?.value,
+    ).toBe('wss://rtasr.xfyun.cn/v1/ws')
+    expect(root.querySelector('[data-testid="speech-probe-readiness"]')?.textContent).toContain(
+      '凭据缺失',
+    )
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('replaces the live transcript by seq instead of appending', async () => {
+    const xfyunSettings = {
+      mode: 'auto',
+      local: { enabled: true, modelId: 'small', language: 'auto' },
+      remote: {
+        enabled: true,
+        provider: 'xfyun-rtasr',
+        endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
+        adapter: 'openai-compatible',
+        model: 'rtasr',
+        xfyun: { language: 'zh' },
+      },
+    }
+    let pulls = 0
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: xfyunSettings,
+            hasKey: false,
+            hasAppId: true,
+            hasApiKey: true,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
+        case 'speech.capture-pull':
+          pulls += 1
+          return pulls === 1
+            ? {
+                offset: 1280,
+                bytes: 1280,
+                level: null,
+                truncated: false,
+                provider: 'xfyun-rtasr',
+                sessionState: 'streaming',
+                partialText: '今天',
+                seq: 1,
+              }
+            : {
+                offset: 2560,
+                bytes: 2560,
+                level: null,
+                truncated: false,
+                provider: 'xfyun-rtasr',
+                sessionState: 'streaming',
+                partialText: '今天天气',
+                seq: 2,
+              }
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 750))
+    await nextTick()
+
+    const live = root.querySelector('[data-testid="speech-partial-text"]')
+    expect(live?.textContent?.trim()).toBe('今天天气')
+    expect(live?.textContent).not.toContain('今天今天')
+    expect(root.querySelector('[data-testid="speech-session-state"]')?.textContent).toContain(
+      '识别中',
+    )
+    expect(root.querySelector('[data-testid="speech-segment-index"]')).toBeNull()
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('maps a clock-unavailable probe to the readiness badge', async () => {
+    const xfyunSettings = {
+      mode: 'auto',
+      local: { enabled: true, modelId: 'small', language: 'auto' },
+      remote: {
+        enabled: true,
+        provider: 'xfyun-rtasr',
+        endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
+        adapter: 'openai-compatible',
+        model: 'rtasr',
+        xfyun: { language: 'zh' },
+      },
+    }
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings: xfyunSettings, hasKey: false, hasAppId: true, hasApiKey: true }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return {
+            channels: [
+              {
+                channel: 'remote',
+                available: false,
+                provider: 'xfyun-rtasr',
+                readiness: 'clock-unavailable',
+                credentials: { appId: true, apiKey: true },
+                clockOk: false,
+                lastError: null,
+              },
+            ],
+          }
+        case 'speech.records-list':
+          return []
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(root.querySelector('[data-testid="speech-probe-readiness"]')?.textContent).toContain(
+      '系统时间不可用',
+    )
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('shows the partial-incomplete hint for a failed job that kept text', async () => {
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings, hasKey: false }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [{ channel: 'local', available: true }] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { streamId: 'audio-test' }
+        case 'speech.capture-stop':
+          return { jobId: 'j1', channel: 'local', modelId: 'small', state: 'running' }
+        case 'speech.job-result':
+          return {
+            jobId: 'j1',
+            state: 'failed',
+            channel: 'local',
+            modelId: 'small',
+            partialText: '断了也要留住的文字',
+            elapsedMs: 1200,
+            error: { kind: 'network', message: 'network error: connection reset' },
+          }
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-stop"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    const job = root.querySelector('[data-testid="speech-job"]')
+    expect(job?.textContent).toContain('失败')
+    expect(job?.textContent).toContain('断了也要留住的文字')
+    const partial = root.querySelector('[data-testid="speech-partial-incomplete"]')
+    expect(partial?.textContent).toContain('部分结果（未完整）')
+    expect(partial?.getAttribute('role')).toBe('status')
+
+    await handle.unmount()
+    root.remove()
+  })
 })

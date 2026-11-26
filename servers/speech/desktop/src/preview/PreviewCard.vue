@@ -9,6 +9,12 @@ if (!env) throw new Error('speechPreviewEnv missing: mountPreview must provide i
 const { t } = useI18n()
 const settings = ref<SpeechSettings | null>(null)
 
+function providerLabel(provider?: string): string {
+  return provider === 'xfyun-iat' || provider === 'xfyun-rtasr'
+    ? t('providerXfyun')
+    : t('providerOpenai')
+}
+
 function modeLabel(mode: string): string {
   switch (mode) {
     case 'local-only':
@@ -37,6 +43,9 @@ onMounted(async () => {
     <p class="speech-muted">
       {{ t('previewModel') }}:
       {{ settings?.local.modelId ?? t('previewNoModel') }}
+    </p>
+    <p class="speech-muted">
+      {{ t('previewProvider') }}: {{ providerLabel(settings?.remote.provider) }}
     </p>
     <p class="speech-muted">
       {{ settings?.remote.enabled ? t('previewRemote') : t('previewRemoteOff') }}

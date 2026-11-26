@@ -6,7 +6,7 @@
 pub type Result<T> = std::result::Result<T, SpeechError>;
 
 /// 服务错误
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum SpeechError {
     /// 音频过大
     #[error("audio too large: {bytes} bytes exceeds limit {limit}")]
@@ -46,6 +46,15 @@ pub enum SpeechError {
     /// 网络失败
     #[error("network error: {0}")]
     Network(String),
+    /// 移动端不存在本地识别能力
+    #[error("local recognition unavailable on mobile: {0}")]
+    LocalUnavailableOnMobile(String),
+    /// 移动端不支持该供应商（如依赖 wss 的实时转写）
+    #[error("provider unsupported on mobile: {0}")]
+    ProviderUnsupportedOnMobile(String),
+    /// 外网访问被宿主授权拒绝
+    #[error("egress denied: {0}")]
+    EgressDenied(String),
     /// 内部错误
     #[error("internal error: {0}")]
     Internal(String),
@@ -66,6 +75,9 @@ impl SpeechError {
             Self::ProviderError(_) => "provider-error",
             Self::ProtocolMismatch(_) => "protocol-mismatch",
             Self::Network(_) => "network",
+            Self::LocalUnavailableOnMobile(_) => "local-unavailable-on-mobile",
+            Self::ProviderUnsupportedOnMobile(_) => "provider-unsupported-on-mobile",
+            Self::EgressDenied(_) => "egress-denied",
             Self::Internal(_) => "internal",
         }
     }
@@ -74,5 +86,54 @@ impl SpeechError {
 impl From<serde_json::Error> for SpeechError {
     fn from(value: serde_json::Error) -> Self {
         Self::Internal(format!("json: {value}"))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_kinds_cover_every_variant() {
+        let cases = [
+            (
+                SpeechError::AudioTooLarge { bytes: 1, limit: 0 },
+                "audio-too-large",
+            ),
+            (SpeechError::AudioInvalid(String::new()), "audio-invalid"),
+            (
+                SpeechError::AudioUnsupportedLocal(String::new()),
+                "audio-unsupported-local",
+            ),
+            (SpeechError::NoChannel(String::new()), "no-channel"),
+            (
+                SpeechError::InvalidSettings(String::new()),
+                "invalid-settings",
+            ),
+            (
+                SpeechError::ProviderNotConfigured(String::new()),
+                "provider-not-configured",
+            ),
+            (SpeechError::AuthFailed(String::new()), "auth-failed"),
+            (SpeechError::RateLimited(String::new()), "rate-limited"),
+            (SpeechError::ProviderError(String::new()), "provider-error"),
+            (
+                SpeechError::ProtocolMismatch(String::new()),
+                "protocol-mismatch",
+            ),
+            (SpeechError::Network(String::new()), "network"),
+            (
+                SpeechError::LocalUnavailableOnMobile(String::new()),
+                "local-unavailable-on-mobile",
+            ),
+            (
+                SpeechError::ProviderUnsupportedOnMobile(String::new()),
+                "provider-unsupported-on-mobile",
+            ),
+            (SpeechError::EgressDenied(String::new()), "egress-denied"),
+            (SpeechError::Internal(String::new()), "internal"),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(error.kind(), expected);
+        }
     }
 }

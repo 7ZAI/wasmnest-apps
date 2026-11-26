@@ -434,3 +434,8 @@
   color: var(--color-danger-ink);
   font-size: calc(11.5px * var(--ui-scale));
 }
+
+.speech-required {
+  margin-inline-start: 2px;
+  color: var(--color-danger-ink);
+}

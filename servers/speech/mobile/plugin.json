@@ -1,0 +1,126 @@
+{
+  "id": "com.wasmnest.speech",
+  "name": "Speech",
+  "version": "0.0.1",
+  "platform": "mobile",
+  "update": {
+    "provider": "github-release"
+  },
+  "description": "移动端语音识别服务：只提供远端供应商通道（OpenAI 兼容的 /v1/audio/transcriptions，multipart 经宿主 HTTP 出站）。移动宿主没有本地识别能力（无 host-audio / host-stt），也不支持 wss 供应商，请求本地或自动通道会得到显性拒绝而不是静默改道。音频只能由其他应用经跨应用调用面传入；服务页负责配置、凭据存在性、就绪探测与不落文本 / 音频的元数据记录。",
+  "author": "WasmNest",
+  "main": "index.js",
+  "pluginType": "full",
+  "icon": "icon.svg",
+  "rustLibrary": "wasmnest_plugin_speech",
+  "permissions": [
+    "network:http",
+    "storage"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "speech.settings-get",
+        "title": "Speech: Get Settings"
+      },
+      {
+        "id": "speech.settings-set",
+        "title": "Speech: Update Settings"
+      },
+      {
+        "id": "speech.crypto-init",
+        "title": "Speech: Initialize Credential Key"
+      },
+      {
+        "id": "speech.channels-probe",
+        "title": "Speech: Probe Channels"
+      },
+      {
+        "id": "speech.records-list",
+        "title": "Speech: List Records"
+      },
+      {
+        "id": "speech.transcribe-remote",
+        "title": "Speech: Transcribe via Remote Provider"
+      }
+    ],
+    "assistantTools": [
+      {
+        "id": "speech.transcribe-remote",
+        "title": "远端语音转写",
+        "description": "把调用方传入的音频字节经当前配置的 OpenAI 兼容供应商转写为文本；只走远端通道，本地与自动通道在移动端会被显性拒绝。",
+        "command": "speech.transcribe-remote",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [
+            "audio"
+          ],
+          "properties": {
+            "audio": {
+              "type": "object",
+              "required": [
+                "dataBase64"
+              ],
+              "properties": {
+                "container": {
+                  "type": "string",
+                  "enum": [
+                    "wav",
+                    "mp3",
+                    "m4a",
+                    "webm",
+                    "ogg",
+                    "pcm"
+                  ]
+                },
+                "dataBase64": {
+                  "type": "string"
+                },
+                "sampleRate": {
+                  "type": "integer"
+                },
+                "channels": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "language": {
+              "type": "string"
+            },
+            "contextPrompt": {
+              "type": "string"
+            },
+            "callerTag": {
+              "type": "string"
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote",
+                "auto"
+              ]
+            },
+            "preference": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "local-only",
+                    "remote-only",
+                    "auto"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

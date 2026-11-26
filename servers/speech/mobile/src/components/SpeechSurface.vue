@@ -1,0 +1,983 @@
+<script setup lang="ts">
+/**
+ * 语音服务运行面（移动端）
+ *
+ * 五项信息：就绪状态与缺失项、远端配置、凭据存在性、识别记录、常驻的
+ * "本地识别不可用"说明。页面不提供录音、试识别或音频文件选择；识别只由
+ * 其他应用经跨应用调用面发起。
+ */
+import { computed, inject, nextTick, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
+import { useSpeechService } from '../composables/useSpeechService'
+import type { RecordEntry, SaveOutcome, SettingsView } from '../composables/useSpeechService'
+import { cryptoInitError } from '../activation'
+import { displayError, isKnownErrorKind } from '../utils/errors'
+import { formatBytes, formatElapsed, formatTimestamp } from '../utils/format'
+import {
+  ADAPTERS,
+  LANGUAGES,
+  validateApiKey,
+  validateDraft,
+  type DraftField,
+  type DraftIssue,
+} from '../utils/validation'
+
+const NAMESPACE = 'com.wasmnest.speech'
+const { t, locale } = useI18n()
+const tx = (key: string, params?: Record<string, unknown>): string =>
+  t(`${NAMESPACE}.${key}`, params ?? {})
+
+const context = inject<PluginContext>('pluginContext')
+if (!context) throw new Error('pluginContext missing: speech surface requires host injection')
+
+const service = useSpeechService(context)
+const {
+  view,
+  records,
+  loading,
+  saving,
+  probing,
+  error: pageError,
+  recordsError,
+  readiness,
+  credentialState,
+} = service
+
+const draft = reactive({
+  enabled: false,
+  adapter: 'openai-compatible',
+  endpoint: '',
+  model: 'whisper-1',
+  language: 'auto',
+  contextPrompt: '',
+  allowInsecure: false,
+})
+
+const apiKeyDraft = ref('')
+const initialized = ref(false)
+let draftDirty = false
+const issues = ref<DraftIssue[]>([])
+const submitError = ref<string | null>(null)
+const submitDetail = ref<string | null>(null)
+const saved = ref(false)
+const cleared = ref(false)
+
+const endpointRef = ref<HTMLInputElement | null>(null)
+const modelRef = ref<HTMLInputElement | null>(null)
+const apiKeyRef = ref<HTMLInputElement | null>(null)
+
+const adapterOptions = ADAPTERS.map((value) => ({ value, key: `adapter.${value}` }))
+const languageOptions = LANGUAGES.map((value) => ({ value, key: `language.${value}` }))
+
+const readinessLabel = computed(() =>
+  readiness.value?.ready ? tx('status.ready') : tx('status.notReady'),
+)
+const reasons = computed(() => readiness.value?.reasons ?? [])
+const credentialLabel = computed(() => tx(`credential.${credentialState.value}`))
+const credentialRequired = computed(() => draft.enabled && credentialState.value !== 'set')
+const credentialHint = computed(() =>
+  tx(
+    credentialState.value === 'unreadable' ? 'credential.unreadableHint' : 'credential.apiKeyHint',
+  ),
+)
+const httpEndpoint = computed(() => draft.endpoint.trim().toLowerCase().startsWith('http://'))
+const formErrorText = computed(() => {
+  const first = issues.value[0]
+  return first ? tx(first.key) : submitError.value
+})
+const pageErrorText = computed(() =>
+  pageError.value ? displayError(pageError.value.kind, pageError.value.message) : null,
+)
+const recordsErrorText = computed(() =>
+  recordsError.value ? displayError(recordsError.value.kind, recordsError.value.message) : null,
+)
+
+function syncFromView(payload: SettingsView | null): void {
+  if (!payload) return
+  const remote = payload.settings.remote
+  draft.enabled = remote.enabled
+  draft.adapter = ADAPTERS.includes(remote.adapter as (typeof ADAPTERS)[number])
+    ? remote.adapter
+    : 'openai-compatible'
+  draft.endpoint = remote.endpoint
+  draft.model = remote.model
+  draft.language = LANGUAGES.includes(remote.language as (typeof LANGUAGES)[number])
+    ? remote.language
+    : 'auto'
+  draft.contextPrompt = remote.contextPrompt
+  draft.allowInsecure = remote.allowInsecure
+}
+
+function issueFor(field: DraftField): DraftIssue | undefined {
+  return issues.value.find((issue) => issue.field === field)
+}
+
+function errorId(field: DraftField): string {
+  return `speech-${field}-error`
+}
+
+function describedBy(field: DraftField, hintId: string): string {
+  return issueFor(field) ? `${hintId} ${errorId(field)}` : hintId
+}
+
+function clearIssue(field: DraftField): void {
+  if (!issueFor(field)) return
+  issues.value = issues.value.filter((issue) => issue.field !== field)
+}
+
+function clearFeedback(): void {
+  submitError.value = null
+  submitDetail.value = null
+  saved.value = false
+  cleared.value = false
+}
+
+function markDraftDirty(): void {
+  draftDirty = true
+  clearFeedback()
+}
+
+function showError(outcome: Extract<SaveOutcome, { ok: false }>): void {
+  const display = displayError(outcome.error.kind, outcome.error.message)
+  submitError.value = tx(display.messageKey)
+  submitDetail.value = display.detail
+}
+
+async function focusFirstIssue(): Promise<void> {
+  await nextTick()
+  const first = issues.value[0]
+  if (!first) return
+  const target =
+    first.field === 'endpoint'
+      ? endpointRef.value
+      : first.field === 'model'
+        ? modelRef.value
+        : first.field === 'apiKey'
+          ? apiKeyRef.value
+          : null
+  target?.focus()
+}
+
+async function onSave(): Promise<void> {
+  clearFeedback()
+  const next = validateDraft(draft)
+  if (credentialRequired.value && apiKeyDraft.value.trim() === '') {
+    next.push({ field: 'apiKey', key: 'validation.apiKeyRequired' })
+  } else {
+    const apiKeyIssue = validateApiKey(apiKeyDraft.value)
+    if (apiKeyIssue) next.push({ field: 'apiKey', key: apiKeyIssue })
+  }
+  issues.value = next
+  if (next.length > 0) {
+    await focusFirstIssue()
+    return
+  }
+  const result = await service.save({
+    ...draft,
+    apiKey: apiKeyDraft.value === '' ? undefined : apiKeyDraft.value,
+  })
+  if (!result.ok) {
+    showError(result)
+    return
+  }
+  apiKeyDraft.value = ''
+  draftDirty = false
+  syncFromView(view.value)
+  saved.value = true
+  await service.loadRecords()
+}
+
+async function onClearCredential(): Promise<void> {
+  clearFeedback()
+  const result = await service.clearCredential()
+  if (!result.ok) {
+    showError(result)
+    return
+  }
+  apiKeyDraft.value = ''
+  cleared.value = true
+}
+
+async function onProbe(): Promise<void> {
+  clearFeedback()
+  const result = await service.probe()
+  if (!result.ok) showError(result)
+}
+
+async function onRetry(): Promise<void> {
+  await service.loadAll()
+  if (!draftDirty) syncFromView(view.value)
+  initialized.value = view.value !== null
+}
+
+function recordTime(record: RecordEntry): string {
+  return record.createdAt > 0
+    ? formatTimestamp(record.createdAt, locale.value)
+    : tx('records.unknownTime')
+}
+
+function recordLanguage(record: RecordEntry): string {
+  return record.language ?? tx('records.unknownLanguage')
+}
+
+function recordCaller(record: RecordEntry): string {
+  return record.caller ?? tx('records.noCaller')
+}
+
+function recordResult(record: RecordEntry): string {
+  if (!record.errorKind) return tx('records.success')
+  return isKnownErrorKind(record.errorKind)
+    ? tx(`error.kind.${record.errorKind}`)
+    : record.errorKind
+}
+
+onMounted(async () => {
+  await service.loadAll()
+  if (!draftDirty) syncFromView(view.value)
+  initialized.value = view.value !== null
+})
+</script>
+
+<template>
+  <main class="speech" data-testid="mobile-speech-surface">
+    <header class="head">
+      <h1>{{ tx('title') }}</h1>
+      <p class="sub">{{ tx('subtitle') }}</p>
+    </header>
+
+    <p v-if="cryptoInitError" class="banner banner-bad" role="alert">
+      <strong>{{ tx('validation.keyNotReady') }}</strong>
+      <span class="banner-detail">{{ cryptoInitError }}</span>
+    </p>
+
+    <p v-if="pageErrorText" class="banner banner-bad" role="alert">
+      <strong>{{ tx(pageErrorText.messageKey) }}</strong>
+      <span class="banner-detail">{{ pageErrorText.detail }}</span>
+      <button type="button" class="link-btn" data-testid="mobile-speech-retry" @click="onRetry">
+        {{ tx('error.retry') }}
+      </button>
+    </p>
+
+    <section class="card" aria-labelledby="speech-status-heading">
+      <div class="card-head">
+        <h2 id="speech-status-heading">{{ tx('status.title') }}</h2>
+        <button
+          type="button"
+          class="ghost-btn"
+          data-testid="mobile-speech-probe"
+          :disabled="probing"
+          @click="onProbe"
+        >
+          {{ probing ? tx('status.probing') : tx('status.probe') }}
+        </button>
+      </div>
+      <p :class="['badge', readiness?.ready ? 'badge-ok' : 'badge-bad']">
+        {{ readinessLabel }}
+      </p>
+      <ul v-if="reasons.length > 0" class="reasons">
+        <li v-for="reason in reasons" :key="reason">{{ tx(`reason.${reason}`) }}</li>
+      </ul>
+      <div class="local-note" data-testid="mobile-speech-local-unavailable">
+        <strong>{{ tx('localUnavailable.title') }}</strong>
+        <p>{{ tx('localUnavailable.note') }}</p>
+      </div>
+    </section>
+
+    <form class="card" novalidate :aria-busy="loading" @submit.prevent="onSave">
+      <fieldset
+        class="settings-fields"
+        :disabled="!initialized || saving"
+        @input="markDraftDirty"
+        @change="markDraftDirty"
+      >
+        <legend class="sr-only">{{ tx('title') }}</legend>
+        <p
+          v-if="formErrorText"
+          id="speech-form-error"
+          class="banner banner-bad"
+          role="alert"
+          tabindex="-1"
+          data-testid="mobile-speech-form-error"
+        >
+          {{ formErrorText }}
+          <span v-if="submitDetail" class="banner-detail">{{ submitDetail }}</span>
+        </p>
+        <p v-if="!initialized && loading" class="hint" role="status">{{ tx('status.probing') }}</p>
+
+        <fieldset class="group">
+          <legend>{{ tx('provider.title') }}</legend>
+          <p class="value" data-testid="mobile-speech-provider">{{ tx('provider.name') }}</p>
+          <p class="hint">{{ tx('provider.note') }}</p>
+          <label class="check">
+            <input
+              v-model="draft.enabled"
+              type="checkbox"
+              data-testid="mobile-speech-enabled"
+              aria-describedby="speech-enabled-hint"
+            />
+            <span>
+              {{ tx('enabled.label') }}
+              <small id="speech-enabled-hint">{{ tx('enabled.hint') }}</small>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>{{ tx('adapter.title') }}</legend>
+          <div class="segmented">
+            <label v-for="option in adapterOptions" :key="option.value" class="segment">
+              <input
+                v-model="draft.adapter"
+                type="radio"
+                name="speech-adapter"
+                :value="option.value"
+              />
+              <span>{{ tx(option.key) }}</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>{{ tx('connection.title') }}</legend>
+
+          <div class="field" :class="{ invalid: !!issueFor('endpoint') }">
+            <label for="speech-endpoint">
+              {{ tx('endpoint.label') }} <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <p id="speech-endpoint-hint" class="hint">{{ tx('endpoint.hint') }}</p>
+            <input
+              id="speech-endpoint"
+              ref="endpointRef"
+              v-model="draft.endpoint"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              :required="draft.enabled"
+              :aria-required="draft.enabled ? 'true' : 'false'"
+              :aria-invalid="issueFor('endpoint') ? 'true' : 'false'"
+              :aria-describedby="describedBy('endpoint', 'speech-endpoint-hint')"
+              data-testid="mobile-speech-endpoint"
+              @input="clearIssue('endpoint')"
+            />
+            <p v-if="issueFor('endpoint')" :id="errorId('endpoint')" class="error-msg" role="alert">
+              {{ tx(issueFor('endpoint')?.key ?? '') }}
+            </p>
+          </div>
+
+          <div class="field" :class="{ invalid: !!issueFor('model') }">
+            <label for="speech-model">
+              {{ tx('model.label') }} <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <p id="speech-model-hint" class="hint">{{ tx('model.hint') }}</p>
+            <input
+              id="speech-model"
+              ref="modelRef"
+              v-model="draft.model"
+              type="text"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              :required="draft.enabled"
+              :aria-required="draft.enabled ? 'true' : 'false'"
+              :aria-invalid="issueFor('model') ? 'true' : 'false'"
+              :aria-describedby="describedBy('model', 'speech-model-hint')"
+              data-testid="mobile-speech-model"
+              @input="clearIssue('model')"
+            />
+            <p v-if="issueFor('model')" :id="errorId('model')" class="error-msg" role="alert">
+              {{ tx(issueFor('model')?.key ?? '') }}
+            </p>
+          </div>
+
+          <fieldset class="field subfield">
+            <legend>{{ tx('language.label') }}</legend>
+            <div class="segmented" data-testid="mobile-speech-language">
+              <label v-for="option in languageOptions" :key="option.value" class="segment">
+                <input
+                  v-model="draft.language"
+                  type="radio"
+                  name="speech-language"
+                  :value="option.value"
+                />
+                <span>{{ tx(option.key) }}</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="field" :class="{ invalid: !!issueFor('contextPrompt') }">
+            <label for="speech-prompt">{{ tx('prompt.label') }}</label>
+            <p id="speech-prompt-hint" class="hint">{{ tx('prompt.hint') }}</p>
+            <textarea
+              id="speech-prompt"
+              v-model="draft.contextPrompt"
+              rows="3"
+              maxlength="4096"
+              :aria-invalid="issueFor('contextPrompt') ? 'true' : 'false'"
+              :aria-describedby="describedBy('contextPrompt', 'speech-prompt-hint')"
+              @input="clearIssue('contextPrompt')"
+            ></textarea>
+            <p
+              v-if="issueFor('contextPrompt')"
+              :id="errorId('contextPrompt')"
+              class="error-msg"
+              role="alert"
+            >
+              {{ tx(issueFor('contextPrompt')?.key ?? '') }}
+            </p>
+          </div>
+
+          <label v-if="httpEndpoint" class="check">
+            <input v-model="draft.allowInsecure" type="checkbox" />
+            <span>
+              {{ tx('insecure.label') }}
+              <small>{{ tx('insecure.hint') }}</small>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset class="group" data-testid="mobile-speech-credential">
+          <legend>{{ tx('credential.title') }}</legend>
+          <p class="value">{{ credentialLabel }}</p>
+
+          <p v-if="credentialState === 'unreadable'" class="banner banner-bad" role="alert">
+            <strong>{{ tx('credential.unreadable') }}</strong>
+            <span class="banner-detail">{{ tx('credential.unreadableHint') }}</span>
+          </p>
+          <div class="field" :class="{ invalid: !!issueFor('apiKey') }">
+            <label for="speech-api-key">
+              {{ tx('credential.apiKeyLabel') }}
+              <span v-if="credentialRequired" class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <p id="speech-api-key-hint" class="hint">{{ credentialHint }}</p>
+            <input
+              id="speech-api-key"
+              ref="apiKeyRef"
+              v-model="apiKeyDraft"
+              type="password"
+              autocomplete="new-password"
+              autocapitalize="none"
+              spellcheck="false"
+              maxlength="512"
+              :required="credentialRequired"
+              :aria-required="credentialRequired ? 'true' : 'false'"
+              :placeholder="tx('credential.apiKeyPlaceholder')"
+              :aria-invalid="issueFor('apiKey') ? 'true' : 'false'"
+              :aria-describedby="describedBy('apiKey', 'speech-api-key-hint')"
+              @input="clearIssue('apiKey')"
+            />
+            <p v-if="issueFor('apiKey')" :id="errorId('apiKey')" class="error-msg" role="alert">
+              {{ tx(issueFor('apiKey')?.key ?? '') }}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            class="ghost-btn"
+            :disabled="saving || credentialState === 'unset'"
+            @click="onClearCredential"
+          >
+            {{ tx('credential.clear') }}
+          </button>
+          <p v-if="cleared" class="ok-msg" role="status">{{ tx('credential.cleared') }}</p>
+        </fieldset>
+
+        <p v-if="saved" class="ok-msg" role="status">{{ tx('saved') }}</p>
+        <button
+          type="submit"
+          class="primary-btn"
+          data-testid="mobile-speech-save"
+          :disabled="saving"
+        >
+          {{ saving ? tx('saving') : tx('save') }}
+        </button>
+      </fieldset>
+    </form>
+
+    <section
+      class="card"
+      aria-labelledby="speech-records-heading"
+      data-testid="mobile-speech-records"
+    >
+      <h2 id="speech-records-heading">{{ tx('records.title') }}</h2>
+
+      <p v-if="recordsErrorText" class="banner banner-bad" role="alert">
+        <strong>{{ tx(recordsErrorText.messageKey) }}</strong>
+        <span class="banner-detail">{{ recordsErrorText.detail }}</span>
+      </p>
+
+      <p v-if="records.length === 0 && !recordsErrorText" class="empty">
+        {{ tx('records.empty') }}
+        <span class="hint">{{ tx('records.emptyHint') }}</span>
+      </p>
+      <ul v-else-if="records.length > 0" class="record-list">
+        <li v-for="record in records" :key="record.id" class="record">
+          <div class="record-head">
+            <span class="record-time">{{ recordTime(record) }}</span>
+            <span :class="['badge', record.errorKind ? 'badge-bad' : 'badge-ok']">
+              {{ recordResult(record) }}
+            </span>
+          </div>
+          <dl class="record-grid">
+            <div>
+              <dt>{{ tx('records.provider') }}</dt>
+              <dd>{{ record.provider }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.model') }}</dt>
+              <dd>{{ record.modelId }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.language') }}</dt>
+              <dd>{{ recordLanguage(record) }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.audioBytes') }}</dt>
+              <dd>{{ formatBytes(record.audioBytes) }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.textChars') }}</dt>
+              <dd>{{ record.textChars }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.elapsed') }}</dt>
+              <dd>{{ formatElapsed(record.elapsedMs) }}</dd>
+            </div>
+            <div>
+              <dt>{{ tx('records.caller') }}</dt>
+              <dd>{{ recordCaller(record) }}</dd>
+            </div>
+          </dl>
+        </li>
+      </ul>
+
+      <p v-if="loading" class="hint" role="status">{{ tx('status.probing') }}</p>
+    </section>
+  </main>
+</template>
+
+<style scoped>
+.speech {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--mobile-bg-primary);
+  color: var(--mobile-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 8px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.speech :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.head {
+  padding: 6px 2px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+  margin-bottom: 12px;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.sub {
+  margin: 4px 0 0;
+  color: color-mix(in srgb, var(--mobile-text-primary) 66%, var(--mobile-bg-primary));
+  font-size: 13px;
+}
+
+.card {
+  display: block;
+  background: color-mix(in srgb, var(--mobile-text-primary) 4%, var(--mobile-bg-primary));
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.group {
+  border: 0;
+  padding: 0;
+  margin: 0 0 18px;
+  min-width: 0;
+}
+
+.settings-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.settings-fields:disabled {
+  opacity: 0.65;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.required-mark {
+  margin-inline-start: 2px;
+  color: var(--mobile-error);
+}
+
+.group > legend {
+  padding: 0;
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.field > label,
+.subfield > legend {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.subfield {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+  min-width: 0;
+}
+
+.hint {
+  display: block;
+  margin: 0;
+  color: color-mix(in srgb, var(--mobile-text-primary) 62%, var(--mobile-bg-primary));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.value {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+input[type='text'],
+input[type='password'],
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--mobile-text-primary);
+  background: var(--mobile-bg-primary);
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 24%, transparent);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.field.invalid input,
+.field.invalid textarea {
+  border-color: var(--mobile-error);
+}
+
+input:user-invalid {
+  border-color: var(--mobile-error);
+}
+
+.error-msg {
+  margin: 0;
+  color: var(--mobile-error);
+  font-size: 13px;
+}
+
+.ok-msg {
+  margin: 8px 0 0;
+  color: color-mix(in srgb, var(--mobile-success) 76%, var(--mobile-text-primary));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.banner-bad {
+  background: color-mix(in srgb, var(--mobile-error) 14%, var(--mobile-bg-primary));
+  border: 1px solid color-mix(in srgb, var(--mobile-error) 46%, transparent);
+  color: var(--mobile-text-primary);
+}
+
+.banner-detail {
+  color: color-mix(in srgb, var(--mobile-text-primary) 62%, var(--mobile-bg-primary));
+  font-size: 12.5px;
+  word-break: break-word;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  width: fit-content;
+  margin: 8px 0 0;
+}
+
+.badge-ok {
+  background: color-mix(in srgb, var(--mobile-success) 18%, transparent);
+  color: color-mix(in srgb, var(--mobile-success) 74%, var(--mobile-text-primary));
+}
+
+.badge-bad {
+  background: color-mix(in srgb, var(--mobile-error) 16%, transparent);
+  color: color-mix(in srgb, var(--mobile-error) 76%, var(--mobile-text-primary));
+}
+
+.reasons {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: color-mix(in srgb, var(--mobile-text-primary) 70%, var(--mobile-bg-primary));
+  font-size: 13px;
+}
+
+.local-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--mobile-warning) 52%, transparent);
+  background: color-mix(in srgb, var(--mobile-warning) 9%, transparent);
+  font-size: 13px;
+}
+
+.local-note strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.local-note p {
+  margin: 0;
+  color: color-mix(in srgb, var(--mobile-text-primary) 70%, var(--mobile-bg-primary));
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 20%, transparent);
+  background: var(--mobile-bg-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment:has(input:checked) {
+  border-color: var(--mobile-text-primary);
+  background: color-mix(in srgb, var(--mobile-text-primary) 12%, var(--mobile-bg-primary));
+}
+
+.segment:has(input:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--mobile-text-primary);
+}
+
+.check small {
+  display: block;
+  color: color-mix(in srgb, var(--mobile-text-primary) 62%, var(--mobile-bg-primary));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.primary-btn,
+.ghost-btn,
+.link-btn {
+  font: inherit;
+  min-height: 48px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.primary-btn {
+  width: 100%;
+  border: 1px solid var(--mobile-text-primary);
+  background: var(--mobile-text-primary);
+  color: var(--mobile-bg-primary);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.primary-btn:disabled,
+.ghost-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ghost-btn {
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 26%, transparent);
+  background: transparent;
+  color: var(--mobile-text-primary);
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.link-btn {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--mobile-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 0;
+  width: fit-content;
+  font-size: 13px;
+}
+
+.empty {
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.record-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.record {
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 10%, transparent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--mobile-bg-primary);
+}
+
+.record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-head .badge {
+  margin: 0;
+}
+
+.record-time {
+  font-size: 12.5px;
+  color: color-mix(in srgb, var(--mobile-text-primary) 66%, var(--mobile-bg-primary));
+  font-variant-numeric: tabular-nums;
+}
+
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 8px 0 0;
+}
+
+.record-grid div {
+  min-width: 0;
+}
+
+.record-grid dt {
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--mobile-text-primary) 55%, var(--mobile-bg-primary));
+}
+
+.record-grid dd {
+  margin: 0;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+@media (max-width: 360px) {
+  .record-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

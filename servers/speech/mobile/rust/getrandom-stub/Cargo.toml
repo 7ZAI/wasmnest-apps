@@ -1,0 +1,16 @@
+[package]
+name = "getrandom"
+version = "0.2.17"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Minimal getrandom 0.2 API stub for the speech mobile wasm build"
+
+[lib]
+name = "getrandom"
+path = "src/lib.rs"
+
+[features]
+default = []
+std = []
+js = []
+custom = []
