@@ -27,7 +27,20 @@ function onDismiss(): void {
 <template>
   <div class="nest-notice" data-testid="nest-first-run-notice">
     <div class="nest-notice__head">
-      <span class="nest-notice__icon" aria-hidden="true">🪺</span>
+      <svg
+        class="nest-notice__icon"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 15c3-1 5-4 8-9 3 5 5 8 8 9M5 18h14M8 7c1-2 3-3 4-3s3 1 4 3" />
+      </svg>
       <strong class="nest-notice__title">{{ title }}</strong>
     </div>
     <p class="nest-notice__body">{{ body }}</p>
@@ -46,10 +59,13 @@ function onDismiss(): void {
 
 <style scoped>
 .nest-notice {
-  margin: 12px 16px 0;
-  padding: 12px 14px;
+  box-sizing: border-box;
+  width: calc(100% - 56px);
+  max-width: 800px;
+  margin: 12px auto 0;
+  padding: 14px 16px;
   border: 1px solid var(--nest-border);
-  border-radius: 10px;
+  border-radius: var(--nest-radius-card);
   background: var(--nest-surface-2);
   color: var(--nest-text);
 }
@@ -61,7 +77,8 @@ function onDismiss(): void {
 }
 
 .nest-notice__icon {
-  font-size: 16px;
+  flex-shrink: 0;
+  color: var(--nest-accent);
 }
 
 .nest-notice__title {
@@ -85,14 +102,15 @@ function onDismiss(): void {
   border: 1px solid var(--nest-accent);
   background: transparent;
   color: var(--nest-accent);
-  border-radius: 8px;
-  padding: 6px 14px;
+  border-radius: var(--nest-radius-ctl);
+  min-height: 38px;
+  padding: 7px 14px;
   font-size: 13px;
   cursor: pointer;
 }
 
 .nest-notice__dismiss:hover {
   background: var(--nest-accent);
-  color: var(--nest-surface);
+  color: var(--nest-on-accent);
 }
 </style>

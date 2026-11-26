@@ -100,6 +100,65 @@ describe('AssistantSurface（移动运行面接线）', () => {
     expect(execute.mock.calls.map((c) => c[0])).not.toContain('assistant.providers-list')
   })
 
+  it('供应商保存失败在面板内报错并保留草稿，重试成功后清空', async () => {
+    let failSave = true
+    const provider = {
+      id: 'prov-retry',
+      name: 'Retry provider',
+      apiStyle: 'openai-compatible',
+      baseUrl: 'https://example.test/v1',
+      model: 'gpt-test',
+      isDefault: true,
+    }
+    const execute = vi.fn(async (command: string) => {
+      if (command === 'assistant.crypto-init') return { ok: true }
+      if (command === 'assistant.providers-list') {
+        return { providers: failSave ? [] : [provider] }
+      }
+      if (command === 'assistant.conversations-list') return { conversations: [] }
+      if (command === 'assistant.providers-upsert') {
+        if (failSave) throw new Error('provider store unavailable')
+        return { ok: true }
+      }
+      if (command === 'assistant.vault-set-secret') return { ok: true }
+      if (command === 'assistant.vault-get-secret') return { value: 'sk-test' }
+      return {}
+    })
+    const wrapper = mountSurface(execute)
+    await flushPromises()
+    await wrapper.find('[data-testid="nest-open-settings"]').trigger('click')
+
+    await wrapper.find('[data-testid="nest-provider-name"]').setValue(provider.name)
+    await wrapper.find('[data-testid="nest-provider-baseurl"]').setValue(provider.baseUrl)
+    await wrapper.find('[data-testid="nest-provider-model"]').setValue(provider.model)
+    await wrapper.find('[data-testid="nest-provider-apikey"]').setValue('sk-draft-secret')
+    await wrapper.find('.nest-settings__form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="nest-settings-error"]').text()).toContain(
+      'provider store unavailable',
+    )
+    expect(
+      (wrapper.find('[data-testid="nest-provider-name"]').element as HTMLInputElement).value,
+    ).toBe(provider.name)
+    expect(
+      (wrapper.find('[data-testid="nest-provider-apikey"]').element as HTMLInputElement).value,
+    ).toBe('sk-draft-secret')
+    expect(
+      wrapper.find('[data-testid="nest-provider-save"]').attributes('disabled'),
+    ).toBeUndefined()
+
+    failSave = false
+    await wrapper.find('.nest-settings__form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="nest-settings-error"]').exists()).toBe(false)
+    expect(
+      (wrapper.find('[data-testid="nest-provider-name"]').element as HTMLInputElement).value,
+    ).toBe('')
+    expect(wrapper.find('[data-testid="nest-provider-item"]').text()).toContain(provider.name)
+  })
+
   it('事件订阅绑定 context.events.on：发送消息后订阅流通道并渲染流式回复', async () => {
     const handlers: Array<{ event: string; handler: (payload: unknown) => void }> = []
     const on = vi.fn((event: string, handler: (payload: unknown) => void) => {

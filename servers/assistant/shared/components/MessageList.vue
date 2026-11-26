@@ -176,6 +176,10 @@ watch(
   font-size: var(--nest-font-md);
   line-height: 1.6;
   max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
 }
 
 .nest-msg {
@@ -273,7 +277,8 @@ watch(
   background: transparent;
   color: var(--nest-danger-ink);
   border-radius: var(--nest-radius-ctl);
-  padding: 4px 12px;
+  min-height: 44px;
+  padding: 7px 13px;
   font-size: var(--nest-font-sm);
   cursor: pointer;
 }

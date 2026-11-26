@@ -79,6 +79,8 @@ export type MessageSchema = {
   'assistant.settings.default': string
   'assistant.settings.noProviders': string
   'assistant.settings.fieldsRequired': string
+  'assistant.settings.saving': string
+  'assistant.settings.saveFailed': string
   'assistant.settings.privacyHint': string
 
   // ==================== 记忆注入（输入区） ====================

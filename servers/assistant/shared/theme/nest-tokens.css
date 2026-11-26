@@ -9,6 +9,8 @@
  * 宿主自己的主题变量。
  */
 
+@import './nest-controls.css';
+
 .nest-app {
   --nest-bg: var(--bg-page, var(--mobile-bg-primary, #f5f4f0));
   --nest-sidebar: var(--bg-sidebar, var(--mobile-bg-secondary, #efede7));
@@ -37,6 +39,8 @@
   --nest-ok: var(--color-success, var(--mobile-success, #22c55e));
   --nest-ok-bg: var(--color-success-light, var(--mobile-success-muted, rgba(34, 197, 94, 0.14)));
   --nest-warn: var(--color-warning, var(--mobile-warning, #f59e0b));
+  --nest-warn-ink: var(--color-warning-ink, var(--mobile-warning-ink, #92400e));
+  --nest-warn-bg: var(--color-warning-light, var(--mobile-warning-muted, rgba(245, 158, 11, 0.12)));
 
   --nest-radius-card: var(--radius-card, 10px);
   --nest-radius-ctl: var(--radius-button, 8px);
@@ -44,6 +48,7 @@
   --nest-radius-pill: 22px;
 
   --nest-shadow-1: var(--shadow-card, 0 1px 2px rgba(38, 35, 27, 0.06));
+  --nest-shadow-float: var(--shadow-card-hover, 0 4px 16px rgba(38, 35, 27, 0.14));
   --nest-shadow-focus: var(--shadow-input-focus, 0 0 0 3px rgba(37, 99, 235, 0.16));
   --nest-focus: var(--focus-ring-color, #2563eb);
   --nest-focus-width: var(--focus-ring-width, 2px);
@@ -83,9 +88,14 @@ html.dark .nest-app {
   --nest-on-accent: var(--color-primary-contrast, var(--mobile-text-on-accent, #15130f));
   --nest-primary: var(--color-primary, var(--mobile-accent, #ece8dc));
   --nest-on-primary: var(--color-primary-contrast, var(--mobile-text-on-accent, #15130f));
-  --nest-primary-soft: var(--color-primary-light, var(--mobile-accent-muted, rgba(236, 232, 220, 0.12)));
+  --nest-primary-soft: var(
+    --color-primary-light,
+    var(--mobile-accent-muted, rgba(236, 232, 220, 0.12))
+  );
 
   --nest-ok-bg: var(--color-success-light, var(--mobile-success-muted, rgba(34, 197, 94, 0.15)));
   --nest-danger-ink: var(--color-danger-ink, var(--mobile-error, #f87171));
   --nest-danger-bg: var(--color-danger-light, var(--mobile-error-muted, rgba(239, 68, 68, 0.15)));
+  --nest-warn-ink: var(--color-warning-ink, var(--mobile-warning, #fbbf24));
+  --nest-warn-bg: var(--color-warning-light, var(--mobile-warning-muted, rgba(245, 158, 11, 0.15)));
 }

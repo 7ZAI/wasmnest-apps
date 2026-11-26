@@ -71,6 +71,8 @@ const en: MessageSchema = {
   'assistant.settings.default': 'Default',
   'assistant.settings.noProviders': 'No provider yet — add one before chatting.',
   'assistant.settings.fieldsRequired': 'Name, base URL and model are all required',
+  'assistant.settings.saving': 'Saving…',
+  'assistant.settings.saveFailed': 'Could not save provider settings. Try again.',
   'assistant.settings.privacyHint':
     'Conversations are sent to your chosen provider. Keys are generated locally and never uploaded.',
 

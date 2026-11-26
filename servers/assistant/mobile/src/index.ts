@@ -7,6 +7,7 @@
  * 包装组件内，共享核不感知端（D3 双端同构）。
  */
 import AssistantSurface from './components/AssistantSurface.vue'
+import '../../shared/theme/nest-tokens.css'
 import { messages } from './i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 

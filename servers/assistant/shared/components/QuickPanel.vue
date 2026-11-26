@@ -67,7 +67,19 @@ onBeforeUnmount(() => {
         :title="t('assistant.float.expand')"
         @click="emit('expand')"
       >
-        ⤢
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+        </svg>
       </button>
       <button
         type="button"
@@ -77,7 +89,18 @@ onBeforeUnmount(() => {
         :title="t('assistant.float.close')"
         @click="emit('close')"
       >
-        ✕
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
       </button>
     </header>
 
@@ -117,7 +140,7 @@ onBeforeUnmount(() => {
   border-radius: calc(var(--nest-radius-card) + 4px);
   background: var(--nest-surface);
   color: var(--nest-text);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--nest-shadow-float);
 }
 
 .nest-quickpanel__head {
@@ -135,8 +158,12 @@ onBeforeUnmount(() => {
 }
 
 .nest-quickpanel__icon {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-radius: var(--nest-radius-ctl);
   background: transparent;

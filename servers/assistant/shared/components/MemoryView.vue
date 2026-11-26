@@ -10,10 +10,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { MemoryManager } from '../memory/manager'
-import {
-  type MemoryFact,
-  type MemoryScope,
-} from '../types'
+import { type MemoryFact, type MemoryScope } from '../types'
 
 const props = defineProps<{
   invoke: <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>
@@ -53,7 +50,12 @@ const editKey = ref('')
 const editValue = ref('')
 
 const currentList = computed<MemoryFact[]>(() => {
-  const all = tab.value === 'confirmed' ? confirmed.value : tab.value === 'pending' ? pending.value : rejected.value
+  const all =
+    tab.value === 'confirmed'
+      ? confirmed.value
+      : tab.value === 'pending'
+        ? pending.value
+        : rejected.value
   return all.filter((f) => {
     if (scopeFilter.value && f.scope !== scopeFilter.value) return false
     if (appFilter.value) {
@@ -214,7 +216,12 @@ onMounted(() => {
         <strong class="nest-memory__title">{{ t('assistant.memory.title') }}</strong>
         <p class="nest-memory__subtitle">{{ t('assistant.memory.subtitle') }}</p>
       </div>
-      <button type="button" class="nest-memory__close" data-testid="nest-memory-close" @click="emit('close')">
+      <button
+        type="button"
+        class="nest-memory__close"
+        data-testid="nest-memory-close"
+        @click="emit('close')"
+      >
         {{ t('assistant.settings.close') }}
       </button>
     </header>
@@ -241,47 +248,86 @@ onMounted(() => {
     </div>
     <p class="nest-memory__hint">{{ t('assistant.memory.switchHint') }}</p>
 
-    <div v-if="errorMessage" class="nest-memory__error" data-testid="nest-memory-error">{{ errorMessage }}</div>
-    <div v-if="notice" class="nest-memory__notice" data-testid="nest-memory-notice">{{ notice }}</div>
+    <div v-if="errorMessage" class="nest-memory__error" data-testid="nest-memory-error">
+      {{ errorMessage }}
+    </div>
+    <div v-if="notice" class="nest-memory__notice" data-testid="nest-memory-notice">
+      {{ notice }}
+    </div>
 
-    <div class="nest-memory__tabs" role="tablist">
+    <div class="nest-memory__tabs">
       <button
-        v-for="(label, key) in { confirmed: t('assistant.memory.tabConfirmed'), pending: t('assistant.memory.tabPending'), rejected: t('assistant.memory.tabRejected') }"
+        v-for="(label, key) in {
+          confirmed: t('assistant.memory.tabConfirmed'),
+          pending: t('assistant.memory.tabPending'),
+          rejected: t('assistant.memory.tabRejected'),
+        }"
         :key="key"
         type="button"
         class="nest-memory__tab"
         :class="{ 'nest-memory__tab--active': tab === key }"
+        :aria-pressed="tab === key"
         :data-testid="`nest-memory-tab-${key}`"
         @click="tab = key as Tab"
       >
         {{ label }}
         <span class="nest-memory__tab-count">
-          {{ key === 'confirmed' ? confirmed.length : key === 'pending' ? pending.length : rejected.length }}
+          {{
+            key === 'confirmed'
+              ? confirmed.length
+              : key === 'pending'
+                ? pending.length
+                : rejected.length
+          }}
         </span>
       </button>
     </div>
 
-    <div class="nest-memory__filters">
-      <select v-model="scopeFilter" class="nest-memory__select" data-testid="nest-memory-scope-filter">
-        <option value="">{{ t('assistant.memory.filterAll') }}</option>
-        <option value="global">{{ t('assistant.memory.scopeGlobal') }}</option>
-        <option value="app">{{ t('assistant.memory.scopeApp') }}</option>
-        <option value="conversation">{{ t('assistant.memory.scopeConversation') }}</option>
-      </select>
+    <fieldset class="nest-memory__filters nest-memory__scope-filter">
+      <legend>{{ t('assistant.memory.filterAll') }}</legend>
+      <label
+        v-for="scope in ['', 'global', 'app', 'conversation'] as const"
+        :key="scope"
+        class="nest-memory__scope-choice"
+      >
+        <input
+          v-model="scopeFilter"
+          type="radio"
+          name="memory-filter-scope"
+          :value="scope"
+          data-testid="nest-memory-scope-filter"
+        />
+        <span>{{
+          scope === ''
+            ? t('assistant.memory.filterAll')
+            : t(
+                scope === 'global'
+                  ? 'assistant.memory.scopeGlobal'
+                  : scope === 'app'
+                    ? 'assistant.memory.scopeApp'
+                    : 'assistant.memory.scopeConversation',
+              )
+        }}</span>
+      </label>
       <input
         v-model="appFilter"
         class="nest-memory__input"
         :placeholder="t('assistant.memory.filterApp')"
         data-testid="nest-memory-app-filter"
       />
-    </div>
+    </fieldset>
 
     <p v-if="tab === 'pending' && pending.length > 0" class="nest-memory__inbox-hint">
       {{ t('assistant.memory.inboxHint') }}
     </p>
 
     <ul v-if="currentList.length > 0" class="nest-memory__list" data-testid="nest-memory-list">
-      <li v-for="f in currentList" :key="f.id" class="nest-memory__item" data-testid="nest-memory-item">
+      <li
+        v-for="f in currentList"
+        :key="f.id"
+        class="nest-memory__item"
+        data-testid="nest-memory-item"
+      >
         <div class="nest-memory__item-head">
           <span class="nest-memory__key" data-testid="nest-memory-item-key">{{ f.key }}</span>
           <span class="nest-memory__badge">{{ scopeLabel(f.scope) }}</span>
@@ -289,13 +335,23 @@ onMounted(() => {
         </div>
 
         <template v-if="editingId === f.id">
-          <input v-model="editKey" class="nest-memory__input" :placeholder="t('assistant.memory.key')" />
+          <input
+            v-model="editKey"
+            class="nest-memory__input"
+            :placeholder="t('assistant.memory.key')"
+          />
           <textarea v-model="editValue" class="nest-memory__textarea" rows="3"></textarea>
           <div class="nest-memory__item-actions">
-            <button type="button" class="nest-memory__btn nest-memory__btn--primary" @click="saveEdit(f)">
+            <button
+              type="button"
+              class="nest-memory__btn nest-memory__btn--primary"
+              @click="saveEdit(f)"
+            >
               {{ t('assistant.memory.save') }}
             </button>
-            <button type="button" class="nest-memory__btn" @click="cancelEdit">{{ t('assistant.settings.cancel') }}</button>
+            <button type="button" class="nest-memory__btn" @click="cancelEdit">
+              {{ t('assistant.settings.cancel') }}
+            </button>
           </div>
         </template>
         <template v-else>
@@ -320,8 +376,26 @@ onMounted(() => {
                 {{ t('assistant.memory.reject') }}
               </button>
             </template>
-            <button type="button" class="nest-memory__btn" :title="t('assistant.memory.edit')" @click="startEdit(f)">
-              ✎
+            <button
+              type="button"
+              class="nest-memory__btn"
+              :title="t('assistant.memory.edit')"
+              :aria-label="`${t('assistant.memory.edit')}: ${f.key}`"
+              @click="startEdit(f)"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m15 5 4 4M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z" />
+              </svg>
             </button>
             <button
               type="button"
@@ -348,7 +422,11 @@ onMounted(() => {
       >
         {{ t('assistant.memory.clearAll') }}
       </button>
-      <span v-if="clearArmed" class="nest-memory__clear-confirm" data-testid="nest-memory-clear-confirm">
+      <span
+        v-if="clearArmed"
+        class="nest-memory__clear-confirm"
+        data-testid="nest-memory-clear-confirm"
+      >
         {{ t('assistant.memory.clearConfirm') }}
       </span>
     </div>
@@ -361,12 +439,12 @@ onMounted(() => {
   inset: 0;
   z-index: 10;
   overflow-y: auto;
-  padding: 16px;
+  padding: 28px clamp(16px, 4vw, 40px);
   background: var(--nest-surface);
   color: var(--nest-text);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 20px;
 }
 
 .nest-memory__head {
@@ -377,7 +455,7 @@ onMounted(() => {
 }
 
 .nest-memory__title {
-  font-size: 15px;
+  font-size: var(--nest-font-xl);
 }
 
 .nest-memory__subtitle {
@@ -398,14 +476,16 @@ onMounted(() => {
 
 .nest-memory__switches {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 12px 24px;
 }
 
 .nest-memory__switch {
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--nest-font-md);
 }
 
 .nest-memory__hint {
@@ -415,8 +495,8 @@ onMounted(() => {
 }
 
 .nest-memory__error {
-  border: 1px solid #b91c1c;
-  color: #fca5a5;
+  border: 1px solid var(--nest-danger);
+  color: var(--nest-danger-ink);
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 12px;
@@ -432,10 +512,12 @@ onMounted(() => {
 
 .nest-memory__tabs {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .nest-memory__tab {
+  min-height: 40px;
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-muted);
@@ -448,6 +530,7 @@ onMounted(() => {
 .nest-memory__tab--active {
   border-color: var(--nest-accent);
   color: var(--nest-accent);
+  background: var(--nest-primary-soft);
 }
 
 .nest-memory__tab-count {
@@ -458,21 +541,58 @@ onMounted(() => {
 
 .nest-memory__filters {
   display: flex;
-  gap: 8px;
-}
-
-.nest-memory__select,
-.nest-memory__input {
-  background: var(--nest-surface-2);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
   border: 1px solid var(--nest-border);
-  border-radius: 8px;
-  color: var(--nest-text);
-  font-size: 12px;
-  padding: 6px 8px;
+  border-radius: var(--nest-radius-card);
+}
+
+.nest-memory__scope-filter legend {
+  padding: 0;
+}
+
+.nest-memory__scope-choice {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--nest-border);
+  border-radius: var(--nest-radius-ctl);
+  font-size: var(--nest-font-sm);
+  cursor: pointer;
+}
+
+.nest-memory__scope-choice:has(input:checked) {
+  border-color: var(--nest-accent);
+  background: var(--nest-primary-soft);
+  color: var(--nest-accent);
+}
+
+.nest-memory__scope-choice input {
+  accent-color: var(--nest-accent);
 }
 
 .nest-memory__input {
+  min-width: 180px;
   flex: 1;
+  min-height: 40px;
+  background: var(--nest-input);
+  border: 1px solid var(--nest-border-input);
+  border-radius: var(--nest-radius-input);
+  color: var(--nest-text);
+  font: inherit;
+  font-size: var(--nest-font-md);
+  padding: 8px 10px;
+}
+
+.nest-memory input.nest-memory__input:focus-visible {
+  outline: none;
+  border-color: var(--nest-accent);
+  box-shadow: var(--nest-shadow-focus);
 }
 
 .nest-memory__inbox-hint {
@@ -492,8 +612,8 @@ onMounted(() => {
 
 .nest-memory__item {
   border: 1px solid var(--nest-border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--nest-radius-card);
+  padding: 14px;
   background: var(--nest-surface-2);
   display: flex;
   flex-direction: column;
@@ -501,6 +621,7 @@ onMounted(() => {
 }
 
 .nest-memory__item-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -541,27 +662,36 @@ onMounted(() => {
 
 .nest-memory__textarea {
   background: var(--nest-surface);
-  border: 1px solid var(--nest-accent);
-  border-radius: 8px;
+  border: 1px solid var(--nest-border-input);
+  border-radius: var(--nest-radius-input);
   color: var(--nest-text);
-  font-size: 13px;
-  padding: 6px 8px;
+  font: inherit;
+  font-size: var(--nest-font-md);
+  padding: 9px 10px;
   resize: vertical;
+}
+
+.nest-memory textarea.nest-memory__textarea:focus-visible {
+  outline: none;
+  border-color: var(--nest-accent);
+  box-shadow: var(--nest-shadow-focus);
 }
 
 .nest-memory__item-actions {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .nest-memory__btn {
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-text);
-  border-radius: 8px;
-  padding: 5px 12px;
+  border-radius: var(--nest-radius-ctl);
+  min-height: 38px;
+  padding: 8px 13px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--nest-font-sm);
 }
 
 .nest-memory__btn--primary {
@@ -570,8 +700,8 @@ onMounted(() => {
 }
 
 .nest-memory__btn--danger {
-  border-color: #b91c1c;
-  color: #fca5a5;
+  border-color: var(--nest-danger);
+  color: var(--nest-danger-ink);
 }
 
 .nest-memory__empty {
@@ -589,7 +719,30 @@ onMounted(() => {
 }
 
 .nest-memory__clear-confirm {
-  font-size: 12px;
-  color: #fca5a5;
+  font-size: var(--nest-font-sm);
+  color: var(--nest-danger-ink);
+}
+
+@media (max-width: 640px) {
+  .nest-memory {
+    padding: 20px 16px;
+  }
+
+  .nest-memory__head {
+    align-items: center;
+  }
+
+  .nest-memory__filters {
+    align-items: stretch;
+  }
+
+  .nest-memory__scope-choice {
+    flex: 1 1 auto;
+  }
+
+  .nest-memory__input {
+    width: 100%;
+    flex-basis: 100%;
+  }
 }
 </style>

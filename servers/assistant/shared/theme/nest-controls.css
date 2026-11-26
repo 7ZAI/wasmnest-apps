@@ -1,0 +1,41 @@
+.nest-app :where(button, input, textarea, summary) {
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.nest-app :where(button) {
+  min-block-size: 36px;
+}
+
+.nest-app :where(button:not(:disabled), summary):active {
+  filter: brightness(0.96);
+}
+
+.nest-app
+  :where(button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible) {
+  outline: var(--nest-focus-width) solid var(--nest-focus);
+  outline-offset: var(--nest-focus-offset);
+}
+
+@media (hover: hover) {
+  .nest-app :where(button:not(:disabled), summary):hover {
+    filter: brightness(1.04);
+  }
+}
+
+@media (pointer: coarse) {
+  .nest-app :where(button) {
+    min-block-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nest-app *,
+  .nest-app *::before,
+  .nest-app *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

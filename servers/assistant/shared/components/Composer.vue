@@ -210,7 +210,8 @@ defineExpose({ focus })
 
 <style scoped>
 .nest-composer {
-  padding: 8px 16px 16px;
+  container-type: inline-size;
+  padding: 8px 24px 20px;
   background: transparent;
 }
 
@@ -229,11 +230,8 @@ defineExpose({ focus })
   max-width: 800px;
   margin: 0 auto;
   border: 1px solid var(--nest-border-input);
-  border-radius: 24px;
+  border-radius: 20px;
   background: var(--nest-input);
-  box-shadow:
-    0 4px 10px rgba(38, 35, 27, 0.03),
-    0 2px 4px rgba(38, 35, 27, 0.04);
   cursor: text;
   transition:
     border-color var(--nest-motion-fast) ease,
@@ -247,6 +245,10 @@ defineExpose({ focus })
 .nest-composer__box:focus-within {
   border-color: var(--nest-accent);
   box-shadow: var(--nest-shadow-focus);
+}
+
+.nest-composer__box textarea.nest-composer__input:focus-visible {
+  outline: none;
 }
 
 /* 隐藏但可被读屏关联：输入区不另设可见标题 */
@@ -266,10 +268,10 @@ defineExpose({ focus })
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 64px;
+  min-height: 60px;
   max-height: 200px;
   margin: 0;
-  padding: 12px 16px 0;
+  padding: 14px 16px 2px;
   border: none;
   outline: none;
   resize: none;
@@ -316,8 +318,8 @@ defineExpose({ focus })
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  max-width: 280px;
+  min-height: 34px;
+  max-width: min(280px, calc(100cqw - 154px));
   padding: 0 11px;
   border: 1px solid var(--nest-border);
   border-radius: var(--nest-radius-pill);
@@ -340,7 +342,8 @@ defineExpose({ focus })
   color: var(--nest-text);
 }
 
-.nest-composer__chip:focus-visible {
+.nest-composer button.nest-composer__chip:focus-visible,
+.nest-composer summary.nest-composer__chip:focus-visible {
   outline: var(--nest-focus-width) solid var(--nest-focus);
   outline-offset: var(--nest-focus-offset);
 }
@@ -374,7 +377,7 @@ defineExpose({ focus })
   left: 0;
   bottom: calc(100% + 8px);
   z-index: 40;
-  width: min(360px, calc(100vw - 48px));
+  width: min(360px, calc(100cqw - 24px));
   max-height: 240px;
   overflow-y: auto;
   box-sizing: border-box;
@@ -410,8 +413,8 @@ defineExpose({ focus })
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -437,21 +440,27 @@ defineExpose({ focus })
 
 .nest-composer__send--stop {
   background: var(--nest-danger);
-  color: #fff;
+  color: var(--nest-on-primary);
 }
 
-.nest-composer__send:focus-visible {
+.nest-composer button.nest-composer__send:focus-visible {
   outline: var(--nest-focus-width) solid var(--nest-focus);
   outline-offset: var(--nest-focus-offset);
 }
 
-@media (max-width: 760px) {
+@container (max-width: 420px) {
   .nest-composer {
     padding: 6px 12px 12px;
   }
 
+  .nest-composer__toolbar {
+    gap: 6px;
+    padding-inline: 8px 10px;
+  }
+
   .nest-composer__chip {
-    max-width: 55vw;
+    max-width: calc(100cqw - 142px);
+    padding-inline: 9px;
   }
 }
 

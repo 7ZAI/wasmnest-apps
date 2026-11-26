@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const assistantRoot = resolve(__dirname, '../../../../')
+
+function readAssistant(relativePath: string): string {
+  return readFileSync(resolve(assistantRoot, relativePath), 'utf8')
+}
+
+describe('Nest 界面样式契约', () => {
+  it('输入区保留应用内焦点基线，并用容器环替代宿主描边', () => {
+    const controls = readAssistant('shared/theme/nest-controls.css')
+    const composer = readAssistant('shared/components/Composer.vue')
+
+    expect(controls).toMatch(
+      /textarea:focus-visible[^}]*\{\s*outline:\s*var\(--nest-focus-width\) solid var\(--nest-focus\);/s,
+    )
+    expect(composer).toMatch(
+      /\.nest-composer__box:focus-within\s*\{[^}]*box-shadow:\s*var\(--nest-shadow-focus\);/s,
+    )
+    expect(composer).toMatch(
+      /\.nest-composer__box textarea\.nest-composer__input:focus-visible\s*\{\s*outline:\s*none;/s,
+    )
+    expect(composer).not.toMatch(/\.nest-composer__input\s*\{\s*outline:\s*none;/s)
+  })
+
+  it('输入区保留单层静态边框与聚焦替代环', () => {
+    const composer = readAssistant('shared/components/Composer.vue')
+    const boxRule = composer.match(/\.nest-composer__box\s*\{([^}]*)\}/s)?.[1] ?? ''
+    const focusRule = composer.match(/\.nest-composer__box:focus-within\s*\{([^}]*)\}/s)?.[1] ?? ''
+
+    expect(boxRule.match(/border:/g)).toHaveLength(1)
+    expect(boxRule).toContain('border: 1px solid var(--nest-border-input)')
+    expect(boxRule).not.toMatch(/^\s*box-shadow:/m)
+    expect(focusRule).toContain('border-color: var(--nest-accent)')
+    expect(focusRule).toContain('box-shadow: var(--nest-shadow-focus)')
+  })
+
+  it.each([
+    [
+      'shared/components/ProviderSettings.vue',
+      ".nest-settings__field > input:not([type='radio']):focus-visible",
+    ],
+    ['shared/components/MemoryView.vue', 'input.nest-memory__input:focus-visible'],
+    ['shared/components/MemoryView.vue', 'textarea.nest-memory__textarea:focus-visible'],
+    ['shared/components/ChatView.vue', 'input.nest-chat__rename-input:focus-visible'],
+  ])('%s 的每个原生焦点抑制都有替代环', (path, selector) => {
+    const source = readAssistant(path)
+    const start = source.indexOf(selector)
+    const rule = start < 0 ? '' : source.slice(start, source.indexOf('}', start))
+
+    expect(rule).toContain('outline: none')
+    expect(rule).toContain('box-shadow: var(--nest-shadow-focus)')
+  })
+
+  it('设置与记忆筛选使用可见单选而非原生下拉', () => {
+    const provider = readAssistant('shared/components/ProviderSettings.vue')
+    const memory = readAssistant('shared/components/MemoryView.vue')
+
+    expect(provider).not.toMatch(/<select\b/)
+    expect(provider.match(/type="radio"/g)).toHaveLength(1)
+    expect(provider).toContain('v-model="form.apiStyle"')
+    expect(memory).not.toMatch(/<select\b/)
+    expect(memory.match(/type="radio"/g)).toHaveLength(1)
+    expect(memory).toContain('v-model="scopeFilter"')
+    expect(memory).toContain(':aria-pressed="tab === key"')
+    expect(memory).not.toContain('role="tablist"')
+  })
+
+  it('移动入口导入双端共享主题与控件基线', () => {
+    const mobileEntry = readAssistant('mobile/src/index.ts')
+    const tokens = readAssistant('shared/theme/nest-tokens.css')
+
+    expect(mobileEntry).toContain("import '../../shared/theme/nest-tokens.css'")
+    expect(tokens).toContain("@import './nest-controls.css'")
+    expect(readAssistant('shared/theme/nest-controls.css')).toContain('min-block-size: 44px')
+  })
+})

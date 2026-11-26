@@ -18,17 +18,34 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  upsert: [provider: ProviderRecord, apiKey: string]
+  upsert: [
+    provider: ProviderRecord,
+    apiKey: string,
+    complete: (result: { ok: true } | { ok: false; error: string }) => void,
+  ]
   delete: [id: string]
   setDefault: [id: string]
   close: []
 }>()
 
-const form = reactive({ id: '', name: '', apiStyle: 'openai-compatible' as ProviderApiStyle, baseUrl: '', model: '', apiKey: '' })
+const form = reactive({
+  id: '',
+  name: '',
+  apiStyle: 'openai-compatible' as ProviderApiStyle,
+  baseUrl: '',
+  model: '',
+  apiKey: '',
+})
 const editingId = ref<string | null>(null)
+const saving = ref(false)
 const error = ref('')
 
 const isEditing = computed(() => editingId.value !== null)
+const apiStyles = computed(() => [
+  { value: 'openai-compatible' as const, label: props.t('assistant.settings.styleOpenai') },
+  { value: 'anthropic' as const, label: props.t('assistant.settings.styleAnthropic') },
+  { value: 'gemini' as const, label: props.t('assistant.settings.styleGemini') },
+])
 
 function startEdit(p: ProviderRecord): void {
   editingId.value = p.id
@@ -52,21 +69,35 @@ function resetForm(): void {
   error.value = ''
 }
 
-function save(): void {
+async function save(): Promise<void> {
+  if (saving.value) return
   if (!form.name.trim() || !form.baseUrl.trim() || !form.model.trim()) {
     error.value = props.t('assistant.settings.fieldsRequired')
     return
   }
-  const id = form.id.trim() || `prov-${Date.now().toString(36)}`
-  emit('upsert', {
-    id,
+  const provider: ProviderRecord = {
+    id: form.id.trim() || `prov-${Date.now().toString(36)}`,
     name: form.name.trim(),
     apiStyle: form.apiStyle,
     baseUrl: form.baseUrl.trim(),
     model: form.model.trim(),
     isDefault: props.providers.length === 0,
-  }, form.apiKey.trim())
-  resetForm()
+  }
+  const apiKey = form.apiKey.trim()
+  saving.value = true
+  error.value = ''
+  try {
+    const result = await new Promise<{ ok: true } | { ok: false; error: string }>((resolve) => {
+      emit('upsert', provider, apiKey, resolve)
+    })
+    if (!result.ok) {
+      error.value = result.error || props.t('assistant.settings.saveFailed')
+      return
+    }
+    resetForm()
+  } finally {
+    saving.value = false
+  }
 }
 
 function remove(p: ProviderRecord): void {
@@ -79,20 +110,34 @@ function remove(p: ProviderRecord): void {
   <section class="nest-settings" data-testid="nest-settings">
     <header class="nest-settings__header">
       <h3>{{ t('assistant.settings.providers') }}</h3>
-      <button type="button" class="nest-settings__close" data-testid="nest-settings-close" @click="emit('close')">
+      <button
+        type="button"
+        class="nest-settings__close"
+        data-testid="nest-settings-close"
+        @click="emit('close')"
+      >
         {{ t('assistant.settings.close') }}
       </button>
     </header>
 
-    <p v-if="error" class="nest-settings__error" data-testid="nest-settings-error">{{ error }}</p>
+    <p v-if="error" class="nest-settings__error" role="alert" data-testid="nest-settings-error">
+      {{ error }}
+    </p>
 
     <!-- 供应商列表 -->
     <ul class="nest-settings__list">
-      <li v-for="p in providers" :key="p.id" class="nest-settings__item" data-testid="nest-provider-item">
+      <li
+        v-for="p in providers"
+        :key="p.id"
+        class="nest-settings__item"
+        data-testid="nest-provider-item"
+      >
         <div class="nest-settings__item-main">
           <span class="nest-settings__name">
             {{ p.name }}
-            <span v-if="p.isDefault" class="nest-settings__badge">{{ t('assistant.settings.default') }}</span>
+            <span v-if="p.isDefault" class="nest-settings__badge">{{
+              t('assistant.settings.default')
+            }}</span>
           </span>
           <span class="nest-settings__meta">{{ p.baseUrl }} · {{ p.model }}</span>
           <span class="nest-settings__key" :class="{ 'nest-settings__key--off': !keySet[p.id] }">
@@ -129,26 +174,47 @@ function remove(p: ProviderRecord): void {
 
     <!-- 新增 / 编辑表单 -->
     <form class="nest-settings__form" @submit.prevent="save">
-      <h4>{{ isEditing ? t('assistant.settings.editProvider') : t('assistant.settings.addProvider') }}</h4>
-      <label class="nest-settings__field">
-        <span>{{ t('assistant.settings.apiStyle') }}</span>
-        <select v-model="form.apiStyle" data-testid="nest-provider-apistyle">
-          <option value="openai-compatible">{{ t('assistant.settings.styleOpenai') }}</option>
-          <option value="anthropic">{{ t('assistant.settings.styleAnthropic') }}</option>
-          <option value="gemini">{{ t('assistant.settings.styleGemini') }}</option>
-        </select>
-      </label>
+      <h4>
+        {{ isEditing ? t('assistant.settings.editProvider') : t('assistant.settings.addProvider') }}
+      </h4>
+      <fieldset class="nest-settings__field nest-settings__choices">
+        <legend>{{ t('assistant.settings.apiStyle') }}</legend>
+        <label v-for="style in apiStyles" :key="style.value" class="nest-settings__choice">
+          <input v-model="form.apiStyle" type="radio" name="api-style" :value="style.value" />
+          <span>{{ style.label }}</span>
+        </label>
+      </fieldset>
       <label class="nest-settings__field">
         <span>{{ t('assistant.settings.name') }}</span>
-        <input v-model="form.name" data-testid="nest-provider-name" :disabled="isEditing" />
+        <input
+          v-model="form.name"
+          data-testid="nest-provider-name"
+          autocomplete="off"
+          :disabled="isEditing || saving"
+        />
       </label>
       <label class="nest-settings__field">
         <span>{{ t('assistant.settings.baseUrl') }}</span>
-        <input v-model="form.baseUrl" data-testid="nest-provider-baseurl" placeholder="https://api.example.com/v1" />
+        <input
+          v-model="form.baseUrl"
+          inputmode="url"
+          autocomplete="off"
+          spellcheck="false"
+          data-testid="nest-provider-baseurl"
+          :disabled="saving"
+          placeholder="https://api.example.com/v1"
+        />
       </label>
       <label class="nest-settings__field">
         <span>{{ t('assistant.settings.model') }}</span>
-        <input v-model="form.model" data-testid="nest-provider-model" placeholder="gpt-4o-mini" />
+        <input
+          v-model="form.model"
+          autocomplete="off"
+          spellcheck="false"
+          data-testid="nest-provider-model"
+          :disabled="saving"
+          placeholder="gpt-4o-mini"
+        />
       </label>
       <label class="nest-settings__field">
         <span>{{ t('assistant.settings.apiKey') }}</span>
@@ -156,15 +222,27 @@ function remove(p: ProviderRecord): void {
           v-model="form.apiKey"
           type="password"
           data-testid="nest-provider-apikey"
+          :disabled="saving"
           :placeholder="isEditing ? t('assistant.settings.keyLeaveBlank') : ''"
           autocomplete="new-password"
         />
       </label>
       <div class="nest-settings__form-actions">
-        <button type="submit" class="nest-settings__btn nest-settings__btn--primary" data-testid="nest-provider-save">
-          {{ t('assistant.settings.save') }}
+        <button
+          type="submit"
+          class="nest-settings__btn nest-settings__btn--primary"
+          data-testid="nest-provider-save"
+          :disabled="saving"
+        >
+          {{ saving ? t('assistant.settings.saving') : t('assistant.settings.save') }}
         </button>
-        <button v-if="isEditing" type="button" class="nest-settings__btn" @click="resetForm">
+        <button
+          v-if="isEditing"
+          type="button"
+          class="nest-settings__btn"
+          :disabled="saving"
+          @click="resetForm"
+        >
           {{ t('assistant.settings.cancel') }}
         </button>
       </div>
@@ -177,7 +255,10 @@ function remove(p: ProviderRecord): void {
 .nest-settings {
   background: var(--nest-surface);
   border-left: 1px solid var(--nest-border);
-  padding: 16px;
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  flex-shrink: 0;
+  padding: 24px;
   overflow-y: auto;
   max-height: 100%;
 }
@@ -190,7 +271,7 @@ function remove(p: ProviderRecord): void {
 
 .nest-settings__header h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--nest-font-xl);
   color: var(--nest-text);
 }
 
@@ -199,7 +280,10 @@ function remove(p: ProviderRecord): void {
   border: none;
   color: var(--nest-muted);
   cursor: pointer;
-  font-size: 13px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--nest-radius-ctl);
+  font-size: var(--nest-font-md);
 }
 
 .nest-settings__error {
@@ -219,7 +303,7 @@ function remove(p: ProviderRecord): void {
 .nest-settings__item {
   border: 1px solid var(--nest-border);
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 12px;
 }
 
 .nest-settings__item-main {
@@ -259,6 +343,7 @@ function remove(p: ProviderRecord): void {
 
 .nest-settings__item-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
@@ -267,9 +352,10 @@ function remove(p: ProviderRecord): void {
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-text);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
+  border-radius: var(--nest-radius-ctl);
+  min-height: 44px;
+  padding: 7px 12px;
+  font-size: var(--nest-font-sm);
   cursor: pointer;
 }
 
@@ -280,7 +366,7 @@ function remove(p: ProviderRecord): void {
 .nest-settings__btn--primary {
   background: var(--nest-accent);
   border-color: var(--nest-accent);
-  color: #fff;
+  color: var(--nest-on-accent);
 }
 
 .nest-settings__btn--danger:hover {
@@ -308,6 +394,10 @@ function remove(p: ProviderRecord): void {
 }
 
 .nest-settings__field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -315,19 +405,52 @@ function remove(p: ProviderRecord): void {
   color: var(--nest-muted);
 }
 
-.nest-settings__field input {
-  border-radius: 8px;
-  border: 1px solid var(--nest-border);
-  background: var(--nest-surface-2);
+.nest-settings__field > input:not([type='radio']) {
+  width: 100%;
+  min-height: 42px;
+  border-radius: var(--nest-radius-input);
+  border: 1px solid var(--nest-border-input);
+  background: var(--nest-input);
   color: var(--nest-text);
-  padding: 8px 10px;
-  font-size: 13px;
+  padding: 9px 11px;
+  font-size: var(--nest-font-md);
   font-family: inherit;
 }
 
-.nest-settings__field input:focus {
+.nest-settings__field > input:not([type='radio']):focus-visible {
   outline: none;
   border-color: var(--nest-accent);
+  box-shadow: var(--nest-shadow-focus);
+}
+
+.nest-settings__choices {
+  gap: 8px;
+}
+
+.nest-settings__choices legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.nest-settings__choice {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--nest-border);
+  border-radius: var(--nest-radius-ctl);
+  color: var(--nest-text);
+  cursor: pointer;
+}
+
+.nest-settings__choice:has(input:checked) {
+  border-color: var(--nest-accent);
+  background: var(--nest-primary-soft);
+}
+
+.nest-settings__choice input {
+  accent-color: var(--nest-accent);
 }
 
 .nest-settings__form-actions {
@@ -337,8 +460,18 @@ function remove(p: ProviderRecord): void {
 
 .nest-settings__hint {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--nest-font-sm);
   color: var(--nest-muted);
   line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .nest-settings {
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+    width: 100%;
+    padding: 20px 16px;
+  }
 }
 </style>

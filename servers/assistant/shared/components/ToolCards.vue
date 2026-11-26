@@ -97,26 +97,31 @@ function stateLabel(card: ToolCardState): string {
 .nest-tools {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 16px;
+  gap: 10px;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 0 28px;
+  box-sizing: border-box;
 }
 
 .nest-tool {
   border: 1px solid var(--nest-border);
-  border-radius: 10px;
+  border-radius: var(--nest-radius-card);
   background: var(--nest-surface-2);
-  padding: 8px 12px;
-  font-size: 12px;
+  padding: 12px 14px;
+  font-size: var(--nest-font-sm);
   color: var(--nest-text);
 }
 
 .nest-tool--awaiting {
   border-color: var(--nest-accent);
+  background: var(--nest-primary-soft);
 }
 
 .nest-tool--error,
 .nest-tool--rejected {
-  border-color: #b91c1c;
+  border-color: var(--nest-danger);
 }
 
 .nest-tool--stopped {
@@ -132,27 +137,31 @@ function stateLabel(card: ToolCardState): string {
 
 .nest-tool__name {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .nest-tool__app {
   color: var(--nest-muted);
+  overflow-wrap: anywhere;
 }
 
 .nest-tool__risk {
-  padding: 1px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid var(--nest-border);
   color: var(--nest-muted);
 }
 
 .nest-tool__risk[data-risk='write'] {
-  border-color: #d97706;
-  color: #fbbf24;
+  border-color: var(--nest-warn-ink);
+  color: var(--nest-warn-ink);
+  background: var(--nest-warn-bg);
 }
 
 .nest-tool__risk[data-risk='danger'] {
-  border-color: #b91c1c;
-  color: #fca5a5;
+  border-color: var(--nest-danger);
+  color: var(--nest-danger-ink);
+  background: var(--nest-danger-bg);
 }
 
 .nest-tool__state {
@@ -162,8 +171,9 @@ function stateLabel(card: ToolCardState): string {
 
 .nest-tool__args,
 .nest-tool__result {
-  margin: 6px 0 0;
+  margin: 10px 0 0;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: baseline;
 }
@@ -175,59 +185,71 @@ function stateLabel(card: ToolCardState): string {
 
 .nest-tool__args code,
 .nest-tool__result code {
+  min-width: 0;
   font-family: ui-monospace, monospace;
-  font-size: 11px;
+  font-size: var(--nest-font-xs);
   word-break: break-all;
   color: var(--nest-muted);
 }
 
 .nest-tool__confirm {
-  margin-top: 8px;
-  padding: 8px;
-  border-radius: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--nest-border);
+  border-radius: var(--nest-radius-input);
   background: var(--nest-surface);
 }
 
 .nest-tool__confirm-text {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--nest-font-md);
+  line-height: 1.5;
 }
 
 .nest-tool__impact {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: #fca5a5;
+  margin: 8px 0 0;
+  font-size: var(--nest-font-sm);
+  color: var(--nest-danger-ink);
 }
 
 .nest-tool__confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 .nest-tool__btn {
-  border-radius: 8px;
-  padding: 5px 14px;
+  min-height: 44px;
+  border-radius: var(--nest-radius-ctl);
+  padding: 8px 16px;
   cursor: pointer;
-  font-size: 12px;
+  font: inherit;
   border: 1px solid;
 }
 
 .nest-tool__btn--approve {
   border-color: var(--nest-accent);
   background: var(--nest-accent);
-  color: var(--nest-surface);
+  color: var(--nest-on-accent);
 }
 
 .nest-tool__btn--reject {
-  border-color: #b91c1c;
+  border-color: var(--nest-danger);
   background: transparent;
-  color: #fca5a5;
+  color: var(--nest-danger-ink);
 }
 
 .nest-tool__error {
-  margin: 6px 0 0;
-  color: #fca5a5;
-  font-size: 12px;
+  margin: 10px 0 0;
+  color: var(--nest-danger-ink);
+  font-size: var(--nest-font-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .nest-tools {
+    padding: 0 16px;
+  }
 }
 </style>

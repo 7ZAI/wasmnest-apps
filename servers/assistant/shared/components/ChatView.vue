@@ -441,8 +441,15 @@ async function submitRename(id: string): Promise<void> {
 
 // ==================== 供应商设置 ====================
 
-async function onUpsertProvider(provider: ProviderRecord, apiKey: string): Promise<void> {
-  if (!session) return
+async function onUpsertProvider(
+  provider: ProviderRecord,
+  apiKey: string,
+  complete: (result: { ok: true } | { ok: false; error: string }) => void,
+): Promise<void> {
+  if (!session) {
+    complete({ ok: false, error: props.t('assistant.settings.saveFailed') })
+    return
+  }
   try {
     await props.invoke(ASSISTANT_PROVIDERS_UPSERT_COMMAND, {
       id: provider.id,
@@ -464,8 +471,10 @@ async function onUpsertProvider(provider: ProviderRecord, apiKey: string): Promi
     await session.refreshProviders()
     providers.value = [...session.providers]
     await refreshKeySet()
+    complete({ ok: true })
   } catch (e) {
-    composerError.value = e instanceof Error ? e.message : String(e)
+    const message = e instanceof Error ? e.message : String(e)
+    complete({ ok: false, error: message || props.t('assistant.settings.saveFailed') })
   }
 }
 
@@ -518,7 +527,15 @@ onBeforeUnmount(() => {
           :aria-expanded="sidebarOpen"
           @click="sidebarOpen = !sidebarOpen"
         >
-          ☰
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              d="M4 7h16M4 12h16M4 17h16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
         <div
           v-if="sidebarOpen"
@@ -542,7 +559,16 @@ onBeforeUnmount(() => {
             data-testid="nest-new-conversation"
             @click="onNewConversation"
           >
-            + {{ t('assistant.chat.newTask') }}
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="M12 5v14M5 12h14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span>{{ t('assistant.chat.newTask') }}</span>
           </button>
           <ul class="nest-chat__conversations">
             <li
@@ -552,9 +578,11 @@ onBeforeUnmount(() => {
               :class="{ 'nest-chat__conversation--active': c.id === session?.currentId }"
               data-testid="nest-conversation-item"
             >
-              <span
+              <button
                 v-if="renamingId !== c.id"
+                type="button"
                 class="nest-chat__conversation-title"
+                :aria-current="c.id === session?.currentId ? 'page' : undefined"
                 @click="onOpenConversation(c.id)"
               >
                 <span
@@ -573,8 +601,8 @@ onBeforeUnmount(() => {
                     />
                   </svg>
                 </span>
-                {{ c.title }}
-              </span>
+                <span class="nest-chat__conversation-label">{{ c.title }}</span>
+              </button>
               <input
                 v-else
                 v-model="renameDraft"
@@ -590,19 +618,38 @@ onBeforeUnmount(() => {
                   type="button"
                   class="nest-chat__action"
                   :title="t('assistant.chat.rename')"
+                  :aria-label="`${t('assistant.chat.rename')}: ${c.title}`"
                   @click="startRename(c.id, c.title)"
                 >
-                  ✎
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <path
+                      d="m14.5 5.5 4 4M4 20l4.5-1L20 7.5a2.8 2.8 0 0 0-4-4L4.5 15 4 20Z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
                 </button>
                 <button
                   v-if="c.id !== DEFAULT_COMPANION_ID"
                   type="button"
                   class="nest-chat__action"
                   :title="t('assistant.chat.archive')"
+                  :aria-label="`${t('assistant.chat.archive')}: ${c.title}`"
                   data-testid="nest-archive-conversation"
                   @click="onArchive(c.id)"
                 >
-                  ✕
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <path
+                      d="m6 6 12 12M18 6 6 18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
                 </button>
               </span>
             </li>
@@ -614,11 +661,20 @@ onBeforeUnmount(() => {
             type="button"
             class="nest-chat__archived-toggle"
             data-testid="nest-archived-toggle"
+            :aria-expanded="showArchived"
             @click="showArchived = !showArchived"
           >
-            {{ t('assistant.chat.archived') }}（{{ archivedConversations.length }}）{{
-              showArchived ? '▾' : '▸'
-            }}
+            <span>{{ t('assistant.chat.archived') }}（{{ archivedConversations.length }}）</span>
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                :d="showArchived ? 'm6 15 6-6 6 6' : 'm9 6 6 6-6 6'"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </button>
           <ul v-if="showArchived" class="nest-chat__archived">
             <li
@@ -626,108 +682,120 @@ onBeforeUnmount(() => {
               :key="'archived-' + c.id"
               class="nest-chat__archived-item"
             >
-              <span class="nest-chat__conversation-title" @click="onRestore(c.id)">{{
-                c.title
-              }}</span>
+              <button type="button" class="nest-chat__conversation-title" @click="onRestore(c.id)">
+                {{ c.title }}
+              </button>
               <button
                 type="button"
                 class="nest-chat__action"
                 :title="t('assistant.chat.restore')"
+                :aria-label="`${t('assistant.chat.restore')}: ${c.title}`"
                 data-testid="nest-restore-conversation"
                 @click="onRestore(c.id)"
               >
-                ↺
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path
+                    d="M4 10a8 8 0 1 1 1.8 7M4 4v6h6"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
               </button>
             </li>
           </ul>
 
-          <button
-            type="button"
-            class="nest-chat__settings-btn"
-            data-testid="nest-open-settings"
-            @click="showSettings = true"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path
-                d="M4 7h10M18 7h2M4 17h2M10 17h10"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-              <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
-              <circle cx="8" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
-            </svg>
-            {{ t('assistant.settings.title') }}
-          </button>
-          <button
-            type="button"
-            class="nest-chat__settings-btn"
-            data-testid="nest-open-memory"
-            @click="showMemory = true"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path
-                d="M6.5 4.5h11v15l-5.5-3.2-5.5 3.2v-15z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-            </svg>
-            {{ t('assistant.memory.title') }}
-          </button>
-          <button
-            type="button"
-            class="nest-chat__settings-btn"
-            data-testid="nest-open-audit"
-            @click="showAudit = true"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path
-                d="M9 6h11M9 12h11M9 18h11"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-              <circle cx="4.5" cy="6" r="1.2" fill="currentColor" />
-              <circle cx="4.5" cy="12" r="1.2" fill="currentColor" />
-              <circle cx="4.5" cy="18" r="1.2" fill="currentColor" />
-            </svg>
-            {{ t('assistant.audit.title') }}
-          </button>
-          <button
-            v-if="interactiveFloat"
-            type="button"
-            class="nest-chat__settings-btn"
-            data-testid="nest-collapse-to-float"
-            @click="collapseToFloat"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <rect
-                x="3.5"
-                y="5"
-                width="17"
-                height="14"
-                rx="2"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-              />
-              <rect
-                x="12"
-                y="11"
-                width="6.5"
-                height="6"
-                rx="1"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-              />
-            </svg>
-            {{ t('assistant.float.collapse') }}
-          </button>
+          <div class="nest-chat__utilities">
+            <button
+              type="button"
+              class="nest-chat__settings-btn"
+              data-testid="nest-open-settings"
+              @click="showSettings = true"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path
+                  d="M4 7h10M18 7h2M4 17h2M10 17h10"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+                <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <circle cx="8" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
+              </svg>
+              {{ t('assistant.settings.title') }}
+            </button>
+            <button
+              type="button"
+              class="nest-chat__settings-btn"
+              data-testid="nest-open-memory"
+              @click="showMemory = true"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path
+                  d="M6.5 4.5h11v15l-5.5-3.2-5.5 3.2v-15z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              {{ t('assistant.memory.title') }}
+            </button>
+            <button
+              type="button"
+              class="nest-chat__settings-btn"
+              data-testid="nest-open-audit"
+              @click="showAudit = true"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path
+                  d="M9 6h11M9 12h11M9 18h11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+                <circle cx="4.5" cy="6" r="1.2" fill="currentColor" />
+                <circle cx="4.5" cy="12" r="1.2" fill="currentColor" />
+                <circle cx="4.5" cy="18" r="1.2" fill="currentColor" />
+              </svg>
+              {{ t('assistant.audit.title') }}
+            </button>
+            <button
+              v-if="interactiveFloat"
+              type="button"
+              class="nest-chat__settings-btn"
+              data-testid="nest-collapse-to-float"
+              @click="collapseToFloat"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <rect
+                  x="3.5"
+                  y="5"
+                  width="17"
+                  height="14"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="12"
+                  y="11"
+                  width="6.5"
+                  height="6"
+                  rx="1"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+              </svg>
+              {{ t('assistant.float.collapse') }}
+            </button>
+          </div>
         </aside>
 
         <!-- 主区：消息流 + 工具卡片 + 输入区 -->
@@ -827,11 +895,11 @@ onBeforeUnmount(() => {
 }
 
 .nest-chat__sidebar {
-  width: 220px;
+  width: 232px;
   flex-shrink: 0;
   border-right: 1px solid var(--nest-border);
   background: var(--nest-sidebar);
-  padding: 12px;
+  padding: 16px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -851,10 +919,15 @@ onBeforeUnmount(() => {
   background: var(--nest-primary);
   color: var(--nest-on-primary);
   border-radius: var(--nest-radius-ctl);
+  min-height: 42px;
   padding: 9px 12px;
   font-size: var(--nest-font-md);
   font-weight: 600;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .nest-chat__new:hover {
@@ -872,19 +945,35 @@ onBeforeUnmount(() => {
 }
 
 .nest-chat__conversation {
-  padding: 8px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  cursor: pointer;
+  min-height: 42px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--nest-radius-ctl);
+  font-size: var(--nest-font-md);
   color: var(--nest-text);
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow: hidden;
+  gap: 4px;
 }
 
 .nest-chat__conversation-title {
   flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nest-chat__conversation-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -904,19 +993,28 @@ onBeforeUnmount(() => {
 }
 
 .nest-chat__action {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: none;
   background: none;
   color: var(--nest-muted);
-  font-size: 12px;
   cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 4px;
-  line-height: 1;
+  border-radius: var(--nest-radius-ctl);
 }
 
 .nest-chat__action:hover {
   background: var(--nest-surface-2);
   color: var(--nest-text);
+}
+
+.nest-chat input.nest-chat__rename-input:focus-visible {
+  outline: none;
+  box-shadow: var(--nest-shadow-focus);
 }
 
 .nest-chat__rename-input {
@@ -927,7 +1025,8 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   color: var(--nest-text);
   font-size: 13px;
-  padding: 4px 6px;
+  min-height: 34px;
+  padding: 6px 8px;
 }
 
 .nest-chat__archived-toggle {
@@ -937,7 +1036,13 @@ onBeforeUnmount(() => {
   font-size: 12px;
   cursor: pointer;
   text-align: left;
-  padding: 2px 4px;
+  min-height: 36px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: var(--nest-radius-ctl);
 }
 
 .nest-chat__archived {
@@ -952,14 +1057,14 @@ onBeforeUnmount(() => {
 .nest-chat__archived-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: 4px;
+  padding: 4px 6px 4px 8px;
+  border-radius: var(--nest-radius-ctl);
   font-size: 12px;
   color: var(--nest-muted);
 }
 
-.nest-chat__conversation:hover {
+.nest-chat__conversation:is(:hover, :focus-within) {
   background: var(--nest-surface-2);
 }
 
@@ -967,6 +1072,15 @@ onBeforeUnmount(() => {
   background: var(--nest-primary-soft);
   box-shadow: inset 2px 0 0 var(--nest-accent);
   color: var(--nest-text);
+}
+
+.nest-chat__utilities {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--nest-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .nest-chat__settings-btn {
@@ -979,7 +1093,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  min-height: 40px;
   padding: 0 10px;
   border-radius: var(--nest-radius-ctl);
 }
@@ -1010,7 +1124,7 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   border: 1px solid var(--nest-warn);
   border-radius: 10px;
-  background: rgba(245, 158, 11, 0.1);
+  background: var(--nest-warn-bg);
   color: var(--nest-muted);
   font-size: var(--nest-font-sm);
 }
@@ -1022,7 +1136,7 @@ onBeforeUnmount(() => {
     top: 0;
     bottom: 0;
     z-index: 30;
-    width: 260px;
+    width: min(280px, calc(100% - 48px));
     transform: translateX(-100%);
     transition: transform var(--nest-motion-base) ease;
   }
@@ -1038,8 +1152,8 @@ onBeforeUnmount(() => {
     left: 12px;
     top: 12px;
     z-index: 31;
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     align-items: center;
     justify-content: center;
     border: 1px solid var(--nest-border);
@@ -1054,7 +1168,7 @@ onBeforeUnmount(() => {
     position: absolute;
     inset: 0;
     z-index: 20;
-    background: rgba(0, 0, 0, 0.28);
+    background: color-mix(in srgb, var(--nest-text) 28%, transparent);
   }
 }
 </style>

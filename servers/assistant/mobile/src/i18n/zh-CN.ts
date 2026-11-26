@@ -70,6 +70,8 @@ const zhCN: MessageSchema = {
   'assistant.settings.default': '默认',
   'assistant.settings.noProviders': '还没有供应商，添加一个后才能对话。',
   'assistant.settings.fieldsRequired': '名称、接口地址与模型都不能为空',
+  'assistant.settings.saving': '保存中…',
+  'assistant.settings.saveFailed': '供应商设置保存失败，请重试。',
   'assistant.settings.privacyHint':
     '会话内容会发送给你选择的供应商；密钥自动生成并只保存在本机，不会上传。',
   // ==================== 记忆注入（输入区） ====================
