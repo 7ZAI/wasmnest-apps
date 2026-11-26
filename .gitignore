@@ -30,6 +30,9 @@
 # 该 feature 合流进主线后删掉本规则与目录，届时 Go 版源码按常规源码入库。
 apps/ai-chatbox/desktop/go/
 
+# AI 审核与视觉探测中间产物（长期基线另走 docs/verification）
+.arts/
+
 # AI agent（工具本地的插件 / 扩展 / 会话状态，不入库）
 *.codebuddy/
 *.workbuddy/
