@@ -14,7 +14,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "file:../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.2",
     "@tauri-apps/api": "^2.11.0",
     "qrcode": "^1.5.4",
     "reka-ui": "^2.11.0",

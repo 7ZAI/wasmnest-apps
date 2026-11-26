@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@binblink/wasmnest-plugin-sdk-desktop':
-        specifier: file:../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop
-        version: file:../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop(reka-ui@2.11.0(vue@3.5.45(typescript@5.9.3)))(vite@8.3.8(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))
+        specifier: 0.0.2
+        version: 0.0.2(reka-ui@2.11.0(vue@3.5.45(typescript@5.9.3)))(vite@8.3.8(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))
       '@tauri-apps/api':
         specifier: ^2.11.0
         version: 2.12.4
@@ -78,8 +78,8 @@ packages:
     resolution: {integrity: sha512-UjI/dKmwJwT9pOszJitq2G6EObZPnsZUfdCr92z2TlF3EZK9J3EdfOKUrCzHl6wFthbzwhzl1Soc/UIwxRiq6w==}
     engines: {node: '>=6.9.0'}
 
-  '@binblink/wasmnest-plugin-sdk-desktop@file:../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop':
-    resolution: {directory: ../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop, type: directory}
+  '@binblink/wasmnest-plugin-sdk-desktop@0.0.2':
+    resolution: {integrity: sha512-9GaOX735UKNebMgDkjIachlE15WkeuOs/L1wSPt9h7tgGgePUPNvoSGsz1fg5qkkGEeUv5Tmde6/s7CHOq6Spg==}
     hasBin: true
     peerDependencies:
       reka-ui: ^2.11.0
@@ -574,11 +574,11 @@ packages:
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
 
-  '@tanstack/virtual-core@3.19.11':
-    resolution: {integrity: sha512-/5iHb0RHBvj8Di59FDs4ESNm45jls33aZAi4zccVXZjc/6ZvwQP6nzEYeT6weXjTf9E6/vrp2JhYWRyO+ZP13A==}
+  '@tanstack/virtual-core@3.19.13':
+    resolution: {integrity: sha512-CyCvMm7m5JuvPW6eMPZkZBZk6diySrlUQNNRpQPiEnh2vakyghx82Hw3wW2THFUsl6xJ6uM4lSUaiA2T0oYW8w==}
 
-  '@tanstack/vue-virtual@3.13.52':
-    resolution: {integrity: sha512-qTwG7HNr5o+FPd/u+T05N73A8howtkB9FgQI71VcBzx6J2KsYzlVugRz/0ji17kl26D8SAdKux1Wmk3yhTI1Kw==}
+  '@tanstack/vue-virtual@3.13.54':
+    resolution: {integrity: sha512-KIZR3xG56QORaFAUOg0oZzhOlxtaLwRw8W6WEeHUtzJ556tgcI2KuaSHy+GHe/tRi5/XOjn4c9BUYDI2zq2XxA==}
     peerDependencies:
       vue: ^2.7.0 || ^3.0.0
 
@@ -1541,7 +1541,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.14
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@binblink/wasmnest-plugin-sdk-desktop@file:../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop(reka-ui@2.11.0(vue@3.5.45(typescript@5.9.3)))(vite@8.3.8(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))':
+  '@binblink/wasmnest-plugin-sdk-desktop@0.0.2(reka-ui@2.11.0(vue@3.5.45(typescript@5.9.3)))(vite@8.3.8(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))':
     dependencies:
       magic-string: 0.30.21
       marked: 18.2.0
@@ -1856,11 +1856,11 @@ snapshots:
 
   '@swc/helpers@0.5.24': {}
 
-  '@tanstack/virtual-core@3.19.11': {}
+  '@tanstack/virtual-core@3.19.13': {}
 
-  '@tanstack/vue-virtual@3.13.52(vue@3.5.45(typescript@5.9.3))':
+  '@tanstack/vue-virtual@3.13.54(vue@3.5.45(typescript@5.9.3))':
     dependencies:
-      '@tanstack/virtual-core': 3.19.11
+      '@tanstack/virtual-core': 3.19.13
       vue: 3.5.45(typescript@5.9.3)
 
   '@tauri-apps/api@2.12.4': {}
@@ -2475,7 +2475,7 @@ snapshots:
       '@floating-ui/vue': 2.0.1(vue@3.5.45(typescript@5.9.3))
       '@internationalized/date': 3.12.4
       '@internationalized/number': 3.6.9
-      '@tanstack/vue-virtual': 3.13.52(vue@3.5.45(typescript@5.9.3))
+      '@tanstack/vue-virtual': 3.13.54(vue@3.5.45(typescript@5.9.3))
       '@vueuse/core': 14.4.0(vue@3.5.45(typescript@5.9.3))
       '@vueuse/shared': 14.4.0(vue@3.5.45(typescript@5.9.3))
       aria-hidden: 1.2.6
