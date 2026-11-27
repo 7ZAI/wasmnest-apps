@@ -14,6 +14,7 @@
   "icon": "icon.svg",
   "permissions": [
     "app:path",
+    "audio:capture",
     "auth",
     "broadcast",
     "connection:read",
@@ -161,6 +162,26 @@
       {
         "id": "session.annotate",
         "title": "Session: Annotate"
+      },
+      {
+        "id": "session.voice.probe",
+        "title": "Session: Probe Voice Input"
+      },
+      {
+        "id": "session.voice.start",
+        "title": "Session: Start Voice Input"
+      },
+      {
+        "id": "session.voice.stop",
+        "title": "Session: Stop Voice Input"
+      },
+      {
+        "id": "session.voice.cancel",
+        "title": "Session: Cancel Voice Input"
+      },
+      {
+        "id": "session.voice.result",
+        "title": "Session: Voice Input Result"
       },
       {
         "id": "session.devices.connect-list",

@@ -214,6 +214,12 @@
       <div
         class="flex items-center gap-1.5 wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)]"
       >
+        <!-- 语音输入：识别文本写入同一条 PTY（不自动回车）；仅在会话有 PTY 时可用 -->
+        <VoiceInputButton
+          v-if="sessionHasPty(session?.status)"
+          :session-id="sessionId"
+          @text="insertVoiceText"
+        />
         <span
           class="text-[calc(11px*var(--ui-scale))] tracking-[0.08em] text-[var(--text-tertiary)]"
           >{{ t('session.terminal.uptime').toUpperCase() }}</span
@@ -268,13 +274,14 @@ import { inject } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import TerminalPreview from '../../components/terminal/TerminalPreview.vue'
 import TerminalSettingsPanel from '../../components/terminal/TerminalSettingsPanel.vue'
+import VoiceInputButton from '../../components/terminal/VoiceInputButton.vue'
 import { currentSessionId } from '../../utils/route'
 import {
   useTerminalHostCapabilities,
   createFallbackHostCapabilities,
 } from '../../components/terminal/terminalHostCapabilities'
 import { taskModalVisible } from '../../state'
-import type { SessionInfo } from '../../composables/terminal/model'
+import { sessionHasPty, type SessionInfo } from '../../composables/terminal/model'
 import { useTerminalChrome } from '../../composables/terminal/useTerminalChrome'
 import {
   TERMINAL_THEME_SELECT_OPTIONS,
@@ -400,6 +407,19 @@ async function loadSessionInfo() {
     isLoading.value = false
     // 通知主窗口内容已就绪，可显示窗口（避免加载闪屏）
     emit('terminal-ready', { sessionId }).catch(() => {})
+  }
+}
+
+/** 语音识别结果写入当前 PTY（不自动回车，用户确认后再执行） */
+async function insertVoiceText(text: string): Promise<void> {
+  const trimmed = text.trim()
+  if (!trimmed || !sessionId) return
+  try {
+    await invokeCommand(context, COMMANDS.SESSION_INPUT, { sessionId, data: trimmed })
+    terminalPreviewRef.value?.focus()
+  } catch (e) {
+    console.error(`[bedcode] voice input insert failed session=${sessionId}:`, e)
+    toast.error(t('session.terminal.voiceInsertFailed'))
   }
 }
 

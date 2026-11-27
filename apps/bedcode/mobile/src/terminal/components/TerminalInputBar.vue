@@ -77,6 +77,44 @@
           <div class="action-row-spacer"></div>
 
           <button
+            v-if="voiceEnabled"
+            class="inline-btn voice-btn"
+            :class="{
+              'is-recording': voice.phase.value === 'recording',
+              'is-busy': voice.phase.value === 'transcribing',
+            }"
+            :disabled="props.disabled || voice.phase.value === 'transcribing'"
+            :aria-label="voiceLabel"
+            :aria-pressed="voice.phase.value === 'recording'"
+            data-testid="mobile-terminal-voice"
+            @click="toggleVoice"
+          >
+            <span
+              v-if="voice.phase.value === 'transcribing'"
+              class="voice-spinner"
+              aria-hidden="true"
+            ></span>
+            <svg
+              v-else
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 15a3 3 0 003-3V6a3 3 0 10-6 0v6a3 3 0 003 3zM19 11a7 7 0 01-14 0M12 18v3m-3 0h6"
+              />
+            </svg>
+            <span v-if="voice.phase.value === 'recording'" class="voice-elapsed">
+              {{ voice.elapsedSeconds.value }}s
+            </span>
+          </button>
+
+          <button
             class="inline-btn toggle-btn"
             :class="showShortcutsPanel ? 'toggle-active' : 'toggle-inactive'"
             @mousedown.prevent="toggleShortcuts"
@@ -127,13 +165,15 @@
  * - 本组件只保留输入框、动作行、添加命令弹窗与跨组件编排（记账、emit、持久化）。
  */
 import { ref, computed, inject, onMounted, nextTick, watch } from 'vue'
-import { getMobileApi } from '@binblink/wasmnest-plugin-sdk-mobile'
+import { getMobileApi, type PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import { logger, storage, t, toast } from '../host'
 import type { Ref } from 'vue'
 import { useInputAssistantStore, type QuickCommand } from '../inputAssistant'
 import type { QuickBarItem } from '../inputAssistant'
 import { filterPresetCommands, getAllPresetCommandTexts } from '../config/agentPresets'
 import { useExecuteButton } from '../composables/useExecuteButton'
+import { useVoiceInput } from '../composables/useVoiceInput'
+import { useAppSettings } from '../../settings/useAppSettings'
 import ShortcutsPanel from './terminal-input/ShortcutsPanel.vue'
 import QuickBar from './terminal-input/QuickBar.vue'
 import CompletionPanel from './terminal-input/CompletionPanel.vue'
@@ -184,6 +224,34 @@ const inputBarStyle = computed(() => {
 // ==================== State ====================
 
 const assistStore = useInputAssistantStore()
+
+/**
+ * 语音输入开关（应用设置共享状态）。测试 / 纯展示环境没有 pluginContext：
+ * 此时按默认开启渲染按钮，不触发宿主状态初始化。
+ */
+const pluginContext = inject<PluginContext | null>('pluginContext', null)
+const appSettings = pluginContext ? useAppSettings(pluginContext) : null
+const voiceEnabled = computed(() => !appSettings || appSettings.values.voiceInputEnabled !== false)
+
+const voice = useVoiceInput({
+  onText: handleVoiceText,
+  onError: handleVoiceError,
+})
+
+watch(voiceEnabled, (enabled) => {
+  if (!enabled) void voice.cancel()
+})
+
+const voiceLabel = computed(() => {
+  switch (voice.phase.value) {
+    case 'recording':
+      return t('input.voiceStop')
+    case 'transcribing':
+      return t('input.voiceTranscribing')
+    default:
+      return t('input.voiceStart')
+  }
+})
 
 const inputRef = ref<HTMLTextAreaElement | null>(null)
 const inputText = ref('')
@@ -416,6 +484,40 @@ function handleExecute() {
   inputText.value = ''
 }
 
+// ==================== 语音输入 ====================
+
+function toggleVoice() {
+  void voice.toggle()
+}
+
+/** 识别结果追加进输入框（不自动发送；已有内容时用空格分隔） */
+function handleVoiceText(text: string): void {
+  const piece = text.trim()
+  if (!piece) return
+  const current = inputText.value
+  inputText.value = current && !/\s$/.test(current) ? `${current} ${piece}` : `${current}${piece}`
+  nextTick(() => {
+    adjustTextareaHeight()
+    inputRef.value?.focus()
+  })
+}
+
+/** 语音错误 → 应用文案（不把技术栈 / 原始英文错误直接塞给用户） */
+function handleVoiceError(raw: string): void {
+  let key = 'input.voiceFailed'
+  if (raw.includes('mobile-voice-permission')) key = 'input.voicePermissionDenied'
+  else if (raw.includes('mobile-voice-unavailable')) key = 'input.voiceUnavailable'
+  else if (raw.includes('mobile-voice-unsupported')) key = 'input.voiceUnsupported'
+  else if (raw.includes('mobile-voice-empty')) key = 'input.voiceEmpty'
+  else if (raw.includes('voice-service-not-ready')) key = 'input.voiceServiceNotReady'
+  else if (raw.includes('voice-service-unavailable')) key = 'input.voiceServiceUnavailable'
+  else if (raw.includes('voice-too-long') || raw.includes('voice-audio-truncated')) {
+    key = 'input.voiceTooLong'
+  }
+  logger.warn('[TerminalInputBar] voice input failed:', raw)
+  toast.error(t(key))
+}
+
 function handleShortcutClick(code: string) {
   assistStore.recordShortcut(code)
   emit('specialKey', code)
@@ -596,6 +698,70 @@ onMounted(() => {
   background: var(--mobile-bg-elevated);
   border-color: var(--mobile-border);
   color: var(--mobile-text-muted);
+}
+
+/* 语音按钮：与快捷键 / 发送按钮同尺寸；录音中扩宽显示秒数 */
+.voice-btn {
+  background: var(--mobile-bg-elevated);
+  border-color: var(--mobile-border);
+  color: var(--mobile-text-secondary);
+}
+
+.voice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voice-btn.is-recording {
+  width: auto;
+  min-width: clamp(2.75rem, 9vw, 3rem);
+  padding-inline: 0.45rem;
+  gap: 0.2rem;
+  background: var(--mobile-accent-muted);
+  border-color: var(--mobile-error);
+  color: var(--mobile-error);
+}
+
+.voice-btn.is-recording :deep(svg) {
+  animation: voice-mic-pulse 1.4s ease-in-out infinite;
+}
+
+.voice-elapsed {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.voice-spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: voice-spin 0.8s linear infinite;
+}
+
+@keyframes voice-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes voice-mic-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-btn.is-recording :deep(svg),
+  .voice-spinner {
+    animation-duration: 3s;
+  }
 }
 
 .toggle-btn:active {

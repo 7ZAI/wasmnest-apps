@@ -83,6 +83,8 @@ const PLUGIN_OWNED_FIELDS = [
   // 主色色板：宿主外壳固定用默认主色（外观页的色板选择器已随本次下沉移除），
   // 壳不读这个值，读它的只有本应用自己的运行面根节点
   'accentPalette',
+  // 语音输入开关：只有本应用终端输入栏消费（宿主不读、不改）
+  'voiceInputEnabled',
 ]
 
 describe('C-SM2 键名归属（写穿判据）', () => {
@@ -206,6 +208,7 @@ describe('定义表分组顺序', () => {
       'connection',
       'notifications',
       'terminal',
+      'voice',
       'appearance',
       'auth',
     ])

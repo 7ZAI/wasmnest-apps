@@ -316,6 +316,21 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         methods: &["GET"],
         auth: JWT,
     },
+    // ==================== 语音输入（移动端录好的音频提交桌面识别） ====================
+    // 移动端没有跨应用互调面与本地音频推理，录完的音经已认证的桌面网关提交，
+    // 由桌面插件转给 `com.wasmnest.speech`；鉴权与链路加密与其它业务面一致。
+    HttpRouteDecl {
+        path: "voice/transcribe",
+        host: Some("/api/voice/transcribe"),
+        methods: &["POST"],
+        auth: JWT,
+    },
+    HttpRouteDecl {
+        path: "voice/result",
+        host: Some("/api/voice/result"),
+        methods: &["POST"],
+        auth: JWT,
+    },
     // ==================== terminal-bg（/static/terminal-bg，auth:none——CSS 无法携带凭证） ====================
     HttpRouteDecl {
         path: "terminal-bg",
@@ -433,7 +448,7 @@ mod tests {
             .iter()
             .filter_map(|r| r.host.map(|h| (h, r.methods)))
             .collect();
-        // 旧 BUSINESS_ROUTES 的 10 条 + sessions 7 + 项目/运行/Agent 4 + terminal-bg 1
+        // 旧 BUSINESS_ROUTES 的 10 条 + sessions 7 + 项目/运行/Agent 4 + 语音 2 + terminal-bg 1
         for (h, methods) in &aliases {
             assert!(
                 h.starts_with("/api/") || *h == "/static/terminal-bg",
@@ -446,8 +461,8 @@ mod tests {
                 .iter()
                 .filter(|(h, _)| h.starts_with("/api/"))
                 .count(),
-            21,
-            "别名表 = 业务 10 + sessions 7 + 项目/运行/Agent 4 = 21 条 /api 别名（auth 7 条已随中心迁出）"
+            23,
+            "别名表 = 业务 10 + sessions 7 + 项目/运行/Agent 4 + 语音 2 = 23 条 /api 别名（auth 7 条已随中心迁出）"
         );
         assert!(
             aliases.iter().any(|(h, _)| *h == "/static/terminal-bg"),

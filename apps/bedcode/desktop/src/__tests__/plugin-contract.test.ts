@@ -101,12 +101,15 @@ describe('C1 工程身份五处一致', () => {
   it('权限与 api/commands 声明面（八域权限 + 廿九项 api + 任务域/Agent管理命令族）', () => {
     // 权限清单与 D2 能力映射一一对应（auth / peer / storage / connection:read /
     // session:read / pty:* / ui:* / broadcast / fs:* / network:http / process:run /
-    // task:run / terminal:input / timer:schedule / ws:server / app:path）。
+    // task:run / terminal:input / timer:schedule / ws:server / app:path /
+    // audio:capture（终端语音输入采集））。
     // 清单按 manifest-gen 的排序口径（ASCII 升序）落定：release 构建路径会重排，
     // 人工写成别的顺序即「构建一次即 git dirty」的漂移。
     expect(manifest.permissions).toEqual([
       // Agent 管理域（原 agent-hub 并入）：Node 引导经 host-app register-path
       'app:path',
+      // 终端语音输入：host-audio 麦克风采集（仅用户按下语音按钮期间持有）
+      'audio:capture',
       'auth',
       'broadcast',
       'connection:read',
@@ -213,6 +216,11 @@ describe('C1 工程身份五处一致', () => {
       'session.output.ack',
       'session.output.watermarks',
       'session.annotate',
+      'session.voice.probe',
+      'session.voice.start',
+      'session.voice.stop',
+      'session.voice.cancel',
+      'session.voice.result',
       'session.devices.connect-list',
       'session.devices.paired-list',
       'session.devices.revoke',
@@ -655,29 +663,32 @@ describe('C5 静态侧边栏菜单表与设置分组表（D3/D4）', () => {
     expect(sidebarMenuItems[5].labelKey).toBe('sidebar.settings')
   })
 
-  it('设置分组 = 静态表：业务六分组、order 升序、带标题 key（平台分组归宿主系统页）', () => {
+  it('设置分组 = 静态表：业务七分组、order 升序、带标题 key（平台分组归宿主系统页）', () => {
     const sorted = [...settingsSections].sort((a, b) => a.order - b.order)
     expect(sorted.map((s) => s.key)).toEqual([
       'appearance',
       'pairing',
       'relay',
       'linkCrypto',
+      'voice',
       'session',
       'appUpdate',
     ])
-    expect(sorted.map((s) => s.order)).toEqual([100, 200, 250, 300, 400, 500])
+    expect(sorted.map((s) => s.order)).toEqual([100, 200, 250, 300, 350, 400, 500])
     // 业务分组携带标题 key（仅正文组件，外壳由设置页统一渲染）
     expect(sorted[0].titleKey).toBe('appearance.settings.title')
     expect(sorted[1].titleKey).toBe('pairing.settings.title')
     expect(sorted[2].titleKey).toBe('relay.title')
     expect(sorted[3].titleKey).toBe('linkCrypto.title')
-    expect(sorted[4].titleKey).toBe('session.settings.title')
-    expect(sorted[5].titleKey).toBe('settings.appUpdate.title')
+    expect(sorted[4].titleKey).toBe('voice.settings.title')
+    expect(sorted[5].titleKey).toBe('session.settings.title')
+    expect(sorted[6].titleKey).toBe('settings.appUpdate.title')
     expect(SECTION_ORDERS).toEqual({
       appearance: 100,
       pairing: 200,
       relay: 250,
       linkCrypto: 300,
+      voice: 350,
       session: 400,
       appUpdate: 500,
     })

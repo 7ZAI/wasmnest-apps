@@ -86,6 +86,11 @@ const en: MessageSchema = {
     'The {renderer} end is currently rendering output. Override its size?\nThe {renderer} end display will be misformatted after override.',
   'session.terminal.rendererOverrideConfirm': 'Override',
   'session.terminal.rendererOverrideCancel': 'Cancel',
+  'session.terminal.voiceInput': 'Voice input',
+  'session.terminal.voiceRecording': 'Recording — click to stop',
+  'session.terminal.voicePreparing': 'Preparing the speech service…',
+  'session.terminal.voiceTranscribing': 'Transcribing voice…',
+  'session.terminal.voiceInsertFailed': 'Failed to write voice text to the terminal',
 
   // ==================== Operating overlay ====================
   'session.operating.starting': 'Starting session...',
@@ -472,6 +477,22 @@ const en: MessageSchema = {
   'session.notification.deviceConnected': '"{name}" connected',
   'session.notification.deviceDisconnected': '"{name}" disconnected',
   'session.notification.mobileDevice': 'Mobile device',
+
+  // ==================== Settings section "Voice input" ====================
+  'voice.settings.title': 'Voice input',
+  'voice.settings.enable': 'Enable terminal voice input',
+  'voice.settings.hint':
+    'Shows a microphone button in the terminal status bar. Recognition runs in the Speech app — download a local model or configure a remote provider there first.',
+  'voice.settings.saveFailed': 'Failed to save voice input setting',
+  'voice.error.captureFailed':
+    'Could not open the microphone. Check the system recording permission.',
+  'voice.error.notReady':
+    'Speech service is not ready. Download a model or configure a remote provider in the Speech app first.',
+  'voice.error.serviceUnavailable':
+    'Speech service is unavailable. Open the Speech app and make sure it is running.',
+  'voice.error.emptyAudio': 'No audio captured. Move closer to the microphone and try again.',
+  'voice.error.tooLong': 'Recording is too long. Shorten it and try again.',
+  'voice.error.failed': 'Speech recognition failed: {message}',
 
   // ==================== Settings section "Session" (wording taken verbatim from host `settings.session.*`) ====================
   'settings.appUpdate.title': 'Version update',

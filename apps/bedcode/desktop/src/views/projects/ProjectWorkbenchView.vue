@@ -423,6 +423,18 @@
           <span class="flex-1"></span>
 
           <!-- ==================== 操作区（与独立窗口功能对齐；窗口控制不搬） ==================== -->
+          <!-- 语音输入：单屏且运行存活时，识别文本写入当前运行的 PTY -->
+          <VoiceInputButton
+            v-if="
+              mainView === 'terminal' &&
+              !tileMode &&
+              selectedRun &&
+              isRunLive &&
+              selectedRunSession
+            "
+            :session-id="selectedRunSession?.id ?? ''"
+            @text="insertVoiceText"
+          />
           <!-- 任务队列：判据取后端 is_supported，不在前端 hardcode agent 白名单。
                拼屏时每格自带任务入口（RunTileControls），主 header 不再代替焦点行。 -->
           <button
@@ -1089,6 +1101,7 @@ import RunTileControls from '@/components/projects/RunTileControls.vue'
 import ProjectGitGraph from '@/components/projects/ProjectGitGraph.vue'
 import TerminalPreview from '@/components/terminal/TerminalPreview.vue'
 import TerminalSettingsPanel from '@/components/terminal/TerminalSettingsPanel.vue'
+import VoiceInputButton from '@/components/terminal/VoiceInputButton.vue'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 import { agentGlyph } from '@/agents/registry'
 import { useDetection } from '@/agents/composables/useDetection'
@@ -2099,6 +2112,20 @@ async function copyAgentSessionId(): Promise<void> {
   } catch (e) {
     // 剪贴板不可用不影响阅读：id 就在标题条上可选中复制
     console.error('[Project Workbench] clipboard unavailable:', e)
+  }
+}
+
+/** 语音识别结果写入录音所属运行的 PTY（不自动回车；切运行后仍写回原目标） */
+async function insertVoiceText(text: string, sourceSessionId?: string): Promise<void> {
+  const sessionId = sourceSessionId || selectedRunSession.value?.id
+  const trimmed = text.trim()
+  if (!sessionId || !trimmed) return
+  try {
+    await invokeCommand(context, COMMANDS.SESSION_INPUT, { sessionId, data: trimmed })
+    activeTerminal()?.focus()
+  } catch (e) {
+    console.error('[Project Workbench] voice input insert failed:', e)
+    toast.error(t('session.terminal.voiceInsertFailed'))
   }
 }
 

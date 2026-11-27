@@ -118,6 +118,14 @@ fn dispatch_core(name: &str, args: serde_json::Value) -> anyhow::Result<serde_js
             devices::annotate_via_host(session_id, key, value).map_err(anyhow::Error::msg)?;
             Ok(serde_json::json!({ "ok": true }))
         }
+        crate::command_surface::session::SESSION_VOICE_PROBE => Ok(crate::voice::probe()),
+        crate::command_surface::session::SESSION_VOICE_START => Ok(crate::voice::capture_start()),
+        crate::command_surface::session::SESSION_VOICE_STOP => Ok(crate::voice::capture_stop()),
+        crate::command_surface::session::SESSION_VOICE_CANCEL => Ok(crate::voice::capture_cancel()),
+        crate::command_surface::session::SESSION_VOICE_RESULT => {
+            let job_id = args.get("jobId").and_then(|v| v.as_str()).unwrap_or("");
+            Ok(crate::voice::transcribe_result(job_id))
+        }
         other => Err(anyhow::anyhow!("Unknown command: {other}")),
     }
 }

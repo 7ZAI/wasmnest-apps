@@ -85,6 +85,11 @@ const zhCN: MessageSchema = {
     '当前{renderer}端正在渲染输出，是否覆盖它的尺寸？\n覆盖后{renderer}端显示格式将错乱。',
   'session.terminal.rendererOverrideConfirm': '覆盖',
   'session.terminal.rendererOverrideCancel': '取消',
+  'session.terminal.voiceInput': '语音输入',
+  'session.terminal.voiceRecording': '正在录音，点击停止',
+  'session.terminal.voicePreparing': '正在准备语音服务…',
+  'session.terminal.voiceTranscribing': '正在识别语音…',
+  'session.terminal.voiceInsertFailed': '语音文本写入终端失败',
 
   // ==================== 操作中遮罩 ====================
   'session.operating.starting': '正在启动会话...',
@@ -459,6 +464,19 @@ const zhCN: MessageSchema = {
   'session.notification.deviceConnected': '"{name}" 已连接',
   'session.notification.deviceDisconnected': '"{name}" 已断开连接',
   'session.notification.mobileDevice': '移动设备',
+
+  // ==================== 设置页「语音输入」分组 ====================
+  'voice.settings.title': '语音输入',
+  'voice.settings.enable': '启用终端语音输入',
+  'voice.settings.hint':
+    '在终端状态栏显示麦克风按钮；识别由 Speech 服务完成，请先在 Speech 应用中下载本地模型或配置远端供应商',
+  'voice.settings.saveFailed': '语音输入设置保存失败',
+  'voice.error.captureFailed': '无法打开麦克风，请检查系统录音权限',
+  'voice.error.notReady': '语音服务尚未就绪，请先在 Speech 应用中下载模型或配置远端供应商',
+  'voice.error.serviceUnavailable': '语音服务不可用，请打开 Speech 应用确认服务已启用',
+  'voice.error.emptyAudio': '没有录到音频，请靠近麦克风后重试',
+  'voice.error.tooLong': '录音过长，请缩短后重试',
+  'voice.error.failed': '语音识别失败：{message}',
 
   // ==================== 设置页「版本更新」分组 ====================
   'settings.appUpdate.title': '版本更新',

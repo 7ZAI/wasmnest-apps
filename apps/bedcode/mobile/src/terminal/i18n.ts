@@ -30,7 +30,19 @@ export const messagesZhCN = {
     "modeSwitchedToExecute": "已切换为执行模式",
     "modeSwitchedToSend": "已切换为发送模式",
     "sendHint": "点按发送 · 长按切换为执行",
-    "shortcutsLandscapeUnavailable": "横屏模式不支持快捷键面板"
+    "shortcutsLandscapeUnavailable": "横屏模式不支持快捷键面板",
+    "voiceEmpty": "没有录到音频，请靠近麦克风后重试",
+    "voiceFailed": "语音识别失败，请重试",
+    "voicePermissionDenied": "未获得麦克风权限，请在系统设置中允许后重试",
+    "voiceRecording": "正在录音，点击停止",
+    "voiceServiceNotReady": "桌面语音服务尚未就绪，请先在 Speech 应用中下载模型或配置远端供应商",
+    "voiceServiceUnavailable": "桌面语音服务不可用，请确认已连接桌面端并打开 Speech 应用",
+    "voiceStart": "语音输入",
+    "voiceStop": "停止录音并识别",
+    "voiceTooLong": "录音过长，请缩短后重试",
+    "voiceTranscribing": "正在识别语音…",
+    "voiceUnavailable": "未检测到可用麦克风",
+    "voiceUnsupported": "当前系统不支持录音"
   },
   "presetTask": {
     "edit": "编辑",
@@ -197,7 +209,21 @@ export const messagesEn = {
     "modeSwitchedToExecute": "Switched to Execute mode",
     "modeSwitchedToSend": "Switched to Send mode",
     "sendHint": "Tap to send · Hold to switch to Execute",
-    "shortcutsLandscapeUnavailable": "Shortcut panel is unavailable in landscape mode"
+    "shortcutsLandscapeUnavailable": "Shortcut panel is unavailable in landscape mode",
+    "voiceEmpty": "No audio captured. Move closer to the microphone and try again.",
+    "voiceFailed": "Speech recognition failed, please try again",
+    "voicePermissionDenied": "Microphone permission denied. Allow it in system settings and retry.",
+    "voiceRecording": "Recording — tap to stop",
+    "voiceServiceNotReady":
+      "Desktop speech service is not ready. Download a model or configure a remote provider in the Speech app first.",
+    "voiceServiceUnavailable":
+      "Desktop speech service is unavailable. Check the desktop connection and open the Speech app.",
+    "voiceStart": "Voice input",
+    "voiceStop": "Stop recording and transcribe",
+    "voiceTooLong": "Recording is too long. Shorten it and try again.",
+    "voiceTranscribing": "Transcribing voice…",
+    "voiceUnavailable": "No microphone available",
+    "voiceUnsupported": "Recording is not supported on this system"
   },
   "presetTask": {
     "edit": "Edit",

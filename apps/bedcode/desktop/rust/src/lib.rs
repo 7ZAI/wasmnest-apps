@@ -115,6 +115,8 @@ mod tick;
 mod trust;
 /// 内网穿透域（T07 / T08）：通道配置、HTTP 面对等暴露、配对 `peer` 生产
 mod tunnel;
+/// 终端语音输入：宿主麦克风采集 → speech 服务转写（互调）→ 文本回填终端
+mod voice;
 /// WS 会话控制域（票 09b/09c）：动作词表分派 + 声明端点帧协议
 mod ws_control;
 /// WS 业务事件广播出口（移动端适配专项票 02）：`session-control` 端点广播的

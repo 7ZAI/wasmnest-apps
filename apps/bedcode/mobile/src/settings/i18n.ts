@@ -16,6 +16,7 @@ export const messagesZhCN = {
       connection: '连接',
       notifications: '通知',
       terminal: '终端',
+      voice: '语音输入',
       auth: '认证',
       appearance: '外观',
       platform: '平台设置',
@@ -29,6 +30,8 @@ export const messagesZhCN = {
     vibrate: '振动',
     soundOnTaskComplete: '任务完成提示音',
     maxOpenTerminals: '最大同时打开终端数',
+    voiceInputEnabled: '启用语音输入',
+    voiceInputEnabledHint: '在终端输入框显示麦克风按钮；识别的文本填入输入框，不自动发送',
     preferredAuthMethod: '优先认证方式',
     authMethod: {
       pairingCode: '配对码',
@@ -79,6 +82,7 @@ export const messagesEn = {
       connection: 'Connection',
       notifications: 'Notifications',
       terminal: 'Terminal',
+      voice: 'Voice input',
       auth: 'Authentication',
       appearance: 'Appearance',
       platform: 'Platform settings',
@@ -92,6 +96,9 @@ export const messagesEn = {
     vibrate: 'Vibrate',
     soundOnTaskComplete: 'Sound on task completion',
     maxOpenTerminals: 'Max simultaneous terminals',
+    voiceInputEnabled: 'Enable voice input',
+    voiceInputEnabledHint:
+      'Shows a microphone button in the terminal input bar; recognized text is inserted without sending',
     preferredAuthMethod: 'Preferred sign-in method',
     authMethod: {
       pairingCode: 'Pairing code',

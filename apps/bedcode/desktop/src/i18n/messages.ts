@@ -90,6 +90,11 @@ export type MessageSchema = {
   'session.terminal.rendererOverrideBody': string
   'session.terminal.rendererOverrideCancel': string
   'session.terminal.rendererOverrideConfirm': string
+  'session.terminal.voiceInput': string
+  'session.terminal.voiceRecording': string
+  'session.terminal.voicePreparing': string
+  'session.terminal.voiceTranscribing': string
+  'session.terminal.voiceInsertFailed': string
 
   // ==================== 操作中遮罩 ====================
   'session.operating.starting': string
@@ -482,6 +487,18 @@ export type MessageSchema = {
   'session.notification.deviceConnected': string
   'session.notification.deviceDisconnected': string
   'session.notification.mobileDevice': string
+
+  // ==================== 设置页「语音输入」分组 ====================
+  'voice.settings.title': string
+  'voice.settings.enable': string
+  'voice.settings.hint': string
+  'voice.settings.saveFailed': string
+  'voice.error.captureFailed': string
+  'voice.error.notReady': string
+  'voice.error.serviceUnavailable': string
+  'voice.error.emptyAudio': string
+  'voice.error.tooLong': string
+  'voice.error.failed': string
 
   // ==================== 设置页「会话」分组（默认执行环境 / 默认启动命令） ====================
   // 槽位：宿主 `BUILTIN_SECTION_ORDERS.session`（400）退役后由本分组占据原位

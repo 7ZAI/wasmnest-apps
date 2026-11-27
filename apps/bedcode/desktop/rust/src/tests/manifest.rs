@@ -32,6 +32,9 @@ fn declares_only_landed_domain_surface() {
             // Agent 管理域（原 agent-hub 并入）：Node 引导经 host-app
             // register-path 登记 PATH（`app:path` 原语）
             "app:path".to_string(),
+            // 终端语音输入：host-audio 麦克风采集（16 kHz 单声道，仅用户按下
+            // 语音按钮期间持有；停止即关闭流）
+            "audio:capture".to_string(),
             "auth".to_string(),
             // 票 15 任务域按 D2 能力映射补的权限位：
             // `fs:read` / `fs:write`（Agent 集成写项目 hook）、
@@ -96,7 +99,8 @@ fn declares_only_landed_domain_surface() {
         ],
         "spec D2 权限表：认证 auth/peer + 进程 process:run（票 03 git）+ 会话 \
              session:read/session:config/session:write + storage + ui:input/ui:sidebar/ui:settings\
-             + ws:server（票 09b）+ network:http（ABI v29 动态路由注册）"
+             + ws:server（票 09b）+ network:http（ABI v29 动态路由注册）\
+             + audio:capture（终端语音输入采集）"
     );
     let mut expected = SessionApiDispatcher::API_NAMES
         .iter()

@@ -116,6 +116,19 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    id: 'voice',
+    titleKey: 'settings.group.voice',
+    items: [
+      {
+        key: 'voiceInputEnabled',
+        kind: 'boolean',
+        fallback: true,
+        labelKey: 'settings.voiceInputEnabled',
+        hintKey: 'settings.voiceInputEnabledHint',
+      },
+    ],
+  },
+  {
     id: 'appearance',
     titleKey: 'settings.group.appearance',
     items: [

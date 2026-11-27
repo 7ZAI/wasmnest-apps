@@ -755,6 +755,7 @@ mod tests {
         expected.extend(crate::FILE_BROWSE_HTTP_ENDPOINTS.iter().copied());
         expected.extend(crate::sessions_http::SESSIONS_HTTP_PATHS.iter().copied());
         expected.extend(crate::projects_http::PROJECTS_HTTP_PATHS.iter().copied());
+        expected.extend(crate::voice::VOICE_HTTP_PATHS.iter().copied());
         expected.extend(crate::run::bridge::HTTP_ENDPOINTS.iter().copied());
         expected.push("terminal-bg");
         expected.sort();
@@ -774,6 +775,11 @@ mod tests {
             crate::projects_http::PROJECTS_HTTP_PATHS.len(),
             4,
             "项目 / 运行 / Agent 四条移动面"
+        );
+        assert_eq!(
+            crate::voice::VOICE_HTTP_PATHS.len(),
+            2,
+            "语音提交 + 结果查询两条移动面"
         );
         assert_eq!(
             crate::run::bridge::HTTP_ENDPOINTS.len(),

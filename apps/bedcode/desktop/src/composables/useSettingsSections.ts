@@ -20,13 +20,15 @@ import LinkCryptoSettingsSection from '@/components/LinkCryptoSettingsSection.vu
 import PairingSettingsSection from '@/components/PairingSettingsSection.vue'
 import RelayMovedSection from '@/components/RelayMovedSection.vue'
 import SessionSettingsSection from '@/components/SessionSettingsSection.vue'
+import VoiceSettingsSection from '@/components/VoiceSettingsSection.vue'
 
-/** 业务分组排序槽位（沿用旧贡献面槽位：外观 100 / 配对 200 / 中转服务器 250 / 链路加密 300 / 会话 400） */
+/** 业务分组排序槽位（沿用旧贡献面槽位：外观 100 / 配对 200 / 中转服务器 250 / 链路加密 300 / 语音输入 350 / 会话 400） */
 export const SECTION_ORDERS = {
   appearance: 100,
   pairing: 200,
   relay: 250,
   linkCrypto: 300,
+  voice: 350,
   session: 400,
   appUpdate: 500,
 } as const
@@ -66,6 +68,13 @@ export const settingsSections: Omit<SettingsSectionEntry, 'props'>[] = [
     order: SECTION_ORDERS.linkCrypto,
     component: LinkCryptoSettingsSection,
     titleKey: 'linkCrypto.title',
+  },
+  {
+    // 终端语音输入开关：控制状态栏麦克风按钮是否显示
+    key: 'voice',
+    order: SECTION_ORDERS.voice,
+    component: VoiceSettingsSection,
+    titleKey: 'voice.settings.title',
   },
   {
     key: 'session',
