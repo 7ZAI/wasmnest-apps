@@ -143,5 +143,6 @@ node scripts/e2e.mjs --app ai-chatbox    # 真实桌面宿主内挂载真实 was
 ## 相关文档
 
 - 应用仓裁决与硬约束：`AGENTS.md`
+- 定位与长期路线（多语言 wasm 后端 / worker 机制验证）：[ADR 0012](../../docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md)
 - 结构导航 / 双端形态 / 产物流向：`docs/CODE-MAP.md`、`docs/FRONTEND.md`、`docs/BACKEND.md`
 - 挂载契约宿主侧真源：平台仓 `wasmnest-desktop/src/shell/mount/useAppMount.ts`

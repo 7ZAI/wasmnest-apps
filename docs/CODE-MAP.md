@@ -104,7 +104,7 @@ wasmnest-apps/
 
 | 目录 slug | 插件 id | 端 | 前端入口 | pluginType | rustLibrary | Rust crate（包名 / 位置） |
 | --- | --- | --- | --- | --- | --- | --- |
-| ai-chatbox | `com.wasmnest.ai-chatbox` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_ai_chatbox`（两端同名） | `wasmnest-plugin-ai-chatbox` @ `desktop/rust`（桌面产物改由 `desktop/go` TinyGo 构建，issue #21 试点；rust/ 源保留至合流清理）；`wasmnest_plugin_ai_chatbox` @ `mobile/rust` |
+| ai-chatbox（不随宿主安装包；apps 开发范例 / 多语言与 worker 验证载体，见 [ADR 0012](adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md)） | `com.wasmnest.ai-chatbox` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_ai_chatbox`（两端同名） | `wasmnest-plugin-ai-chatbox` @ `desktop/rust`（桌面产物改由 `desktop/go` TinyGo 构建，issue #21 试点；rust/ 源保留至合流清理）；`wasmnest_plugin_ai_chatbox` @ `mobile/rust` |
 | bedcode（显示名 BedCode） | `com.wasmnest.bedcode` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `bedcode_plugin_terminal_session`（两端同名） | `bedcode-plugin-terminal-session` @ `desktop/rust`；`bedcode_plugin_terminal_session` @ `mobile/rust` |
 | file-transfer | `com.wasmnest.file-transfer` | desktop + mobile（`platform: "both"`） | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_file_transfer`（两端同名） | 单产物 `wasmnest-plugin-file-transfer` @ `apps/file-transfer/rust/plugin`；共享核 `wasmnest-file-transfer-core` @ `apps/file-transfer/rust/core` |
 | news | `com.wasmnest.news` | desktop + mobile（`platform: "both"`） | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_news`（两端同名） | 单产物 `wasmnest-plugin-news` @ `apps/news/rust/plugin`；共享核 `wasmnest-news-core` @ `apps/news/rust/core` |
