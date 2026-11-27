@@ -68,6 +68,20 @@ describe('Nest 界面样式契约', () => {
     expect(memory).not.toContain('role="tablist"')
   })
 
+  it('输入类控件不出横向滚动条（多行文本强制换行）', () => {
+    const controls = readAssistant('shared/theme/nest-controls.css')
+    const composer = readAssistant('shared/components/Composer.vue')
+
+    expect(controls).toMatch(
+      /\.nest-app :where\(input, textarea\)\s*\{[^}]*overflow-x:\s*hidden;/s,
+    )
+    expect(controls).toMatch(
+      /\.nest-app textarea\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/s,
+    )
+    expect(composer).toMatch(/wrap="soft"/)
+    expect(composer).toMatch(/\.nest-composer__input\s*\{[^}]*overflow-x:\s*hidden;/s)
+  })
+
   it('移动入口导入双端共享主题与控件基线', () => {
     const mobileEntry = readAssistant('mobile/src/index.ts')
     const tokens = readAssistant('shared/theme/nest-tokens.css')

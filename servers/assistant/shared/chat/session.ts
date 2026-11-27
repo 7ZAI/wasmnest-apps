@@ -126,6 +126,7 @@ export class NestChatSession {
 
   private agent: Agent | null = null
   private agentProviderId: string | null = null
+  private agentLanguage: PromptLang | null = null
   private lastSeq = 0
   private unsubscribeAgent: (() => void) | null = null
   private streamingMsgId: string | null = null
@@ -145,6 +146,8 @@ export class NestChatSession {
   /** 最近一条用户消息（提取来源与关键词） */
   private lastUserText = ''
   private lastUserMessageId: string | null = null
+  private disposed = false
+  private generation = 0
 
   constructor(deps: ChatSessionDeps) {
     this.deps = deps
@@ -179,16 +182,20 @@ export class NestChatSession {
    * 不静默。ensureAgent 每次构建前调用，应用目录变化在下次发送生效。
    */
   async refreshAppTools(): Promise<void> {
+    const generation = this.generation
     const apps = this.deps.apps
     let invokeDescriptors: ToolDescriptor[] = []
     if (apps) {
       try {
         const snapshot = await apps.list()
+        if (generation !== this.generation || this.disposed) return
         invokeDescriptors = buildAppInvokeDescriptorsFromSnapshot(apps, snapshot)
       } catch (e) {
+        if (generation !== this.generation || this.disposed) return
         this.log('warn', `[nest] 拉取应用工具目录失败，本会话不注册应用工具：${errMsg(e)}`)
       }
     }
+    if (generation !== this.generation || this.disposed) return
     this.runtime?.replaceCatalog([...this.baseDescriptors, ...invokeDescriptors])
   }
 
@@ -321,6 +328,8 @@ export class NestChatSession {
 
   /** 打开会话：加载最近 N 条 + 摘要恢复上下文并重建 agent transcript */
   async openConversation(id: string): Promise<void> {
+    if (this.disposed) return
+    const generation = ++this.generation
     if (this.streaming) this.stop()
     // 切会话必须换 agent：agent 的 transcript 属于上一个会话，复用会把旧会话
     // 上下文带进新会话（票 09 多会话隔离；spec §5.2「重建时按最近 N 条恢复」）。
@@ -334,15 +343,18 @@ export class NestChatSession {
     const conv = await this.deps.invoke<{ conversations: ConversationRecord[] }>(
       ASSISTANT_CONVERSATIONS_LIST_COMMAND,
     )
+    if (generation !== this.generation || this.disposed) return
     const record = (conv?.conversations ?? []).find((c) => c.id === id)
     if (!record) throw new Error(`会话不存在：${id}`)
 
     // 冷启动上下文恢复：最近 N 条（N 可配，默认见 DEFAULT_CONTEXT_LIMIT）
     const limit = await this.contextLimit()
+    if (generation !== this.generation || this.disposed) return
     const res = await this.deps.invoke<{ messages: MessageRecord[] }>(
       ASSISTANT_MESSAGES_LIST_COMMAND,
       { conversationId: id, limit },
     )
+    if (generation !== this.generation || this.disposed) return
     const records = res?.messages ?? []
     for (const m of records) {
       this.messages.push(toChatMessage(m))
@@ -353,19 +365,24 @@ export class NestChatSession {
     // 摘要文本只入 transcript，不进 UI 消息流。有自定义钩子用钩子，
     // 否则用内置实现（票 14：生成 + 落库）。
     const total = await this.messagesCount(id)
+    if (generation !== this.generation || this.disposed) return
     if (total > (await this.summaryThreshold())) {
+      if (generation !== this.generation || this.disposed) return
       try {
         this.summaryText = this.deps.resolveSummary
           ? await this.deps.resolveSummary(id)
           : await this.resolveSummaryImpl(id)
       } catch (e) {
+        if (generation !== this.generation || this.disposed) return
         // 摘要缺失不阻断看历史，点名后继续（fail-visible 降级）
         this.log('warn', `[nest] 会话摘要读取失败，按无摘要恢复：${errMsg(e)}`)
         this.summaryText = null
       }
     }
+    if (generation !== this.generation || this.disposed) return
 
     await this.refreshConversations()
+    if (generation !== this.generation || this.disposed) return
     try {
       await this.ensureAgent()
     } catch (e) {
@@ -377,7 +394,9 @@ export class NestChatSession {
   // ==================== Agent ====================
 
   /** 创建 / 重建当前会话的 agent（切换会话或 provider 变化时） */
-  private async ensureAgent(): Promise<Agent> {
+  private async ensureAgent(): Promise<Agent | null> {
+    const generation = this.generation
+    if (this.disposed) return null
     const provider = this.defaultProvider()
     if (!provider) {
       this.agent = null
@@ -386,6 +405,7 @@ export class NestChatSession {
     }
     // 票 15：构建前刷新应用工具目录（app.invoke.* 随桥快照重建）
     await this.refreshAppTools()
+    if (generation !== this.generation || this.disposed) return null
     // 跨会话共享记忆（票 14 内置实现，或测试 / 定制钩子）：异步预取，缺失不阻断
     let memoryContext: string | null = null
     try {
@@ -393,11 +413,18 @@ export class NestChatSession {
         ? await this.deps.resolveMemoryContext()
         : await this.resolveMemoryContext()
     } catch (e) {
+      if (generation !== this.generation || this.disposed) return null
       this.log('warn', `[nest] 共享记忆读取失败，本会话不注入：${errMsg(e)}`)
       memoryContext = null
     }
+    if (generation !== this.generation || this.disposed) return null
     // provider 未变化且 agent 已存在且记忆上下文未变 → 复用（保留 transcript）
-    if (this.agent && this.agentProviderId === provider.id && this.agentMemoryContext === memoryContext) {
+    if (
+      this.agent &&
+      this.agentProviderId === provider.id &&
+      this.agentLanguage === this.deps.lang &&
+      this.agentMemoryContext === memoryContext
+    ) {
       return this.agent
     }
     this.teardownAgent()
@@ -427,6 +454,7 @@ export class NestChatSession {
     this.subscribeAgent(agent)
     this.agent = agent
     this.agentProviderId = provider.id
+    this.agentLanguage = this.deps.lang
     this.agentMemoryContext = memoryContext
     return agent
   }
@@ -434,7 +462,7 @@ export class NestChatSession {
   /** 订阅 agent 生命周期事件 → UI 消息卡 */
   private subscribeAgent(agent: Agent): void {
     this.unsubscribeAgent = agent.subscribe((event: AgentEvent) => {
-      void this.onAgentEvent(agent, event)
+      if (this.agent === agent && !this.disposed) void this.onAgentEvent(agent, event)
     })
   }
 
@@ -443,6 +471,7 @@ export class NestChatSession {
     this.unsubscribeAgent = null
     this.agent = null
     this.agentProviderId = null
+    this.agentLanguage = null
     this.streamingMsgId = null
     // 票 13：换会话 / 销毁时清空工具卡片（运行时重置，下次调用重新建卡）
     this.runtime?.reset()
@@ -535,20 +564,25 @@ export class NestChatSession {
   /** 发送一条用户消息；前置不满足抛 ChatPreconditionError */
   async send(text: string): Promise<void> {
     const content = text.trim()
-    if (!content) return
+    if (!content || this.disposed) return
     if (this.streaming) return
+    const generation = this.generation
 
     // 前置：默认 provider + 其 API key
     const provider = this.defaultProvider()
     if (!provider) throw new ChatPreconditionError('尚未配置供应商：请先在设置中添加')
     const key = await this.getProviderKey(provider.id)
+    if (generation !== this.generation || this.disposed) return
     if (!key) throw new ChatPreconditionError(`供应商「${provider.name}」尚未设置密钥`)
 
     // 当前会话（没有则建）
-    if (!this.currentId) {
-      this.currentId = await this.createConversation('companion')
+    let convId = this.currentId
+    if (!convId) {
+      const created = await this.createConversation('companion')
+      if (generation !== this.generation || this.disposed) return
+      convId = created
+      this.currentId = convId
     }
-    const convId = this.currentId
 
     // 用户消息先落库
     const userMsg: ChatMessage = {
@@ -564,7 +598,9 @@ export class NestChatSession {
     this.lastUserText = content
     this.lastUserMessageId = userMsg.id
     await this.refreshMemoryContext()
+    if (generation !== this.generation || this.disposed) return
     await this.appendMessage(convId, 'user', content, {})
+    if (generation !== this.generation || this.disposed) return
 
     // 首个用户消息自动标题（仅创建期默认标题可被替换）
     const conv = this.conversations.find((c) => c.id === convId)
@@ -573,12 +609,28 @@ export class NestChatSession {
         id: convId,
         title: content.slice(0, 20),
       }).catch(() => {})
+      if (generation !== this.generation || this.disposed) return
       await this.refreshConversations()
+      if (generation !== this.generation || this.disposed) return
     }
 
     // 起 agent 并发送
     const agent = await this.ensureAgent()
+    if (!agent || generation !== this.generation || this.disposed) return
     await agent.prompt(content)
+  }
+
+  setLanguage(lang: PromptLang): void {
+    if (this.deps.lang === lang || this.disposed) return
+    this.generation += 1
+    this.deps.lang = lang
+    if (this.streaming) return
+    this.teardownAgent()
+    if (this.currentId) {
+      void this.ensureAgent().catch((error) => {
+        this.log('warn', `[nest] 语言切换后 agent 未就绪：${errMsg(error)}`)
+      })
+    }
   }
 
   /** 停止当前生成（agent.abort；StreamFn 编码 aborted） */
@@ -756,6 +808,8 @@ export class NestChatSession {
 
   /** 销毁（切换会话 / 卸载） */
   dispose(): void {
+    this.disposed = true
+    this.generation += 1
     if (this.streaming) this.stop()
     this.teardownAgent()
     // 票 14：清记忆 UI 状态（注入清单 / 提取提示 / 来源）

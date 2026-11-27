@@ -10,11 +10,14 @@
  * `@tauri-apps/api/event` 的 `listen` 订阅宿主流式事件 `assistant:stream:*`，
  * 与 ai-chatbox 同款先例）；其余逻辑全在共享核（D3 双端同构）。
  */
-import { createApp, type App as VueApp } from 'vue'
+import { createApp } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import ChatView from '@nest-shared/components/ChatView.vue'
+import AssistantOverlay from '@nest-shared/components/AssistantOverlay.vue'
+import AssistantSettingsPanel from '@nest-shared/components/AssistantSettingsPanel.vue'
+import { ensureEncryptionKey } from '@nest-shared/crypto'
 import type { AppInvokeBridge } from '@nest-shared/types'
-import i18n, { MESSAGE_NAMESPACE } from './i18n'
+import { createAssistantI18n, MESSAGE_NAMESPACE } from './i18n'
 import { createDesktopPrefs } from './prefs'
 import './style.css'
 
@@ -51,6 +54,8 @@ export interface AppMountEnv {
   onEvent?: (type: string, payload: unknown) => void
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
+  /** 壳级浮层状态快照（旧宿主不注入 = 保持应用内浮球） */
+  overlay?: { supported: boolean; enabled: boolean; reason?: string }
 }
 
 export interface AppMountHandle {
@@ -58,6 +63,8 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /** 壳级浮层开关 / 装载状态变化：整页据此切换应用内浮球 */
+  setOverlayState?(state: { supported: boolean; enabled: boolean; reason?: string }): void
   /**
    * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
    * 本服务单页（对话主界面），没有应用内二级面，不实现 = 平台兜底直接回主页面。
@@ -94,12 +101,8 @@ function createDesktopSubscribe(
   }
 }
 
-let vueApp: VueApp | null = null
-
 export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<AppMountHandle> {
-  if (env.locale === 'en' || env.locale === 'zh-CN') {
-    i18n.global.locale.value = env.locale
-  }
+  const i18n = createAssistantI18n(env.locale)
 
   const log = (level: 'info' | 'warn' | 'error', message: string) => {
     const fn = (console[level] ?? console.log).bind(console)
@@ -114,18 +117,169 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
     lang: env.locale === 'en' ? 'en' : 'zh-CN',
     apps: env.apps ?? null,
     interactiveFloat: true,
+    overlayState: env.overlay
+      ? { supported: env.overlay.supported, enabled: env.overlay.enabled }
+      : undefined,
+    prefs: createDesktopPrefs(env),
+  })
+  app.use(i18n)
+  const mounted = app.mount(root) as unknown as {
+    setOverlayState?: (state: { supported: boolean; enabled: boolean; reason?: string }) => void
+    setLocale?: (locale: string) => void
+  } | null
+
+  return {
+    async unmount() {
+      app.unmount()
+    },
+    setLocale(locale: string) {
+      if (locale !== 'en' && locale !== 'zh-CN') return
+      i18n.global.locale.value = locale
+      mounted?.setLocale?.(locale)
+    },
+    setOverlayState(state) {
+      mounted?.setOverlayState?.(state)
+    },
+  }
+}
+
+// ==================== 壳级全局浮层（contributes.globalOverlay） ====================
+
+/** 浮层装载环境（与宿主 useAppMount 的 MountOverlayEnv 同形） */
+export interface MountOverlayEnv {
+  appId: string
+  mountContract: string
+  overlay: {
+    api: '1'
+    position: { x: number; y: number }
+    ballSize: number
+    onPositionChange: (position: { x: number; y: number }) => void
+    openFullView: () => void
+  }
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+}
+
+/** 浮层句柄 */
+export interface MountOverlayHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+  setActive?(active: boolean): void
+  setPosition?(position: { x: number; y: number }): void
+}
+
+/**
+ * 装载全局浮层（独立 Vue 实例，与整页实例隔离但共用命令面 / 存储 / 偏好）。
+ */
+export async function mountOverlay(
+  root: HTMLElement,
+  env: MountOverlayEnv,
+): Promise<MountOverlayHandle> {
+  const i18n = createAssistantI18n(env.locale)
+  const log = (level: 'info' | 'warn' | 'error', message: string) => {
+    const fn = (console[level] ?? console.log).bind(console)
+    fn(`[nest-overlay] ${message}`)
+  }
+  const app = createApp(AssistantOverlay, {
+    invoke: <T = unknown>(command: string, args?: Record<string, unknown>) =>
+      env.appInvoke<T>(command, args),
+    subscribe: createDesktopSubscribe(log),
+    t: (key: string) => i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`),
+    lang: env.locale === 'en' ? 'en' : 'zh-CN',
+    prefs: createDesktopPrefs(env),
+    overlay: env.overlay,
+  })
+  app.use(i18n)
+  const mounted = app.mount(root) as unknown as {
+    setActive?: (active: boolean) => void
+    setLocale?: (locale: string) => void
+    setPosition?: (position: { x: number; y: number }) => void
+    dispose?: () => void
+  } | null
+
+  return {
+    async unmount() {
+      mounted?.dispose?.()
+      app.unmount()
+    },
+    setTheme() {
+      // 浮层颜色全部走宿主 token，主题变化由 CSS 变量自动跟随
+    },
+    setLocale(locale: string) {
+      if (locale !== 'en' && locale !== 'zh-CN') return
+      i18n.global.locale.value = locale
+      mounted?.setLocale?.(locale)
+    },
+    setActive(active: boolean) {
+      mounted?.setActive?.(active)
+    },
+    setPosition(position: { x: number; y: number }) {
+      mounted?.setPosition?.(position)
+    },
+  }
+}
+
+// ==================== 应用设置面板（contributes.settingsPanel） ====================
+
+/** 设置面板装载环境（与宿主 useAppMount 的 MountSettingsEnv 同形） */
+export interface MountSettingsEnv {
+  appId: string
+  mountContract: string
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+  overlay?: { supported: boolean; enabled: boolean; reason?: string }
+}
+
+/** 设置面板句柄 */
+export interface MountSettingsHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+}
+
+/**
+ * 装载应用设置面板（宿主「设置 → 应用设置」模块区域）。
+ *
+ * 面板需要本地加密密钥才能读写供应商密钥状态，装载前先确保密钥就绪；
+ * 失败显性抛出，由宿主设置卡呈现装载失败，不静默空白。
+ */
+export async function mountSettings(
+  root: HTMLElement,
+  env: MountSettingsEnv,
+): Promise<MountSettingsHandle> {
+  const i18n = createAssistantI18n(env.locale)
+  const invoke = <T = unknown>(command: string, args?: Record<string, unknown>) =>
+    env.appInvoke<T>(command, args)
+  const crypto = await ensureEncryptionKey(invoke)
+  if (!crypto?.ok) {
+    throw new Error('Nest 本地加密密钥初始化失败')
+  }
+
+  const app = createApp(AssistantSettingsPanel, {
+    invoke,
+    t: (key: string) => i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`),
     prefs: createDesktopPrefs(env),
   })
   app.use(i18n)
   app.mount(root)
-  vueApp = app
 
   return {
     async unmount() {
-      if (vueApp) {
-        vueApp.unmount()
-        vueApp = null
-      }
+      app.unmount()
+    },
+    setTheme() {
+      // 面板颜色全部走宿主 token
     },
     setLocale(locale: string) {
       if (locale === 'en' || locale === 'zh-CN') i18n.global.locale.value = locale

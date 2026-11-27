@@ -18,6 +18,8 @@ export interface NestPreferences {
   panelOpen?: boolean
   float?: NestFloatPoint
   motionEnabled?: boolean
+  /** 浮层 / 整页切换时恢复的会话 id（跨实例共用同一份偏好） */
+  lastConversationId?: string
 }
 
 export interface NestPrefsAdapter {

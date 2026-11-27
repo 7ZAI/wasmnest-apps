@@ -3,6 +3,20 @@
   font: inherit;
 }
 
+/* 输入类控件一律不出横向滚动条：多行文本自动换行，长单词 / 无空格串在
+ * 任意位置断开；单行输入保留浏览器内部的光标滚动，但不显示滚动条。 */
+.nest-app :where(input, textarea) {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.nest-app textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  resize: none;
+}
+
 .nest-app :where(button) {
   min-block-size: 36px;
 }

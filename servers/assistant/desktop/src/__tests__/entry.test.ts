@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountApp, mountContract, type AppMountEnv } from '../entry'
-import i18n from '../i18n'
+import en from '../i18n/en'
 import { ASSISTANT_PLUGIN_ID } from '@nest-shared/types'
 
 afterEach(() => {
@@ -108,18 +108,19 @@ describe('mountApp 挂载契约（桌面）', () => {
     root.remove()
   })
 
-  it('setLocale 切换 i18n 语言（zh-CN / en 白名单）', async () => {
+  it('setLocale 切换当前挂载实例的 i18n 语言（zh-CN / en 白名单）', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
     const handle = await mountApp(root, mountEnv({ appInvoke: okInvoke() }))
     await flushPromises()
-    expect(i18n.global.locale.value).toBe('zh-CN')
 
     handle.setLocale?.('en')
-    expect(i18n.global.locale.value).toBe('en')
+    await flushPromises()
+    expect(root.textContent).toContain(en['assistant.chat.newTask'])
 
     handle.setLocale?.('zh-CN')
-    expect(i18n.global.locale.value).toBe('zh-CN')
+    await flushPromises()
+    expect(root.textContent).not.toContain(en['assistant.chat.newTask'])
 
     await handle.unmount()
     root.remove()

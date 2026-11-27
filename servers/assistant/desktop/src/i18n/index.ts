@@ -26,14 +26,14 @@ function toNamespacedFlat(table: Record<string, unknown>): Record<string, string
   return flat
 }
 
-const i18n = createI18n({
-  legacy: false,
-  locale: 'zh-CN',
-  fallbackLocale: 'zh-CN',
-  messages: {
-    'zh-CN': toNamespacedFlat(messages['zh-CN']),
-    en: toNamespacedFlat(messages.en),
-  },
-})
-
-export default i18n
+export function createAssistantI18n(locale: string) {
+  return createI18n({
+    legacy: false,
+    locale: locale === 'en' ? 'en' : 'zh-CN',
+    fallbackLocale: 'zh-CN',
+    messages: {
+      'zh-CN': toNamespacedFlat(messages['zh-CN']),
+      en: toNamespacedFlat(messages.en),
+    },
+  })
+}

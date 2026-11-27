@@ -63,6 +63,7 @@ export type MessageSchema = {
   'assistant.settings.styleAnthropic': string
   'assistant.settings.styleGemini': string
   'assistant.settings.addProvider': string
+  'assistant.settings.presets': string
   'assistant.settings.editProvider': string
   'assistant.settings.edit': string
   'assistant.settings.delete': string

@@ -28,11 +28,22 @@ describe('QuickPanel', () => {
     expect(wrapper.find('[data-testid="nest-open-audit"]').exists()).toBe(false)
   })
 
-  it('Esc 关闭小窗', async () => {
+  it('面板内焦点按 Esc 关闭小窗', async () => {
     const wrapper = mount(QuickPanel, { props: baseProps, attachTo: document.body })
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    wrapper.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('外部对话框焦点按 Esc 不关闭小窗', () => {
+    const wrapper = mount(QuickPanel, { props: baseProps, attachTo: document.body })
+    const external = document.createElement('button')
+    document.body.appendChild(external)
+    external.focus()
+    external.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(wrapper.emitted('close')).toBeUndefined()
+    wrapper.unmount()
+    external.remove()
   })
 })

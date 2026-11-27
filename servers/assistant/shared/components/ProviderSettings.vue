@@ -13,8 +13,10 @@ import type { ProviderApiStyle, ProviderRecord } from '@nest-shared/types'
 const props = defineProps<{
   providers: ProviderRecord[]
   /** providerId → 是否已设密钥（父级维护，不回显密钥内容） */
-  keySet: Record<string, boolean>
+  keySet: Record<string, boolean | undefined>
   t: (key: string) => string
+  /** 嵌入模式：隐藏标题 / 关闭按钮与外层抽屉卡面（宿主设置模块复用） */
+  embedded?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +48,70 @@ const apiStyles = computed(() => [
   { value: 'anthropic' as const, label: props.t('assistant.settings.styleAnthropic') },
   { value: 'gemini' as const, label: props.t('assistant.settings.styleGemini') },
 ])
+
+/**
+ * 常用供应商预设：只填名称 / 方言 / 地址 / 模型，密钥仍需用户输入。
+ * 地址是官方公开端点；本地服务默认回环地址，用户可改成局域网地址。
+ */
+const PRESETS: Array<{
+  label: string
+  apiStyle: ProviderApiStyle
+  baseUrl: string
+  model: string
+}> = [
+  {
+    label: 'OpenAI',
+    apiStyle: 'openai-compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+  },
+  {
+    label: 'Anthropic',
+    apiStyle: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-5',
+  },
+  {
+    label: 'Gemini',
+    apiStyle: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+  },
+  {
+    label: 'OpenRouter',
+    apiStyle: 'openai-compatible',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openai/gpt-4o-mini',
+  },
+  {
+    label: 'DeepSeek',
+    apiStyle: 'openai-compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+  },
+  {
+    label: 'Ollama',
+    apiStyle: 'openai-compatible',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'llama3.1',
+  },
+  {
+    label: 'LM Studio',
+    apiStyle: 'openai-compatible',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    model: 'local-model',
+  },
+]
+
+function applyPreset(preset: (typeof PRESETS)[number]): void {
+  const apiKey = form.apiKey
+  resetForm()
+  form.apiKey = apiKey
+  form.name = preset.label
+  form.apiStyle = preset.apiStyle
+  form.baseUrl = preset.baseUrl
+  form.model = preset.model
+}
 
 function startEdit(p: ProviderRecord): void {
   editingId.value = p.id
@@ -107,8 +173,12 @@ function remove(p: ProviderRecord): void {
 </script>
 
 <template>
-  <section class="nest-settings" data-testid="nest-settings">
-    <header class="nest-settings__header">
+  <section
+    class="nest-settings"
+    :class="{ 'nest-settings--embedded': embedded }"
+    data-testid="nest-settings"
+  >
+    <header v-if="!embedded" class="nest-settings__header">
       <h3>{{ t('assistant.settings.providers') }}</h3>
       <button
         type="button"
@@ -140,7 +210,11 @@ function remove(p: ProviderRecord): void {
             }}</span>
           </span>
           <span class="nest-settings__meta">{{ p.baseUrl }} · {{ p.model }}</span>
-          <span class="nest-settings__key" :class="{ 'nest-settings__key--off': !keySet[p.id] }">
+          <span
+            v-if="keySet[p.id] !== undefined"
+            class="nest-settings__key"
+            :class="{ 'nest-settings__key--off': !keySet[p.id] }"
+          >
             {{ keySet[p.id] ? t('assistant.settings.keySet') : t('assistant.settings.keyMissing') }}
           </span>
         </div>
@@ -177,6 +251,18 @@ function remove(p: ProviderRecord): void {
       <h4>
         {{ isEditing ? t('assistant.settings.editProvider') : t('assistant.settings.addProvider') }}
       </h4>
+      <div v-if="!isEditing" class="nest-settings__presets" data-testid="nest-provider-presets">
+        <span class="nest-settings__presets-label">{{ t('assistant.settings.presets') }}</span>
+        <button
+          v-for="preset in PRESETS"
+          :key="preset.label"
+          type="button"
+          class="nest-settings__preset"
+          @click="applyPreset(preset)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
       <fieldset class="nest-settings__field nest-settings__choices">
         <legend>{{ t('assistant.settings.apiStyle') }}</legend>
         <label v-for="style in apiStyles" :key="style.value" class="nest-settings__choice">
@@ -261,6 +347,15 @@ function remove(p: ProviderRecord): void {
   padding: 24px;
   overflow-y: auto;
   max-height: 100%;
+}
+
+/* 嵌入宿主设置卡：去掉抽屉卡面与固定宽度，由卡片容器负责尺寸 */
+.nest-settings--embedded {
+  width: 100%;
+  max-height: none;
+  border-left: none;
+  background: transparent;
+  padding: 0;
 }
 
 .nest-settings__header {
@@ -390,6 +485,35 @@ function remove(p: ProviderRecord): void {
 .nest-settings__form h4 {
   margin: 0;
   font-size: 14px;
+  color: var(--nest-text);
+}
+
+.nest-settings__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nest-settings__presets-label {
+  width: 100%;
+  font-size: var(--nest-font-xs);
+  color: var(--nest-faint);
+}
+
+.nest-settings__preset {
+  border: 1px solid var(--nest-border);
+  background: transparent;
+  color: var(--nest-muted);
+  border-radius: var(--nest-radius-pill);
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--nest-font-xs);
+  cursor: pointer;
+}
+
+.nest-settings__preset:hover {
+  border-color: var(--nest-accent);
   color: var(--nest-text);
 }
 

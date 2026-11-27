@@ -30,9 +30,10 @@ const emit = defineEmits<{
 }>()
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
+const rootEl = ref<HTMLElement | null>(null)
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && rootEl.value?.contains(event.target as Node)) {
     event.preventDefault()
     emit('close')
   }
@@ -50,6 +51,7 @@ onBeforeUnmount(() => {
 
 <template>
   <aside
+    ref="rootEl"
     class="nest-quickpanel"
     data-testid="nest-quickpanel"
     role="dialog"

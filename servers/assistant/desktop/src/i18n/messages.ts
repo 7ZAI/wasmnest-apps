@@ -63,6 +63,7 @@ export type MessageSchema = {
   'assistant.settings.styleAnthropic': string
   'assistant.settings.styleGemini': string
   'assistant.settings.addProvider': string
+  'assistant.settings.presets': string
   'assistant.settings.editProvider': string
   'assistant.settings.edit': string
   'assistant.settings.delete': string
@@ -82,6 +83,20 @@ export type MessageSchema = {
   'assistant.settings.saving': string
   'assistant.settings.saveFailed': string
   'assistant.settings.privacyHint': string
+
+  // ==================== 宿主设置模块（应用设置面板） ====================
+  'assistant.settingsPanel.loading': string
+  'assistant.settingsPanel.providersHint': string
+  'assistant.settingsPanel.general': string
+  'assistant.settingsPanel.motion': string
+  'assistant.settingsPanel.motionDesc': string
+  'assistant.settingsPanel.contextLimit': string
+  'assistant.settingsPanel.contextLimitDesc': string
+  'assistant.settingsPanel.summaryThreshold': string
+  'assistant.settingsPanel.summaryThresholdDesc': string
+  'assistant.settingsPanel.invalidNumber': string
+  'assistant.settingsPanel.saved': string
+  'assistant.settingsPanel.overlayHint': string
 
   // ==================== 记忆管理（票 12） ====================
   'assistant.memory.title': string

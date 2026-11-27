@@ -11,7 +11,7 @@
  *
  * 用假 invoke 驱动（内存后端模拟 Rust 命令面），不依赖真实宿主。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { NestChatSession } from '@nest-shared/chat/session'
 import type {
   AssistantInvoke,
@@ -77,12 +77,21 @@ function makeInvoke(): AssistantInvoke {
   return invoke
 }
 
-function makeSession(): NestChatSession {
+function makeSession(overrides: Partial<ConstructorParameters<typeof NestChatSession>[0]> = {}): NestChatSession {
   return new NestChatSession({
     invoke: makeInvoke(),
     subscribe: () => () => {},
     lang: 'zh-CN',
+    ...overrides,
   })
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
 }
 
 /** 取内部 agent（private 只影响编译期；本用例需要检查 transcript 内容） */
@@ -123,8 +132,84 @@ describe('票 09 修复：会话切换', () => {
     expect(bound.map((m) => m.content)).toEqual(['A 会话的消息'])
 
     await session.openConversation('b')
-    // 同一个数组实例：端侧 `reactive(session.messages)` 绑定仍然有效
     expect(session.messages).toBe(bound)
     expect(session.messages.map((m) => m.content)).toEqual(['B 会话的消息'])
+  })
+
+  it('释放后迟到的会话读取不写消息也不安装 agent', async () => {
+    const pendingList = deferred<{ conversations: ConversationRecord[] }>()
+    const invoke = (async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
+      if (command === 'assistant.conversations-list') return pendingList.promise as T
+      return makeInvoke()<T>(command, args)
+    }) as AssistantInvoke
+    const session = makeSession({ invoke })
+    await session.refreshProviders()
+
+    const opening = session.openConversation('a')
+    session.dispose()
+    pendingList.resolve({ conversations: CONVERSATIONS })
+    await opening
+
+    expect(session.messages).toEqual([])
+    expect(agentOf(session)).toBeNull()
+  })
+
+  it('快速切会话时旧读取结果不覆盖新会话', async () => {
+    const pendingList = deferred<{ conversations: ConversationRecord[] }>()
+    const base = makeInvoke()
+    let listCalls = 0
+    const invoke = (async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
+      if (command === 'assistant.conversations-list' && ++listCalls === 1) {
+        return pendingList.promise as T
+      }
+      return base<T>(command, args)
+    }) as AssistantInvoke
+    const session = makeSession({ invoke })
+    await session.refreshProviders()
+
+    const openingA = session.openConversation('a')
+    const openingB = session.openConversation('b')
+    await openingB
+    pendingList.resolve({ conversations: CONVERSATIONS })
+    await openingA
+
+    expect(session.currentId).toBe('b')
+    expect(session.messages.map((message) => message.content)).toEqual(['B 会话的消息'])
+    expect(transcriptText(session)).toContain('B 会话的消息')
+    expect(transcriptText(session)).not.toContain('A 会话的消息')
+  })
+
+  it('语言切换后旧异步构建不得替换新语言 agent', async () => {
+    const pendingMemory = deferred<string | null>()
+    let memoryCalls = 0
+    let memoryEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      memoryEntered = resolve
+    })
+    const session = makeSession({
+      resolveMemoryContext: async () => {
+        memoryCalls += 1
+        if (memoryCalls === 1) {
+          memoryEntered()
+          return pendingMemory.promise
+        }
+        return null
+      },
+    })
+    await session.refreshProviders()
+
+    const opening = session.openConversation('a')
+    await entered
+    session.setLanguage('en')
+    await vi.waitFor(() => expect(agentOf(session)).not.toBeNull())
+    const englishAgent = agentOf(session)
+    expect((session as unknown as { agentLanguage: string }).agentLanguage).toBe('en')
+
+    pendingMemory.resolve(null)
+    await opening
+
+    expect(agentOf(session)).toBe(englishAgent)
+    expect((session as unknown as { agentLanguage: string }).agentLanguage).toBe('en')
+    expect(transcriptText(session)).toContain('A 会话的消息')
   })
 })

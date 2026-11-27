@@ -118,6 +118,7 @@ defineExpose({ focus })
         data-testid="nest-composer-input"
         :placeholder="t('assistant.chat.placeholder')"
         rows="2"
+        wrap="soft"
         enterkeyhint="send"
         :disabled="disabled"
         :aria-describedby="errorMessage ? errorId : undefined"
@@ -275,7 +276,11 @@ defineExpose({ focus })
   border: none;
   outline: none;
   resize: none;
+  overflow-x: hidden;
   overflow-y: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   background: transparent;
   color: var(--nest-text);
   font: inherit;

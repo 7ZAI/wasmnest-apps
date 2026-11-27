@@ -55,6 +55,7 @@ const en: MessageSchema = {
   'assistant.settings.styleAnthropic': 'Anthropic',
   'assistant.settings.styleGemini': 'Gemini',
   'assistant.settings.addProvider': 'Add provider',
+  'assistant.settings.presets': 'Start from a preset',
   'assistant.settings.editProvider': 'Edit provider',
   'assistant.settings.edit': 'Edit',
   'assistant.settings.delete': 'Delete',
@@ -75,6 +76,24 @@ const en: MessageSchema = {
   'assistant.settings.saveFailed': 'Could not save provider settings. Try again.',
   'assistant.settings.privacyHint':
     'Conversations are sent to your chosen provider. Keys are generated locally and never uploaded.',
+
+  // ==================== Host settings module ====================
+  'assistant.settingsPanel.loading': 'Loading Nest settings…',
+  'assistant.settingsPanel.providersHint':
+    'Provider keys live in the local encrypted vault. The UI only shows whether a key is set; it never reads it back.',
+  'assistant.settingsPanel.general': 'Chat and interface',
+  'assistant.settingsPanel.motion': 'Interface motion',
+  'assistant.settingsPanel.motionDesc': 'Float-ball and message animations. Turning it off degrades immediately.',
+  'assistant.settingsPanel.contextLimit': 'History context messages',
+  'assistant.settingsPanel.contextLimitDesc':
+    'Recent messages restored with a new conversation (1–200, applies to the next conversation).',
+  'assistant.settingsPanel.summaryThreshold': 'Summary threshold',
+  'assistant.settingsPanel.summaryThresholdDesc':
+    'Summarize context once a conversation exceeds this many messages (1–500, next conversation).',
+  'assistant.settingsPanel.invalidNumber': 'Enter an integer within the allowed range.',
+  'assistant.settingsPanel.saved': 'Saved. It applies to the next conversation.',
+  'assistant.settingsPanel.overlayHint':
+    'The global float ball is controlled by the host settings toggle. This panel only covers app settings.',
 
   // ==================== Memory management (ticket 12) ====================
   'assistant.memory.title': 'Memory',

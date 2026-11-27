@@ -54,6 +54,7 @@ const zhCN: MessageSchema = {
   'assistant.settings.styleAnthropic': 'Anthropic',
   'assistant.settings.styleGemini': 'Gemini',
   'assistant.settings.addProvider': '添加供应商',
+  'assistant.settings.presets': '从预设开始',
   'assistant.settings.editProvider': '编辑供应商',
   'assistant.settings.edit': '编辑',
   'assistant.settings.delete': '删除',

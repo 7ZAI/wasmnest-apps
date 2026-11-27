@@ -1,8 +1,7 @@
 /**
  * 桌面端界面偏好适配
  *
- * `appStorage` 已按 appId 隔离；这里只把读写失败包装成可观察的 warn，不阻断
- * 界面。偏好损坏时共享组件回落整页形态。
+ * `appStorage` 已按 appId 隔离；读取失败回落整页形态，写入失败交给设置页显性提示。
  */
 import type { NestPrefsAdapter, NestPreferences } from '@nest-shared/ui/prefs'
 
@@ -24,11 +23,8 @@ export function createDesktopPrefs(storage: StoragePort): NestPrefsAdapter {
       }
     },
     async write(value: NestPreferences): Promise<void> {
-      try {
-        await storage.appStorageSet(PREFS_KEY, value)
-      } catch (error) {
-        console.warn('[nest] 界面偏好写入失败：', error)
-      }
+      const current = await storage.appStorageGet<NestPreferences>(PREFS_KEY)
+      await storage.appStorageSet(PREFS_KEY, { ...current, ...value })
     },
   }
 }

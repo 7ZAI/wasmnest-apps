@@ -54,6 +54,7 @@ const zhCN: MessageSchema = {
   'assistant.settings.styleAnthropic': 'Anthropic',
   'assistant.settings.styleGemini': 'Gemini',
   'assistant.settings.addProvider': '添加供应商',
+  'assistant.settings.presets': '从预设开始',
   'assistant.settings.editProvider': '编辑供应商',
   'assistant.settings.edit': '编辑',
   'assistant.settings.delete': '删除',
@@ -74,6 +75,23 @@ const zhCN: MessageSchema = {
   'assistant.settings.saveFailed': '供应商设置保存失败，请重试。',
   'assistant.settings.privacyHint':
     '会话内容会发送给你选择的供应商；密钥自动生成并只保存在本机，不会上传。',
+
+  // ==================== 宿主设置模块（应用设置面板） ====================
+  'assistant.settingsPanel.loading': '正在读取 Nest 设置…',
+  'assistant.settingsPanel.providersHint':
+    '供应商密钥保存在 Nest 的本地加密保险库中，界面只显示是否已设置，不回显密钥。',
+  'assistant.settingsPanel.general': '对话与界面',
+  'assistant.settingsPanel.motion': '界面动效',
+  'assistant.settingsPanel.motionDesc': '浮球形象与消息流的基础动画；关闭后立即降级。',
+  'assistant.settingsPanel.contextLimit': '历史上下文条数',
+  'assistant.settingsPanel.contextLimitDesc':
+    '新会话恢复时携带的最近消息条数（1–200，下一个新会话生效）。',
+  'assistant.settingsPanel.summaryThreshold': '摘要阈值',
+  'assistant.settingsPanel.summaryThresholdDesc':
+    '消息超过该条数时按摘要补上下文（1–500，下一个新会话生效）。',
+  'assistant.settingsPanel.invalidNumber': '请输入范围内的整数。',
+  'assistant.settingsPanel.saved': '已保存，新会话生效。',
+  'assistant.settingsPanel.overlayHint': '全局悬浮球由宿主设置中的开关控制，这里是应用本身的设置。',
 
   // ==================== 记忆管理（票 12） ====================
   'assistant.memory.title': '记忆',

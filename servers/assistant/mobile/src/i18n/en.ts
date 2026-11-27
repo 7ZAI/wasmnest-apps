@@ -55,6 +55,7 @@ const en: MessageSchema = {
   'assistant.settings.styleAnthropic': 'Anthropic',
   'assistant.settings.styleGemini': 'Gemini',
   'assistant.settings.addProvider': 'Add provider',
+  'assistant.settings.presets': 'Start from a preset',
   'assistant.settings.editProvider': 'Edit provider',
   'assistant.settings.edit': 'Edit',
   'assistant.settings.delete': 'Delete',

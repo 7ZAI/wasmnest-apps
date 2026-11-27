@@ -58,6 +58,11 @@ const props = defineProps<{
    * 是否启用浮球 / 小窗形态。桌面入口传 true，移动端不传（保持整页）。
    */
   interactiveFloat?: boolean
+  /**
+   * 壳级浮层状态（可选）。支持且开启时整页不再渲染应用内浮球，避免双浮球；
+   * 壳在开关切换时通过 setOverlayState 动态通知。
+   */
+  overlayState?: { supported: boolean; enabled: boolean }
   /** 界面偏好适配器；缺省时不持久化形态与浮球位置 */
   prefs?: NestPrefsAdapter
 }>()
@@ -65,6 +70,26 @@ const props = defineProps<{
 const showSettings = ref(false)
 /** 窄窗口下的侧栏抽屉开关；宽窗口由样式强制常驻 */
 const sidebarOpen = ref(false)
+const currentLang = ref<'zh-CN' | 'en'>(props.lang)
+let disposed = false
+
+/** 应用内浮球是否可用：桌面入口允许 + 壳级浮层未接管 */
+const floatAvailable = ref(
+  Boolean(props.interactiveFloat) &&
+    !(props.overlayState?.supported && props.overlayState.enabled),
+)
+
+function setOverlayState(state: { supported: boolean; enabled: boolean }): void {
+  floatAvailable.value = Boolean(props.interactiveFloat) && !(state.supported && state.enabled)
+}
+
+function setLocale(locale: string): void {
+  if (locale !== 'zh-CN' && locale !== 'en') return
+  currentLang.value = locale
+  session?.setLanguage(locale)
+}
+
+defineExpose({ setOverlayState, setLocale })
 
 const FLOAT_SIZE = 52
 const rootRef = ref<HTMLElement | null>(null)
@@ -107,16 +132,17 @@ async function loadPreferences(): Promise<void> {
   applyFloatPosition(
     resolveDefaultFloatPosition(containerBox(), { width: FLOAT_SIZE, height: FLOAT_SIZE }),
   )
-  if (!props.interactiveFloat || !props.prefs) return
+  if (!floatAvailable.value || !props.prefs) return
   try {
     const saved = await props.prefs.read()
+    if (disposed) return
     if (!saved) return
     viewMode.value = saved.viewMode === 'panel' ? 'panel' : 'full'
     motionEnabled.value = saved.motionEnabled ?? true
     panelOpen.value = saved.panelOpen ?? false
     if (saved.float) applyFloatPosition(saved.float)
   } catch (error) {
-    console.warn('[nest] 界面偏好读取失败，使用整页形态：', error)
+    if (!disposed) console.warn('[nest] 界面偏好读取失败，使用整页形态：', error)
   }
 }
 
@@ -212,7 +238,9 @@ const mascotState = computed(() => {
 async function bootstrap(): Promise<void> {
   try {
     await ensureEncryptionKey(props.invoke)
+    if (disposed) return
   } catch (e) {
+    if (disposed) return
     // 密钥不可用则所有密文命令都不可用，显性报错并停在空会话，不假装可用
     composerError.value = formatCommandError(e, props.t)
     return
@@ -230,7 +258,7 @@ async function initChat(): Promise<void> {
     new NestChatSession({
       invoke: props.invoke,
       subscribe: props.subscribe,
-      lang: props.lang,
+      lang: currentLang.value,
       apps: props.apps ?? null,
       log: (level, msg) => console[level === 'error' ? 'error' : 'warn'](`[nest] ${msg}`),
     }),
@@ -242,21 +270,26 @@ async function initChat(): Promise<void> {
   sessionEpoch.value += 1
   try {
     await session.refreshProviders()
+    if (disposed) return
     providers.value = [...session.providers]
     await refreshKeySet()
+    if (disposed) return
     // 票 09：默认陪伴会话存在性双保险（Rust 激活已建，此处核对补建）
     await session.ensureDefaultCompanion()
+    if (disposed) return
     await session.refreshConversations()
+    if (disposed) return
     syncConversations()
     // 自动打开最近会话（没有则打开默认陪伴会话）
     const latest = session.conversations[0] ?? session.archivedConversations[0]
     if (latest) {
       await session.openConversation(latest.id)
+      if (disposed) return
     }
     // 票 11：首次使用非人声明（设置读取失败不静默跳过，按未阅处理）
     await checkFirstRunNotice()
   } catch (e) {
-    composerError.value = e instanceof Error ? e.message : String(e)
+    if (!disposed) composerError.value = e instanceof Error ? e.message : String(e)
   }
 }
 
@@ -509,6 +542,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   if (prefsTimer) clearTimeout(prefsTimer)
   window.removeEventListener('resize', onViewportResize)
   disposeSession()
@@ -765,7 +799,7 @@ onBeforeUnmount(() => {
               {{ t('assistant.audit.title') }}
             </button>
             <button
-              v-if="interactiveFloat"
+              v-if="floatAvailable"
               type="button"
               class="nest-chat__settings-btn"
               data-testid="nest-collapse-to-float"
@@ -850,7 +884,7 @@ onBeforeUnmount(() => {
     </template>
 
     <QuickPanel
-      v-if="interactiveFloat && panelOpen && viewMode === 'panel'"
+      v-if="floatAvailable && panelOpen && viewMode === 'panel'"
       :messages="messages"
       :streaming="streaming"
       :mascot-state="mascotState"
@@ -864,7 +898,7 @@ onBeforeUnmount(() => {
       @retry="onRetry"
     />
     <FloatBall
-      v-if="interactiveFloat && viewMode === 'panel'"
+      v-if="floatAvailable && viewMode === 'panel'"
       :state="mascotState"
       :x="floatPos.x"
       :y="floatPos.y"

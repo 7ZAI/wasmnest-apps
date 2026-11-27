@@ -143,8 +143,23 @@
         "id": "nest",
         "title": "Nest",
         "icon": "icon.svg",
+        "glyph": "ai",
         "order": 10
       }
-    ]
+    ],
+    "globalOverlay": {
+      "id": "nest",
+      "title": "Nest",
+      "glyph": "ai",
+      "icon": "icon.svg",
+      "order": 100,
+      "ballSize": 52
+    },
+    "settingsPanel": {
+      "id": "nest",
+      "title": "Nest AI 助手",
+      "description": "全局悬浮球、模型供应商与对话设置",
+      "order": 100
+    }
   }
 }
