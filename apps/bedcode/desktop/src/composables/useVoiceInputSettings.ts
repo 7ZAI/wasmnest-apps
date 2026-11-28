@@ -8,6 +8,7 @@
 
 import { computed, ref } from 'vue'
 import type { ComputedRef } from 'vue'
+import { COMMANDS } from '@/commands'
 
 /** 插件私有 KV 键 */
 export const VOICE_INPUT_SETTING_KEY = 'settings.voiceInput.enabled'
@@ -15,6 +16,8 @@ export const VOICE_INPUT_SETTING_KEY = 'settings.voiceInput.enabled'
 export interface VoiceInputSettingsEnv {
   appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
   appStorageSet: (key: string, value: unknown) => Promise<void>
+  /** 关闭开关时取消进行中的语音会话（后端命令通道） */
+  appInvoke?: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
 }
 
 /** 模块级真源（TerminalWindowView / 设置页共享；测试经 vi.resetModules 隔离） */
@@ -74,6 +77,9 @@ export async function setVoiceInputEnabled(
   if (!env) return
   try {
     await env.appStorageSet(VOICE_INPUT_SETTING_KEY, next)
+    if (!next && env.appInvoke) {
+      await env.appInvoke(COMMANDS.SESSION_VOICE_CANCEL)
+    }
   } catch (error) {
     enabled.value = previous
     throw error

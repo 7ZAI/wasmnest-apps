@@ -778,8 +778,8 @@ mod tests {
         );
         assert_eq!(
             crate::voice::VOICE_HTTP_PATHS.len(),
-            2,
-            "语音提交 + 结果查询两条移动面"
+            3,
+            "语音就绪探测 + 提交 + 结果查询三条移动面"
         );
         assert_eq!(
             crate::run::bridge::HTTP_ENDPOINTS.len(),

@@ -91,6 +91,16 @@ const en: MessageSchema = {
   'session.terminal.voicePreparing': 'Preparing the speech service…',
   'session.terminal.voiceTranscribing': 'Transcribing voice…',
   'session.terminal.voiceInsertFailed': 'Failed to write voice text to the terminal',
+  'session.terminal.voiceDraftTitle': 'Voice draft',
+  'session.terminal.voiceDraftHint':
+    'Confirm to insert the text into the current terminal input line. It is never submitted or sent automatically.',
+  'session.terminal.voiceDraftInsert': 'Insert',
+  'session.terminal.voiceDraftDiscard': 'Discard',
+  'session.terminal.voiceDraftFailed':
+    'Recognition failed. The recognized text can still be inserted.',
+  'session.terminal.voiceDraftEmpty':
+    'No speech detected. Move closer to the microphone and try again.',
+  'session.terminal.voiceLive': 'Live transcript',
 
   // ==================== Operating overlay ====================
   'session.operating.starting': 'Starting session...',
@@ -486,6 +496,25 @@ const en: MessageSchema = {
   'voice.settings.saveFailed': 'Failed to save voice input setting',
   'voice.error.captureFailed':
     'Could not open the microphone. Check the system recording permission.',
+  'voice.error.disabled': 'Voice input is disabled in settings.',
+  'voice.error.alreadyRecording': 'A recording is already in progress.',
+  'voice.error.notRecording': 'There is no active recording.',
+  'voice.error.invalidRequest': 'The voice input request is invalid.',
+  'voice.error.capturePermission':
+    'Microphone permission was denied. Allow it in system settings and try again.',
+  'voice.error.captureOpen':
+    'Could not open the microphone. Check whether another app is using it.',
+  'voice.error.captureStart': 'The microphone failed to start. Try again.',
+  'voice.error.captureRead': 'Could not read audio data. Check the audio permission and try again.',
+  'voice.error.captureTerminated': 'The microphone was disconnected or revoked. Try again.',
+  'voice.error.invalidAudio': 'The recorded audio is invalid. Try again.',
+  'voice.error.truncated': 'The recording exceeded the capture buffer. Shorten it and try again.',
+  'voice.error.resultTimeout': 'Recognition timed out. Try again.',
+  'voice.error.emptyResult': 'No text was recognized. Try again.',
+  'voice.error.jobFailed': 'Speech recognition failed. Check the Speech app status.',
+  'voice.error.waitUnsupported':
+    'This environment cannot wait for recognition results automatically. Check the app timer permission.',
+  'voice.error.runtimeUnavailable': 'Voice input is not supported in this environment.',
   'voice.error.notReady':
     'Speech service is not ready. Download a model or configure a remote provider in the Speech app first.',
   'voice.error.serviceUnavailable':
@@ -493,6 +522,25 @@ const en: MessageSchema = {
   'voice.error.emptyAudio': 'No audio captured. Move closer to the microphone and try again.',
   'voice.error.tooLong': 'Recording is too long. Shorten it and try again.',
   'voice.error.failed': 'Speech recognition failed: {message}',
+  'voice.error.kind.authFailed':
+    'Voice service credentials are invalid. Check APPID / APIKey in the Speech app.',
+  'voice.error.kind.rateLimited':
+    'The voice service is rate limited or out of quota. Try again later.',
+  'voice.error.kind.network': 'The network is unstable and recognition was interrupted. Try again.',
+  'voice.error.kind.providerError':
+    'The voice provider is temporarily unavailable. Try again later.',
+  'voice.error.kind.protocolMismatch': 'The voice service returned an incompatible data format.',
+  'voice.error.kind.notConfigured':
+    'The voice service is not configured. Configure it in the Speech app.',
+  'voice.error.kind.clockUnavailable':
+    'The system clock is not trustworthy, so the voice request cannot be signed. Calibrate the clock.',
+  'voice.error.kind.captureNotRunning': 'The voice session has ended. Start it again.',
+  'voice.error.notRetryable': 'Retry unavailable (no audio cache).',
+  'voice.error.replayUnavailable': 'No audio cache is available for retry.',
+  'voice.retryRecognition': 'Retry recognition',
+  'voice.replayUnavailable': 'Retry unavailable (no audio cache)',
+  'voice.draftConflict':
+    'The target draft has changed. Handle it manually, then close this window.',
 
   // ==================== Settings section "Session" (wording taken verbatim from host `settings.session.*`) ====================
   'settings.appUpdate.title': 'Version update',
@@ -801,7 +849,8 @@ const en: MessageSchema = {
   'hub.speed.denied': 'Authorization denied',
   'hub.speed.consentAlwaysAsk':
     'The app authorization strategy is "Always ask", so batch authorization is unavailable. Switch it to "Default" in Settings → App Authorization and retry.',
-  'hub.speed.consentFailed': 'Batch authorization failed ({code}); check app authorization and retry.',
+  'hub.speed.consentFailed':
+    'Batch authorization failed ({code}); check app authorization and retry.',
   'hub.speed.consentDroppedRecords':
     'Some addresses could not be remembered (authorization record limit reached); they will be asked again next time.',
   'hub.speed.goto': 'Switch',
@@ -992,10 +1041,12 @@ const en: MessageSchema = {
   'hub.skill.search.trustLow': 'low adoption',
   'hub.skill.search.official': 'official source',
   'hub.skill.search.install': 'Install',
-  'hub.skill.search.installingHint': 'Installing {name}… fetching files from GitHub may take a while, please wait.',
+  'hub.skill.search.installingHint':
+    'Installing {name}… fetching files from GitHub may take a while, please wait.',
   'hub.skill.search.notInstallable': 'Not installable',
   'hub.skill.search.notGitHub': 'non-GitHub source',
-  'hub.skill.search.notGitHubSource': 'Cannot install: source is not a GitHub repository (owner/repo).',
+  'hub.skill.search.notGitHubSource':
+    'Cannot install: source is not a GitHub repository (owner/repo).',
 
   // ==================== Skills · local import (ticket 04) ====================
   'hub.skill.import.action': 'Import local directory',

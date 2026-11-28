@@ -218,6 +218,7 @@
         <VoiceInputButton
           v-if="sessionHasPty(session?.status)"
           :session-id="sessionId"
+          :get-draft-revision="() => terminalPreviewRef?.getInputRevision?.() ?? 0"
           @text="insertVoiceText"
         />
         <span
@@ -410,15 +411,19 @@ async function loadSessionInfo() {
   }
 }
 
-/** 语音识别结果写入当前 PTY（不自动回车，用户确认后再执行） */
-async function insertVoiceText(text: string): Promise<void> {
+/** 语音识别结果写入录音所属 PTY（不自动回车，用户确认后再执行） */
+async function insertVoiceText(text: string, ownerSessionId?: string): Promise<void> {
   const trimmed = text.trim()
-  if (!trimmed || !sessionId) return
+  const targetSessionId = ownerSessionId || sessionId
+  if (!trimmed || !targetSessionId) return
   try {
-    await invokeCommand(context, COMMANDS.SESSION_INPUT, { sessionId, data: trimmed })
-    terminalPreviewRef.value?.focus()
+    await invokeCommand(context, COMMANDS.SESSION_INPUT, {
+      sessionId: targetSessionId,
+      data: trimmed,
+    })
+    if (targetSessionId === sessionId) terminalPreviewRef.value?.focus()
   } catch (e) {
-    console.error(`[bedcode] voice input insert failed session=${sessionId}:`, e)
+    console.error(`[bedcode] voice input insert failed session=${targetSessionId}:`, e)
     toast.error(t('session.terminal.voiceInsertFailed'))
   }
 }

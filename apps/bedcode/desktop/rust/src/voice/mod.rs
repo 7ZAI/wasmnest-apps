@@ -1,32 +1,34 @@
-//! 终端语音输入：宿主麦克风采集 → 语音服务转写 → 文本回填终端。
+//! 终端语音输入：语音服务流式听写 → 实时文本 → 用户确认后写入终端。
 //!
-//! 桌面端录音走 `host-audio`（16 kHz 单声道 S16LE），停止后封装为 WAV 交给
-//! `com.wasmnest.speech` 的互调 api；移动端在 WebView 内录好音频后经本插件的
-//! HTTP 面直传，复用同一条识别链路。语音服务自己的采集 / 模型 / 远端供应商
-//! 配置仍是唯一真源，本模块不复制这些语义。
+//! 正式听写与语音服务页诊断录音共用同一条 `capture-stream-*` 链路：采集、录音上限、
+//! 实时文本与终态判定都在语音服务侧推进，本模块只做调用方（开麦前探测、读取快照、
+//! 停止与终态收敛），前端只读视图并在确认后写入草稿。
 //!
-//! 失败一律显性上抛（语音服务未就绪 / 录音过长 / 音频为空 / 转写失败），
-//! 音频与识别文本都不进日志。
+//! 失败一律显性上抛（服务未就绪 / 采集失败 / 识别失败 / 超时），已识别文本在失败时
+//! 仍可取；音频与识别文本都不进日志。
 
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-#[cfg(target_arch = "wasm32")]
-use std::sync::{Mutex, MutexGuard, OnceLock};
+pub(crate) mod error;
+pub(crate) mod session;
+pub(crate) mod tick;
 
 use serde_json::{json, Value};
 
-/// 移动端语音面（JWT 保护）：提交音频 + 查询任务
+use error::VoiceError;
+use session::VoiceSession;
+
+/// 移动端语音面（JWT 保护）：就绪探测 + 提交音频 + 查询任务
 #[allow(dead_code)]
-pub const VOICE_HTTP_PATHS: &[&str] = &["voice/transcribe", "voice/result"];
+pub const VOICE_HTTP_PATHS: &[&str] = &["voice/probe", "voice/transcribe", "voice/result"];
 
 const SPEECH_PLUGIN_ID: &str = "com.wasmnest.speech";
 
-/// 采集帧环容量：3 MiB ≈ 96 秒 16 kHz 单声道 PCM。
-/// 前端会在 60 秒自动停止；留出余量避免短时调度抖动丢掉开头。
-const CAPTURE_RING_BYTES: u32 = 3 * 1024 * 1024;
+/// 桌面语音开关键：与前端 `appStorageSet` 同一插件私有库。
+const VOICE_SETTING_KEY: &str = "settings.voiceInput.enabled";
 
-/// 单次录音允许的最大 PCM 字节（3 MiB）：同时约束插件内存峰值。
-const MAX_CAPTURE_BYTES: usize = 3 * 1024 * 1024;
+/// 前端状态事件名；载荷与 `session.voice.status` 同构。
+pub(crate) const EVENT_VOICE_STATE: &str = "voice:state";
 
 /// 语音服务对单次请求的音频上限（原始字节，8 MiB）。
 const MAX_SUBMIT_BYTES: usize = 8 * 1024 * 1024;
@@ -37,77 +39,53 @@ const MAX_SUBMIT_BASE64_CHARS: usize = MAX_SUBMIT_BYTES.div_ceil(3) * 4;
 /// 提交互调超时：远端供应商同步转写可能占用数十秒。
 const SUBMIT_TIMEOUT_MS: u64 = 120_000;
 
+/// 流式开始 / 停止超时：语音服务在收尾窗内完成建连或收尾。
+const STREAM_TIMEOUT_MS: u64 = 20_000;
+
+/// 流式拉取超时：单次拉取是本地音频帧 + 内存合并，慢只说明服务异常。
+const STREAM_PULL_TIMEOUT_MS: u64 = 10_000;
+
 /// 查询互调超时：任务表查询是本地内存读，慢只说明服务异常，应尽快报错。
 const RESULT_TIMEOUT_MS: u64 = 15_000;
 
 /// 就绪探测超时：只读判定，失败应尽快把「服务没起 / 没配」交给用户。
 const PROBE_TIMEOUT_MS: u64 = 5_000;
 
-const FETCH_CHUNK: u32 = 64 * 1024;
-const DRAIN_ROUNDS: usize = 128;
-
 /// 语音服务接受的音频容器白名单（与 speech 的 core 校验同词表）
 const SUBMIT_CONTAINERS: &[&str] = &["wav", "mp3", "m4a", "webm", "ogg", "pcm"];
 
-/// 采集状态（只存在于 wasm 运行时；插件停用即丢）
 #[cfg(target_arch = "wasm32")]
-#[derive(Debug, Clone)]
-struct CaptureState {
-    stream_id: String,
-    offset: u64,
-}
-
-#[cfg(target_arch = "wasm32")]
-static CAPTURE: OnceLock<Mutex<Option<CaptureState>>> = OnceLock::new();
-
-#[cfg(target_arch = "wasm32")]
-fn capture() -> &'static Mutex<Option<CaptureState>> {
-    CAPTURE.get_or_init(|| Mutex::new(None))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn lock() -> MutexGuard<'static, Option<CaptureState>> {
-    capture().lock().unwrap_or_else(|error| error.into_inner())
-}
-
-#[cfg(target_arch = "wasm32")]
-struct AudioCleanup {
-    stream_id: Option<String>,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl AudioCleanup {
-    fn new(stream_id: &str) -> Self {
-        Self {
-            stream_id: Some(stream_id.to_string()),
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Drop for AudioCleanup {
-    fn drop(&mut self) {
-        if let Some(stream_id) = self.stream_id.take() {
-            let _ = host_audio::stop(&stream_id);
-            let _ = host_audio::close(&stream_id);
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-use wasmnest_plugin_api::host::{HostBus, HostLog};
+use wasmnest_plugin_api::host::{ConfigKey, HostBus, HostConfig, HostEvents, HostLog, HostStorage};
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::plugin_api;
 #[cfg(target_arch = "wasm32")]
-use wasmnest_plugin_api::wasm::wasmnest::audio::host_audio;
-#[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
-/// 语音服务互调消费面（只镜像本模块真正调用的三条，避免跟演对侧新增）
+/// 语音服务互调消费面（只镜像本模块真正调用的条目，避免跟随对侧新增）
 #[cfg(target_arch = "wasm32")]
 #[plugin_api(manifest = "../../../../servers/speech/desktop/plugin.json")]
 #[allow(dead_code)]
 trait SpeechApi {
+    /// 开始流式听写（与诊断录音同一链路）
+    #[api("capture-stream-start")]
+    fn capture_stream_start(request: Value) -> Result<Value, String>;
+
+    /// 读取实时文本（含已定稿段与未定稿尾串）
+    #[api("capture-stream-pull")]
+    fn capture_stream_pull(session_id: String) -> Result<Value, String>;
+
+    /// 停止流式听写并取终态任务视图
+    #[api("capture-stream-stop")]
+    fn capture_stream_stop(session_id: String) -> Result<Value, String>;
+
+    /// 放弃流式听写
+    #[api("capture-stream-cancel")]
+    fn capture_stream_cancel(session_id: String) -> Result<Value, String>;
+
+    /// 用失败会话缓存重新识别（callerTag / ownerKey 保留调用方归属）
+    #[api("capture-stream-retry")]
+    fn capture_stream_retry(request: Value) -> Result<Value, String>;
+
     #[api("transcribe-submit")]
     fn transcribe_submit(request: Value) -> Result<Value, String>;
 
@@ -118,17 +96,6 @@ trait SpeechApi {
     fn channels_probe() -> Result<Value, String>;
 }
 
-/// 命令面失败返回结构化结果：宿主命令错误的 detail 只进日志，前端拿不到，
-/// 语音输入需要把「服务未配置 / 没录到音 / 录音过长」等可操作原因带回 UI。
-fn voice_failure(error: &str) -> Value {
-    let code = error
-        .split_once(':')
-        .map(|(head, _)| head.trim())
-        .filter(|head| head.starts_with("voice-"))
-        .unwrap_or("voice-failed");
-    json!({ "ok": false, "code": code, "message": error })
-}
-
 fn voice_ok(mut view: Value) -> Value {
     if let Some(object) = view.as_object_mut() {
         object.insert("ok".to_string(), Value::Bool(true));
@@ -136,144 +103,355 @@ fn voice_ok(mut view: Value) -> Value {
     view
 }
 
-/// 语音服务是否至少有一条可用通道。
+fn voice_failure(failure: &VoiceError) -> Value {
+    failure.to_value()
+}
+
+/// 语音服务是否至少有一条可用通道；回复保留通道明细，移动端据此判断是否可同步终态。
 pub fn probe() -> Value {
     match probe_result() {
         Ok(view) => voice_ok(view),
-        Err(error) => voice_failure(&error),
+        Err(failure) => voice_failure(&failure),
     }
 }
 
-fn probe_result() -> Result<Value, String> {
+fn probe_result() -> Result<Value, VoiceError> {
     #[cfg(target_arch = "wasm32")]
     {
         let reply = SpeechApiClient::new(SPEECH_PLUGIN_ID)
             .with_timeout(PROBE_TIMEOUT_MS)
             .channels_probe()
-            .map_err(|error| format!("voice-service-unavailable: {error}"))?;
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("channels-probe failed: {detail}"),
+                )
+            })?;
         probe_reply(&reply)
     }
     #[cfg(not(target_arch = "wasm32"))]
-    Err(voice_runtime_unavailable())
+    Err(error::runtime_unavailable())
 }
 
-/// 开始录音。
-pub fn capture_start() -> Value {
-    match capture_start_result() {
+/// 开始录音：开关 → 就绪探测 → 打开并启动采集，一次动作完成。
+pub fn capture_start(args: &Value) -> Value {
+    match capture_start_result(args) {
         Ok(view) => voice_ok(view),
-        Err(error) => voice_failure(&error),
+        Err(failure) => voice_failure(&failure),
     }
 }
 
-fn capture_start_result() -> Result<Value, String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        if lock().is_some() {
-            return Err("voice-already-recording: 已有一段录音在进行".to_string());
-        }
-        let config = json!({
-            "targetSampleRate": 16_000,
-            "targetChannels": 1,
-            "ringBytes": CAPTURE_RING_BYTES,
-        });
-        let stream_id = host_audio::open(&config.to_string())
-            .map_err(|error| format!("voice-capture-open: {error}"))?;
-        if let Err(error) = host_audio::start(&stream_id) {
-            let _ = host_audio::close(&stream_id);
-            return Err(format!("voice-capture-start: {error}"));
-        }
-        *lock() = Some(CaptureState {
-            stream_id,
-            offset: 0,
-        });
-        WasmHost.log_info("bedcode voice capture started");
-        Ok(json!({ "recording": true }))
+fn capture_start_result(args: &Value) -> Result<Value, VoiceError> {
+    let current = session::snapshot();
+    session::start_guard(current.as_ref())?;
+    session::clear();
+    if !voice_enabled() {
+        return Err(VoiceError::new(
+            error::DISABLED,
+            "voice input is disabled in settings",
+        ));
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    Err(voice_runtime_unavailable())
+    if !crate::tick::timer_ready() {
+        return Err(VoiceError::new(
+            error::WAIT_UNSUPPORTED,
+            "host timer is unavailable; automatic stop and result waiting are disabled",
+        ));
+    }
+    let session_id = args
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let previous_speech_session = current
+        .as_ref()
+        .and_then(|session| session.speech_session.clone());
+    let probe = probe_result()?;
+    if probe.get("available").and_then(Value::as_bool) != Some(true) {
+        return Err(VoiceError::new(
+            error::SERVICE_NOT_READY,
+            "voice service has no available channel",
+        ));
+    }
+
+    let reply = match stream_start(session_id.as_deref()) {
+        Ok(reply) => reply,
+        Err(failure) => {
+            if failure.message.contains("capture-already-running") {
+                if let Some(stale) = previous_speech_session.as_deref() {
+                    let _ = stream_cancel(stale);
+                }
+            }
+            return Err(failure);
+        }
+    };
+    let speech_session = reply
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            VoiceError::new(
+                error::SERVICE_UNAVAILABLE,
+                "capture-stream-start returned no session id",
+            )
+        })?;
+    let recording = VoiceSession::starting(session_id, current_time_ms())
+        .mark_streaming(speech_session, current_time_ms());
+    let view = recording.view();
+    session::put(recording);
+    emit_view(&view);
+    Ok(view)
 }
 
-/// 停止录音 → 封 WAV → 提交语音服务，返回任务视图（本地通道异步，需再查询）。
+/// 停止录音 → 拉空帧环 → 封 WAV → 提交语音服务。
 pub fn capture_stop() -> Value {
     match capture_stop_result() {
         Ok(view) => voice_ok(view),
-        Err(error) => voice_failure(&error),
+        Err(failure) => voice_failure(&failure),
     }
 }
 
-fn capture_stop_result() -> Result<Value, String> {
+fn capture_stop_result() -> Result<Value, VoiceError> {
+    let current = session::take();
+    if let Err(failure) = session::stop_guard(current.as_ref()) {
+        if let Some(session) = current {
+            session::put(session);
+        }
+        return Err(failure);
+    }
+    let session = current.expect("stop guard requires a session");
+    let session = stop_session(session, current_time_ms());
+    let view = session.view();
+    session::put(session);
+    emit_view(&view);
+    Ok(view)
+}
+
+/// 把一条 recording 会话推进到 transcribing/终态；由停止命令与自动收尾共用。
+pub(crate) fn stop_session(mut current: VoiceSession, now_ms: Option<u64>) -> VoiceSession {
+    let Some(speech_session) = current.speech_session.clone() else {
+        current.fail(error::NOT_RECORDING, "no active recording");
+        return current;
+    };
+
+    let reply = match stream_stop(&speech_session) {
+        Ok(reply) => reply,
+        Err(failure) => {
+            // 传输失败时服务侧可能已完成收尾并把音频写入重放缓存：令牌留在会话上
+            // 并按令牌在手放开重试门，缓存是否真的可用由重试命令在服务侧显性裁决。
+            current.fail_stream(None, failure.message);
+            current.enable_retry_if_token();
+            return current;
+        }
+    };
+    let job = job_view(&reply);
+    current.begin_transcribing(&job, now_ms, tick::tick_count());
+    current.apply_job(&job);
+    // 令牌保留到会话收敛：转写中的迟到失败仍可用缓存重试；已收敛且不可重试的
+    // 终态才丢弃。
+    current.settle_retry_token();
+
     #[cfg(target_arch = "wasm32")]
-    {
-        let state = lock()
-            .take()
-            .ok_or_else(|| "voice-not-recording: 没有正在进行的录音".to_string())?;
-        let _cleanup = AudioCleanup::new(&state.stream_id);
-        let pcm = drain_audio(&state.stream_id, state.offset)?;
-        let wav = pcm_to_wav(&pcm)?;
-        drop(pcm);
-        let reply = submit_audio_request(json!({
-            "audio": {
-                "container": "wav",
-                "sampleRate": 16_000,
-                "channels": 1,
-                "dataBase64": encode_base64(&wav),
-            },
-            "language": "auto",
-            "callerTag": "bedcode",
-        }))?;
-        WasmHost.log_info("bedcode voice capture stopped and submitted");
-        Ok(job_view(&reply))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    Err(voice_runtime_unavailable())
+    WasmHost.log_info(&format!(
+        "bedcode voice stream stopped: state={}",
+        job.get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+    ));
+    current
 }
 
-/// 取消录音（不提交识别）。
+/// 取消录音（不提交识别）；无会话时幂等成功。
 pub fn capture_cancel() -> Value {
-    #[cfg(target_arch = "wasm32")]
-    {
-        if let Some(state) = lock().take() {
-            let _ = host_audio::stop(&state.stream_id);
-            let _ = host_audio::close(&state.stream_id);
+    let current = session::take();
+    match current {
+        Some(mut session) if session.phase.is_active() => {
+            if let Some(speech_session) = session.speech_session.clone() {
+                let _ = stream_cancel(&speech_session);
+            }
+            session.speech_session = None;
+            session.cancel();
+            let view = session.view();
+            session::put(session);
+            emit_view(&view);
+            voice_ok(json!({
+                "phase": "cancelled",
+                "cancelled": true,
+                "sessionId": view.get("sessionId").cloned().unwrap_or(Value::Null),
+                "elapsedMs": view.get("elapsedMs").cloned().unwrap_or(json!(0)),
+                "audioBytes": view.get("audioBytes").cloned().unwrap_or(json!(0)),
+                "code": null,
+                "message": null,
+                "text": null,
+            }))
+        }
+        Some(session) => {
+            session::put(session);
+            voice_ok(json!({ "phase": "idle", "cancelled": false }))
+        }
+        None => voice_ok(json!({ "phase": "idle", "cancelled": false })),
+    }
+}
+
+/// 只读权威快照（零宿主调用），供前端挂载时对齐。
+pub fn status() -> Value {
+    session::snapshot()
+        .map(|session| session.view())
+        .unwrap_or_else(session::idle_view)
+}
+
+/// 拉取一次实时文本：前端按 100 ms 周期驱动，首字可见目标 ≤ 800 ms。
+///
+/// 只在文本版本或相位变化时发事件；失败立即收敛为 failed（不等用户停止）。
+pub fn preview() -> Value {
+    let Some(mut current) = session::snapshot() else {
+        return voice_ok(session::idle_view());
+    };
+    if current.phase != session::Phase::Recording {
+        return voice_ok(current.view());
+    }
+    let Some(speech_session) = current.speech_session.clone() else {
+        return voice_ok(current.view());
+    };
+    let release_token = speech_session.clone();
+    let before = (
+        current.phase,
+        current.seq,
+        current.partial_text.clone(),
+        current.audio_bytes,
+    );
+    match stream_pull(&speech_session) {
+        Ok(reply) => {
+            current.record_stream(&reply, current_time_ms());
+            if current.phase == session::Phase::Failed {
+                match stream_stop(&release_token) {
+                    Ok(stop_reply) => {
+                        current.apply_job(&job_view(&stop_reply));
+                    }
+                    // 收尾命令也失败时没有终态任务信息：令牌在手即放开重试门。
+                    Err(_) => current.enable_retry_if_token(),
+                }
+                current.settle_retry_token();
+            } else if reply.get("autoFinished").and_then(Value::as_bool) == Some(true) {
+                current.begin_transcribing(&reply, current_time_ms(), tick::tick_count());
+                current.apply_job(&reply);
+            }
+            let view = current.view();
+            let changed = before
+                != (
+                    current.phase,
+                    current.seq,
+                    current.partial_text.clone(),
+                    current.audio_bytes,
+                );
+            session::put(current);
+            if changed {
+                emit_view(&view);
+            }
+            voice_ok(view)
+        }
+        Err(failure) => {
+            current.fail_stream(None, failure.message.clone());
+            match stream_stop(&release_token) {
+                Ok(stop_reply) => {
+                    current.apply_job(&job_view(&stop_reply));
+                }
+                Err(_) => current.enable_retry_if_token(),
+            }
+            current.settle_retry_token();
+            let retryable = current.retryable;
+            let view = current.view();
+            session::put(current);
+            emit_view(&view);
+            if retryable {
+                voice_ok(view)
+            } else {
+                voice_failure(&failure)
+            }
         }
     }
-    voice_ok(json!({ "cancelled": true }))
 }
 
-/// 查询识别任务（转给语音服务）。
+/// 用户显式重试失败会话（仅失败且缓存可用）。
+pub fn retry() -> Value {
+    match retry_result() {
+        Ok(view) => voice_ok(view),
+        Err(failure) => voice_failure(&failure),
+    }
+}
+
+fn retry_result() -> Result<Value, VoiceError> {
+    let mut current = session::snapshot().ok_or_else(|| {
+        VoiceError::new(
+            error::VOICE_NOT_RETRYABLE,
+            "there is no failed voice session",
+        )
+    })?;
+    if current.phase != session::Phase::Failed || !current.retryable {
+        return Err(VoiceError::new(
+            error::VOICE_NOT_RETRYABLE,
+            "the failed session has no reusable audio",
+        ));
+    }
+    let speech_session = current.speech_session.clone().ok_or_else(|| {
+        VoiceError::new(
+            error::VOICE_NOT_RETRYABLE,
+            "the failed session has no speech session token",
+        )
+    })?;
+    let reply = stream_retry(&speech_session, current.session_id.as_deref())?;
+    let job = job_view(&reply);
+    current.begin_transcribing(&job, current_time_ms(), tick::tick_count());
+    current.apply_job(&job);
+    current.settle_retry_token();
+    let view = current.view();
+    session::put(current);
+    emit_view(&view);
+    Ok(view)
+}
+
+/// 统一 tick 的语音推进入口。
+pub(crate) fn tick_now(now_ms: Option<u64>) -> Value {
+    tick::tick_now(now_ms)
+}
+
+/// 查询识别任务（HTTP 面仍使用；前端不再有对应命令）。
 pub fn transcribe_result(job_id: &str) -> Value {
     match transcribe_result_result(job_id) {
         Ok(view) => voice_ok(view),
-        Err(error) => voice_failure(&error),
+        Err(failure) => voice_failure(&failure),
     }
 }
 
-fn transcribe_result_result(job_id: &str) -> Result<Value, String> {
+pub(crate) fn transcribe_result_result(job_id: &str) -> Result<Value, VoiceError> {
     if job_id.trim().is_empty() {
-        return Err("voice-invalid-request: jobId required".to_string());
+        return Err(VoiceError::new(error::INVALID_REQUEST, "jobId is required"));
     }
     #[cfg(target_arch = "wasm32")]
     {
         let reply = SpeechApiClient::new(SPEECH_PLUGIN_ID)
             .with_timeout(RESULT_TIMEOUT_MS)
             .transcribe_result(job_id.to_string())
-            .map_err(|error| format!("voice-service-unavailable: {error}"))?;
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("transcribe-result failed: {detail}"),
+                )
+            })?;
         Ok(job_view(&reply))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = job_id;
-        Err(voice_runtime_unavailable())
+        Err(error::runtime_unavailable())
     }
 }
 
 /// 移动端 HTTP 面：POST /api/voice/transcribe
 pub fn submit_mobile_audio(request: &Value) -> Result<Value, String> {
     let sanitized = validate_submit_request(request)?;
-    // 先做就绪探测：语音服务未激活 / 未配置时快速失败，不让移动端 HTTP
-    // 请求陪跑提交侧的 120 秒超时。
-    probe_result()?;
-    let reply = submit_audio_request(sanitized)?;
+    probe_result().map_err(|failure| format!("{}: {}", failure.code, failure.message))?;
+    let reply = submit_audio_request(sanitized)
+        .map_err(|failure| format!("{}: {}", failure.code, failure.message))?;
     Ok(job_view(&reply))
 }
 
@@ -285,6 +463,24 @@ pub fn handle_http_endpoint(
     body: &Value,
 ) -> Value {
     match path {
+        "voice/probe" => {
+            if method != "POST" {
+                return wasmnest_plugin_api::http_response::error(
+                    405,
+                    &format!("Method not allowed: {method}"),
+                );
+            }
+            match probe_result() {
+                Ok(view) => wasmnest_plugin_api::http_response::ok_with_data(view),
+                Err(failure) => {
+                    wasmnest_plugin_api::host::HostLog::log_warn(
+                        host,
+                        &format!("voice probe http: {}: {}", failure.code, failure.message),
+                    );
+                    voice_error(&format!("{}: {}", failure.code, failure.message))
+                }
+            }
+        }
         "voice/transcribe" => {
             if method != "POST" {
                 return wasmnest_plugin_api::http_response::error(
@@ -348,16 +544,18 @@ fn voice_error(message: &str) -> Value {
 }
 
 /// `channels-probe` 回复 → 就绪判定（纯函数，native 可测）
-fn probe_reply(reply: &Value) -> Result<Value, String> {
+fn probe_reply(reply: &Value) -> Result<Value, VoiceError> {
     let channels = reply
         .get("channels")
         .and_then(Value::as_array)
-        .ok_or_else(|| "voice-service-unavailable: invalid channels-probe reply".to_string())?;
+        .ok_or_else(|| {
+            VoiceError::new(error::SERVICE_UNAVAILABLE, "invalid channels-probe reply")
+        })?;
     let available = channels
         .iter()
         .any(|channel| channel.get("available").and_then(Value::as_bool) == Some(true));
     if available {
-        return Ok(json!({ "available": true }));
+        return Ok(json!({ "available": true, "channels": channels }));
     }
     let reasons: Vec<String> = channels
         .iter()
@@ -374,7 +572,7 @@ fn probe_reply(reply: &Value) -> Result<Value, String> {
     } else {
         reasons.join("; ")
     };
-    Err(format!("voice-service-not-ready: {detail}"))
+    Err(VoiceError::new(error::SERVICE_NOT_READY, detail))
 }
 
 /// 移动端提交载荷校验（纯函数）：只放行已知容器与大小，不把任意 JSON 转给服务。
@@ -442,97 +640,190 @@ fn job_view(reply: &Value) -> Value {
     json!({
         "jobId": field("jobId"),
         "channel": field("channel"),
+        "provider": field("provider"),
         "state": field("state"),
+        "sessionState": field("sessionState"),
         "text": field("text"),
+        "partialText": field("partialText"),
+        "committedText": field("committedText"),
+        "tentativeText": field("tentativeText"),
+        "seq": field("seq"),
+        "noSpeech": field("noSpeech"),
+        "retryable": field("retryable"),
+        "replayAvailable": field("replayAvailable"),
         "error": field("error"),
         "audioBytes": field("audioBytes"),
     })
 }
 
-/// PCM(S16LE / 16 kHz / mono) → WAV 字节
-fn pcm_to_wav(pcm: &[u8]) -> Result<Vec<u8>, String> {
-    if pcm.is_empty() {
-        return Err("voice-empty-audio: no audio captured".to_string());
+/// 构造流式开始请求：会话归属键仅在调用方提供时下发。
+fn stream_request(owner_key: Option<&str>) -> Value {
+    let mut request = json!({ "callerTag": "bedcode" });
+    if let Some(owner_key) = owner_key {
+        request["ownerKey"] = json!(owner_key);
     }
-    if pcm.len() > MAX_CAPTURE_BYTES {
-        return Err("voice-too-long: audio exceeds the capture limit".to_string());
+    request
+}
+
+fn stream_start(owner_key: Option<&str>) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(STREAM_TIMEOUT_MS)
+            .capture_stream_start(stream_request(owner_key))
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("capture-stream-start failed: {detail}"),
+                )
+            })
     }
-    if !pcm.len().is_multiple_of(2) {
-        return Err("voice-invalid-audio: PCM byte length must be even".to_string());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = owner_key;
+        Err(error::runtime_unavailable())
     }
-    let data_len = u32::try_from(pcm.len())
-        .map_err(|_| "voice-too-long: audio exceeds the WAV limit".to_string())?;
-    let riff_len = data_len
-        .checked_add(36)
-        .ok_or_else(|| "voice-too-long: audio exceeds the WAV limit".to_string())?;
-    let mut wav = Vec::with_capacity(pcm.len() + 44);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&riff_len.to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-    wav.extend_from_slice(&16_000u32.to_le_bytes());
-    wav.extend_from_slice(&32_000u32.to_le_bytes()); // byte rate
-    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
-    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    wav.extend_from_slice(pcm);
-    Ok(wav)
 }
 
-#[cfg(target_arch = "wasm32")]
-fn encode_base64(bytes: &[u8]) -> String {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-    STANDARD.encode(bytes)
+fn stream_pull(session_id: &str) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(STREAM_PULL_TIMEOUT_MS)
+            .capture_stream_pull(session_id.to_string())
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("capture-stream-pull failed: {detail}"),
+                )
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = session_id;
+        Err(error::runtime_unavailable())
+    }
 }
 
-#[cfg(target_arch = "wasm32")]
-fn submit_audio_request(request: Value) -> Result<Value, String> {
-    SpeechApiClient::new(SPEECH_PLUGIN_ID)
-        .with_timeout(SUBMIT_TIMEOUT_MS)
-        .transcribe_submit(request)
-        .map_err(|error| format!("voice-service-unavailable: {error}"))
+fn stream_stop(session_id: &str) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(STREAM_TIMEOUT_MS)
+            .capture_stream_stop(session_id.to_string())
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("capture-stream-stop failed: {detail}"),
+                )
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = session_id;
+        Err(error::runtime_unavailable())
+    }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn submit_audio_request(_request: Value) -> Result<Value, String> {
-    Err(voice_runtime_unavailable())
+fn stream_cancel(session_id: &str) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(STREAM_TIMEOUT_MS)
+            .capture_stream_cancel(session_id.to_string())
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("capture-stream-cancel failed: {detail}"),
+                )
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = session_id;
+        Err(error::runtime_unavailable())
+    }
 }
 
-#[cfg(target_arch = "wasm32")]
-fn drain_audio(stream_id: &str, from_offset: u64) -> Result<Vec<u8>, String> {
-    let mut offset = from_offset;
-    let mut pcm = Vec::new();
-    let mut truncated = false;
-    for _ in 0..DRAIN_ROUNDS {
-        let result = host_audio::ring_fetch(stream_id, offset, FETCH_CHUNK)
-            .map_err(|error| format!("voice-capture-read: {error}"))?;
-        if result.truncated {
-            truncated = true;
+fn stream_retry(session_id: &str, owner_key: Option<&str>) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // 复用 start 的请求形状（callerTag + 可选 ownerKey），补上会话令牌；
+        // 服务侧用它们给重试出的新任务保留调用方归属。
+        let mut request = stream_request(owner_key);
+        request["sessionId"] = json!(session_id);
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(STREAM_TIMEOUT_MS)
+            .capture_stream_retry(request)
+            .map_err(|detail| {
+                let detail_text = detail.to_string();
+                let code = if detail_text.contains("replay-unavailable") {
+                    error::REPLAY_UNAVAILABLE
+                } else {
+                    error::SERVICE_UNAVAILABLE
+                };
+                VoiceError::new(code, format!("capture-stream-retry failed: {detail_text}"))
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (session_id, owner_key);
+        Err(error::runtime_unavailable())
+    }
+}
+
+fn submit_audio_request(request: Value) -> Result<Value, VoiceError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        SpeechApiClient::new(SPEECH_PLUGIN_ID)
+            .with_timeout(SUBMIT_TIMEOUT_MS)
+            .transcribe_submit(request)
+            .map_err(|detail| {
+                VoiceError::new(
+                    error::SERVICE_UNAVAILABLE,
+                    format!("transcribe-submit failed: {detail}"),
+                )
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = request;
+        Err(error::runtime_unavailable())
+    }
+}
+
+fn voice_enabled() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        match WasmHost.storage_get(VOICE_SETTING_KEY) {
+            Ok(Some(Value::Bool(false))) => false,
+            _ => true,
         }
-        if result.data.is_empty() {
-            break;
-        }
-        if pcm.len() + result.data.len() > MAX_CAPTURE_BYTES {
-            return Err("voice-too-long: audio exceeds the capture limit".to_string());
-        }
-        offset = result.next_offset;
-        pcm.extend_from_slice(&result.data);
     }
-    if truncated {
-        return Err("voice-audio-truncated: recording is too long".to_string());
-    }
-    if pcm.is_empty() {
-        return Err("voice-empty-audio: no audio captured".to_string());
-    }
-    Ok(pcm)
+    #[cfg(not(target_arch = "wasm32"))]
+    true
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn voice_runtime_unavailable() -> String {
-    "voice-runtime-unavailable: voice input requires the wasm host".to_string()
+fn current_time_ms() -> Option<u64> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        WasmHost
+            .config_get(ConfigKey::CurrentTimeMs)
+            .ok()
+            .flatten()
+            .and_then(|value| value.parse::<u64>().ok())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
+pub(crate) fn emit_view(view: &Value) {
+    #[cfg(target_arch = "wasm32")]
+    WasmHost.emit_event(EVENT_VOICE_STATE, view);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = view;
+    }
 }
 
 #[cfg(test)]
@@ -547,7 +838,9 @@ mod tests {
                 { "channel": "remote", "available": true, "reason": null },
             ]
         });
-        assert_eq!(probe_reply(&ready).unwrap(), json!({ "available": true }));
+        let view = probe_reply(&ready).expect("ready");
+        assert_eq!(view["available"], json!(true));
+        assert_eq!(view["channels"][0]["channel"], json!("local"));
 
         let not_ready = json!({
             "channels": [
@@ -555,48 +848,16 @@ mod tests {
                 { "channel": "remote", "available": false, "reason": "missing-credentials" },
             ]
         });
-        let error = probe_reply(&not_ready).expect_err("must fail");
-        assert!(error.starts_with("voice-service-not-ready"), "got: {error}");
-        assert!(error.contains("local channel disabled"), "got: {error}");
-        assert!(error.contains("missing-credentials"), "got: {error}");
+        let failure = probe_reply(&not_ready).expect_err("must fail");
+        assert_eq!(failure.code, error::SERVICE_NOT_READY);
+        assert!(failure.message.contains("local channel disabled"));
+        assert!(failure.message.contains("missing-credentials"));
     }
 
     #[test]
     fn probe_rejects_malformed_reply() {
-        let error = probe_reply(&json!({ "unexpected": true })).expect_err("must fail");
-        assert_eq!(
-            error,
-            "voice-service-unavailable: invalid channels-probe reply"
-        );
-    }
-
-    #[test]
-    fn wav_header_encodes_16khz_mono_pcm() {
-        let pcm = vec![0u8, 0u8, 1u8, 0u8];
-        let wav = pcm_to_wav(&pcm).expect("valid pcm");
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(u32::from_le_bytes(wav[4..8].try_into().unwrap()), 40);
-        assert_eq!(&wav[8..12], b"WAVE");
-        assert_eq!(&wav[12..16], b"fmt ");
-        assert_eq!(u16::from_le_bytes(wav[20..22].try_into().unwrap()), 1);
-        assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()), 1);
-        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
-        assert_eq!(u32::from_le_bytes(wav[28..32].try_into().unwrap()), 32_000);
-        assert_eq!(u16::from_le_bytes(wav[32..34].try_into().unwrap()), 2);
-        assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
-        assert_eq!(&wav[36..40], b"data");
-        assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 4);
-        assert_eq!(&wav[44..], &pcm[..]);
-    }
-
-    #[test]
-    fn wav_rejects_empty_and_odd_pcm() {
-        assert!(pcm_to_wav(&[])
-            .expect_err("empty")
-            .contains("voice-empty-audio"));
-        assert!(pcm_to_wav(&[1u8])
-            .expect_err("odd")
-            .contains("voice-invalid-audio"));
+        let failure = probe_reply(&json!({ "unexpected": true })).expect_err("must fail");
+        assert_eq!(failure.code, error::SERVICE_UNAVAILABLE);
     }
 
     #[test]
@@ -676,5 +937,72 @@ mod tests {
         assert_eq!(view["state"], json!("running"));
         assert_eq!(view["audioBytes"], json!(32000));
         assert!(view.get("internalSecret").is_none());
+    }
+
+    #[test]
+    fn idle_status_is_zeroed_without_host_calls() {
+        session::clear();
+        let view = status();
+        assert_eq!(view["phase"], json!("idle"));
+        assert_eq!(view["elapsedMs"], json!(0));
+    }
+
+    #[test]
+    fn stop_without_recording_is_explicit() {
+        session::clear();
+        let view = capture_stop();
+        assert_eq!(view["ok"], json!(false));
+        assert_eq!(view["code"], json!(error::NOT_RECORDING));
+    }
+
+    #[test]
+    fn stop_transport_failure_keeps_retry_available() {
+        session::clear();
+        let recording = VoiceSession::starting(Some("s1".into()), None)
+            .mark_streaming("cap-42".into(), Some(1_000));
+        session::put(recording);
+
+        let view = stop_session(session::take().expect("session stored"), None);
+        assert_eq!(view.phase, session::Phase::Failed);
+        assert_eq!(view.code, Some(error::JOB_FAILED));
+        assert!(view.retryable, "传输失败也要把重试门留在令牌上");
+        assert_eq!(view.speech_session.as_deref(), Some("cap-42"));
+    }
+
+    #[test]
+    fn retry_after_stop_failure_reaches_service_adjudication() {
+        session::clear();
+        let mut failed =
+            VoiceSession::starting(Some("s1".into()), None).mark_streaming("cap-43".into(), None);
+        failed.fail(error::JOB_FAILED, "stop failed");
+        failed.retryable = true;
+        session::put(failed);
+
+        // 重试门放行后，传输错误在服务侧显性上抛（native 为 runtime 不可用），
+        // 不得回退成 voice-not-retryable 的门拒绝。
+        let view = retry();
+        assert_eq!(view["ok"], json!(false));
+        assert_eq!(view["code"], json!(error::RUNTIME_UNAVAILABLE));
+        let stored = session::snapshot().expect("failed session survives retry attempt");
+        assert_eq!(stored.phase, session::Phase::Failed);
+        assert!(stored.retryable);
+    }
+
+    #[test]
+    fn cancel_without_session_is_idempotent() {
+        session::clear();
+        let view = capture_cancel();
+        assert_eq!(view["ok"], json!(true));
+        assert_eq!(view["cancelled"], json!(false));
+        assert_eq!(view["phase"], json!("idle"));
+    }
+
+    #[test]
+    fn stream_request_only_embeds_owner_key_when_present() {
+        assert_eq!(
+            stream_request(Some("terminal-1"))["ownerKey"],
+            json!("terminal-1")
+        );
+        assert!(stream_request(None).get("ownerKey").is_none());
     }
 }

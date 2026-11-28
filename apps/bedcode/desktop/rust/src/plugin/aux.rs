@@ -208,7 +208,7 @@ pub(crate) fn handle_http_endpoint(
             projects_http::handle_projects_http(host, method, path, body, query, device)
         }
         // 语音输入（移动端录好的音频提交桌面，由桌面转给语音服务识别）
-        "voice/transcribe" | "voice/result" => {
+        "voice/probe" | "voice/transcribe" | "voice/result" => {
             crate::voice::handle_http_endpoint(host, method, path, body)
         }
         _ => task::handle_http_via_host(host, method, path, body, query, caller),

@@ -463,9 +463,9 @@ const FROZEN_GATEWAY_ALIASES: &[(&str, &str, &[&str], &str)] = &[
     ("agents", "/api/agents", &["GET"], "jwt"),
     // 语音输入（2026-11-27 新增）
     //
-    // 跨端影响：移动端在 WebView 内录制短音频后，经已认证的桌面网关提交识别
-    // （移动宿主没有跨应用互调面与本地音频推理）。移动端字面量见
-    // `apps/bedcode/mobile/src/terminal/voiceApi.ts`。两条均走 JWT 档。
+    // 跨端影响：移动端由插件 Rust 经已认证的桌面网关探测就绪、提交音频与查询任务
+    // （移动宿主没有跨应用互调面与本地音频推理）。三条均走 JWT 档。
+    ("voice/probe", "/api/voice/probe", &["POST"], "jwt"),
     (
         "voice/transcribe",
         "/api/voice/transcribe",
@@ -717,8 +717,8 @@ async fn http_routes_reach_the_plugin_edge_with_declared_method_and_auth_tier() 
         .collect();
     assert_eq!(
         gateway_aliased.len(),
-        23,
-        "网关别名数 = 业务 10 + sessions 7 + 项目/运行/Agent 4 + 语音 2（auth 7 条已随认证中心迁出）"
+        24,
+        "网关别名数 = 业务 10 + sessions 7 + 项目/运行/Agent 4 + 语音 3（auth 7 条已随认证中心迁出）"
     );
     assert_eq!(
         static_aliased.len(),

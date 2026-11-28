@@ -95,6 +95,13 @@ export type MessageSchema = {
   'session.terminal.voicePreparing': string
   'session.terminal.voiceTranscribing': string
   'session.terminal.voiceInsertFailed': string
+  'session.terminal.voiceDraftTitle': string
+  'session.terminal.voiceDraftHint': string
+  'session.terminal.voiceDraftInsert': string
+  'session.terminal.voiceDraftDiscard': string
+  'session.terminal.voiceDraftFailed': string
+  'session.terminal.voiceDraftEmpty': string
+  'session.terminal.voiceLive': string
 
   // ==================== 操作中遮罩 ====================
   'session.operating.starting': string
@@ -494,11 +501,40 @@ export type MessageSchema = {
   'voice.settings.hint': string
   'voice.settings.saveFailed': string
   'voice.error.captureFailed': string
+  'voice.error.disabled': string
+  'voice.error.alreadyRecording': string
+  'voice.error.notRecording': string
+  'voice.error.invalidRequest': string
+  'voice.error.capturePermission': string
+  'voice.error.captureOpen': string
+  'voice.error.captureStart': string
+  'voice.error.captureRead': string
+  'voice.error.captureTerminated': string
+  'voice.error.invalidAudio': string
+  'voice.error.truncated': string
+  'voice.error.resultTimeout': string
+  'voice.error.emptyResult': string
+  'voice.error.jobFailed': string
+  'voice.error.waitUnsupported': string
+  'voice.error.runtimeUnavailable': string
   'voice.error.notReady': string
   'voice.error.serviceUnavailable': string
   'voice.error.emptyAudio': string
   'voice.error.tooLong': string
   'voice.error.failed': string
+  'voice.error.kind.authFailed': string
+  'voice.error.kind.rateLimited': string
+  'voice.error.kind.network': string
+  'voice.error.kind.providerError': string
+  'voice.error.kind.protocolMismatch': string
+  'voice.error.kind.notConfigured': string
+  'voice.error.kind.clockUnavailable': string
+  'voice.error.kind.captureNotRunning': string
+  'voice.error.notRetryable': string
+  'voice.error.replayUnavailable': string
+  'voice.retryRecognition': string
+  'voice.replayUnavailable': string
+  'voice.draftConflict': string
 
   // ==================== 设置页「会话」分组（默认执行环境 / 默认启动命令） ====================
   // 槽位：宿主 `BUILTIN_SECTION_ORDERS.session`（400）退役后由本分组占据原位

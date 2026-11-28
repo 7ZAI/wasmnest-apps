@@ -110,6 +110,8 @@ describe('C1 工程身份五处一致', () => {
       'app:path',
       // 终端语音输入：host-audio 麦克风采集（仅用户按下语音按钮期间持有）
       'audio:capture',
+      // 采集状态与帧环读取（停止阶段拉空音频）
+      'audio:io',
       'auth',
       'broadcast',
       'connection:read',
@@ -220,7 +222,9 @@ describe('C1 工程身份五处一致', () => {
       'session.voice.start',
       'session.voice.stop',
       'session.voice.cancel',
-      'session.voice.result',
+      'session.voice.status',
+      'session.voice.preview',
+      'session.voice.retry',
       'session.devices.connect-list',
       'session.devices.paired-list',
       'session.devices.revoke',

@@ -522,6 +522,7 @@ let resizeObserver: ResizeObserver | null = null
 let resizeDebouncer: TerminalResizeDebouncer | null = null
 let windowVisibleHandler: (() => void) | null = null
 let hasSelection = false
+let inputRevision = 0
 let wheelHandler: ((e: WheelEvent) => void) | null = null
 // ==================== 输出拉取（票 04：撤宿主 Channel 桥，改经插件 WASM 原语轮询） ====================
 //
@@ -1168,6 +1169,7 @@ function initTerminal() {
     // （与互调 api `session-input` 同一实现）；身份令牌 + 激活门由
     // app 命令通道保证。保持迁移前的「尽力投递」语义（不 await、
     // 不阻塞 xterm 渲染管线）。
+    inputRevision += 1
     void invokeCommand(context, COMMANDS.SESSION_INPUT, {
       sessionId: props.session.id,
       data,
@@ -1339,6 +1341,8 @@ defineExpose({
   scrollToBottomManual: scroll.scrollToBottomManual,
   /** 键盘焦点交给本实例的 xterm（拼屏里点格子 / 左栏换入后调用） */
   focus: () => kernel.terminalRef.value?.focus(),
+  /** 用户键盘输入累计次数；语音草稿用它判断录音期间是否被手动编辑 */
+  getInputRevision: () => inputRevision,
 })
 </script>
 

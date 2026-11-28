@@ -426,13 +426,10 @@
           <!-- 语音输入：单屏且运行存活时，识别文本写入当前运行的 PTY -->
           <VoiceInputButton
             v-if="
-              mainView === 'terminal' &&
-              !tileMode &&
-              selectedRun &&
-              isRunLive &&
-              selectedRunSession
+              mainView === 'terminal' && !tileMode && selectedRun && isRunLive && selectedRunSession
             "
             :session-id="selectedRunSession?.id ?? ''"
+            :get-draft-revision="() => activeTerminal()?.getInputRevision?.() ?? 0"
             @text="insertVoiceText"
           />
           <!-- 任务队列：判据取后端 is_supported，不在前端 hardcode agent 白名单。

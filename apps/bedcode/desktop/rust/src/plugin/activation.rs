@@ -337,14 +337,20 @@ pub(crate) fn activate_runtime() -> anyhow::Result<()> {
     // 各自注册会互相顶掉，故统一注册一次 `bedcode.tick`：回调内按域独立执行，
     // 单域失败只降级本域，不中断另一域与终端兜底 drain。
     match host.timer_register(tick::TICK_INTERVAL_SECS, tick::TICK_COMMAND) {
-        Ok(()) => host.log_info(&format!(
-            "unified tick timer registered: interval={}s",
-            tick::TICK_INTERVAL_SECS
-        )),
-        Err(e) => host.log_warn(&format!(
-            "unified tick timer registration failed (task and orchestration schedulers degraded): {}",
-            e
-        )),
+        Ok(()) => {
+            tick::set_timer_ready(true);
+            host.log_info(&format!(
+                "unified tick timer registered: interval={}s",
+                tick::TICK_INTERVAL_SECS
+            ));
+        }
+        Err(e) => {
+            tick::set_timer_ready(false);
+            host.log_warn(&format!(
+                "unified tick timer registration failed (task, orchestration and voice schedulers degraded): {}",
+                e
+            ));
+        }
     }
 
     // ABI v29（HTTP 路由代码注册下沉）：activate 期注册自身全部 HTTP 路由

@@ -32,9 +32,11 @@ fn declares_only_landed_domain_surface() {
             // Agent 管理域（原 agent-hub 并入）：Node 引导经 host-app
             // register-path 登记 PATH（`app:path` 原语）
             "app:path".to_string(),
-            // 终端语音输入：host-audio 麦克风采集（16 kHz 单声道，仅用户按下
-            // 语音按钮期间持有；停止即关闭流）
+            // 终端语音输入：采集已迁到 Speech 服务；本 app 不再直接调用
+            // host-audio，保留该权限作为回退预留，不新增调用方。
             "audio:capture".to_string(),
+            // 读面：tick 读流状态、停止时拉帧环（当前同样无调用方，保留预留）
+            "audio:io".to_string(),
             "auth".to_string(),
             // 票 15 任务域按 D2 能力映射补的权限位：
             // `fs:read` / `fs:write`（Agent 集成写项目 hook）、
@@ -100,7 +102,20 @@ fn declares_only_landed_domain_surface() {
         "spec D2 权限表：认证 auth/peer + 进程 process:run（票 03 git）+ 会话 \
              session:read/session:config/session:write + storage + ui:input/ui:sidebar/ui:settings\
              + ws:server（票 09b）+ network:http（ABI v29 动态路由注册）\
-             + audio:capture（终端语音输入采集）"
+             + audio:capture（终端语音输入采集）\
+             + audio:io（采集状态与帧环读取）"
+    );
+    // 能力域自报的权限集合必须与 manifest 逐位一致：少一位会让对应原语被门禁拒绝。
+    let audio_permissions: Vec<&str> = manifest
+        .permissions
+        .iter()
+        .filter(|permission| permission.starts_with("audio:"))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        audio_permissions,
+        vec!["audio:capture", "audio:io"],
+        "audio 权限保留为终端语音输入的预留位；采集已由 Speech 服务承担"
     );
     let mut expected = SessionApiDispatcher::API_NAMES
         .iter()
