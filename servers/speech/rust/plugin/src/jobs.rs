@@ -18,6 +18,7 @@ use wasmnest_speech_core::xfyun::session::{SessionPhase, SessionReport};
 
 use crate::host;
 use crate::records::{self, RecordEntry};
+use crate::replay_cache;
 
 /// 讯飞流式任务的行协议供应商标识
 pub const XFYUN_PROVIDER: &str = "xfyun-rtasr";
@@ -57,7 +58,10 @@ struct JobEntry {
     language: Option<String>,
     text: String,
     partial_text: String,
+    committed_text: String,
+    tentative_text: String,
     seq: u64,
+    dropped_interim_segments: u32,
     session_state: Option<String>,
 
     segments: Vec<Value>,
@@ -66,6 +70,13 @@ struct JobEntry {
     elapsed_ms: u64,
     audio_bytes: u64,
     caller_tag: Option<String>,
+    owner_key: Option<String>,
+    retryable: bool,
+    replay_available: bool,
+    /// 失败时可写入缓存的已上行 PCM；成功或取消后清空
+    replay_pcm: Vec<u8>,
+    /// 缓存键（采集会话令牌）；不含文本或路径
+    replay_token: Option<String>,
     created_at: u64,
     host_job_id: Option<String>,
     stream_session_id: Option<u64>,
@@ -107,7 +118,10 @@ pub fn insert_local(
             language,
             text: String::new(),
             partial_text: String::new(),
+            committed_text: String::new(),
+            tentative_text: String::new(),
             seq: 0,
+            dropped_interim_segments: 0,
             session_state: None,
 
             segments: Vec::new(),
@@ -116,6 +130,11 @@ pub fn insert_local(
             elapsed_ms: 0,
             audio_bytes,
             caller_tag,
+            owner_key: None,
+            retryable: false,
+            replay_available: false,
+            replay_pcm: Vec::new(),
+            replay_token: None,
             created_at: records::now_ms(),
             host_job_id: Some(host_job_id),
             stream_session_id: None,
@@ -156,7 +175,10 @@ pub fn insert_remote(
             language,
             text,
             partial_text: String::new(),
+            committed_text: String::new(),
+            tentative_text: String::new(),
             seq: 0,
+            dropped_interim_segments: 0,
             session_state: None,
 
             segments,
@@ -165,6 +187,11 @@ pub fn insert_remote(
             elapsed_ms,
             audio_bytes,
             caller_tag,
+            owner_key: None,
+            retryable: false,
+            replay_available: false,
+            replay_pcm: Vec::new(),
+            replay_token: None,
             created_at: records::now_ms(),
             host_job_id: None,
             stream_session_id: None,
@@ -181,6 +208,7 @@ pub fn insert_streaming(
     language: Option<String>,
     audio_bytes: u64,
     caller_tag: Option<String>,
+    owner_key: Option<String>,
 ) -> String {
     let id = next_job_id();
     lock().insert(
@@ -194,7 +222,10 @@ pub fn insert_streaming(
             language,
             text: String::new(),
             partial_text: String::new(),
+            committed_text: String::new(),
+            tentative_text: String::new(),
             seq: 0,
+            dropped_interim_segments: 0,
             session_state: Some("connecting".to_string()),
 
             segments: Vec::new(),
@@ -203,6 +234,70 @@ pub fn insert_streaming(
             elapsed_ms: 0,
             audio_bytes,
             caller_tag,
+            owner_key,
+            retryable: false,
+            replay_available: false,
+            replay_pcm: Vec::new(),
+            replay_token: None,
+            created_at: records::now_ms(),
+            host_job_id: None,
+            stream_session_id: None,
+            recorded: false,
+        },
+    );
+    id
+}
+
+/// 登记一个已失败的流式任务，保留停止时仍可取的已识别文本。
+#[allow(clippy::too_many_arguments)]
+pub fn insert_stream_failed(
+    provider: &str,
+    model_id: String,
+    language: Option<String>,
+    partial_text: String,
+    committed_text: String,
+    tentative_text: String,
+    seq: u64,
+    dropped_interim_segments: u32,
+    error_kind: &str,
+    error_message: &str,
+    audio_bytes: u64,
+    caller_tag: Option<String>,
+    owner_key: Option<String>,
+    retryable: bool,
+) -> String {
+    let id = next_job_id();
+    lock().insert(
+        id.clone(),
+        JobEntry {
+            id: id.clone(),
+            channel: "remote".to_string(),
+            provider: Some(provider.to_string()),
+            state: JobState::Failed,
+            model_id,
+            language,
+            text: String::new(),
+            partial_text,
+            committed_text,
+            tentative_text,
+            seq,
+            dropped_interim_segments,
+            session_state: Some("failed".to_string()),
+
+            segments: Vec::new(),
+            error_kind: Some(error_kind.to_string()),
+            error_message: Some(truncate_message(
+                &redact_secrets_in_text(error_message),
+                200,
+            )),
+            elapsed_ms: 0,
+            audio_bytes,
+            caller_tag,
+            owner_key,
+            retryable,
+            replay_available: retryable,
+            replay_pcm: Vec::new(),
+            replay_token: None,
             created_at: records::now_ms(),
             host_job_id: None,
             stream_session_id: None,
@@ -224,26 +319,42 @@ pub fn stream_session(job_id: &str) -> Option<u64> {
     lock().get(job_id).and_then(|job| job.stream_session_id)
 }
 
+/// 把采集 PCM 与会话令牌挂到任务；终态失败时才真正写缓存。
+pub fn attach_replay(job_id: &str, token: &str, pcm: &[u8]) {
+    if let Some(job) = lock().get_mut(job_id) {
+        job.replay_token = Some(token.to_string());
+        job.replay_pcm = pcm.to_vec();
+    }
+}
+
 /// 用会话快照推进任务（终态时写记录）
 pub fn advance_streaming(job_id: &str, report: &SessionReport, now_ms: u64) {
-    let snapshot = {
+    let (snapshot, replay_token, replay_pcm, terminal) = {
         let mut jobs = lock();
         let Some(job) = jobs.get_mut(job_id) else {
             return;
         };
         job.session_state = Some(report.phase.as_str().to_string());
         job.partial_text = report.text.clone();
+        job.committed_text = report.committed_text.clone();
+        job.tentative_text = report.tentative_text.clone();
         job.seq = report.seq;
+        job.dropped_interim_segments = report.dropped_interim_segments;
 
         job.audio_bytes = job.audio_bytes.max(report.audio_bytes);
         job.elapsed_ms = now_ms.saturating_sub(job.created_at);
-        match report.phase {
+        let terminal = match report.phase {
             SessionPhase::Completed => {
                 job.state = JobState::Completed;
                 job.text = report.text.clone();
+                job.retryable = false;
+                job.replay_available = false;
+                true
             }
             SessionPhase::Failed => {
                 job.state = JobState::Failed;
+                job.retryable = false;
+                job.replay_available = false;
                 if let Some(error) = &report.error {
                     job.error_kind = Some(error.kind().to_string());
                     job.error_message = Some(truncate_message(
@@ -251,12 +362,52 @@ pub fn advance_streaming(job_id: &str, report: &SessionReport, now_ms: u64) {
                         200,
                     ));
                 }
+                true
             }
-            SessionPhase::Cancelled => job.state = JobState::Cancelled,
+            SessionPhase::Cancelled => {
+                job.state = JobState::Cancelled;
+                job.retryable = false;
+                job.replay_available = false;
+                true
+            }
+            _ => false,
+        };
+        let token = terminal.then(|| job.replay_token.take()).flatten();
+        let pcm = if terminal {
+            std::mem::take(&mut job.replay_pcm)
+        } else {
+            Vec::new()
+        };
+        (job.clone(), token, pcm, terminal)
+    };
+
+    if terminal {
+        match report.phase {
+            SessionPhase::Failed => {
+                let cached = replay_token
+                    .as_deref()
+                    .map(|token| replay_cache::write(token, &replay_pcm).is_ok())
+                    .unwrap_or(false);
+                if let Some(job) = lock().get_mut(job_id) {
+                    job.retryable = cached;
+                    job.replay_available = cached;
+                }
+                if !cached && !replay_pcm.is_empty() {
+                    WasmHost.log_warn(&format!(
+                        "speech replay cache write failed: token={} bytes={}",
+                        replay_token.as_deref().unwrap_or("none"),
+                        replay_pcm.len()
+                    ));
+                }
+            }
+            SessionPhase::Completed | SessionPhase::Cancelled => {
+                if let Some(token) = replay_token.as_deref() {
+                    let _ = replay_cache::clear_one(token);
+                }
+            }
             _ => {}
         }
-        job.clone()
-    };
+    }
     record_if_finished(&snapshot);
 }
 
@@ -441,7 +592,14 @@ fn view(job: &JobEntry) -> Value {
         "language": job.language,
         "text": if completed { Value::String(job.text.clone()) } else { Value::Null },
         "partialText": if job.partial_text.is_empty() { Value::Null } else { Value::String(job.partial_text.clone()) },
+        "committedText": if job.committed_text.is_empty() { Value::Null } else { Value::String(job.committed_text.clone()) },
+        "tentativeText": if job.tentative_text.is_empty() { Value::Null } else { Value::String(job.tentative_text.clone()) },
         "seq": job.seq,
+        "droppedInterimSegments": job.dropped_interim_segments,
+        "ownerKey": job.owner_key,
+        "retryable": job.retryable,
+        "replayAvailable": job.replay_available,
+        "noSpeech": completed && job.text.trim().is_empty(),
         "sessionState": job.session_state,
 
         "segments": if completed { Value::Array(job.segments.clone()) } else { Value::Array(Vec::new()) },
@@ -477,11 +635,85 @@ fn record_if_finished(job: &JobEntry) {
     if let Some(stored) = lock().get_mut(&job.id) {
         stored.recorded = true;
     }
+    let error_detail = if job.state == JobState::Failed {
+        let kind = job.error_kind.as_deref().unwrap_or("internal");
+        let message = truncate_message(
+            &redact_secrets_in_text(job.error_message.as_deref().unwrap_or("")),
+            200,
+        );
+        format!("{kind}: {message}")
+    } else {
+        "none".to_string()
+    };
     WasmHost.log_info(&format!(
-        "speech job finished: id={} channel={} provider={} state={}",
+        "speech job finished: id={} channel={} provider={} state={} error={error_detail}",
         job.id,
         job.channel,
         job.provider.as_deref().unwrap_or("openai"),
         job.state.as_str()
     ));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn failed_fallback_job_view_carries_three_texts_and_retry_flag() {
+        let job = insert_stream_failed(
+            XFYUN_PROVIDER,
+            "rtasr".to_string(),
+            Some("zh".to_string()),
+            "今天天气".to_string(),
+            "今天".to_string(),
+            "天气".to_string(),
+            3,
+            1,
+            "network",
+            "upstream reset",
+            1_280,
+            None,
+            Some("terminal-1".to_string()),
+            true,
+        );
+        let view = {
+            let jobs = lock();
+            view(jobs.get(&job).expect("job exists"))
+        };
+        assert_eq!(view["state"], json!("failed"));
+        assert_eq!(view["partialText"], json!("今天天气"));
+        assert_eq!(view["committedText"], json!("今天"));
+        assert_eq!(view["tentativeText"], json!("天气"));
+        assert_eq!(view["seq"], json!(3));
+        assert_eq!(view["droppedInterimSegments"], json!(1));
+        assert_eq!(view["ownerKey"], json!("terminal-1"));
+        assert_eq!(view["retryable"], json!(true));
+        assert_eq!(view["replayAvailable"], json!(true));
+    }
+
+    #[test]
+    fn failed_fallback_job_without_cache_is_not_retryable() {
+        let job = insert_stream_failed(
+            XFYUN_PROVIDER,
+            "rtasr".to_string(),
+            None,
+            "文本".to_string(),
+            String::new(),
+            String::new(),
+            1,
+            0,
+            "network",
+            "upstream reset",
+            0,
+            None,
+            None,
+            false,
+        );
+        let view = {
+            let jobs = lock();
+            view(jobs.get(&job).expect("job exists"))
+        };
+        assert_eq!(view["retryable"], json!(false));
+        assert_eq!(view["replayAvailable"], json!(false));
+    }
 }

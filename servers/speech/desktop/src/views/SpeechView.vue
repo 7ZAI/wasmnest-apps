@@ -88,6 +88,24 @@ watch(
   },
 )
 
+watch(service.settingsFocus, (target) => {
+  if (!target) return
+  void nextTick(() => {
+    if (target === 'endpoint') {
+      document.getElementById('speech-endpoint')?.focus()
+      return
+    }
+    if (target === 'credentials') {
+      const id = isXfyun.value ? 'speech-xfyun-appid' : 'speech-api-key'
+      document.getElementById(id)?.focus()
+      return
+    }
+    const readiness = document.querySelector<HTMLElement>('[data-testid="speech-probe-readiness"]')
+    readiness?.scrollIntoView({ block: 'center' })
+    readiness?.focus()
+  })
+})
+
 function modelStatusText(model: ModelInfo): string | null {
   const status = service.modelStatuses[model.id]
   if (!status) return null
@@ -111,7 +129,9 @@ function progressNow(model: ModelInfo): number {
   return service.modelStatuses[model.id]?.downloadedBytes ?? 0
 }
 
-const jobNoSpeech = computed(() => service.job.value?.error?.kind === 'no-speech')
+const jobNoSpeech = computed(
+  () => service.job.value?.noSpeech === true || service.job.value?.error?.kind === 'no-speech',
+)
 
 const jobStateLabel = computed(() => {
   if (!service.job.value) return ''
@@ -305,7 +325,12 @@ onMounted(() => {
         {{ t('error') }}: {{ service.error.value }}
       </p>
 
-      <form class="flex flex-col gap-4" aria-labelledby="speech-title" novalidate @submit.prevent="onSubmit">
+      <form
+        class="flex flex-col gap-4"
+        aria-labelledby="speech-title"
+        novalidate
+        @submit.prevent="onSubmit"
+      >
         <p
           v-if="formErrorText"
           id="speech-form-error"
@@ -321,7 +346,12 @@ onMounted(() => {
           <fieldset class="mt-2 border-0 p-0">
             <legend class="sr-only">{{ t('mode') }}</legend>
             <div class="speech-radio-row">
-              <label v-for="mode in modes" :key="mode.value" class="speech-choice" :for="`mode-${mode.value}`">
+              <label
+                v-for="mode in modes"
+                :key="mode.value"
+                class="speech-choice"
+                :for="`mode-${mode.value}`"
+              >
                 <input
                   :id="`mode-${mode.value}`"
                   v-model="service.form.mode"
@@ -365,7 +395,10 @@ onMounted(() => {
                   class="speech-choice"
                   :data-testid="`speech-model-${model.id}`"
                 >
-                  <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-2" :for="`model-${model.id}`">
+                  <label
+                    class="flex min-w-0 flex-1 cursor-pointer items-start gap-2"
+                    :for="`model-${model.id}`"
+                  >
                     <input
                       :id="`model-${model.id}`"
                       v-model="service.form.localModel"
@@ -376,7 +409,9 @@ onMounted(() => {
                     <span class="min-w-0">
                       <span class="flex flex-wrap items-center gap-2">
                         <strong class="text-sm">{{ model.name }}</strong>
-                        <span v-if="model.recommended" class="speech-badge">{{ t('modelRecommended') }}</span>
+                        <span v-if="model.recommended" class="speech-badge">{{
+                          t('modelRecommended')
+                        }}</span>
                         <span v-if="model.installed" class="speech-badge speech-badge-ok">
                           {{ t('installed') }}
                         </span>
@@ -420,7 +455,10 @@ onMounted(() => {
               <template v-for="model in service.models.value" :key="`progress-${model.id}`">
                 <div v-if="model.downloading || service.modelStatuses[model.id]" class="mt-1">
                   <progress
-                    v-if="service.modelStatuses[model.id]?.state === 'downloading' || service.modelStatuses[model.id]?.state === 'verifying'"
+                    v-if="
+                      service.modelStatuses[model.id]?.state === 'downloading' ||
+                      service.modelStatuses[model.id]?.state === 'verifying'
+                    "
                     class="speech-progress"
                     :value="progressNow(model)"
                     :max="progressValue(model)"
@@ -434,7 +472,12 @@ onMounted(() => {
             <fieldset class="mt-3 border-0 p-0">
               <legend class="speech-muted mb-2">{{ t('language') }}</legend>
               <div class="speech-radio-row">
-                <label v-for="language in languages" :key="language.value" class="speech-choice" :for="`lang-${language.value}`">
+                <label
+                  v-for="language in languages"
+                  :key="language.value"
+                  class="speech-choice"
+                  :for="`lang-${language.value}`"
+                >
                   <input
                     :id="`lang-${language.value}`"
                     v-model="service.form.language"
@@ -491,7 +534,9 @@ onMounted(() => {
             <div class="speech-field">
               <label for="speech-endpoint">
                 {{ isXfyun ? t('xfyunEndpoint') : t('endpoint') }}
-                <span v-if="service.form.remoteEnabled" class="speech-required" aria-hidden="true">*</span>
+                <span v-if="service.form.remoteEnabled" class="speech-required" aria-hidden="true"
+                  >*</span
+                >
               </label>
               <input
                 id="speech-endpoint"
@@ -522,7 +567,9 @@ onMounted(() => {
             <div class="speech-field">
               <label for="speech-remote-model">
                 {{ t('remoteModel') }}
-                <span v-if="service.form.remoteEnabled" class="speech-required" aria-hidden="true">*</span>
+                <span v-if="service.form.remoteEnabled" class="speech-required" aria-hidden="true"
+                  >*</span
+                >
               </label>
               <input
                 id="speech-remote-model"
@@ -539,7 +586,12 @@ onMounted(() => {
             <div v-if="!isXfyun" class="speech-field">
               <label for="speech-api-key">
                 {{ t('apiKey') }}
-                <span v-if="service.form.remoteEnabled && !service.hasKey.value" class="speech-required" aria-hidden="true">*</span>
+                <span
+                  v-if="service.form.remoteEnabled && !service.hasKey.value"
+                  class="speech-required"
+                  aria-hidden="true"
+                  >*</span
+                >
               </label>
               <input
                 id="speech-api-key"
@@ -583,7 +635,12 @@ onMounted(() => {
 
               <label for="speech-xfyun-appid">
                 {{ t('xfyunAppId') }}
-                <span v-if="service.form.remoteEnabled && !service.hasAppId.value" class="speech-required" aria-hidden="true">*</span>
+                <span
+                  v-if="service.form.remoteEnabled && !service.hasAppId.value"
+                  class="speech-required"
+                  aria-hidden="true"
+                  >*</span
+                >
               </label>
               <input
                 id="speech-xfyun-appid"
@@ -617,7 +674,12 @@ onMounted(() => {
 
               <label class="mt-2" for="speech-xfyun-apikey">
                 {{ t('xfyunApiKey') }}
-                <span v-if="service.form.remoteEnabled && !service.hasApiKey.value" class="speech-required" aria-hidden="true">*</span>
+                <span
+                  v-if="service.form.remoteEnabled && !service.hasApiKey.value"
+                  class="speech-required"
+                  aria-hidden="true"
+                  >*</span
+                >
               </label>
               <input
                 id="speech-xfyun-apikey"
@@ -635,7 +697,11 @@ onMounted(() => {
                 :aria-describedby="apiKeyErrorText ? 'speech-xfyun-apikey-error' : undefined"
                 data-testid="speech-xfyun-apikey"
               />
-              <span v-if="apiKeyErrorText" id="speech-xfyun-apikey-error" class="speech-field-error">
+              <span
+                v-if="apiKeyErrorText"
+                id="speech-xfyun-apikey-error"
+                class="speech-field-error"
+              >
                 {{ apiKeyErrorText }}
               </span>
               <button
@@ -648,14 +714,18 @@ onMounted(() => {
               >
                 {{ t('credentialClear') }}
               </button>
-
             </div>
 
             <div v-if="isXfyun" class="speech-field">
               <fieldset class="border-0 p-0">
                 <legend class="speech-muted mb-2">{{ t('xfyunLanguage') }}</legend>
                 <div class="speech-radio-row">
-                  <label v-for="language in languages" :key="`xfyun-${language.value}`" class="speech-choice" :for="`xfyun-${language.value}`">
+                  <label
+                    v-for="language in languages"
+                    :key="`xfyun-${language.value}`"
+                    class="speech-choice"
+                    :for="`xfyun-${language.value}`"
+                  >
                     <input
                       :id="`xfyun-${language.value}`"
                       v-model="service.form.xfyunLanguage"
@@ -669,7 +739,7 @@ onMounted(() => {
               </fieldset>
             </div>
 
-            <p class="speech-muted mt-2" data-testid="speech-probe-readiness">
+            <p class="speech-muted mt-2" tabindex="-1" data-testid="speech-probe-readiness">
               {{ t('probeReadiness') }}:
               <span class="speech-badge" :class="readinessClass">{{ t(readinessKey) }}</span>
             </p>
@@ -677,7 +747,12 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-          <button type="submit" class="speech-btn speech-btn-primary" :disabled="service.busy.value" data-testid="speech-save">
+          <button
+            type="submit"
+            class="speech-btn speech-btn-primary"
+            :disabled="service.busy.value"
+            data-testid="speech-save"
+          >
             {{ service.busy.value ? t('saving') : t('save') }}
           </button>
           <span v-if="savedText" class="speech-ok" role="status" data-testid="speech-save-status">
@@ -703,10 +778,20 @@ onMounted(() => {
             {{ t('recordStart') }}
           </button>
           <template v-else>
-            <button type="button" class="speech-btn speech-btn-primary" data-testid="speech-record-stop" @click="service.stopCapture">
+            <button
+              type="button"
+              class="speech-btn speech-btn-primary"
+              data-testid="speech-record-stop"
+              @click="service.stopCapture"
+            >
               {{ t('recordStop') }}
             </button>
-            <button type="button" class="speech-btn" data-testid="speech-record-abort" @click="service.abortCapture">
+            <button
+              type="button"
+              class="speech-btn"
+              data-testid="speech-record-abort"
+              @click="service.abortCapture"
+            >
               {{ t('recordAbort') }}
             </button>
             <span class="speech-badge speech-badge-bad">{{ t('recording') }}</span>
@@ -717,18 +802,46 @@ onMounted(() => {
           <div class="speech-muted mb-1">
             {{ t('captured') }}: {{ formatBytes(service.capture.bytes) }} · {{ t('level') }}
           </div>
-          <div class="speech-level" role="progressbar" :aria-valuenow="levelPct" aria-valuemin="0" aria-valuemax="100">
+          <div
+            class="speech-level"
+            role="progressbar"
+            :aria-valuenow="levelPct"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
             <span :style="{ width: `${levelPct}%` }"></span>
           </div>
         </div>
 
         <div
-          v-if="service.recording.value && service.capture.provider === 'xfyun-rtasr'"
+          v-if="
+            service.capture.provider === 'xfyun-rtasr' &&
+            (service.recording.value ||
+              service.capture.sessionState === 'failed' ||
+              service.capture.sessionState === 'cancelled' ||
+              service.capture.sessionState === 'completed')
+          "
           class="mt-3 flex flex-col gap-2"
         >
           <div class="speech-muted">{{ t('partialText') }}</div>
           <div class="speech-result" data-testid="speech-partial-text" aria-live="polite">
-            {{ service.capture.partialText || t('noResult') }}
+            <template v-if="service.capture.committedText || service.capture.tentativeText">
+              <span v-if="service.capture.committedText" data-testid="speech-committed-text">{{
+                service.capture.committedText
+              }}</span>
+              <span
+                v-if="service.capture.tentativeText"
+                class="speech-tentative"
+                data-testid="speech-tentative-text"
+                >{{ service.capture.tentativeText }}</span
+              >
+            </template>
+            <template v-else-if="service.capture.partialText">
+              <span data-testid="speech-partial-text-fallback">{{
+                service.capture.partialText
+              }}</span>
+            </template>
+            <template v-else>{{ t('noResult') }}</template>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="speech-badge" data-testid="speech-session-state">
@@ -737,6 +850,12 @@ onMounted(() => {
           </div>
           <p v-if="service.capture.error" class="speech-alert" role="alert">
             {{ errorMessage(service.capture.error.kind) }}
+          </p>
+          <p
+            v-if="service.job.value?.state === 'failed' && service.job.value.retryable === false"
+            class="speech-muted"
+          >
+            {{ t('replayUnavailable') }}
           </p>
         </div>
 
@@ -749,8 +868,12 @@ onMounted(() => {
             <span v-if="service.job.value.channel === 'remote'" class="speech-badge">
               {{ providerLabel(service.job.value.provider) }}
             </span>
-            <span v-if="service.job.value.modelId" class="speech-badge">{{ service.job.value.modelId }}</span>
-            <span class="speech-muted">{{ elapsedSeconds(service.job.value.elapsedMs) }} {{ t('seconds') }}</span>
+            <span v-if="service.job.value.modelId" class="speech-badge">{{
+              service.job.value.modelId
+            }}</span>
+            <span class="speech-muted"
+              >{{ elapsedSeconds(service.job.value.elapsedMs) }} {{ t('seconds') }}</span
+            >
             <button
               v-if="service.job.value.state === 'running'"
               type="button"
@@ -782,6 +905,30 @@ onMounted(() => {
           <div class="speech-result" data-testid="speech-result">
             {{ jobResultText || t('noResult') }}
           </div>
+          <div
+            v-if="service.job.value.retryable || service.job.value.replayAvailable"
+            class="flex flex-wrap items-center gap-2"
+          >
+            <button
+              v-if="service.job.value.retryable"
+              type="button"
+              class="speech-btn speech-btn-primary"
+              data-testid="speech-replay-retry"
+              @click="service.retryJob"
+            >
+              {{ t('retryRecognition') }}
+            </button>
+            <button
+              v-if="service.job.value.replayAvailable"
+              type="button"
+              class="speech-btn"
+              data-testid="speech-replay-clear"
+              @click="service.clearReplay"
+            >
+              {{ t('clearAudio') }}
+            </button>
+            <span class="speech-muted">{{ t('retrySameProvider') }}</span>
+          </div>
         </div>
         <p v-else class="speech-muted mt-3">{{ t('noResult') }}</p>
       </section>
@@ -789,7 +936,12 @@ onMounted(() => {
       <section class="speech-card" data-testid="speech-records">
         <div class="flex items-center justify-between gap-3">
           <h2>{{ t('records') }}</h2>
-          <button type="button" class="speech-btn" data-testid="speech-records-refresh" @click="service.loadRecords">
+          <button
+            type="button"
+            class="speech-btn"
+            data-testid="speech-records-refresh"
+            @click="service.loadRecords"
+          >
             {{ t('refresh') }}
           </button>
         </div>
@@ -802,7 +954,11 @@ onMounted(() => {
           :aria-label="t('records')"
         >
           <table class="speech-records">
-            <caption class="sr-only">{{ t('records') }}</caption>
+            <caption class="sr-only">
+              {{
+                t('records')
+              }}
+            </caption>
             <thead>
               <tr>
                 <th scope="col">{{ t('recordTime') }}</th>

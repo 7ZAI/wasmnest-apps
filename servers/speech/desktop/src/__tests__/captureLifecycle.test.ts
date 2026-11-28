@@ -131,7 +131,7 @@ describe('speech capture lifecycle', () => {
       sessionState: 'streaming',
     })
     await settle()
-    await vi.advanceTimersByTimeAsync(250)
+    await vi.advanceTimersByTimeAsync(100)
     expect(pulls).toBe(2)
 
     await handle.unmount()
@@ -165,7 +165,14 @@ describe('speech capture lifecycle', () => {
         case 'speech.capture-start':
           return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
         case 'speech.capture-pull':
-          return { offset: 8192, bytes: 8192, level: null, truncated: false, ...finished, autoFinished: true }
+          return {
+            offset: 8192,
+            bytes: 8192,
+            level: null,
+            truncated: false,
+            ...finished,
+            autoFinished: true,
+          }
         case 'speech.job-result':
           return finished
         default:
@@ -271,10 +278,238 @@ describe('speech capture lifecycle', () => {
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()
 
-    expect(root.querySelector('[data-testid="speech-form-error"]')?.getAttribute('role')).toBe('alert')
+    expect(root.querySelector('[data-testid="speech-form-error"]')?.getAttribute('role')).toBe(
+      'alert',
+    )
     expect(appId?.getAttribute('aria-invalid')).toBe('true')
     expect(appId?.getAttribute('aria-describedby')).toBe('speech-xfyun-appid-error')
     expect(document.activeElement).toBe(appId)
+
+    await handle.unmount()
+  })
+
+  it('stops pulling and releases the server session when capture fails', async () => {
+    vi.useFakeTimers()
+    let pulls = 0
+    const failedJob = {
+      jobId: 'j-failed',
+      state: 'failed',
+      channel: 'remote',
+      provider: 'xfyun-rtasr',
+      modelId: 'rtasr',
+      partialText: '今天天气',
+      elapsedMs: 1200,
+      audioBytes: 1280,
+      error: { kind: 'network', message: 'connection lost' },
+    }
+    const { root, appInvoke, handle } = await mountWith(async (command) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings, hasKey: false }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
+        case 'speech.capture-pull':
+          pulls += 1
+          return {
+            offset: 1280,
+            bytes: 1280,
+            level: null,
+            truncated: false,
+            provider: 'xfyun-rtasr',
+            sessionState: 'failed',
+            partialText: '今天天气',
+            seq: 1,
+            error: { kind: 'network', message: 'connection lost' },
+          }
+        case 'speech.capture-stop':
+          return failedJob
+        case 'speech.job-result':
+          return failedJob
+        default:
+          return null
+      }
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(250)
+    await settle()
+
+    expect(pulls).toBe(1)
+    expect(appInvoke).toHaveBeenCalledWith('speech.capture-stop')
+    expect(root.querySelector('[data-testid="speech-record-stop"]')).toBeNull()
+    expect(root.querySelector('[data-testid="speech-partial-text"]')?.textContent).toContain(
+      '今天天气',
+    )
+    expect(root.querySelector('[data-testid="speech-session-state"]')?.textContent).toContain(
+      '失败',
+    )
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(pulls).toBe(1)
+
+    await handle.unmount()
+  })
+
+  it('renders the legacy partialText when committed and tentative fields are absent', async () => {
+    vi.useFakeTimers()
+    const { root, handle } = await mountWith(async (command) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings, hasKey: false }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
+        case 'speech.capture-pull':
+          return {
+            offset: 1280,
+            bytes: 1280,
+            level: null,
+            truncated: false,
+            provider: 'xfyun-rtasr',
+            sessionState: 'streaming',
+            partialText: '今天天气',
+            seq: 1,
+          }
+        default:
+          return null
+      }
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(150)
+    await settle()
+
+    expect(root.querySelector('[data-testid="speech-partial-text"]')?.textContent).toContain(
+      '今天天气',
+    )
+
+    await handle.unmount()
+  })
+
+  it('focuses the credential field when start fails with auth-failed', async () => {
+    const { root, handle } = await mountWith(async (command) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: {
+              ...settings,
+              remote: {
+                ...settings.remote,
+                enabled: true,
+                endpoint: 'https://api.example.com/v1/audio/transcriptions',
+              },
+            },
+            hasKey: false,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          throw new Error('auth-failed: invalid api key')
+        default:
+          return null
+      }
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await settle()
+    await nextTick()
+
+    const apiKey = root.querySelector<HTMLInputElement>('[data-testid="speech-api-key"]')
+    expect(apiKey).not.toBeNull()
+    expect(document.activeElement).toBe(apiKey)
+    expect(root.querySelector('[data-testid="speech-error"]')?.textContent).toContain('auth-failed')
+
+    await handle.unmount()
+  })
+
+  it('offers retry and clear actions for a failed job with cached audio', async () => {
+    vi.useFakeTimers()
+    const failedJob = {
+      jobId: 'j-failed',
+      state: 'failed',
+      channel: 'remote',
+      provider: 'xfyun-rtasr',
+      modelId: 'rtasr',
+      partialText: '今天天气',
+      elapsedMs: 1200,
+      audioBytes: 1280,
+      retryable: true,
+      replayAvailable: true,
+      error: { kind: 'network', message: 'connection lost' },
+    }
+    const retryView = {
+      ...failedJob,
+      jobId: 'j-retry',
+      state: 'running',
+      retryable: false,
+      replayAvailable: false,
+      error: null,
+    }
+    const { root, appInvoke, handle } = await mountWith(async (command) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return { settings, hasKey: false }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.capture-start':
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming', sessionId: 'cap-1' }
+        case 'speech.capture-pull':
+          return {
+            offset: 1280,
+            bytes: 1280,
+            level: null,
+            truncated: false,
+            provider: 'xfyun-rtasr',
+            sessionState: 'failed',
+            partialText: '今天天气',
+            seq: 1,
+            error: { kind: 'network', message: 'connection lost' },
+          }
+        case 'speech.capture-stop':
+          return failedJob
+        case 'speech.job-result':
+          return failedJob
+        case 'speech.replay-retry':
+          return retryView
+        default:
+          return null
+      }
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-record-start"]')?.click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(250)
+    await settle()
+
+    const retry = root.querySelector<HTMLButtonElement>('[data-testid="speech-replay-retry"]')
+    const clear = root.querySelector<HTMLButtonElement>('[data-testid="speech-replay-clear"]')
+    expect(retry).not.toBeNull()
+    expect(clear).not.toBeNull()
+
+    retry?.click()
+    await settle()
+    expect(appInvoke).toHaveBeenCalledWith('speech.replay-retry', { sessionId: 'cap-1' })
 
     await handle.unmount()
   })

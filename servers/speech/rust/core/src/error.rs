@@ -55,6 +55,9 @@ pub enum SpeechError {
     /// 外网访问被宿主授权拒绝
     #[error("egress denied: {0}")]
     EgressDenied(String),
+    /// 签名所需的系统时间不可信
+    #[error("clock unavailable: {0}")]
+    ClockUnavailable(String),
     /// 内部错误
     #[error("internal error: {0}")]
     Internal(String),
@@ -78,6 +81,7 @@ impl SpeechError {
             Self::LocalUnavailableOnMobile(_) => "local-unavailable-on-mobile",
             Self::ProviderUnsupportedOnMobile(_) => "provider-unsupported-on-mobile",
             Self::EgressDenied(_) => "egress-denied",
+            Self::ClockUnavailable(_) => "clock-unavailable",
             Self::Internal(_) => "internal",
         }
     }
@@ -130,6 +134,10 @@ mod tests {
                 "provider-unsupported-on-mobile",
             ),
             (SpeechError::EgressDenied(String::new()), "egress-denied"),
+            (
+                SpeechError::ClockUnavailable(String::new()),
+                "clock-unavailable",
+            ),
             (SpeechError::Internal(String::new()), "internal"),
         ];
         for (error, expected) in cases {

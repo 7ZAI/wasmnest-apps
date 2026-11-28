@@ -13,6 +13,7 @@ mod host;
 mod jobs;
 mod records;
 mod remote;
+mod replay_cache;
 mod settings;
 mod xfyun;
 
@@ -38,6 +39,7 @@ impl WasmPlugin for SpeechPlugin {
         api::SpeechApiDispatcher::register()?;
         let settings = settings::load().map_err(anyhow::Error::msg)?;
         let has_model = host::has_installed_model().unwrap_or(false);
+        let _ = replay_cache::sweep();
         WasmHost.log_info(&format!(
             "speech activated: mode={} local_model={} local_installed={} remote_enabled={} remote_provider={} remote_key={} xfyun_credentials={}",
             settings.mode.as_str(),
@@ -54,6 +56,7 @@ impl WasmPlugin for SpeechPlugin {
     fn deactivate() -> anyhow::Result<()> {
         let _ = capture::abort();
         xfyun::deactivate();
+        let _ = replay_cache::clear_all();
         WasmHost.log_info("speech deactivated");
         Ok(())
     }

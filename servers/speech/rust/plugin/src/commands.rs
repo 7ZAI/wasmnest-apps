@@ -3,11 +3,12 @@
 //! 与互调 API 共用内部函数；命令名进 `plugin.json.contributes.commands`。
 
 use anyhow::anyhow;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::api;
 use crate::capture;
 use crate::host;
+use crate::replay_cache;
 use crate::settings as service_settings;
 
 /// 分派页面命令
@@ -40,6 +41,27 @@ pub fn dispatch(name: &str, args: Value) -> anyhow::Result<Value> {
         "speech.job-cancel" => {
             let job_id = arg_str(&args, "jobId")?;
             api::cancel(job_id).map_err(anyhow::Error::msg)
+        }
+        "speech.replay-retry" => {
+            let session_id = arg_str(&args, "sessionId")?;
+            // 页面自己的重试没有调用方归属（owner 为 None），与诊断录音一致。
+            api::capture_stream_retry(json!({ "sessionId": session_id }))
+                .map_err(anyhow::Error::msg)
+        }
+        "speech.replay-clear" => {
+            let session_id = args
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            match session_id {
+                Some(session_id) => replay_cache::clear_one(session_id)
+                    .map(|cleared| json!({ "sessionId": session_id, "cleared": cleared }))
+                    .map_err(anyhow::Error::msg),
+                None => replay_cache::clear_all()
+                    .map(|()| json!({ "cleared": true }))
+                    .map_err(anyhow::Error::msg),
+            }
         }
         "speech.test-submit" => api::submit(args).map_err(anyhow::Error::msg),
         "speech.capture-start" => {

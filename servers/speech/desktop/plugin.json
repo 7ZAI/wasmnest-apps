@@ -6,7 +6,7 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "语音识别服务：给平台内其他应用提供「音频字节 → 文本」的识别能力。本地走宿主 host-stt（whisper.cpp，离线、16 kHz 单声道 PCM），远端支持 OpenAI 兼容的 /v1/audio/transcriptions（multipart，经 host-http 的 bodyBase64）与讯飞实时语音转写 RTASR（wss 流式、binary 直发、边采边出字）。支持中英文、模型管理、通道探测与元数据记录；不采集音频的对外触发只在服务页面内做诊断录音，互调 API 只接收调用方给的字节。",
+  "description": "语音识别服务：给平台内其他应用提供「音频字节 → 文本」的识别能力。本地走宿主 host-stt（whisper.cpp，离线、16 kHz 单声道 PCM），远端支持 OpenAI 兼容的 /v1/audio/transcriptions（multipart，经 host-http 的 bodyBase64）与讯飞实时语音转写 RTASR（wss 流式、binary 直发、边采边出字）。桌面端诊断录音与调用方正式听写共用同一条 capture-stream 链路（实时文本含已定稿段与未定稿尾串），互调 API 也提供流式入口；不自动发送、不自动重试。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
@@ -17,6 +17,8 @@
     "audio:capture",
     "audio:io",
     "auth",
+    "fs:read",
+    "fs:write",
     "network:http",
     "storage",
     "stt:infer",
@@ -33,6 +35,11 @@
     "com.wasmnest.speech.models-download",
     "com.wasmnest.speech.models-remove",
     "com.wasmnest.speech.channels-probe",
+    "com.wasmnest.speech.capture-stream-start",
+    "com.wasmnest.speech.capture-stream-pull",
+    "com.wasmnest.speech.capture-stream-stop",
+    "com.wasmnest.speech.capture-stream-cancel",
+    "com.wasmnest.speech.capture-stream-retry",
     "com.wasmnest.speech.records-list"
   ],
   "contributes": {
@@ -96,6 +103,14 @@
       {
         "id": "speech.capture-abort",
         "title": "Speech: Abort Capture"
+      },
+      {
+        "id": "speech.replay-retry",
+        "title": "Speech: Retry From Audio Cache"
+      },
+      {
+        "id": "speech.replay-clear",
+        "title": "Speech: Clear Audio Cache"
       }
     ]
   }

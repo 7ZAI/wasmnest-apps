@@ -26,7 +26,8 @@ export default {
   xfyunEndpointHint: 'A wss:// endpoint is required; default wss://rtasr.xfyun.cn/v1/ws',
   remoteModel: 'Provider model',
   apiKey: 'API key',
-  apiKeyHint: 'The key is stored in the host secret-store and never returned. Leave blank to keep it.',
+  apiKeyHint:
+    'The key is stored in the host secret-store and never returned. Leave blank to keep it.',
   apiKeySet: 'Key is set; leave blank to keep it',
   apiKeyClear: 'Clear key',
   adapter: 'Adapter',
@@ -90,6 +91,10 @@ export default {
   noSpeechHint: 'No speech detected. Move closer to the microphone and try again.',
   jobCancelled: 'Cancelled',
   cancelJob: 'Cancel job',
+  retryRecognition: 'Retry recognition',
+  replayUnavailable: 'Retry unavailable (no audio cache)',
+  clearAudio: 'Clear audio',
+  retrySameProvider: 'Retry uses the same provider',
   copyText: 'Copy text',
   copied: 'Copied',
   records: 'Recognition records',
@@ -128,7 +133,8 @@ export default {
   errors: {
     'auth-failed':
       'Credentials are invalid or the real-time transcription service is not activated; if they are correct, check whether your egress IP is on the console IP whitelist, and verify the system clock.',
-    'rate-limited': 'Quota or rate limit exceeded (today’s free quota may be used up). Try again later.',
+    'rate-limited':
+      'Quota or rate limit exceeded (today’s free quota may be used up). Try again later.',
     network:
       'Network connection failed; check the network, proxy / certificate, or whether the host version supports wss.',
     'provider-error': 'Provider server error. Try again later.',

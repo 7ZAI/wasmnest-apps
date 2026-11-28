@@ -212,6 +212,13 @@
   background: var(--bg-page);
 }
 
+/* 未定稿尾串：文本仍可能被下一次结果帧整体替换，弱化但保持可读 */
+.speech-tentative {
+  opacity: 0.62;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+
 .speech-alert {
   padding: 9px 12px;
   border-radius: var(--radius-button);

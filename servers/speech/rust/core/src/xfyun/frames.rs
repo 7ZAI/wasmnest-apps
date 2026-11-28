@@ -80,54 +80,116 @@ pub fn parse_event(payload: &[u8]) -> Result<RtasrEvent> {
     })
 }
 
+/// 一帧 `data` 的句子提取结果
+///
+/// `NoText` 表示协议结构合法但该帧没有可用文本（空 `rt` 或句文本全空），
+/// 调用方不得把它当作解析失败，也不得用它清空既有文本。`Malformed` 表示
+/// 结构或关键字段不可用，调用方计入连续解析失败。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SentenceExtraction {
+    /// 至少提取到一句可用文本
+    Sentences(Vec<(u32, u8, String)>),
+    /// 结构合法但没有文本
+    NoText,
+    /// 结构或关键字段不可用
+    Malformed,
+}
+
 /// 从二次解析后的 `data` 提取 `(seg_id, type, text)` 三元组序列
 ///
-/// 路径：`cn.st.rt[].seg_id` + `cn.st.rt[].ws[].cw[].w` 拼接 + `cn.st.type`
-/// （0 = 最终 / 1 = 中间）。缺 `data` / `cn` / `st` / `seg_id` 不 panic，返回
-/// 空表，由调用方计入连续解析失败。
-pub fn extract_sentences(data: &Value) -> Vec<(u32, u8, String)> {
-    let Some(rt) = data
-        .get("cn")
-        .and_then(|cn| cn.get("st"))
-        .and_then(|st| st.get("rt"))
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
+/// RTASR 标准结果的句子序号在 `data.seg_id`，`cn.st.type` 为字符串形式的
+/// 0（最终）/ 1（中间）；同一句的所有词都在 `cn.st.rt[].ws[].cw[].w`。
+/// 兼容部分实现把 `seg_id` 放在每个 `rt[]` 元素上的形状。
+///
+/// 分类口径：缺 `cn` / `st`、`rt` 非数组、句文本非空但缺 `seg_id` 且无可
+/// 回退的顶层 `seg_id`、`st.type` 存在但不可解析 → [`SentenceExtraction::Malformed`]；
+/// 空 `rt`、句文本全空且 `type` 合法 → [`SentenceExtraction::NoText`]。
+pub fn extract_sentences(data: &Value) -> SentenceExtraction {
+    let Some(st) = data.get("cn").and_then(|cn| cn.get("st")) else {
+        return SentenceExtraction::Malformed;
     };
-    let sentence_type = data
-        .get("cn")
-        .and_then(|cn| cn.get("st"))
-        .and_then(|st| st.get("type"))
-        .and_then(Value::as_u64)
-        .and_then(|value| u8::try_from(value).ok())
-        .unwrap_or(1);
-    let mut out = Vec::new();
-    for segment in rt {
-        let Some(seg_id) = segment
-            .get("seg_id")
-            .and_then(Value::as_u64)
-            .and_then(|id| u32::try_from(id).ok())
-        else {
-            continue;
-        };
-        let text = segment
-            .get("ws")
-            .and_then(Value::as_array)
-            .map(|words| {
-                words
-                    .iter()
-                    .filter_map(|word| word.get("cw").and_then(Value::as_array))
-                    .flat_map(|candidates| {
-                        candidates
-                            .iter()
-                            .filter_map(|candidate| candidate.get("w").and_then(Value::as_str))
-                    })
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
-        out.push((seg_id, sentence_type, text));
+    let Some(rt) = st.get("rt").and_then(Value::as_array) else {
+        return SentenceExtraction::Malformed;
+    };
+    if rt.is_empty() {
+        return SentenceExtraction::NoText;
     }
-    out
+    let sentence_type = match st.get("type") {
+        None => 1,
+        Some(value) => match number_as_u8(value) {
+            Some(sentence_type) => sentence_type,
+            None => return SentenceExtraction::Malformed,
+        },
+    };
+    let frame_seg_id = data.get("seg_id").and_then(number_as_u32);
+    let has_element_seg_id = rt.iter().any(|segment| segment.get("seg_id").is_some());
+    let mut out = Vec::new();
+    let mut text_without_seg_id = false;
+
+    if has_element_seg_id {
+        for segment in rt {
+            let text = join_words(std::slice::from_ref(segment));
+            if text.is_empty() {
+                continue;
+            }
+            match segment
+                .get("seg_id")
+                .and_then(number_as_u32)
+                .or(frame_seg_id)
+            {
+                Some(seg_id) => out.push((seg_id, sentence_type, text)),
+                None => text_without_seg_id = true,
+            }
+        }
+    } else {
+        let text = join_words(rt);
+        if !text.is_empty() {
+            match frame_seg_id {
+                Some(seg_id) => out.push((seg_id, sentence_type, text)),
+                None => text_without_seg_id = true,
+            }
+        }
+    }
+
+    if text_without_seg_id {
+        return SentenceExtraction::Malformed;
+    }
+    if out.is_empty() {
+        return SentenceExtraction::NoText;
+    }
+    SentenceExtraction::Sentences(out)
+}
+
+/// 数字或十进制字符串 → u32；其他形状返回 None
+fn number_as_u32(value: &Value) -> Option<u32> {
+    value
+        .as_u64()
+        .and_then(|number| u32::try_from(number).ok())
+        .or_else(|| {
+            value
+                .as_str()
+                .and_then(|raw| raw.trim().parse::<u32>().ok())
+        })
+}
+
+/// 数字或十进制字符串 → u8；其他形状返回 None
+fn number_as_u8(value: &Value) -> Option<u8> {
+    value
+        .as_u64()
+        .and_then(|number| u8::try_from(number).ok())
+        .or_else(|| value.as_str().and_then(|raw| raw.trim().parse::<u8>().ok()))
+}
+
+/// 拼接一组 `rt` 元素里的全部候选词
+fn join_words(segments: &[Value]) -> String {
+    segments
+        .iter()
+        .filter_map(|segment| segment.get("ws").and_then(Value::as_array))
+        .flat_map(|words| words.iter())
+        .filter_map(|word| word.get("cw").and_then(Value::as_array))
+        .flat_map(|candidates| candidates.iter())
+        .filter_map(|candidate| candidate.get("w").and_then(Value::as_str))
+        .collect()
 }
 
 /// 把一段 PCM 切成完整帧，余量单独返回
@@ -248,6 +310,13 @@ mod tests {
         assert!(event.data.is_none());
     }
 
+    fn sentences(extraction: SentenceExtraction) -> Vec<(u32, u8, String)> {
+        match extraction {
+            SentenceExtraction::Sentences(sentences) => sentences,
+            other => panic!("expected sentences, got {other:?}"),
+        }
+    }
+
     #[test]
     fn extract_sentences_joins_words_and_carries_type() {
         let data = json!({
@@ -267,7 +336,7 @@ mod tests {
                 },
             },
         });
-        let sentences = extract_sentences(&data);
+        let sentences = sentences(extract_sentences(&data));
         assert_eq!(
             sentences,
             vec![
@@ -278,22 +347,69 @@ mod tests {
     }
 
     #[test]
+    fn extract_sentences_reads_rtasr_result_with_top_level_seg_id() {
+        let payload = r#"{"action":"result","code":"0","data":"{\"cn\":{\"st\":{\"bg\":\"820\",\"ed\":\"0\",\"rt\":[{\"ws\":[{\"cw\":[{\"w\":\"啊\",\"wp\":\"n\"}],\"wb\":0,\"we\":0},{\"cw\":[{\"w\":\"喂\",\"wp\":\"n\"}],\"wb\":0,\"we\":0},{\"cw\":[{\"w\":\"！\",\"wp\":\"p\"}],\"wb\":0,\"we\":0},{\"cw\":[{\"w\":\"你好\",\"wp\":\"n\"}],\"wb\":0,\"we\":0}]},{\"ws\":[{\"cw\":[{\"w\":\"世界\",\"wp\":\"n\"}],\"wb\":0,\"we\":0}]}],\"type\":\"1\"}},\"seg_id\":5}\n","desc":"success","sid":"rta-1"}"#;
+        let event = parse_event(payload.as_bytes()).expect("official result frame parses");
+        assert_eq!(event.action, RtasrAction::Result);
+        assert_eq!(event.code, "0");
+        let data = event.data.expect("stringified data parses");
+        assert_eq!(
+            extract_sentences(&data),
+            SentenceExtraction::Sentences(vec![(5u32, 1u8, "啊喂！你好世界".to_string())])
+        );
+    }
+
+    #[test]
+    fn extract_sentences_classifies_empty_rt_and_empty_text_as_no_text() {
+        assert_eq!(
+            extract_sentences(&json!({
+                "cn": { "st": { "type": "1", "rt": [] } },
+                "seg_id": 1,
+            })),
+            SentenceExtraction::NoText
+        );
+        assert_eq!(
+            extract_sentences(&json!({
+                "cn": { "st": { "type": "1", "rt": [{ "ws": [] }] } },
+                "seg_id": 1,
+            })),
+            SentenceExtraction::NoText
+        );
+    }
+
+    #[test]
     fn extract_sentences_defaults_to_intermediate_type() {
         let data = json!({
             "cn": { "st": { "rt": [{ "seg_id": 3, "ws": [{ "cw": [{ "w": "x" }] }] }] } },
         });
-        assert_eq!(extract_sentences(&data), vec![(3, 1, "x".to_string())]);
+        assert_eq!(
+            extract_sentences(&data),
+            SentenceExtraction::Sentences(vec![(3, 1, "x".to_string())])
+        );
     }
 
     #[test]
-    fn extract_sentences_tolerates_missing_levels_and_seg_id() {
-        assert!(extract_sentences(&json!({})).is_empty());
-        assert!(extract_sentences(&json!({ "cn": {} })).is_empty());
-        assert!(extract_sentences(&json!({ "cn": { "st": {} } })).is_empty());
+    fn extract_sentences_marks_missing_structure_and_seg_id_as_malformed() {
+        assert_eq!(extract_sentences(&json!({})), SentenceExtraction::Malformed);
+        assert_eq!(
+            extract_sentences(&json!({ "cn": {} })),
+            SentenceExtraction::Malformed
+        );
+        assert_eq!(
+            extract_sentences(&json!({ "cn": { "st": {} } })),
+            SentenceExtraction::Malformed
+        );
+        assert_eq!(
+            extract_sentences(&json!({ "cn": { "st": { "type": 1, "rt": "not-an-array" } } })),
+            SentenceExtraction::Malformed
+        );
         let missing_seg_id = json!({
             "cn": { "st": { "type": 1, "rt": [{ "ws": [{ "cw": [{ "w": "x" }] }] }] } },
         });
-        assert!(extract_sentences(&missing_seg_id).is_empty());
+        assert_eq!(
+            extract_sentences(&missing_seg_id),
+            SentenceExtraction::Malformed
+        );
         let partially_broken = json!({
             "cn": {
                 "st": {
@@ -307,8 +423,52 @@ mod tests {
         });
         assert_eq!(
             extract_sentences(&partially_broken),
-            vec![(2, 1, "kept".to_string())]
+            SentenceExtraction::Malformed
         );
+    }
+
+    #[test]
+    fn extract_sentences_rejects_unparseable_sentence_type_with_text() {
+        let data = json!({
+            "cn": {
+                "st": {
+                    "type": "final",
+                    "rt": [{ "seg_id": 0, "ws": [{ "cw": [{ "w": "x" }] }] }],
+                },
+            },
+            "seg_id": 0,
+        });
+        assert_eq!(extract_sentences(&data), SentenceExtraction::Malformed);
+    }
+
+    #[test]
+    fn extract_sentences_table_covers_six_input_classes() {
+        let cases = [
+            (
+                json!({ "cn": { "st": { "type": 1, "rt": [] } } }),
+                SentenceExtraction::NoText,
+            ),
+            (
+                json!({ "cn": { "st": { "type": 1, "rt": [{ "ws": [] }] } } }),
+                SentenceExtraction::NoText,
+            ),
+            (json!({}), SentenceExtraction::Malformed),
+            (
+                json!({ "cn": { "st": { "type": 1, "rt": "bad" } } }),
+                SentenceExtraction::Malformed,
+            ),
+            (
+                json!({ "cn": { "st": { "type": 1, "rt": [{ "ws": [{ "cw": [{ "w": "x" }] }] }] } } }),
+                SentenceExtraction::Malformed,
+            ),
+            (
+                json!({ "cn": { "st": { "type": 1, "rt": [{ "seg_id": 0, "ws": [{ "cw": [{ "w": "x" }] }] }] } } }),
+                SentenceExtraction::Sentences(vec![(0, 1, "x".to_string())]),
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(extract_sentences(&input), expected, "input {input}");
+        }
     }
 
     #[test]

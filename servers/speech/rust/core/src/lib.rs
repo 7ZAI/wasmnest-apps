@@ -35,7 +35,7 @@ pub use xfyun::auth::{
 pub use xfyun::error_map::{map_handshake, map_provider_code, redact_secrets_in_text};
 pub use xfyun::frames::{
     extract_sentences, parse_event, split_pcm, FrameSplitter, RtasrAction, RtasrEvent,
-    RTASR_END_FRAME_PAYLOAD,
+    SentenceExtraction, RTASR_END_FRAME_PAYLOAD,
 };
 pub use xfyun::merge::{MergeOutcome, RtasrMerge};
 pub use xfyun::session::{

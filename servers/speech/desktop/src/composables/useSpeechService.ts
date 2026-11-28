@@ -37,13 +37,7 @@ export interface ModelStatus {
 }
 
 export type SessionState =
-  | 'idle'
-  | 'connecting'
-  | 'streaming'
-  | 'finalizing'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
+  'idle' | 'connecting' | 'streaming' | 'finalizing' | 'completed' | 'failed' | 'cancelled'
 
 export type Readiness =
   | 'not-enabled'
@@ -73,7 +67,14 @@ export interface JobView {
   language?: string | null
   text?: string | null
   partialText?: string | null
+  committedText?: string | null
+  tentativeText?: string | null
   seq?: number
+  droppedInterimSegments?: number
+  ownerKey?: string | null
+  retryable?: boolean
+  replayAvailable?: boolean
+  noSpeech?: boolean
   sessionState?: SessionState | null
   segments?: Array<{ text: string; startMs: number; endMs: number; isFinal: boolean }>
   error?: { kind: string; message: string } | null
@@ -111,8 +112,34 @@ export interface CaptureState {
   provider: Provider | null
   sessionState: SessionState
   partialText: string
+  committedText: string
+  tentativeText: string
   seq: number
+  noSpeech: boolean
   error: { kind: string; message: string } | null
+}
+
+/** 录音中的拉取周期：首字可见目标 800 ms，100 ms 周期留出网络往返余量。 */
+export const PULL_INTERVAL_MS = 100
+
+export type SettingsFocus = 'endpoint' | 'credentials' | 'readiness' | null
+
+function errorText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value instanceof Error) return value.message
+  return JSON.stringify(value)
+}
+
+/** 开始录音失败时按错误 kind 选择需要聚焦的设置区域。 */
+export function focusTargetForError(value: unknown): SettingsFocus {
+  const message = errorText(value)
+  if (message.includes('capture-already-running')) return null
+  if (message.includes('clock-unavailable')) return 'readiness'
+  if (message.includes('auth-failed')) return 'credentials'
+  if (message.includes('provider-not-configured')) {
+    return /(appid|apikey|api key|credential)/i.test(message) ? 'credentials' : 'endpoint'
+  }
+  return null
 }
 
 export function useSpeechService(env: AppMountEnv) {
@@ -130,6 +157,8 @@ export function useSpeechService(env: AppMountEnv) {
   const saved = ref(false)
   const formError = ref<FormError | null>(null)
   const recording = ref(false)
+  const captureToken = ref<string | null>(null)
+  const settingsFocus = ref<SettingsFocus>(null)
   const capture = reactive<CaptureState>({
     bytes: 0,
     level: null,
@@ -137,7 +166,10 @@ export function useSpeechService(env: AppMountEnv) {
     provider: null,
     sessionState: 'idle',
     partialText: '',
+    committedText: '',
+    tentativeText: '',
     seq: 0,
+    noSpeech: false,
     error: null,
   })
   const modelStatuses = reactive<Record<string, ModelStatus>>({})
@@ -343,7 +375,10 @@ export function useSpeechService(env: AppMountEnv) {
     capture.provider = null
     capture.sessionState = 'idle'
     capture.partialText = ''
+    capture.committedText = ''
+    capture.tentativeText = ''
     capture.seq = 0
+    capture.noSpeech = false
     capture.error = null
     lastCaptureSeq = 0
   }
@@ -351,6 +386,7 @@ export function useSpeechService(env: AppMountEnv) {
   function startCapture(): Promise<void> {
     if (startCapturePromise) return startCapturePromise
     error.value = null
+    settingsFocus.value = null
     resetCaptureView()
     const generation = ++captureGeneration
     const operation = (async () => {
@@ -358,21 +394,24 @@ export function useSpeechService(env: AppMountEnv) {
         const view = await env.appInvoke<{
           provider?: Provider
           sessionState?: SessionState
+          sessionId?: string
         }>('speech.capture-start')
         if (disposed || generation !== captureGeneration) {
           await env.appInvoke('speech.capture-abort').catch(() => undefined)
           return
         }
+        captureToken.value = view?.sessionId ?? null
         capture.provider = view?.provider ?? null
         capture.sessionState = view?.sessionState ?? 'idle'
         recording.value = true
         captureTimer = window.setInterval(() => {
           void pullCapture()
-        }, 250)
+        }, PULL_INTERVAL_MS)
       } catch (value) {
         if (!disposed && generation === captureGeneration) {
           recording.value = false
           setError(value)
+          settingsFocus.value = focusTargetForError(value)
         }
       } finally {
         startCapturePromise = null
@@ -380,6 +419,25 @@ export function useSpeechService(env: AppMountEnv) {
     })()
     startCapturePromise = operation
     return operation
+  }
+
+  function applyCaptureView(view: CaptureView): void {
+    capture.bytes = view.bytes
+    capture.level = view.level ? view.level.rms : null
+    capture.truncated = capture.truncated || view.truncated
+    if (!view.provider) return
+    capture.provider = view.provider
+    capture.sessionState = view.sessionState ?? 'streaming'
+    capture.error = view.error ?? null
+    capture.noSpeech = view.noSpeech === true
+    const seq = view.seq ?? 0
+    if (seq > lastCaptureSeq) {
+      lastCaptureSeq = seq
+      capture.partialText = view.partialText ?? ''
+      capture.committedText = view.committedText ?? ''
+      capture.tentativeText = view.tentativeText ?? ''
+      capture.seq = seq
+    }
   }
 
   function pullCapture(): Promise<void> {
@@ -390,6 +448,7 @@ export function useSpeechService(env: AppMountEnv) {
       try {
         const view = await env.appInvoke<CaptureView>('speech.capture-pull')
         if (disposed || generation !== captureGeneration || !recording.value) return
+        applyCaptureView(view)
         if (view.autoFinished && view.jobId) {
           const { channel, modelId, state, elapsedMs } = view
           if (!channel || !modelId || !state || elapsedMs === undefined) {
@@ -406,19 +465,10 @@ export function useSpeechService(env: AppMountEnv) {
           await loadRecords()
           return
         }
-        capture.bytes = view.bytes
-        capture.level = view.level ? view.level.rms : null
-        capture.truncated = capture.truncated || view.truncated
-        if (view.provider) {
-          capture.provider = view.provider
-          capture.sessionState = view.sessionState ?? 'streaming'
-          capture.error = view.error ?? null
-          const seq = view.seq ?? 0
-          if (seq > lastCaptureSeq) {
-            lastCaptureSeq = seq
-            capture.partialText = view.partialText ?? ''
-            capture.seq = seq
-          }
+        if (view.sessionState === 'failed' || view.sessionState === 'cancelled') {
+          recording.value = false
+          clearCaptureTimer()
+          void finishFailedCapture(generation)
         }
       } catch (value) {
         if (!disposed && generation === captureGeneration && recording.value) {
@@ -432,6 +482,48 @@ export function useSpeechService(env: AppMountEnv) {
     })()
     capturePullPromise = operation
     return operation
+  }
+
+  async function finishFailedCapture(generation: number): Promise<void> {
+    try {
+      const view = await env.appInvoke<JobView & { audioBytes?: number }>('speech.capture-stop')
+      if (disposed || generation !== captureGeneration) return
+      if (view?.jobId) {
+        job.value = { ...view, state: view.state ?? 'running' }
+        startJobPolling(view.jobId)
+        await loadRecords()
+      }
+    } catch (value) {
+      if (errorText(value).includes('capture-not-running')) return
+      if (!disposed) setError(value)
+    }
+  }
+
+  async function retryJob(): Promise<void> {
+    const sessionId = captureToken.value
+    if (!sessionId || job.value?.retryable !== true) return
+    try {
+      const view = await env.appInvoke<JobView>('speech.replay-retry', { sessionId })
+      if (disposed) return
+      job.value = view
+      if (view.jobId) startJobPolling(view.jobId)
+    } catch (value) {
+      if (!disposed) setError(value)
+    }
+  }
+
+  async function clearReplay(): Promise<void> {
+    try {
+      await env.appInvoke(
+        'speech.replay-clear',
+        captureToken.value ? { sessionId: captureToken.value } : {},
+      )
+      if (job.value) {
+        job.value = { ...job.value, retryable: false, replayAvailable: false }
+      }
+    } catch (value) {
+      if (!disposed) setError(value)
+    }
   }
 
   async function stopCapture(): Promise<void> {
@@ -555,6 +647,7 @@ export function useSpeechService(env: AppMountEnv) {
     saved,
     formError,
     recording,
+    settingsFocus,
     capture,
     modelStatuses,
     form,
@@ -572,6 +665,8 @@ export function useSpeechService(env: AppMountEnv) {
     removeModel,
     startCapture,
     stopCapture,
+    retryJob,
+    clearReplay,
     abortCapture,
     cancelJob,
   }

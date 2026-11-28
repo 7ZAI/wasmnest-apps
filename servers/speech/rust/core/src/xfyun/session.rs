@@ -12,7 +12,8 @@ use crate::error::{Result, SpeechError};
 use super::auth::{build_connect_url, map_handshake_params, md5_hex_lower, signa, utc_ts_from_ms};
 use super::error_map::map_provider_code;
 use super::frames::{
-    extract_sentences, parse_event, FrameSplitter, RtasrAction, RTASR_END_FRAME_PAYLOAD,
+    extract_sentences, parse_event, FrameSplitter, RtasrAction, SentenceExtraction,
+    RTASR_END_FRAME_PAYLOAD,
 };
 use super::limits::{
     RTASR_FINISH_WAIT_MS, RTASR_MAX_PARSE_FAILURES, RTASR_MAX_QUEUE_BYTES, RTASR_SILENCE_MS,
@@ -105,8 +106,14 @@ pub struct FrameReport {
     pub phase: SessionPhase,
     /// 当前完整文本
     pub text: String,
+    /// 已定稿段拼接
+    pub committed_text: String,
+    /// 未定稿尾串拼接
+    pub tentative_text: String,
     /// 文本版本号
     pub seq: u64,
+    /// 本帧因更大序号定稿而被清理的未定稿段数量
+    pub dropped_interim_segments: u32,
     /// 结束帧是否已发出
     pub final_sent: bool,
     /// 解析可容忍告警
@@ -120,6 +127,10 @@ pub struct FinishReport {
     pub phase: SessionPhase,
     /// 已收文本
     pub text: String,
+    /// 已定稿段拼接
+    pub committed_text: String,
+    /// 未定稿尾串拼接
+    pub tentative_text: String,
     /// 已用时间
     pub elapsed_ms: u64,
     /// 首个根因
@@ -133,8 +144,14 @@ pub struct SessionReport {
     pub phase: SessionPhase,
     /// 已收文本
     pub text: String,
+    /// 已定稿段拼接
+    pub committed_text: String,
+    /// 未定稿尾串拼接
+    pub tentative_text: String,
     /// 文本版本号
     pub seq: u64,
+    /// 因更大序号定稿而清理的未定稿段累计数量
+    pub dropped_interim_segments: u32,
     /// 累计音频字节
     pub audio_bytes: u64,
     /// 首个根因
@@ -236,12 +253,25 @@ impl SessionEngine {
         self.merge.text()
     }
 
+    /// 已定稿段拼接
+    pub fn committed_text(&self) -> String {
+        self.merge.committed_text()
+    }
+
+    /// 未定稿尾串拼接
+    pub fn tentative_text(&self) -> String {
+        self.merge.tentative_text()
+    }
+
     /// 会话快照
     pub fn report(&self) -> SessionReport {
         SessionReport {
             phase: self.phase,
             text: self.text(),
+            committed_text: self.committed_text(),
+            tentative_text: self.tentative_text(),
             seq: self.seq(),
+            dropped_interim_segments: self.merge.dropped_interim_segments(),
             audio_bytes: self.audio_bytes,
             error: self.error.clone(),
         }
@@ -343,7 +373,7 @@ impl SessionEngine {
     pub fn on_frame(&mut self, payload: &[u8]) -> FrameReport {
         self.activity_pending = true;
         if self.phase.is_terminal() {
-            return self.frame_report(None);
+            return self.frame_report(0, None);
         }
         match parse_event(payload) {
             Err(error) => self.fail(error),
@@ -363,29 +393,34 @@ impl SessionEngine {
                         SessionPhase::Streaming | SessionPhase::Finalizing
                     )
                 {
-                    let warning = match event.data {
-                        Some(data) => {
-                            let sentences = extract_sentences(&data);
-                            if sentences.is_empty() {
-                                self.register_parse_failure();
-                            } else {
+                    let (warning, dropped_interim_segments) = match event.data {
+                        Some(data) => match extract_sentences(&data) {
+                            SentenceExtraction::Sentences(sentences) => {
                                 self.parse_failures = 0;
+                                let outcome = self.merge.apply_sentences(&sentences);
+                                (outcome.warning, outcome.dropped_interim_segments)
                             }
-                            self.merge.apply_sentences(&sentences).warning
-                        }
+                            SentenceExtraction::NoText => {
+                                (Some("rtasr result carried no text".to_string()), 0)
+                            }
+                            SentenceExtraction::Malformed => {
+                                self.register_parse_failure();
+                                (Some("rtasr result frame is malformed".to_string()), 0)
+                            }
+                        },
                         None => {
                             self.register_parse_failure();
-                            None
+                            (Some("rtasr result frame is missing data".to_string()), 0)
                         }
                     };
                     let _ = self.apply_event(SessionEvent::ResultAccepted {
                         seq: self.merge.seq(),
                     });
-                    return self.frame_report(warning);
+                    return self.frame_report(dropped_interim_segments, warning);
                 }
             }
         }
-        self.frame_report(None)
+        self.frame_report(0, None)
     }
 
     /// flush 余量 → 发结束帧（单次守卫）→ Finalizing + 启动收尾窗
@@ -622,11 +657,14 @@ impl SessionEngine {
         }
     }
 
-    fn frame_report(&self, warning: Option<String>) -> FrameReport {
+    fn frame_report(&self, dropped_interim_segments: u32, warning: Option<String>) -> FrameReport {
         FrameReport {
             phase: self.phase,
             text: self.text(),
+            committed_text: self.committed_text(),
+            tentative_text: self.tentative_text(),
             seq: self.seq(),
+            dropped_interim_segments,
             final_sent: self.final_sent,
             warning,
         }
@@ -636,6 +674,8 @@ impl SessionEngine {
         FinishReport {
             phase: self.phase,
             text: self.text(),
+            committed_text: self.committed_text(),
+            tentative_text: self.tentative_text(),
             elapsed_ms: self
                 .finished_ms
                 .unwrap_or(self.last_now_ms)
@@ -746,22 +786,48 @@ mod tests {
         br#"{"action":"started","code":"0","sid":"session-1"}"#.to_vec()
     }
 
-    /// 构造 result 帧载荷（data 为字符串化 JSON）
+    /// 构造单句 result 帧载荷（data 为字符串化 JSON，句子序号在顶层）
     fn result_payload(segments: &[(u32, u8, &str)]) -> Vec<u8> {
-        let rt: Vec<serde_json::Value> = segments
-            .iter()
-            .map(|(seg_id, _, text)| {
-                serde_json::json!({
-                    "seg_id": seg_id,
-                    "ws": [{ "cw": [{ "w": text }] }],
-                })
-            })
-            .collect();
+        let (seg_id, sentence_type, text) = segments.first().copied().unwrap_or((0, 1, ""));
         let st = serde_json::json!({
-            "type": segments.first().map(|(_, t, _)| *t).unwrap_or(1),
-            "rt": rt,
+            "type": sentence_type.to_string(),
+            "rt": [{ "ws": [{ "cw": [{ "w": text }] }] }],
         });
-        let data = serde_json::json!({ "cn": { "st": st } });
+        let data = serde_json::json!({ "cn": { "st": st }, "seg_id": seg_id });
+        serde_json::json!({
+            "action": "result",
+            "code": "0",
+            "sid": "session-1",
+            "data": serde_json::to_string(&data).unwrap(),
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn empty_result_payload() -> Vec<u8> {
+        let data = serde_json::json!({
+            "cn": { "st": { "type": "1", "rt": [] } },
+            "seg_id": 0,
+        });
+        serde_json::json!({
+            "action": "result",
+            "code": "0",
+            "sid": "session-1",
+            "data": serde_json::to_string(&data).unwrap(),
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn missing_seg_id_payload() -> Vec<u8> {
+        let data = serde_json::json!({
+            "cn": {
+                "st": {
+                    "type": "1",
+                    "rt": [{ "ws": [{ "cw": [{ "w": "x" }] }] }],
+                },
+            },
+        });
         serde_json::json!({
             "action": "result",
             "code": "0",
@@ -948,7 +1014,8 @@ mod tests {
         let second = engine.on_frame(&result_payload(&[(0, 0, "今天天气")]));
         assert_eq!(second.text, "今天天气");
         assert_eq!(second.seq, 2);
-        let third = engine.on_frame(&result_payload(&[(0, 0, "今天天气"), (1, 1, "不错")]));
+        engine.on_frame(&result_payload(&[(1, 1, "不错")]));
+        let third = engine.on_frame(&result_payload(&[(0, 0, "今天天气")]));
         assert_eq!(third.text, "今天天气不错");
         assert_eq!(third.seq, 3);
     }
@@ -1261,6 +1328,64 @@ mod tests {
         assert_eq!(engine.phase(), SessionPhase::Cancelled);
         assert!(transport.sent.is_empty());
         assert_eq!(transport.closes.len(), 1);
+    }
+
+    #[test]
+    fn no_text_frames_do_not_fail_or_clear_text() {
+        let mut engine = SessionEngine::new(config());
+        let mut transport = MockTransport::new();
+        start_confirmed(&mut engine, &mut transport);
+        let first = engine.on_frame(&result_payload(&[(0, 1, "今天")]));
+        assert_eq!(first.seq, 1);
+        for _ in 0..10 {
+            let report = engine.on_frame(&empty_result_payload());
+            assert_eq!(report.phase, SessionPhase::Streaming);
+            assert_eq!(report.text, "今天");
+            assert_eq!(report.seq, 1);
+            assert!(report.warning.is_some());
+        }
+        assert_eq!(engine.phase(), SessionPhase::Streaming);
+        assert_eq!(engine.text(), "今天");
+    }
+
+    #[test]
+    fn no_text_does_not_bump_seq() {
+        let mut engine = SessionEngine::new(config());
+        let mut transport = MockTransport::new();
+        start_confirmed(&mut engine, &mut transport);
+        engine.on_frame(&result_payload(&[(0, 1, "你好")]));
+        let before = engine.seq();
+        engine.on_frame(&empty_result_payload());
+        assert_eq!(engine.seq(), before);
+        assert_eq!(engine.text(), "你好");
+    }
+
+    #[test]
+    fn malformed_frames_fail_after_threshold_and_keep_text() {
+        let mut engine = SessionEngine::new(config());
+        let mut transport = MockTransport::new();
+        start_confirmed(&mut engine, &mut transport);
+        engine.on_frame(&result_payload(&[(0, 1, "今天天气")]));
+        for _ in 0..(RTASR_MAX_PARSE_FAILURES - 1) {
+            engine.on_frame(&missing_seg_id_payload());
+            assert_eq!(engine.phase(), SessionPhase::Streaming);
+        }
+        engine.on_frame(&missing_seg_id_payload());
+        assert_eq!(engine.phase(), SessionPhase::Failed);
+        assert_eq!(engine.error().unwrap().kind(), "protocol-mismatch");
+        assert_eq!(engine.text(), "今天天气");
+    }
+
+    #[test]
+    fn dropped_interim_count_is_reported_on_the_committing_frame() {
+        let mut engine = SessionEngine::new(config());
+        let mut transport = MockTransport::new();
+        start_confirmed(&mut engine, &mut transport);
+        engine.on_frame(&result_payload(&[(0, 1, "今天")]));
+        let committed = engine.on_frame(&result_payload(&[(1, 0, "不错")]));
+        assert_eq!(committed.dropped_interim_segments, 1);
+        assert_eq!(engine.report().dropped_interim_segments, 1);
+        assert_eq!(committed.text, "不错");
     }
 
     #[test]

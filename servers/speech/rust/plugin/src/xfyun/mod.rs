@@ -41,6 +41,15 @@ fn mask_handle(handle: &str) -> String {
     format!("{prefix}…")
 }
 
+/// 失败分类与脱敏后的原因，供终态日志定位
+pub(crate) fn error_detail(error: &SpeechError) -> String {
+    format!(
+        "{}: {}",
+        error.kind(),
+        redact_secrets_in_text(&error.to_string())
+    )
+}
+
 fn build_config(
     settings: &SpeechSettings,
     credentials: &credentials::XfyunCredentials,
@@ -141,15 +150,33 @@ pub fn sync_job(job_id: &str) -> Result<(), String> {
     };
     jobs::advance_streaming(job_id, &report, now);
     if report.phase.is_terminal() {
+        let detail = report
+            .error
+            .as_ref()
+            .map(error_detail)
+            .unwrap_or_else(|| "none".to_string());
         if let Some(error) = &report.error {
             registry::set_last_error(error.kind());
         } else {
             registry::clear_last_error();
         }
+        let elapsed_ms = capture_elapsed(session_id).unwrap_or(0);
         let mut transport = HostTransport;
         registry::finish_and_close(session_id, &mut transport);
+        WasmHost.log_info(&format!(
+            "speech xfyun job session finished: provider=xfyun-rtasr job={job_id} state={} bytes={} seq={} elapsed_ms={} error={detail}",
+            report.phase.as_str(),
+            report.audio_bytes,
+            report.seq,
+            elapsed_ms
+        ));
     }
     Ok(())
+}
+
+/// 记录一帧的可容忍告警（脱敏；告警串本身不含识别文本）
+fn log_frame_warning(warning: &str) {
+    WasmHost.log_warn(&redact_secrets_in_text(warning));
 }
 
 /// 回调入口：只处理文本帧与已知句柄
@@ -166,31 +193,45 @@ pub fn on_ws_message(handle: &str, kind: &str, payload: &[u8]) -> anyhow::Result
     };
     let now = clock::now_ms();
     let outcome = registry::with(session_id, |session| {
-        session.engine.on_frame(payload);
+        let frame = session.engine.on_frame(payload);
         let mut transport = HostTransport;
         session.engine.pump(&mut transport, 16);
-        (session.job_id.clone(), session.engine.report())
+        (
+            session.job_id.clone(),
+            session.engine.report(),
+            frame.warning,
+        )
     });
-    let Some((job_id, report)) = outcome else {
+    let Some((job_id, report, warning)) = outcome else {
         return Ok(());
     };
+    if let Some(warning) = warning {
+        log_frame_warning(&warning);
+    }
     if let Some(job_id) = job_id {
         jobs::advance_streaming(&job_id, &report, now);
     }
     if report.phase.is_terminal() {
+        let detail = report
+            .error
+            .as_ref()
+            .map(error_detail)
+            .unwrap_or_else(|| "none".to_string());
         if let Some(error) = &report.error {
             registry::set_last_error(error.kind());
         } else {
             registry::clear_last_error();
         }
+        let elapsed_ms = capture_elapsed(session_id).unwrap_or(0);
         let mut transport = HostTransport;
         registry::finish_and_close(session_id, &mut transport);
         WasmHost.log_info(&format!(
-            "speech xfyun session finished: provider=xfyun-rtasr handle={} state={} bytes={} seq={}",
+            "speech xfyun session finished: provider=xfyun-rtasr handle={} state={} bytes={} seq={} elapsed_ms={} error={detail}",
             mask_handle(handle),
             report.phase.as_str(),
             report.audio_bytes,
-            report.seq
+            report.seq,
+            elapsed_ms
         ));
     }
     Ok(())
@@ -244,6 +285,7 @@ pub fn submit(
         language,
         pcm.len() as u64,
         input.caller_tag.clone(),
+        None,
     );
     jobs::bind_stream_session(&job, session_id);
     registry::bind_job(session_id, &job);

@@ -317,6 +317,79 @@ fn submit_openai(
     }
 }
 
+/// 解析并校验互调请求里的可选会话归属键
+fn parse_owner_key(request: &Value) -> Result<Option<String>, String> {
+    match request.get("ownerKey") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err("invalid-request: ownerKey must not be empty".to_string());
+            }
+            if trimmed.chars().count() > 128 {
+                return Err("invalid-request: ownerKey exceeds 128 characters".to_string());
+            }
+            Ok(Some(trimmed.to_string()))
+        }
+        Some(_) => Err("invalid-request: ownerKey must be a string".to_string()),
+    }
+}
+
+/// 解析互调请求里的调用方标识（页面诊断录音没有 callerTag，视为无归属）
+fn parse_caller_tag(request: &Value) -> Option<&str> {
+    request
+        .get("callerTag")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// 解析并校验互调请求里的必填会话令牌
+fn parse_session_id<'a>(request: &'a Value) -> Result<&'a str, String> {
+    request
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "invalid-request: sessionId is required".to_string())
+}
+
+/// 开始一次流式听写（跨应用入口；与诊断录音共用同一链路）
+pub fn capture_stream_start(request: Value) -> Result<Value, String> {
+    let settings = service_settings::load()?;
+    let owner = parse_caller_tag(&request);
+    let owner_key = parse_owner_key(&request)?;
+    crate::capture::start_owned(owner, owner_key.as_deref(), &settings)
+}
+
+/// 读取流式听写的实时文本（含已定稿段与未定稿尾串）
+pub fn capture_stream_pull(session_id: &str) -> Result<Value, String> {
+    crate::capture::pull_owned(session_id)
+}
+
+/// 停止流式听写并返回终态任务视图
+pub fn capture_stream_stop(session_id: &str) -> Result<Value, String> {
+    crate::capture::stop_owned(session_id)
+}
+
+/// 放弃流式听写（不创建任务）
+pub fn capture_stream_cancel(session_id: &str) -> Result<Value, String> {
+    let cancelled = crate::capture::abort_owned(session_id)?;
+    Ok(json!({
+        "sessionId": session_id,
+        "cancelled": cancelled,
+        "state": "cancelled",
+    }))
+}
+
+/// 用失败会话缓存的 PCM 重新识别；调用方归属随请求透传给重试出的新任务
+pub fn capture_stream_retry(request: Value) -> Result<Value, String> {
+    let session_id = parse_session_id(&request)?.to_string();
+    let owner = parse_caller_tag(&request);
+    let owner_key = parse_owner_key(&request)?;
+    crate::capture::retry(&session_id, owner, owner_key.as_deref())
+}
+
 /// 查询任务（本地任务同步 host-stt 状态；讯飞任务推进会话）
 pub fn result(job_id: &str) -> Result<Value, String> {
     xfyun::sync_job(job_id)?;
@@ -334,6 +407,26 @@ pub trait SpeechApi {
     /// 提交识别任务
     #[api("transcribe-submit")]
     fn transcribe_submit(request: Value) -> Result<Value, String>;
+
+    /// 开始流式听写
+    #[api("capture-stream-start")]
+    fn capture_stream_start(request: Value) -> Result<Value, String>;
+
+    /// 读取流式实时文本
+    #[api("capture-stream-pull")]
+    fn capture_stream_pull(session_id: String) -> Result<Value, String>;
+
+    /// 停止流式听写
+    #[api("capture-stream-stop")]
+    fn capture_stream_stop(session_id: String) -> Result<Value, String>;
+
+    /// 放弃流式听写
+    #[api("capture-stream-cancel")]
+    fn capture_stream_cancel(session_id: String) -> Result<Value, String>;
+
+    /// 用失败会话缓存重新识别
+    #[api("capture-stream-retry")]
+    fn capture_stream_retry(request: Value) -> Result<Value, String>;
 
     /// 查询任务
     #[api("transcribe-result")]
@@ -377,6 +470,26 @@ impl SpeechApi for SpeechPlugin {
         submit(request)
     }
 
+    fn capture_stream_start(request: Value) -> Result<Value, String> {
+        capture_stream_start(request)
+    }
+
+    fn capture_stream_pull(session_id: String) -> Result<Value, String> {
+        capture_stream_pull(&session_id)
+    }
+
+    fn capture_stream_stop(session_id: String) -> Result<Value, String> {
+        capture_stream_stop(&session_id)
+    }
+
+    fn capture_stream_cancel(session_id: String) -> Result<Value, String> {
+        capture_stream_cancel(&session_id)
+    }
+
+    fn capture_stream_retry(request: Value) -> Result<Value, String> {
+        capture_stream_retry(request)
+    }
+
     fn transcribe_result(job_id: String) -> Result<Value, String> {
         result(&job_id)
     }
@@ -411,5 +524,72 @@ impl SpeechApi for SpeechPlugin {
 
     fn records_list(limit: Value) -> Result<Value, String> {
         Ok(Value::Array(records_list(Some(limit))))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{parse_caller_tag, parse_owner_key, parse_session_id};
+    use serde_json::json;
+
+    #[test]
+    fn owner_key_accepts_missing_and_trimmed_value() {
+        assert_eq!(parse_owner_key(&json!({})), Ok(None));
+        assert_eq!(parse_owner_key(&json!({ "ownerKey": null })), Ok(None));
+        assert_eq!(
+            parse_owner_key(&json!({ "ownerKey": "  terminal-1  " })),
+            Ok(Some("terminal-1".to_string()))
+        );
+    }
+
+    #[test]
+    fn owner_key_rejects_empty_oversized_and_non_string_values() {
+        assert_eq!(
+            parse_owner_key(&json!({ "ownerKey": "   " })),
+            Err("invalid-request: ownerKey must not be empty".to_string())
+        );
+        let oversized = "x".repeat(129);
+        assert_eq!(
+            parse_owner_key(&json!({ "ownerKey": oversized })),
+            Err("invalid-request: ownerKey exceeds 128 characters".to_string())
+        );
+        assert_eq!(
+            parse_owner_key(&json!({ "ownerKey": 1 })),
+            Err("invalid-request: ownerKey must be a string".to_string())
+        );
+    }
+
+    #[test]
+    fn owner_key_accepts_exactly_128_characters() {
+        let value = "x".repeat(128);
+        assert_eq!(
+            parse_owner_key(&json!({ "ownerKey": value })),
+            Ok(Some(value))
+        );
+    }
+
+    #[test]
+    fn session_id_is_trimmed_and_required() {
+        assert_eq!(
+            parse_session_id(&json!({})),
+            Err("invalid-request: sessionId is required".to_string())
+        );
+        assert_eq!(
+            parse_session_id(&json!({ "sessionId": "   " })),
+            Err("invalid-request: sessionId is required".to_string())
+        );
+        assert_eq!(
+            parse_session_id(&json!({ "sessionId": " cap-7 " })),
+            Ok("cap-7")
+        );
+    }
+
+    #[test]
+    fn caller_tag_is_optional_and_trimmed() {
+        assert_eq!(parse_caller_tag(&json!({})), None);
+        assert_eq!(parse_caller_tag(&json!({ "callerTag": "  " })), None);
+        assert_eq!(
+            parse_caller_tag(&json!({ "callerTag": " bedcode " })),
+            Some("bedcode")
+        );
     }
 }

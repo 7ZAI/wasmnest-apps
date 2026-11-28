@@ -51,6 +51,11 @@ pub fn begin(job_id: Option<String>, engine: SessionEngine, started_ms: u64) -> 
     id
 }
 
+/// 会话是否仍在活跃表中
+pub fn exists(id: u64) -> bool {
+    lock().contains_key(&id)
+}
+
 /// 在会话上执行一段同步操作
 pub fn with<R>(id: u64, action: impl FnOnce(&mut ActiveSession) -> R) -> Option<R> {
     let mut sessions = lock();
