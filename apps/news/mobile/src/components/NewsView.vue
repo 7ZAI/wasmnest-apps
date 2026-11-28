@@ -234,6 +234,15 @@
           <button
             type="button"
             class="news-d-btn"
+            data-mobile-news-open-browser
+            data-testid="mobile-news-open-browser"
+            @click="openExternal(selected.url)"
+          >
+            {{ t('news.detail.openBrowser') }}
+          </button>
+          <button
+            type="button"
+            class="news-d-btn"
             :class="{ on: selected.favorite }"
             :aria-pressed="selected.favorite"
             data-mobile-news-favorite
@@ -388,6 +397,7 @@
  *
  * 返回键：详情浮层由 `onBackPressed` 消费；设置是宿主二级页，由宿主逐级返回。
  */
+import { invoke } from '@tauri-apps/api/core'
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import NewsCard from './NewsCard.vue'
@@ -585,6 +595,22 @@ async function copyLink(url: string): Promise<void> {
   } else {
     copyFallbackUrl.value = url
     showToast(t('news.toast.copyFailed'))
+  }
+}
+
+/**
+ * 在系统浏览器中打开原文：宿主命令校验 `system:open` 权限与 http/https
+ * scheme 白名单；失败显性提示，不静默。
+ */
+async function openExternal(url: string): Promise<void> {
+  if (!guard.isActive()) return
+  try {
+    await invoke('plugin_open_url', { pluginId: context.id, url })
+    if (!guard.isActive()) return
+    showToast(t('news.toast.openedBrowser'))
+  } catch {
+    if (!guard.isActive()) return
+    showToast(t('news.toast.openBrowserFailed'))
   }
 }
 

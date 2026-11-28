@@ -342,6 +342,7 @@
       @enter-reader="enterReader"
       @back-summary="backToSummary"
       @copy="copyLink"
+      @open-external="openExternal"
       @toggle-favorite="toggleFavorite"
       @toggle-read="toggleRead"
       @assistant-fetch="onAssistantFetch"
@@ -664,6 +665,23 @@ async function copyLink(url: string): Promise<void> {
   } else {
     copyFallbackUrl.value = url
     showToast(t('news.toast.copyFailed'))
+  }
+}
+
+/** 交宿主命令在系统浏览器中打开原文；URL 的 scheme 白名单校验在 Rust 侧。 */
+async function openExternal(url: string): Promise<void> {
+  const invoke = props.env?.invoke
+  if (!invoke) {
+    showToast(t('news.toast.openBrowserFailed'))
+    return
+  }
+  try {
+    await invoke('open_external_url', { url })
+    if (!guard.isActive()) return
+    showToast(t('news.toast.openedBrowser'))
+  } catch {
+    if (!guard.isActive()) return
+    showToast(t('news.toast.openBrowserFailed'))
   }
 }
 

@@ -155,4 +155,17 @@ describe('NewsDetail reader entry', () => {
     await flushPromises()
     expect(wrapper.emitted('back-summary')).toHaveLength(1)
   })
+
+  it('摘要态与阅读态都提供浏览器打开入口，并上抛原文 URL', async () => {
+    const wrapper = mountDetail('summary', true)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="news-open-browser"]').trigger('click')
+    expect(wrapper.emitted('open-external')?.[0]).toEqual(['https://example.com/a'])
+
+    await wrapper.setProps({ mode: 'reader' })
+    await flushPromises()
+    await wrapper.get('[data-testid="news-reader-open-browser"]').trigger('click')
+    expect(wrapper.emitted('open-external')?.[1]).toEqual(['https://example.com/a'])
+  })
 })

@@ -79,6 +79,7 @@
         @enter-reader="emit('enter-reader')"
         @back-summary="emit('back-summary')"
         @copy="(url) => emit('copy', url)"
+        @open-external="(url) => emit('open-external', url)"
         @toggle-favorite="emit('toggle-favorite')"
         @toggle-read="emit('toggle-read')"
         @assistant-fetch="emit('assistant-fetch')"
@@ -90,6 +91,7 @@
         :item="entry.entry"
 
         @copy="(url) => emit('copy', url)"
+        @open-external="(url) => emit('open-external', url)"
       />
     </div>
   </section>
@@ -120,6 +122,7 @@ const emit = defineEmits<{
   'enter-reader': []
   'back-summary': []
   copy: [url: string]
+  'open-external': [url: string]
   'toggle-favorite': []
   'toggle-read': []
   'assistant-fetch': []

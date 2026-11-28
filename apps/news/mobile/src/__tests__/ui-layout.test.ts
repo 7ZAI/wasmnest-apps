@@ -5,6 +5,9 @@ import NewsView from '../components/NewsView.vue'
 import SettingsPage from '../components/SettingsPage.vue'
 import zhCN from '../i18n/zh-CN'
 
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
+
 let wrapper: VueWrapper | null = null
 
 afterEach(() => {
@@ -37,6 +40,7 @@ function context(overrides: Record<string, unknown> = {}): PluginContext {
     ...overrides,
   }
   return {
+    id: 'com.wasmnest.news',
     i18n: { t: (key: string) => zhCN[key as keyof typeof zhCN] ?? key },
     commands: {
       execute: vi.fn(async (command: string) => {
@@ -110,6 +114,49 @@ describe('News 移动运行面新布局', () => {
     expect(wrapper.get('[data-testid="mobile-news-tab-circles"]').attributes('aria-current')).toBe(
       'page',
     )
+  })
+})
+
+describe('News 移动原文链接', () => {
+  it('详情提供浏览器打开按钮，经宿主命令打开系统浏览器', async () => {
+    invokeMock.mockResolvedValue(undefined)
+    const item = {
+      id: 'i1',
+      title: 'Item title',
+      url: 'https://example.com/a',
+      summary: 'Summary text',
+      publishedAt: 1,
+      firstSeenAt: 1,
+      sourceId: 's1',
+      sourceName: 'Source',
+      circleName: '未分组',
+      read: false,
+      favorite: false,
+      originCount: 1,
+      score: 1,
+    }
+    wrapper = mount(NewsView, {
+      global: {
+        provide: {
+          pluginContext: context({
+            'news.list-feed': { items: [item], windowHours: 24, generatedAt: 0 },
+            'news.get-item': { item, origins: [] },
+          }),
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="mobile-news-item-i1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="mobile-news-open-browser"]').trigger('click')
+    await flushPromises()
+
+    expect(invokeMock).toHaveBeenCalledWith('plugin_open_url', {
+      pluginId: 'com.wasmnest.news',
+      url: 'https://example.com/a',
+    })
+    expect(wrapper.find('[data-testid="mobile-news-toast"]').exists()).toBe(true)
   })
 })
 

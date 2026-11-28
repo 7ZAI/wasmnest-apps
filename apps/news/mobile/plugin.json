@@ -10,7 +10,7 @@
   "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_news",
-  "permissions": ["network:http", "storage", "ui:back", "ui:route"],
+  "permissions": ["network:http", "storage", "system:open", "ui:back", "ui:route"],
   "preauthUrls": [
     "https://hacker-news.firebaseio.com/*",
     "https://www.reddit.com/*",

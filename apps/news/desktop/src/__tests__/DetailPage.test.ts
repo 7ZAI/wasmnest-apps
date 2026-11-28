@@ -96,6 +96,9 @@ describe('DetailPage 二级页外壳', () => {
     await wrapper.get('[data-testid="news-hot-copy"]').trigger('click')
     expect(wrapper.emitted('copy')?.[0]).toEqual(['https://example.com/hot'])
 
+    await wrapper.get('[data-testid="news-hot-open-browser"]').trigger('click')
+    expect(wrapper.emitted('open-external')?.[0]).toEqual(['https://example.com/hot'])
+
     wrapper.unmount()
     document.body.innerHTML = ''
   })

@@ -23,6 +23,15 @@
         <button
           type="button"
           class="news-btn"
+          data-news-reader-open-browser
+          data-testid="news-reader-open-browser"
+          @click="emit('open-external', item.url)"
+        >
+          {{ t('news.detail.openBrowser') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
           :class="{ on: item.favorite }"
           :aria-pressed="item.favorite"
           data-testid="news-reader-favorite"
@@ -65,6 +74,7 @@
         :item-url="item.url"
         @retry="retryReader"
         @copy="emit('copy', item.url)"
+        @open-external="emit('open-external', item.url)"
         @open-settings="emit('open-settings')"
       />
     </template>
@@ -97,6 +107,15 @@
           @click="emit('copy', item.url)"
         >
           {{ t('news.detail.copy') }}
+        </button>
+        <button
+          type="button"
+          class="news-btn"
+          data-news-open-browser
+          data-testid="news-open-browser"
+          @click="emit('open-external', item.url)"
+        >
+          {{ t('news.detail.openBrowser') }}
         </button>
         <button
           type="button"
@@ -181,6 +200,7 @@ const emit = defineEmits<{
   'enter-reader': []
   'back-summary': []
   copy: [url: string]
+  'open-external': [url: string]
   'toggle-favorite': []
   'toggle-read': []
   'assistant-fetch': []

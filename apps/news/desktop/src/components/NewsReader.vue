@@ -41,6 +41,14 @@
           {{ t('news.reader.copy') }}
         </button>
         <button
+          type="button"
+          class="news-reader-action"
+          data-testid="news-reader-open-browser"
+          @click="emit('open-external', itemUrl)"
+        >
+          {{ t('news.detail.openBrowser') }}
+        </button>
+        <button
           v-if="failure.code === 'net.denied' || failure.code === 'reader.disabled'"
           type="button"
           class="news-reader-action"
@@ -117,7 +125,12 @@ const props = defineProps<{
   error: NewsError | null
   itemUrl: string
 }>()
-const emit = defineEmits<{ retry: []; copy: [url: string]; 'open-settings': [] }>()
+const emit = defineEmits<{
+  retry: []
+  copy: [url: string]
+  'open-external': [url: string]
+  'open-settings': []
+}>()
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
 const root = ref<HTMLElement | null>(null)

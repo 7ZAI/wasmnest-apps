@@ -15,7 +15,8 @@
     "sharedRustManifest": "../rust/plugin/Cargo.toml"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.2"
+    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.2",
+    "@tauri-apps/api": "^2.12.5"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.0",

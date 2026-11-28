@@ -61,14 +61,17 @@ const en: MessageTable = {
 
   'news.detail.title': 'Item',
   'news.detail.summary': 'Summary',
-  'news.detail.noSummary': 'No summary for this item. Copy the link to read it in a browser.',
+  'news.detail.noSummary':
+    'No summary for this item; open the original page in your system browser.',
   'news.detail.origins': 'Sources ({count})',
   'news.detail.copy': 'Copy link',
+  'news.detail.openBrowser': 'Open in browser',
   'news.detail.favorite': 'Save',
   'news.detail.unfavorite': 'Unsave',
   'news.detail.markRead': 'Mark read',
   'news.detail.markUnread': 'Mark unread',
-  'news.detail.openHint': 'Items do not open in-app. Copy the link and open it in a browser.',
+  'news.detail.openHint':
+    'The article is not rendered in-app; open the original page in your system browser.',
   'news.detail.assistantFetch': 'Fetch via assistant',
   'news.detail.assistantUnavailable': 'The host assistant does not offer this capability yet',
   'news.detail.copyFallbackTitle': 'Copy failed. Select the link below manually.',
@@ -243,6 +246,8 @@ const en: MessageTable = {
 
   'news.toast.copied': 'Link copied',
   'news.toast.copyFailed': 'Copy failed, select the link manually',
+  'news.toast.openedBrowser': 'Opened in your system browser',
+  'news.toast.openBrowserFailed': 'Could not open the system browser; copy the link manually',
   'news.toast.refreshed': 'Refresh done: {newItems} new',
   'news.toast.refreshedPartial': 'Refreshed: {newItems} new, {deferred} sources pending',
   'news.toast.markedAllRead': 'Marked {count} items as read',
