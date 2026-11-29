@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::capability::{capabilities_for, orchestratable, Capability};
 use super::model::{
-    Acceptance, Plan, PlanError, PlanErrorCode, PlanMode, Role, MAX_ATTEMPTS, MAX_NODES,
-    MAX_PARALLEL, PLAN_VERSION,
+    Acceptance, ContextMode, Plan, PlanError, PlanErrorCode, PlanLimits, PlanMode, Role, Scheduling,
+    MAX_ATTEMPTS, MAX_NODES, MAX_PARALLEL, PLAN_VERSION,
 };
 use crate::agent_pool::model::AgentProfile;
-use crate::run::bridge::supports_bridge;
 
 /// 把计划节点的 `agentRef` 解析为派发快照（服务端权威，覆盖前端传入值）。
 ///
@@ -35,14 +35,17 @@ pub(crate) fn bind_agents(plan: &mut Plan, profiles: &[AgentProfile]) -> Vec<Pla
                     message: format!("agent `{}` is disabled", profile.name),
                 });
             }
-            Some(profile) if !supports_bridge(&profile.cli) => {
+            Some(profile) if !orchestratable(capabilities_for(&profile.cli)) => {
                 node.agent = None;
+                let missing = capabilities_for(&profile.cli).missing(&[Capability::Bridge]);
                 errors.push(PlanError {
                     code: PlanErrorCode::AgentUnsupported.as_str().into(),
                     node_key: Some(node.key.clone()),
                     message: format!(
-                        "agent `{}` uses `{}`, which has no bridge; orchestration supports pi / opencode",
-                        profile.name, profile.cli
+                        "agent `{}` (cli={}) lacks capability: {}; bridge 需要平台侧桥接资产",
+                        profile.name,
+                        profile.cli,
+                        missing.join(", ")
                     ),
                 });
             }
@@ -56,6 +59,14 @@ pub(crate) fn bind_agents(plan: &mut Plan, profiles: &[AgentProfile]) -> Vec<Pla
 
 pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>> {
     let mut errors = Vec::new();
+
+    if plan.workflow.is_some() {
+        errors.push(PlanError {
+            code: PlanErrorCode::WorkflowUnsupported.as_str().into(),
+            node_key: None,
+            message: "workflow scripts are not supported; submit a compiled Plan JSON".into(),
+        });
+    }
 
     if plan.version != PLAN_VERSION {
         errors.push(PlanError {
@@ -103,6 +114,13 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
                 code: PlanErrorCode::InvalidMaxAttempts.as_str().into(),
                 node_key: Some(node.key.clone()),
                 message: format!("maxAttempts must be in 1..={MAX_ATTEMPTS}"),
+            });
+        }
+        if node.context_mode == Some(ContextMode::Fork) && node.depends_on.is_empty() {
+            errors.push(PlanError {
+                code: PlanErrorCode::InvalidContextMode.as_str().into(),
+                node_key: Some(node.key.clone()),
+                message: "contextMode `fork` requires at least one upstream dependency".into(),
             });
         }
         for scope in &node.write_scope {
@@ -197,6 +215,13 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
         errors.push(error);
     }
 
+    if let Some(limits) = &plan.limits {
+        validate_limits(plan, limits, &mut errors);
+    }
+    if let Some(scheduling) = &plan.scheduling {
+        validate_scheduling(scheduling, &mut errors);
+    }
+
     for node in &plan.nodes {
         if node.agent_ref.trim().is_empty() {
             errors.push(PlanError {
@@ -223,12 +248,12 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
                     snapshot.profile_id, node.agent_ref
                 ),
             }),
-            Some(snapshot) if !supports_bridge(&snapshot.cli) => errors.push(PlanError {
+            Some(snapshot) if !orchestratable(capabilities_for(&snapshot.cli)) => errors.push(PlanError {
                 code: PlanErrorCode::AgentUnsupported.as_str().into(),
                 node_key: Some(node.key.clone()),
                 message: format!(
-                    "agent `{}` is not bridge-capable; supported agents: pi, opencode",
-                    snapshot.cli
+                    "agent `{}` (cli={}) lacks capability: bridge",
+                    snapshot.profile_id, snapshot.cli
                 ),
             }),
             Some(_) => {}
@@ -239,6 +264,108 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+pub(crate) fn validate_limits(plan: &Plan, limits: &PlanLimits, errors: &mut Vec<PlanError>) {
+    let mut invalid = |message: String| {
+        errors.push(PlanError {
+            code: PlanErrorCode::InvalidLimits.as_str().into(),
+            node_key: None,
+            message,
+        });
+    };
+    if let Some(wall) = limits.wall_secs {
+        if !(60..=86_400).contains(&wall) {
+            invalid(format!("limits.wallSecs must be in 60..=86400, got {wall}"));
+        }
+    }
+    if let Some(dispatches) = limits.dispatches {
+        let lower = plan.nodes.len() as u32;
+        let upper = lower.saturating_mul(3);
+        if !(lower..=upper).contains(&dispatches) {
+            invalid(format!(
+                "limits.dispatches must be in {lower}..={upper}, got {dispatches}"
+            ));
+        }
+    }
+    if let Some(timeout) = limits.node_timeout_secs {
+        if !(30..=7_200).contains(&timeout) {
+            invalid(format!(
+                "limits.nodeTimeoutSecs must be in 30..=7200, got {timeout}"
+            ));
+        }
+    }
+    if let Some(timeout) = limits.bridge_timeout_secs {
+        if !(5..=300).contains(&timeout) {
+            invalid(format!(
+                "limits.bridgeTimeoutSecs must be in 5..=300, got {timeout}"
+            ));
+        }
+    }
+    if let Some(window) = limits.verify_window_secs {
+        if !(60..=3_600).contains(&window) {
+            invalid(format!(
+                "limits.verifyWindowSecs must be in 60..=3600, got {window}"
+            ));
+        }
+    }
+    if let Some(backoff) = &limits.backoff_ms {
+        if backoff.is_empty() || backoff.len() > 3 {
+            invalid("limits.backoffMs must contain 1..=3 entries".into());
+        }
+        for value in backoff {
+            if !(1_000..=600_000).contains(value) {
+                invalid(format!(
+                    "limits.backoffMs entries must be in 1000..=600000, got {value}"
+                ));
+            }
+        }
+    }
+    if let Some(parallel) = limits.max_parallel {
+        if !(1..=MAX_PARALLEL).contains(&parallel) {
+            invalid(format!(
+                "limits.maxParallel must be in 1..={MAX_PARALLEL}, got {parallel}"
+            ));
+        }
+    }
+    if let Some(fork_sessions) = limits.fork_sessions {
+        if fork_sessions > 10 {
+            invalid(format!(
+                "limits.forkSessions must be in 0..=10, got {fork_sessions}"
+            ));
+        }
+    }
+    if let Some(timeout) = limits.gate_timeout_secs {
+        if !(60..=86_400).contains(&timeout) {
+            invalid(format!(
+                "limits.gateTimeoutSecs must be in 60..=86400, got {timeout}"
+            ));
+        }
+    }
+}
+
+pub(crate) fn validate_scheduling(scheduling: &Scheduling, errors: &mut Vec<PlanError>) {
+    let mut invalid = |message: String| {
+        errors.push(PlanError {
+            code: PlanErrorCode::InvalidScheduling.as_str().into(),
+            node_key: None,
+            message,
+        });
+    };
+    if let Some(priority) = scheduling.priority {
+        if !(-100..=100).contains(&priority) {
+            invalid(format!(
+                "scheduling.priority must be in -100..=100, got {priority}"
+            ));
+        }
+    }
+    if let Some(weight) = scheduling.weight {
+        if !(1..=100).contains(&weight) {
+            invalid(format!(
+                "scheduling.weight must be in 1..=100, got {weight}"
+            ));
+        }
     }
 }
 

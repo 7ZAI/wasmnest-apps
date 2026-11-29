@@ -1734,6 +1734,14 @@ export type MessageSchema = {
   'orchestration.reason.not-retryable': string
   'orchestration.reason.attempts-exhausted': string
   'orchestration.reason.force-attempt-failed': string
+  'orchestration.reason.fork-sessions-exhausted': string
+  'orchestration.reason.fork-unavailable': string
+  'orchestration.reason.gate-missing': string
+  'orchestration.reason.gate-timeout': string
+  'orchestration.reason.checkpoint-disabled': string
+  'orchestration.reason.checkpoint-missing': string
+  'orchestration.reason.limits-invalid': string
+  'orchestration.reason.scheduling-invalid': string
   'orchestration.planError.unsupported-version': string
   'orchestration.planError.invalid-node-count': string
   'orchestration.planError.invalid-max-parallel': string
@@ -1752,6 +1760,10 @@ export type MessageSchema = {
   'orchestration.planError.dependency-cycle': string
   'orchestration.planError.agent-unsupported': string
   'orchestration.planError.planner-invalid-json': string
+  'orchestration.planError.invalid-context-mode': string
+  'orchestration.planError.invalid-limits': string
+  'orchestration.planError.invalid-scheduling': string
+  'orchestration.planError.workflow-unsupported': string
   'orchestration.event.created': string
   'orchestration.event.plan_saved': string
   'orchestration.event.plan_invalid': string
@@ -1781,6 +1793,30 @@ export type MessageSchema = {
   'orchestration.event.retried': string
   'orchestration.event.retry_scheduled': string
   'orchestration.event.note': string
+  'orchestration.event.retry_of': string
+  'orchestration.event.projection_rebuilt': string
+  'orchestration.event.wake_saturated': string
+  'orchestration.event.wake_degraded': string
+  'orchestration.event.worktree_created': string
+  'orchestration.event.worktree_cleanup_pending': string
+  'orchestration.event.worktree_cleaned': string
+  'orchestration.event.worktree_merge_blocked': string
+  'orchestration.event.handoff': string
+  'orchestration.event.gate_opened': string
+  'orchestration.event.gate_legacy_exempt': string
+  'orchestration.event.gate_answered': string
+  'orchestration.event.gate_expired': string
+  'orchestration.event.gate_cancelled': string
+  'orchestration.event.gate_policy_changed': string
+  'orchestration.event.checkpoint_created': string
+  'orchestration.event.limits_changed': string
+  'orchestration.event.scheduling_changed': string
+  'orchestration.event.scheduling_invalid_fallback': string
+  'orchestration.event.lease_released': string
+  'orchestration.event.starvation_boost': string
+  'orchestration.event.fork_of': string
+  'orchestration.event.session_resumed': string
+  'orchestration.event.new_session': string
   'orchestration.action.approve': string
   'orchestration.action.start': string
   'orchestration.action.pause': string
@@ -1880,4 +1916,60 @@ export type MessageSchema = {
   'orchestration.pool.refreshCli': string
   'orchestration.detail.generatePlan': string
   'orchestration.create.planFailed': string
+  'orchestration.gate.inbox': string
+  'orchestration.gate.empty': string
+  'orchestration.gate.kind.permission': string
+  'orchestration.gate.kind.question': string
+  'orchestration.gate.kind.unknown': string
+  'orchestration.gate.status.open': string
+  'orchestration.gate.status.answered': string
+  'orchestration.gate.status.expired': string
+  'orchestration.gate.status.cancelled': string
+  'orchestration.gate.reply.pending': string
+  'orchestration.gate.reply.acknowledged': string
+  'orchestration.gate.reply.unconfirmed': string
+  'orchestration.gate.reply.failed': string
+  'orchestration.gate.customAnswer': string
+  'orchestration.gate.submit': string
+  'orchestration.gate.policy': string
+  'orchestration.gate.policyHint': string
+  'orchestration.gate.policyConfirm': string
+  'orchestration.gate.confirmYes': string
+  'orchestration.gate.confirmCancel': string
+  'orchestration.gate.policyValue.off': string
+  'orchestration.gate.policyValue.readonly': string
+  'orchestration.gate.policyValue.all': string
+  'orchestration.checkpoint.title': string
+  'orchestration.checkpoint.empty': string
+  'orchestration.checkpoint.diff': string
+  'orchestration.checkpoint.rollback': string
+  'orchestration.checkpoint.rollbackConfirm': string
+  'orchestration.checkpoint.confirmYes': string
+  'orchestration.checkpoint.confirmCancel': string
+  'orchestration.budget.title': string
+  'orchestration.budget.dimension.wall': string
+  'orchestration.budget.dimension.dispatches': string
+  'orchestration.budget.dimension.node-timeout': string
+  'orchestration.budget.dimension.parallel': string
+  'orchestration.budget.dimension.fork-sessions': string
+  'orchestration.budget.unit.s': string
+  'orchestration.budget.unit.count': string
+  'orchestration.explain.statusSource': string
+  'orchestration.explain.nextDue': string
+  'orchestration.explain.none': string
+  'orchestration.explain.waitingOn': string
+  'orchestration.explain.lastTransition': string
+  'orchestration.explain.capabilities': string
+  'orchestration.explain.decision': string
+  'orchestration.wait.deps': string
+  'orchestration.wait.quota': string
+  'orchestration.wait.scope': string
+  'orchestration.wait.gate': string
+  'orchestration.wait.budget': string
+  'orchestration.wait.worktree-limit': string
+  'orchestration.wait.backoff': string
+  'orchestration.wait.legacy-no-gate': string
+  'orchestration.list.realtimeDegraded': string
+  'orchestration.contextMode.fresh': string
+  'orchestration.contextMode.fork': string
 }

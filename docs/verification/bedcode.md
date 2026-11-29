@@ -21,7 +21,7 @@
 | 桌面入口       | 侧边栏六项：Agent 管理（`/agents`，原 agent-hub，首项 + 默认落地页）/ 项目 / Agent 编排 / Agent 任务 / 设备配对 / 设置；深链：连接历史、终端窗口、`/server`。**终端会话（2026-11-06）已停用**，菜单 / 路由 / 后端接线整块注释保留以便回滚，见 §4                          |
 | 移动入口       | 移动宿主应用列表 → BedCode；底部四页签：连接 / 项目 / 任务 / 设置                                                                                                          |
 | 认证归属       | 认证中心 `com.wasmnest.auth-center`（BedCode 保留设备中心 UI，能力经互调消费）                                                                                             |
-| 自动化基线     | 桌面 `node scripts/e2e.mjs --app bedcode`（`e2e/specs/bedcode.spec.ts`，12 例）；双端 `node scripts/e2e-dual.mjs --app bedcode`（`e2e/dual/bedcode-pairing.spec.ts`，1 例） |
+| 自动化基线     | 桌面 `node scripts/e2e.mjs --app bedcode`（`e2e/specs/bedcode.spec.ts`，12 例 + 编排 v2：1 例可执行 / 4 例显式 skip）；双端 `node scripts/e2e-dual.mjs --app bedcode`（`e2e/dual/bedcode-pairing.spec.ts`，1 例） |
 | 自动化覆盖边界 | 六项侧栏与视图切换、刷新按钮、配置表单开关与必填校验、配对页签切换、任务四页签、设置四分组、服务器诊断页；双端配对码闭环。Agent 管理域仅覆盖 `hub-view` 导航与一次日期框样式回归，六分区交互见 [agent-hub.md](agent-hub.md)；QR、历史、终端、任务执行、移动端其余流程均需人工。编排 E2E 用例随入口恢复生效；终端会话 E2E 用例仍按停用前形态编写，见 §4 |
 
 ### 前置记录（报告头填写）
@@ -286,6 +286,80 @@
 | 中转服务器「检测连通性」          | 宿主 `host-tunnel.status` 尚无 relay RTT 投影；按钮按实现可能禁用                                      | 记 `⏭` 并写明，不按通过计 |
 | 跨网真机                          | 需两台不同 NAT 后的网络与自建 relay；本机只能 loopback / 同网段                                        | F-16 中跨网步骤可标 `⏭`，但 S-16-02/04/06/07/09/10 可在同网段完成 |
 | 移动前台服务保活                  | 平台移动宿主未接 Android 前台服务（T06 未完成项）                                                     | 后台常驻不验证；前台接收按现状 |
+
+---
+
+## 4.1 多 Agent 编排 v2 验收记录（2026-11-29）
+
+> 真源：`.codeartsdoer/specs/bedcode_orchestration_v2/`（spec / design / tasks）。
+> 本节只记录判据落点、降级口径与实跑结果；不复述设计。
+
+### 4.1.1 V 判据落点
+
+| 判据 | 落点 | 状态 |
+| --- | --- | --- |
+| V1-1…V1-5（事件驱动） | `orchestration::service::tests`（wake/due/tick/投影/回执）、`orchestration::wake` | 单测通过 |
+| V2-1…V2-9（worktree 隔离） | `orchestration::worktree`、`service::tests`（创建/回收/上限/lease） | 单测通过；真实多上游 git 夹具未补（D-TD2） |
+| V3-1…V3-7（自动重试） | `orchestration::sched` / `model` / `service::tests` | 单测通过 |
+| V4-1…V4-7（handoff / 会话） | `orchestration::handoff`、`service::tests`（fork 预算 / new_session） | 单测通过；真实 resume 依赖 C2 |
+| V5-1…V5-8（交互门控） | `orchestration::gate`、`service::tests`（创建/策略/答复/超时/取消） | 单测通过；E2E hook 桩未接入 |
+| V6-1…V6-5（能力矩阵） | `orchestration::capability`、`explain` 读面 | 单测通过；屏幕 fallback 不实现（Q10） |
+| V7-1…V7-6（恢复 / lease / checkpoint） | `orchestration::recover`、`service::tests`（lease 清扫 / refs 视图） | 单测通过；checkpoint 默认关 |
+| V8-1…V8-5（预算可配） | `orchestration::plan::validate_limits`、`service::set_limits`、`budget_view` | 单测通过 |
+| V9-1…V9-5（可观测） | `orchestration::service::rollup/explain/decision_log`、列表降级徽标 | 单测 + 前端定向通过；推送按 Q6 降级为轮询 |
+| V10-1…V10-5（公平调度） | `sched::order_admissions`、`service::admit_all`、`set-scheduling` | 单测通过；跨插件不适用 |
+| V11 / V12（P2） | `model` 桩 + `plan::validate` 拒绝 `workflow` | 仅规格；无 spawn / workflow 命令 |
+| V13-1…V13-3（UI / 锚点） | 锚点表见下；既有锚点未改名 | 定向前端测试通过 |
+| VF-1 / VF-2（红线） | `orchestration::tests::worktree_port_never_pushes…` / `spawn_and_workflow_commands…` / handoff 围栏测试 | 机器判通过 |
+
+### 4.1.2 降级与偏差
+
+| ID | 口径 |
+| --- | --- |
+| D-TA0 | V0 基线前置已废止；以设计判据 + 改造后用例对照 |
+| D-TD2 / D-TD4 | 真实多上游 git 夹具待补；版本门与纯逻辑已覆盖 |
+| D-TG | gate 的 `gate-missing` 保留为原因码；新节点无问题时会建「无内容 gate」，不静默放行，也不误杀 |
+| D-TI | checkpoint 默认关；开启前命令返回 `checkpoint-disabled`（fail-visible） |
+| D-TK | 推送不可用：`realtime_degraded=true`，前端轮询 + 固定降级徽标；未新增 WS 端点 |
+| D-TL | 公平调度只作用于单插件内跨编排；DRR credit 为进程内状态 |
+| D-TN | E2E 已实跑：14 条既有用例 + 编排列表/降级徽标 1 条通过；hook 注入、失败节点、explain 等待节点 4 条依赖测试桩，显式 skip |
+
+### 4.1.3 跨仓依赖登记（C1–C11）
+
+| ID | 依赖 | 状态 / 降级 |
+| --- | --- | --- |
+| C1 | 桌面事件推送通道 | 未具备；NullSink + `realtime_degraded=1` |
+| C2 | session resume / fork 宿主能力 | 未具备；`fork-unavailable` / `new_session` fail-visible |
+| C3 | worktree 写入权限 | 具备（插件级 fs:read/fs:write，运行期可写探测） |
+| C4 | 宿主 PTY 配额下发 | 未具备；`PTY_QUOTA` 常量 + `plugin.json.ptyQuota` 测试锁 |
+| C5 | Agent 能力声明真源 | 部分具备；本仓 `capability.rs` 作为唯一声明表，未确认项 false |
+| C6 | task questions 注解槽 | 具备（`read_task_questions` 只读） |
+| C7 | checkpoint 隐藏 ref 策略 | 默认关；开启需用户裁决（Q12） |
+| C8 | 移动端事件面 | 新事件不复用 `task:*`；移动端本期不接入 |
+| C9 | 项目名批量读取 | 未具备；列表按项目 id 缓存，避免逐编排重复查询 |
+| C10 | git ≥ 2.38 | 具备（2.51）；低版本多上游 `worktree-base-unsupported` |
+| C11 | 免认证路由 / 新 WS 端点 | 未新增；既有路由快照测试保持 |
+
+### 4.1.4 新增锚点
+
+`orchestration-inbox` / `-gate-card` / `-gate-answer` / `-gate-option-<n>` / `-gate-policy` /
+`-gate-policy-confirm` / `-gate-inbox` / `-gate-inbox-count` / `-budget` / `-budget-dimension` /
+`-explain` / `-realtime-degraded` / `-checkpoint` / `-checkpoint-diff` / `-checkpoint-rollback`；既有 `orchestration-*` 锚点语义不变。
+
+### 4.1.5 实跑结果（本机）
+
+| 命令 | 结果（2026-11-29） |
+| --- | --- |
+| `cargo check --manifest-path apps/bedcode/desktop/rust/Cargo.toml --tests` | EXIT=0 |
+| `cargo test … 'orchestration::' -- --test-threads=4` | **227 passed / 0 failed** |
+| `cargo test …`（全量） | **1319 passed / 0 failed / 1 ignored** |
+| `pnpm run build:rust`（wasm32-wasip3） | 产物写出 `.build/plugins/com.wasmnest.bedcode/*.wasm` |
+| `pnpm run build:frontend` | EXIT=0（`dist/index.js` 6,751.24 kB / gzip 1,453.86 kB） |
+| `pnpm run check:commands` | **181 条 declared**，EXIT=0 |
+| 前端定向 9 文件 | **75 passed / 0 failed** |
+| 前端全量 `pnpm run test:run` | Node heap OOM（环境限制，D-TN4）；不冒充通过 |
+| `pnpm run lint`（仓根） | 0 errors / 50 warnings |
+| `node scripts/e2e.mjs --app bedcode`（真实宿主 `host-desktop`） | **15 passed / 0 failed / 4 skipped** |
 
 ---
 

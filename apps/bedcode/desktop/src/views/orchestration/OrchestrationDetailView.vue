@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, inject, onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import AgentBadge from '@/components/orchestration/AgentBadge.vue'
+import BudgetBar from '@/components/orchestration/BudgetBar.vue'
+import CheckpointPanel from '@/components/orchestration/CheckpointPanel.vue'
+import ExplainPanel from '@/components/orchestration/ExplainPanel.vue'
+import GateInbox from '@/components/orchestration/GateInbox.vue'
 import AgentParticipants from '@/components/orchestration/AgentParticipants.vue'
 import EvidencePanel from '@/components/orchestration/EvidencePanel.vue'
 import ExecutionPipeline from '@/components/orchestration/ExecutionPipeline.vue'
@@ -16,6 +20,7 @@ import {
   useOrchestrations,
   type OrchestrationsApi,
 } from '@/composables/orchestration/useOrchestrations'
+import { useGateInbox } from '@/composables/orchestration/useGateInbox'
 import { useOrchestrationPolling } from '@/composables/orchestration/useOrchestrationPolling'
 import {
   isTerminalStatus,
@@ -61,9 +66,18 @@ const selectedAgent = ref('')
 const editingPlan = ref(false)
 const savingPlan = ref(false)
 const forceRetry = ref<{ nodeKey: string; reason: string } | null>(null)
+const gateBusy = ref(false)
+const gatePolicyConfirm = ref(false)
+const pendingGatePolicy = ref<'off' | 'readonly' | 'all' | null>(null)
 
 const detail = computed(() => view.value?.orchestration ?? null)
 const nodes = computed(() => view.value?.nodes ?? [])
+const gates = computed(() => view.value?.gates ?? [])
+const selectedExplain = computed(
+  () => nodes.value.find((node) => node.key === selectedKey.value)?.explain ?? null,
+)
+const gatePolicy = computed(() => view.value?.gatePolicy ?? null)
+const gateInbox = useGateInbox(context, api, () => detail.value?.projectId)
 const visibleNodes = computed(() =>
   selectedAgent.value
     ? nodes.value.filter((node) => (node.agentRef || node.agentId) === selectedAgent.value)
@@ -356,8 +370,66 @@ function selectAgent(agentId: string) {
   selectedAgent.value = selectedAgent.value === agentId ? '' : agentId
 }
 
+async function answerGate(
+  gate: { orchestrationId: string; gateId: string },
+  option: string,
+  text: string,
+) {
+  if (gateBusy.value) return
+  gateBusy.value = true
+  try {
+    const result = await api.answerGate(gate.orchestrationId, gate.gateId, option, text)
+    if (result.gate.replyState === 'failed' || result.gate.replyState === 'unconfirmed') {
+      toast.warning(t(`orchestration.gate.reply.${result.gate.replyState}`))
+    }
+    await refresh()
+  } catch (error) {
+    console.error('[orchestration] gate answer failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.detail.actionFailed'))
+  } finally {
+    gateBusy.value = false
+  }
+}
+
+async function applyGatePolicy(policy: 'off' | 'readonly' | 'all') {
+  if (!detail.value || gateBusy.value) return
+  if (policy === 'all' && gatePolicy.value?.policy !== 'all') {
+    // 升到 all 必须逐字确认；前端不落「已确认」状态，每次重新确认。
+    pendingGatePolicy.value = policy
+    gatePolicyConfirm.value = true
+    return
+  }
+  await submitGatePolicy(policy)
+}
+
+async function submitGatePolicy(policy: 'off' | 'readonly' | 'all') {
+  gateBusy.value = true
+  try {
+    await api.setGatePolicy(
+      id.value,
+      policy,
+      policy === 'all' ? 'enable-all-auto-approve' : undefined,
+    )
+    gatePolicyConfirm.value = false
+    pendingGatePolicy.value = null
+    await refresh()
+  } catch (error) {
+    console.error('[orchestration] set gate policy failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.detail.actionFailed'))
+  } finally {
+    gateBusy.value = false
+  }
+}
+
+function confirmGatePolicy() {
+  const policy = pendingGatePolicy.value
+  if (!policy) return
+  void submitGatePolicy(policy)
+}
+
 onMounted(async () => {
   // 首屏失败也必须启动轮询（旧实现只在 detail 存在时启动，失败一次就再也不恢复）
+  gateInbox.start()
   const done = await refresh()
   if (!done && pageActive) polling.start()
 })
@@ -375,6 +447,12 @@ onActivated(async () => {
 
 onDeactivated(() => {
   pageActive = false
+  polling.stop()
+  gateInbox.stop()
+})
+
+onUnmounted(() => {
+  gateInbox.stop()
   polling.stop()
 })
 </script>
@@ -636,6 +714,62 @@ onDeactivated(() => {
           </p>
         </section>
 
+        <section v-if="detail" class="space-y-3">
+          <BudgetBar :budget="detail.budget" />
+          <div
+            class="rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-3"
+            data-testid="orchestration-gate-policy"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="wb-section-title !mb-0">{{ t('orchestration.gate.policy') }}</h3>
+              <span class="wb-mono ml-auto text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]">
+                {{
+                  t(`orchestration.gate.policyValue.${gatePolicy?.policy ?? 'off'}`)
+                }}
+              </span>
+            </div>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button
+                v-for="policy in ['off', 'readonly', 'all']"
+                :key="policy"
+                type="button"
+                class="wb-btn-ghost"
+                :disabled="gateBusy"
+                :data-testid="`orchestration-gate-policy-${policy}`"
+                @click="applyGatePolicy(policy as 'off' | 'readonly' | 'all')"
+              >
+                {{ t(`orchestration.gate.policyValue.${policy}`) }}
+              </button>
+            </div>
+            <p class="mt-1.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]">
+              {{ t('orchestration.gate.policyHint') }}
+            </p>
+            <div
+              v-if="gatePolicyConfirm"
+              class="mt-2 rounded-btn border border-[var(--border)] bg-[var(--bg-page)] p-2.5"
+              data-testid="orchestration-gate-policy-confirm"
+            >
+              <p class="text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)]">
+                {{ t('orchestration.gate.policyConfirm') }}
+              </p>
+              <div class="mt-2 flex gap-2">
+                <button type="button" class="wb-btn-ghost" @click="confirmGatePolicy">
+                  {{ t('orchestration.gate.confirmYes') }}
+                </button>
+                <button
+                  type="button"
+                  class="wb-btn-ghost"
+                  @click="gatePolicyConfirm = false"
+                >
+                  {{ t('orchestration.gate.confirmCancel') }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <GateInbox :gates="gates" :busy="gateBusy" @answer="answerGate" />
+          <CheckpointPanel :id="id" :nodes="nodes" :api="api" />
+        </section>
+
         <section v-if="nodes.length">
           <h3 class="wb-section-title">
             {{ t('orchestration.detail.participants') }}
@@ -759,19 +893,25 @@ onDeactivated(() => {
                 </button>
               </div>
             </div>
-            <NodeCard
-              v-for="node in visibleNodes"
-              :key="node.key"
-              :node="node"
-              :agent-profiles="agentProfiles"
-              :actions="nodeActions(node)"
-              :selected="selectedKey === node.key"
-              @select="selectNode"
-              @retry="retryNode"
-              @skip="skipNode"
-              @open-terminal="(runId) => openTerminal(runId, node)"
-              @clean-worktree="cleanWorktree"
-            />
+            <div v-for="node in visibleNodes" :key="node.key">
+              <NodeCard
+                :node="node"
+                :agent-profiles="agentProfiles"
+                :actions="nodeActions(node)"
+                :selected="selectedKey === node.key"
+                @select="selectNode"
+                @retry="retryNode"
+                @skip="skipNode"
+                @open-terminal="(runId) => openTerminal(runId, node)"
+                @clean-worktree="cleanWorktree"
+              />
+              <ExplainPanel
+                v-if="selectedKey === node.key && node.explain"
+                class="mt-1.5"
+                :explain="node.explain"
+                :node-key="node.key"
+              />
+            </div>
             <div
               v-if="visibleNodes.length === 0"
               class="rounded-card border border-dashed border-[var(--border)] bg-[var(--bg-card)] p-6 text-center"

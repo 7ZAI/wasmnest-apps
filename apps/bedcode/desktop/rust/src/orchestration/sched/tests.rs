@@ -78,6 +78,9 @@ fn node(key: &str, status: NodeStatus, depends_on: &[&str]) -> NodeFacts {
         wait_reason: None,
         resume_due: false,
         evidence_due: false,
+        has_open_gate: false,
+        gate_digest: None,
+        gate_legacy: false,
     }
 }
 
@@ -424,6 +427,8 @@ fn running(nodes: Vec<NodeFacts>) -> TickSnapshot {
         max_wall_secs: 7200,
         dispatches_used: 0,
         max_dispatches: 40,
+        verify_window_ms: 600_000,
+        backoff_ms: vec![5_000, 30_000, 120_000],
         nodes,
     }
 }

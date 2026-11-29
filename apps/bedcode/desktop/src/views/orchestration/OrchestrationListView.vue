@@ -20,6 +20,7 @@ import AppSelectField from '@/components/ui/AppSelectField.vue'
 import AppTextField from '@/components/ui/AppTextField.vue'
 import StatusBadge from '@/components/orchestration/StatusBadge.vue'
 import AgentPoolArea from '@/components/orchestration/AgentPoolArea.vue'
+import { useOrchestrationStream } from '@/composables/orchestration/useOrchestrationStream'
 import { useOrchestrations } from '@/composables/orchestration/useOrchestrations'
 import type { ListItemView, MetaView } from '@/composables/orchestration/types'
 import { statusTone } from '@/composables/orchestration/types'
@@ -94,6 +95,28 @@ const modeOptions = computed(() => [
   { value: 'manual', label: t('orchestration.create.modeManual') },
   { value: 'auto', label: t('orchestration.create.modeAuto') },
 ])
+
+let lastRollupKey = ''
+const stream = useOrchestrationStream({
+  intervalMs: 3000,
+  isActive: () => activeTab.value === 'list',
+  poll: async () => {
+    const rollup = await api.rollup()
+    const key = rollup
+      .map((entry) => `${entry.id}:${entry.seq}:${entry.updatedAt}`)
+      .join('|')
+    if (key === lastRollupKey) return
+    lastRollupKey = key
+    const order = new Map(rollup.map((entry, index) => [entry.id, index]))
+    const next = await api.list()
+    next.sort((left, right) => {
+      const leftIndex = order.get(left.id) ?? Number.MAX_SAFE_INTEGER
+      const rightIndex = order.get(right.id) ?? Number.MAX_SAFE_INTEGER
+      return leftIndex - rightIndex
+    })
+    items.value = next
+  },
+})
 
 async function load(options: { quiet?: boolean } = {}) {
   if (!options.quiet) loading.value = true
@@ -179,17 +202,20 @@ function openPoolTab() {
 function openListTab() {
   activeTab.value = 'list'
   stopPoolPoll()
+  stream.start()
 }
 
 onUnmounted(() => {
   lifecycleSeq += 1
   poolPollResume = false
   stopPoolPoll()
+  stream.stop()
 })
 onDeactivated(() => {
   lifecycleSeq += 1
   poolPollResume = poolPollTimer !== null
   stopPoolPoll()
+  stream.stop()
 })
 
 function openCreate() {
@@ -289,6 +315,7 @@ let skipFirstActivate = false
 onMounted(() => {
   skipFirstActivate = true
   void load()
+  stream.start()
 })
 onActivated(() => {
   if (skipFirstActivate) {
@@ -297,6 +324,7 @@ onActivated(() => {
   }
   // 静默刷新：保留列表内容，刷新完成后再替换，避免返回时闪一屏骨架
   void load({ quiet: true })
+  stream.start()
   if (poolPollResume && activeTab.value === 'pool') {
     poolPollResume = false
     startPoolPoll()
@@ -335,6 +363,12 @@ onActivated(() => {
         >
       </div>
       <div class="flex shrink-0 items-center gap-2">
+        <span
+          v-if="activeTab === 'list' && stream.degraded"
+          class="wb-mono rounded-full border border-[var(--border)] bg-[var(--bg-page)] px-2 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
+          data-testid="orchestration-realtime-degraded"
+          >{{ t('orchestration.list.realtimeDegraded') }}</span
+        >
         <button
           v-if="activeTab === 'list'"
           class="wb-btn-ghost"

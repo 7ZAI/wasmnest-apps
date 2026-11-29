@@ -293,6 +293,37 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         orchestration::ORCHESTRATION_WORKTREE_CLEAN,
         Domain::Orchestration,
     ),
+    declared(orchestration::ORCHESTRATION_INBOX, Domain::Orchestration),
+    declared(
+        orchestration::ORCHESTRATION_GATE_ANSWER,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_SET_GATE_POLICY,
+        Domain::Orchestration,
+    ),
+    declared(orchestration::ORCHESTRATION_ROLLUP, Domain::Orchestration),
+    declared(orchestration::ORCHESTRATION_EXPLAIN, Domain::Orchestration),
+    declared(
+        orchestration::ORCHESTRATION_SET_LIMITS,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_SET_SCHEDULING,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_CHECKPOINT_LIST,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_CHECKPOINT_DIFF,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_CHECKPOINT_ROLLBACK,
+        Domain::Orchestration,
+    ),
     declared(
         orchestration::ORCHESTRATION_WORKTREE_MERGE,
         Domain::Orchestration,

@@ -21,6 +21,16 @@ pub(crate) const ORCHESTRATION_WORKTREE_LIST: &str = "orchestration.worktree-lis
 pub(crate) const ORCHESTRATION_WORKTREE_DIFF: &str = "orchestration.worktree-diff";
 pub(crate) const ORCHESTRATION_WORKTREE_CLEAN: &str = "orchestration.worktree-clean";
 pub(crate) const ORCHESTRATION_WORKTREE_MERGE: &str = "orchestration.worktree-merge";
+pub(crate) const ORCHESTRATION_INBOX: &str = "orchestration.inbox";
+pub(crate) const ORCHESTRATION_GATE_ANSWER: &str = "orchestration.gate-answer";
+pub(crate) const ORCHESTRATION_SET_GATE_POLICY: &str = "orchestration.set-gate-policy";
+pub(crate) const ORCHESTRATION_ROLLUP: &str = "orchestration.rollup";
+pub(crate) const ORCHESTRATION_EXPLAIN: &str = "orchestration.explain";
+pub(crate) const ORCHESTRATION_SET_LIMITS: &str = "orchestration.set-limits";
+pub(crate) const ORCHESTRATION_SET_SCHEDULING: &str = "orchestration.set-scheduling";
+pub(crate) const ORCHESTRATION_CHECKPOINT_LIST: &str = "orchestration.checkpoint-list";
+pub(crate) const ORCHESTRATION_CHECKPOINT_DIFF: &str = "orchestration.checkpoint-diff";
+pub(crate) const ORCHESTRATION_CHECKPOINT_ROLLBACK: &str = "orchestration.checkpoint-rollback";
 pub(crate) const ORCHESTRATION_TICK: &str = "orchestration.tick";
 
 /// 宿主统一定时回调的内部命令。

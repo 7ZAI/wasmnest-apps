@@ -80,6 +80,28 @@ export interface MetaView {
   agents: AgentOption[]
   /** Agent 池（编排选人的唯一候选集） */
   agentProfiles: AgentProfileView[]
+  /** 默认上限：前端不复制常量 */
+  defaults: MetaDefaults
+  wakeHealth?: WakeHealthView
+}
+
+export interface MetaDefaults {
+  backoffMs: number[]
+  maxWallSecs: number
+  nodeTimeoutSecs: number
+  bridgeTimeoutSecs: number
+  verifyWindowSecs: number
+  gateTimeoutSecs: number
+  maxParallel: number
+  forkSessions: number
+}
+
+export interface WakeHealthView {
+  lastSignalAt: string | null
+  lastDrainAt: string | null
+  lastError: string | null
+  consecutiveErrors: number
+  saturated: boolean
 }
 
 export interface ListItemView {
@@ -96,9 +118,31 @@ export interface ListItemView {
   failedCount: number
   runningCount: number
   agents: string[]
+  rollupCounts?: RollupCountsView
+  gateOpen?: number
+  priority?: number
+  weight?: number
   updatedAt: string
   startedAt: string | null
   endedAt: string | null
+}
+
+export interface RollupCountsView {
+  running: number
+  waitingGate: number
+  blocked: number
+  failed: number
+  succeeded: number
+  budgetExhausted: number
+}
+
+export interface RollupItemView {
+  id: string
+  status: OrchestrationStatus
+  counts: RollupCountsView
+  gateOpen: number
+  updatedAt: string
+  seq: number
 }
 
 export interface NodeView {
@@ -129,6 +173,14 @@ export interface NodeView {
   worktreeBranch: string | null
   worktreeBase: string | null
   waitReason: string | null
+  retryClass: 'never' | 'transient' | 'unknown' | null
+  nextDueAt: number | null
+  sessionRef: string | null
+  checkpointRef: string | null
+  contextMode: 'fresh' | 'fork' | null
+  forkOf: string | null
+  refs: { runId: string | null; commandId: number | null }
+  explain?: ExplainView
 }
 
 export interface EvidenceView {
@@ -153,7 +205,7 @@ export interface OrchestrationView {
     planRev: number
     approved: boolean
     maxParallel: number
-    budget: { maxWallSeconds: number; maxDispatches: number }
+    budget: BudgetView
     plannerRunId: string | null
     plannerAgent: AgentSnapshot | null
     planError: PlanError[] | null
@@ -163,12 +215,79 @@ export interface OrchestrationView {
     updatedAt: string
     startedAt: string | null
     endedAt: string | null
+    contextMode: 'fresh' | 'fork'
+    forkSessions: { used: number; limit: number }
+    scheduling: { priority: number; weight: number }
+    realtimeDegraded: boolean
   }
   plan: Plan | null
   nodes: NodeView[]
   actions: ActionsView
   evidence: EvidenceView[]
+  gates: GateView[]
+  gatePolicy: GatePolicyView
   eventSeq: number
+  degraded: boolean
+  degradedReason: string | null
+}
+
+export interface BudgetDimensionView {
+  limit: number
+  used: number
+  unit: 's' | 'count'
+  source: 'plan' | 'default' | 'user'
+}
+
+export interface BudgetView {
+  maxWallSeconds: number
+  maxDispatches: number
+  dimensions: Record<string, BudgetDimensionView>
+}
+
+export interface GateView {
+  id: string
+  gateId: string
+  orchestrationId: string
+  nodeKey: string
+  attempt: number
+  kind: string
+  tool: string | null
+  questionsSummary: string
+  questionsSummarySkipped: boolean
+  questionsDigest: string
+  questions?: unknown
+  status: 'open' | 'answered' | 'expired' | 'cancelled'
+  deadlineAt: number
+  replyState: 'pending' | 'acknowledged' | 'unconfirmed' | 'failed' | null
+  replyError: string | null
+  policy: string
+  createdAt: string
+  decidedAt: string | null
+}
+
+export interface GatePolicyView {
+  policy: 'off' | 'readonly' | 'all'
+  confirmedAt: string | null
+  readonlyAllowVersion: number
+}
+
+export interface ExplainView {
+  statusSource: string
+  lastTransition: {
+    kind: string
+    to: string | null
+    reason: string | null
+    at: string
+    seq: number
+  } | null
+  nextDueAt: number | null
+  waitingOn: { kind: string; detail: string } | null
+  capabilities: string[]
+  missingCapabilities: string[]
+  decision: { action: string; reason: string; at: string } | null
+  retryClass: string | null
+  contextMode: string
+  forkSessions: { used: number; limit: number }
 }
 
 export interface EventView {

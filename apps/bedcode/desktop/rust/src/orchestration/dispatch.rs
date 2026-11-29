@@ -26,6 +26,8 @@ pub(crate) trait DispatchPort {
     /// 命令回执状态；`None` = 行不存在（队列被清理 / 跑错 run）
     fn command_state(&self, run_id: &str, command_id: i64) -> Result<Option<CommandState>, String>;
     fn send(&self, run_id: &str, text: &str) -> Result<i64, String>;
+    /// 桥接不可用时的回注降级：把文本直接写入 PTY（无命令回执）。
+    fn input_pty(&self, run_id: &str, text: &str) -> Result<(), String>;
     fn converge_task(&self, run_id: &str, reason: &str) -> Result<(), String>;
     fn interrupt(&self, run_id: &str) -> Result<(), String>;
     fn close(&self, run_id: &str) -> Result<(), String>;

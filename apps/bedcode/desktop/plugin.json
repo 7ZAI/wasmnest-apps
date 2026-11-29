@@ -751,6 +751,46 @@
         "title": "Orchestration: Command Status"
       },
       {
+        "id": "orchestration.inbox",
+        "title": "Orchestration: Gate Inbox"
+      },
+      {
+        "id": "orchestration.gate-answer",
+        "title": "Orchestration: Answer Gate"
+      },
+      {
+        "id": "orchestration.set-gate-policy",
+        "title": "Orchestration: Set Gate Policy"
+      },
+      {
+        "id": "orchestration.rollup",
+        "title": "Orchestration: Rollup"
+      },
+      {
+        "id": "orchestration.explain",
+        "title": "Orchestration: Explain"
+      },
+      {
+        "id": "orchestration.set-limits",
+        "title": "Orchestration: Set Limits"
+      },
+      {
+        "id": "orchestration.set-scheduling",
+        "title": "Orchestration: Set Scheduling"
+      },
+      {
+        "id": "orchestration.checkpoint-list",
+        "title": "Orchestration: Checkpoint List"
+      },
+      {
+        "id": "orchestration.checkpoint-diff",
+        "title": "Orchestration: Checkpoint Diff"
+      },
+      {
+        "id": "orchestration.checkpoint-rollback",
+        "title": "Orchestration: Checkpoint Rollback"
+      },
+      {
         "id": "orchestration.worktree-list",
         "title": "Orchestration: Worktree List"
       },

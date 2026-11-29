@@ -4,9 +4,11 @@
 //! 纯逻辑在 `plan` / `sched` / `evidence` / `service`，持久化在 `store`。
 
 pub(crate) mod actions;
+pub(crate) mod capability;
 pub(crate) mod clock;
 pub(crate) mod dispatch;
 pub(crate) mod evidence;
+pub(crate) mod gate;
 pub(crate) mod handoff;
 pub(crate) mod model;
 pub(crate) mod plan;
@@ -237,6 +239,8 @@ mod wasm_commands {
                     goal,
                     arg_str(&args, "mode").unwrap_or("manual"),
                 ];
+                let receipt_id = orchestration_id.clone();
+                let receipt_now = now.clone();
                 with_receipt_parts(
                     &args,
                     "create",
@@ -248,7 +252,7 @@ mod wasm_commands {
                             &WasmHost,
                             &WasmHost,
                             CreateInput {
-                                id: orchestration_id,
+                                id: receipt_id,
                                 project_id: project_id.to_string(),
                                 title: title.to_string(),
                                 goal: goal.to_string(),
@@ -257,7 +261,7 @@ mod wasm_commands {
                                 require_approval,
                                 plan,
                             },
-                            &now,
+                            &receipt_now,
                         )
                     },
                 )
@@ -356,6 +360,74 @@ mod wasm_commands {
                     })?;
                 service::command_status(&WasmHost, command_id)
             }
+            crate::command_surface::orchestration::ORCHESTRATION_INBOX => {
+                let project_id = arg_str(&args, "projectId");
+                let limit = arg_i64(&args, "limit").unwrap_or(50).max(1) as usize;
+                service::inbox(&WasmHost, project_id, limit)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_GATE_ANSWER => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.gate-answer: id required".to_string())?;
+                let gate_id = arg_str(&args, "gateId")
+                    .ok_or_else(|| "orchestration.gate-answer: gateId required".to_string())?;
+                let option = arg_str(&args, "option")
+                    .ok_or_else(|| "orchestration.gate-answer: option required".to_string())?;
+                let text = arg_str(&args, "text").unwrap_or("");
+                let digest_parts = ["gate-answer", id, gate_id, option, text];
+                with_receipt_parts(&args, "gate-answer", id, &digest_parts, &now, || {
+                    service::answer_gate(&WasmHost, &WasmHost, id, gate_id, option, text, &now)
+                })
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_ROLLUP => {
+                let project_id = arg_str(&args, "projectId");
+                service::rollup(&WasmHost, project_id)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_EXPLAIN => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.explain: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey");
+                service::explain(&WasmHost, id, node_key)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_SET_LIMITS => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.set-limits: id required".to_string())?;
+                let limits: super::model::PlanLimits = serde_json::from_value(
+                    args.get("limits").cloned().ok_or_else(|| {
+                        "orchestration.set-limits: limits required".to_string()
+                    })?,
+                )
+                .map_err(|e| format!("limits-invalid: {e}"))?;
+                let digest_parts = ["set-limits", id, &serde_json::to_string(&limits).unwrap_or_default()];
+                with_receipt_parts(&args, "set-limits", id, &digest_parts, &now, || {
+                    service::set_limits(&WasmHost, id, &limits, &now)
+                })
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_SET_SCHEDULING => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.set-scheduling: id required".to_string())?;
+                let priority = args.get("priority").and_then(Value::as_i64).map(|value| value as i32);
+                let weight = args.get("weight").and_then(Value::as_u64).map(|value| value as u32);
+                let digest_parts = [
+                    "set-scheduling",
+                    id,
+                    &priority.map(|value| value.to_string()).unwrap_or_default(),
+                    &weight.map(|value| value.to_string()).unwrap_or_default(),
+                ];
+                with_receipt_parts(&args, "set-scheduling", id, &digest_parts, &now, || {
+                    service::set_scheduling(&WasmHost, id, priority, weight, &now)
+                })
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_SET_GATE_POLICY => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.set-gate-policy: id required".to_string())?;
+                let policy = arg_str(&args, "policy")
+                    .ok_or_else(|| "orchestration.set-gate-policy: policy required".to_string())?;
+                let confirm = arg_str(&args, "confirm");
+                let digest_parts = ["set-gate-policy", id, policy, confirm.unwrap_or("")];
+                with_receipt_parts(&args, "set-gate-policy", id, &digest_parts, &now, || {
+                    service::set_gate_policy(&WasmHost, id, policy, confirm, &now)
+                })
+            }
             crate::command_surface::orchestration::ORCHESTRATION_WORKTREE_LIST => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.worktree-list: id required".to_string())?;
@@ -404,6 +476,47 @@ mod wasm_commands {
                 ];
                 with_receipt_parts(&args, "worktree-merge", id, &digest_parts, &now, || {
                     service::worktree_merge(&WasmHost, &WasmHost, id, node_key, confirm, &now)
+                })
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_CHECKPOINT_LIST => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.checkpoint-list: id required".to_string())?;
+                service::checkpoint_list(&WasmHost, id)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_CHECKPOINT_DIFF => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.checkpoint-diff: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey")
+                    .ok_or_else(|| "orchestration.checkpoint-diff: nodeKey required".to_string())?;
+                let attempt = args
+                    .get("attempt")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as u8);
+                service::checkpoint_diff(&WasmHost, &WasmHost, id, node_key, attempt)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_CHECKPOINT_ROLLBACK => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.checkpoint-rollback: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey").ok_or_else(|| {
+                    "orchestration.checkpoint-rollback: nodeKey required".to_string()
+                })?;
+                let attempt = args
+                    .get("attempt")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as u8);
+                let confirm = args
+                    .get("confirm")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let digest_parts = [
+                    "checkpoint-rollback",
+                    id,
+                    node_key,
+                    &attempt.map(|value| value.to_string()).unwrap_or_default(),
+                    if confirm { "confirmed" } else { "unconfirmed" },
+                ];
+                with_receipt_parts(&args, "checkpoint-rollback", id, &digest_parts, &now, || {
+                    service::checkpoint_rollback(&WasmHost, &WasmHost, id, node_key, attempt, confirm)
                 })
             }
             crate::command_surface::orchestration::ORCHESTRATION_PLAN => {
@@ -465,7 +578,9 @@ mod wasm_commands {
                 id: id.to_string(),
                 display_name: display_name.to_string(),
                 ready,
-                orchestratable: crate::run::bridge::supports_bridge(id),
+                orchestratable: super::capability::orchestratable(
+                    super::capability::capabilities_for(id),
+                ),
             });
         }
         let profiles = crate::agent_pool::list_views()?;
@@ -697,6 +812,10 @@ mod wasm_commands {
             Ok(())
         }
 
+        fn input_pty(&self, run_id: &str, text: &str) -> Result<(), String> {
+            crate::session::input_via_pty(run_id, text, None)
+        }
+
         fn interrupt(&self, run_id: &str) -> Result<(), String> {
             crate::session::input_via_pty(run_id, "", Some("ctrl+c"))
         }
@@ -791,6 +910,10 @@ mod wasm_commands {
 
         fn task_status(&self, run_id: &str) -> Result<Option<model::TaskStatus>, String> {
             task_status(run_id)
+        }
+
+        fn task_questions(&self, run_id: &str) -> Result<Option<Value>, String> {
+            crate::task::state::read_task_questions(self, run_id)
         }
 
         fn run_active(&self, run_id: &str) -> Result<bool, String> {

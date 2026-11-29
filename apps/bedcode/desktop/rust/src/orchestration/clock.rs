@@ -43,11 +43,26 @@ pub(crate) fn backoff_with_jitter(
     max_attempts: u8,
     rng: &mut impl FnMut(i64) -> i64,
 ) -> i64 {
+    backoff_with_series(attempt, max_attempts, &RETRY_BACKOFF_MS, rng)
+}
+
+/// 按计划 / 运行期配置的退避序列计算；空序列回退默认表。
+pub(crate) fn backoff_with_series(
+    attempt: u8,
+    max_attempts: u8,
+    series: &[i64],
+    rng: &mut impl FnMut(i64) -> i64,
+) -> i64 {
     if max_attempts == 0 {
         return 0;
     }
+    let series = if series.is_empty() {
+        &RETRY_BACKOFF_MS[..]
+    } else {
+        series
+    };
     let index = usize::from(attempt.saturating_sub(1)).min(usize::from(max_attempts) - 1);
-    let base = RETRY_BACKOFF_MS[index.min(RETRY_BACKOFF_MS.len() - 1)];
+    let base = series[index.min(series.len() - 1)];
     let half = base / 2;
     if half == 0 {
         return base;

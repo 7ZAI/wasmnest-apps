@@ -91,6 +91,13 @@ impl DispatchPort for FakePort {
         self.send.clone()
     }
 
+    fn input_pty(&self, run_id: &str, text: &str) -> Result<(), String> {
+        self.calls
+            .borrow_mut()
+            .push(format!("input_pty:{run_id}:{text}"));
+        Ok(())
+    }
+
     fn converge_task(&self, run_id: &str, reason: &str) -> Result<(), String> {
         self.calls
             .borrow_mut()

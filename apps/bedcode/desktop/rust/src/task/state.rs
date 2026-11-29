@@ -199,6 +199,37 @@ pub const SLOT_TASK_REASON: &str = "taskReason";
 pub const SLOT_TASK_UPDATED_AT: &str = "taskUpdatedAt";
 pub const SLOT_TASK_QUESTIONS: &str = "taskQuestions";
 
+/// 只读注解槽：门控域读取 `taskQuestions` 的唯一入口，不写任务域语义。
+pub fn read_task_slot(
+    host: &WasmHost,
+    session_id: &str,
+    key: &str,
+) -> Result<Option<String>, String> {
+    let _ = host;
+    let Some(annotations) = crate::session::annotations_via_host(session_id)? else {
+        return Ok(None);
+    };
+    Ok(annotations
+        .into_iter()
+        .find(|(slot, _)| slot == key)
+        .map(|(_, value)| value)
+        .filter(|value| !value.is_empty()))
+}
+
+/// 读取任务问题槽并解析为 JSON；非法 JSON 保留原文本形状供门控建「无内容 gate」。
+pub fn read_task_questions(host: &WasmHost, session_id: &str) -> Result<Option<Value>, String> {
+    let Some(text) = read_task_slot(host, session_id, SLOT_TASK_QUESTIONS)? else {
+        return Ok(None);
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => Ok(Some(serde_json::json!({
+            "missing": true,
+            "parseError": error.to_string(),
+        }))),
+    }
+}
+
 /// 任务状态快照 → 会话注解槽（对外会话 DTO 任务字段的唯一来源）
 ///
 /// 槽只是**投影**，`task_history` 行才是本域真源：写槽失败（会话已销毁、宿主

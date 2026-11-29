@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use super::model::{
     Acceptance, AgentSnapshot, ContextMode, EventKind, GatePolicy, GateStatus, NodeStatus,
-    OrchestrationStatus, Plan, PlanError, PlanMode, ReasonCode, RetryClass, Role, WaitReason,
-    WorktreeState,
+    OrchestrationStatus, Plan, PlanError, PlanLimits, PlanMode, ReasonCode, RetryClass, Role,
+    WaitReason, WorktreeState,
 };
 
 /// 建表语句（逐条执行——`plugin_db_execute` 是单语句版）
@@ -285,6 +285,8 @@ pub(crate) struct OrchestrationRecord {
     pub worktree_max_bytes: u64,
     pub gate_policy: GatePolicy,
     pub gate_policy_confirmed_at: Option<String>,
+    /// 运行期可配上限（覆盖默认常量）；`None` = 全部走默认。
+    pub limits: Option<PlanLimits>,
     pub context_mode: ContextMode,
     pub fork_sessions_limit: u32,
     pub fork_sessions_used: u32,
@@ -627,6 +629,10 @@ pub(crate) trait OrchStore {
         state: &str,
         error: Option<&str>,
     ) -> Result<(), String>;
+    /// 条件过期：仅 open gate 生效；返回 true 表示本次完成迁移。
+    fn expire_gate(&self, gate_id: &str, at: &str) -> Result<bool, String>;
+    /// 条件取消：open/expired 生效；返回 true 表示本次完成迁移。
+    fn cancel_gate(&self, gate_id: &str, at: &str) -> Result<bool, String>;
     fn cancel_open_gates(&self, orchestration_id: &str, at: &str) -> Result<(), String>;
     fn insert_gate_audit(&self, audit: &GateAuditRecord) -> Result<(), String>;
     fn gate_audit(&self, orchestration_id: &str) -> Result<Vec<GateAuditRecord>, String>;
@@ -1044,7 +1050,13 @@ impl OrchStore for MemoryStore {
                     && existing.node_key == gate.node_key
                     && existing.attempt == gate.attempt
             });
-            if occupied {
+            let duplicated = state.gates.iter().any(|existing| {
+                existing.orchestration_id == gate.orchestration_id
+                    && existing.node_key == gate.node_key
+                    && existing.attempt == gate.attempt
+                    && existing.questions == gate.questions
+            });
+            if occupied || duplicated {
                 return Ok(false);
             }
             state.gates.push(gate.clone());
@@ -1068,7 +1080,8 @@ impl OrchStore for MemoryStore {
                 .gates
                 .iter()
                 .filter(|gate| {
-                    gate.orchestration_id == orchestration_id && gate.status == GateStatus::Open
+                    gate.orchestration_id == orchestration_id
+                        && matches!(gate.status, GateStatus::Open | GateStatus::Expired)
                 })
                 .cloned()
                 .collect())
@@ -1101,7 +1114,9 @@ impl OrchStore for MemoryStore {
             let Some(gate) = state.gates.iter_mut().find(|gate| gate.id == gate_id) else {
                 return Err(format!("gate `{gate_id}` not found"));
             };
-            if gate.status != GateStatus::Open || gate.answer_digest.is_some() {
+            if !matches!(gate.status, GateStatus::Open | GateStatus::Expired)
+                || gate.answer_digest.is_some()
+            {
                 return Ok(false);
             }
             gate.status = GateStatus::Answered;
@@ -1130,6 +1145,34 @@ impl OrchStore for MemoryStore {
             gate.reply_state = Some(reply_state.to_string());
             gate.reply_error = error.map(str::to_string);
             Ok(())
+        })
+    }
+
+    fn expire_gate(&self, gate_id: &str, at: &str) -> Result<bool, String> {
+        self.with_state(|state| {
+            let Some(gate) = state.gates.iter_mut().find(|gate| gate.id == gate_id) else {
+                return Err(format!("gate `{gate_id}` not found"));
+            };
+            if gate.status != GateStatus::Open {
+                return Ok(false);
+            }
+            gate.status = GateStatus::Expired;
+            gate.decided_at = Some(at.to_string());
+            Ok(true)
+        })
+    }
+
+    fn cancel_gate(&self, gate_id: &str, at: &str) -> Result<bool, String> {
+        self.with_state(|state| {
+            let Some(gate) = state.gates.iter_mut().find(|gate| gate.id == gate_id) else {
+                return Err(format!("gate `{gate_id}` not found"));
+            };
+            if !matches!(gate.status, GateStatus::Open | GateStatus::Expired) {
+                return Ok(false);
+            }
+            gate.status = GateStatus::Cancelled;
+            gate.decided_at = Some(at.to_string());
+            Ok(true)
         })
     }
 
@@ -1190,6 +1233,7 @@ impl OrchStore for MemoryStore {
                 .collect();
             let keep = rows.len().saturating_sub(limit);
             rows.drain(..keep);
+            rows.reverse();
             Ok(rows)
         })
     }
@@ -1307,6 +1351,10 @@ mod wasm_impl {
         (
             "orchestrator_agent_id",
             "ALTER TABLE orchestrations ADD COLUMN orchestrator_agent_id TEXT",
+        ),
+        (
+            "limits_json",
+            "ALTER TABLE orchestrations ADD COLUMN limits_json TEXT",
         ),
         (
             "planner_agent_json",
@@ -1725,6 +1773,7 @@ mod wasm_impl {
             worktree_max_bytes: required_u64(row, "worktree_max_bytes")?,
             gate_policy: enum_column(row, "gate_policy", GatePolicy::from_wire)?,
             gate_policy_confirmed_at: optional_str(row, "gate_policy_confirmed_at"),
+            limits: json_column(row, "limits_json")?,
             context_mode: enum_column(row, "context_mode", ContextMode::from_wire)?,
             fork_sessions_limit: required_u32(row, "fork_sessions_limit")?,
             fork_sessions_used: required_u32(row, "fork_sessions_used")?,
@@ -2062,10 +2111,11 @@ mod wasm_impl {
                   approved_plan_rev, failure_reason, created_at, updated_at, started_at, \
                   ended_at, base_commit, worktree_max_count, worktree_max_bytes, gate_policy, \
                   gate_policy_confirmed_at, context_mode, fork_sessions_limit, \
-                  fork_sessions_used, priority, weight, dispatches_used, realtime_degraded) \
+                  fork_sessions_used, priority, weight, dispatches_used, realtime_degraded, \
+                  limits_json) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                          ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, \
-                         ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40) \
+                         ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41) \
                  ON CONFLICT(id) DO UPDATE SET \
                   project_id = excluded.project_id, title = excluded.title, \
                   goal = excluded.goal, mode = excluded.mode, \
@@ -2097,7 +2147,8 @@ mod wasm_impl {
                   fork_sessions_used = excluded.fork_sessions_used, \
                   priority = excluded.priority, weight = excluded.weight, \
                   dispatches_used = excluded.dispatches_used, \
-                  realtime_degraded = excluded.realtime_degraded",
+                  realtime_degraded = excluded.realtime_degraded, \
+                  limits_json = excluded.limits_json",
                 &sql_params![
                     record.id,
                     record.project_id,
@@ -2139,6 +2190,7 @@ mod wasm_impl {
                     record.weight as i64,
                     record.dispatches_used as i64,
                     record.realtime_degraded as i64,
+                    record.limits.as_ref().map(json_text).transpose()?,
                 ],
             )
             .map_err(|e| format!("upsert orchestration failed: {}", e.message))?;
@@ -2406,7 +2458,7 @@ mod wasm_impl {
         fn reset_execution_plane(&self, orchestration_id: &str) -> Result<(), String> {
             self.plugin_db_execute_params(
                 "UPDATE orchestration_gates SET status = 'cancelled' \
-                 WHERE orchestration_id = ?1 AND status = 'open'",
+                 WHERE orchestration_id = ?1 AND status IN ('open', 'expired')",
                 &sql_params![orchestration_id],
             )
             .map_err(|e| format!("reset orchestration gates failed: {}", e.message))?;
@@ -2603,7 +2655,8 @@ mod wasm_impl {
             let rows = self
                 .plugin_db_query_params(
                     "SELECT * FROM orchestration_gates \
-                     WHERE orchestration_id = ?1 AND status = 'open' ORDER BY deadline_at ASC",
+                     WHERE orchestration_id = ?1 AND status IN ('open', 'expired') \
+                     ORDER BY deadline_at ASC",
                     &sql_params![orchestration_id],
                 )
                 .map_err(|e| format!("query open gates failed: {}", e.message))?;
@@ -2634,7 +2687,7 @@ mod wasm_impl {
                 .plugin_db_execute_params(
                     "UPDATE orchestration_gates SET status = 'answered', \
                      decision_json = ?2, decided_by = ?3, answer_digest = ?4, decided_at = ?5 \
-                     WHERE id = ?1 AND status = 'open' AND answer_digest IS NULL",
+                     WHERE id = ?1 AND status IN ('open', 'expired') AND answer_digest IS NULL",
                     &sql_params![
                         gate_id,
                         json_text(decision)?,
@@ -2663,10 +2716,32 @@ mod wasm_impl {
             Ok(())
         }
 
+        fn expire_gate(&self, gate_id: &str, at: &str) -> Result<bool, String> {
+            let affected = self
+                .plugin_db_execute_params(
+                    "UPDATE orchestration_gates SET status = 'expired', decided_at = ?2 \
+                     WHERE id = ?1 AND status = 'open'",
+                    &sql_params![gate_id, at],
+                )
+                .map_err(|e| format!("expire orchestration gate failed: {}", e.message))?;
+            Ok(affected > 0)
+        }
+
+        fn cancel_gate(&self, gate_id: &str, at: &str) -> Result<bool, String> {
+            let affected = self
+                .plugin_db_execute_params(
+                    "UPDATE orchestration_gates SET status = 'cancelled', decided_at = ?2 \
+                     WHERE id = ?1 AND status IN ('open', 'expired')",
+                    &sql_params![gate_id, at],
+                )
+                .map_err(|e| format!("cancel orchestration gate failed: {}", e.message))?;
+            Ok(affected > 0)
+        }
+
         fn cancel_open_gates(&self, orchestration_id: &str, at: &str) -> Result<(), String> {
             self.plugin_db_execute_params(
                 "UPDATE orchestration_gates SET status = 'cancelled', decided_at = ?2 \
-                 WHERE orchestration_id = ?1 AND status = 'open'",
+                 WHERE orchestration_id = ?1 AND status IN ('open', 'expired')",
                 &sql_params![orchestration_id, at],
             )
             .map_err(|e| format!("cancel open gates failed: {}", e.message))?;

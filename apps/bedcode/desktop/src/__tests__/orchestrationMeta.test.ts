@@ -69,6 +69,14 @@ const REASON_CODES = [
   'not-retryable',
   'attempts-exhausted',
   'force-attempt-failed',
+  'fork-sessions-exhausted',
+  'fork-unavailable',
+  'gate-missing',
+  'gate-timeout',
+  'checkpoint-disabled',
+  'checkpoint-missing',
+  'limits-invalid',
+  'scheduling-invalid',
 ]
 const PLAN_ERROR_CODES = [
   'unsupported-version',
@@ -91,6 +99,10 @@ const PLAN_ERROR_CODES = [
   'unknown-agent',
   'agent-disabled',
   'planner-invalid-json',
+  'invalid-context-mode',
+  'invalid-limits',
+  'invalid-scheduling',
+  'workflow-unsupported',
 ]
 const EVENT_KINDS = [
   'created',
@@ -121,6 +133,30 @@ const EVENT_KINDS = [
   'node_blocked',
   'retried',
   'retry_scheduled',
+  'retry_of',
+  'gate_legacy_exempt',
+  'gate_opened',
+  'gate_answered',
+  'gate_expired',
+  'gate_cancelled',
+  'gate_policy_changed',
+  'projection_rebuilt',
+  'wake_saturated',
+  'wake_degraded',
+  'worktree_created',
+  'worktree_cleanup_pending',
+  'worktree_cleaned',
+  'worktree_merge_blocked',
+  'checkpoint_created',
+  'limits_changed',
+  'scheduling_changed',
+  'scheduling_invalid_fallback',
+  'lease_released',
+  'starvation_boost',
+  'fork_of',
+  'session_resumed',
+  'new_session',
+  'handoff',
   'note',
 ]
 const ACTION_KINDS = [
@@ -153,6 +189,41 @@ describe('编排词表 completeness', () => {
     assertKeys('orchestration.planError', PLAN_ERROR_CODES)
     assertKeys('orchestration.event', EVENT_KINDS)
     assertKeys('orchestration.action', ACTION_KINDS)
+  })
+
+  it('门控 / 预算 / explain / 等待原因文案齐全', () => {
+    assertKeys('orchestration.gate.kind', ['permission', 'question', 'unknown'])
+    assertKeys('orchestration.gate.status', ['open', 'answered', 'expired', 'cancelled'])
+    assertKeys('orchestration.gate.reply', ['pending', 'acknowledged', 'unconfirmed', 'failed'])
+    assertKeys('orchestration.gate.policyValue', ['off', 'readonly', 'all'])
+    assertKeys('orchestration.budget.dimension', [
+      'wall',
+      'dispatches',
+      'node-timeout',
+      'parallel',
+      'fork-sessions',
+    ])
+    assertKeys('orchestration.budget.unit', ['s', 'count'])
+    assertKeys('orchestration.explain', [
+      'statusSource',
+      'nextDue',
+      'none',
+      'waitingOn',
+      'lastTransition',
+      'capabilities',
+      'decision',
+    ])
+    assertKeys('orchestration.wait', [
+      'deps',
+      'quota',
+      'scope',
+      'gate',
+      'budget',
+      'worktree-limit',
+      'backoff',
+      'legacy-no-gate',
+    ])
+    assertKeys('orchestration.contextMode', ['fresh', 'fork'])
   })
 
   it('状态色映射覆盖编排与节点两套词表', () => {

@@ -9,10 +9,13 @@ import { invokeCommand } from '@/commands/invoke'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type {
   EventsResponse,
+  ExplainView,
+  GateView,
   ListItemView,
   MetaView,
   OrchestrationStatus,
   OrchestrationView,
+  RollupItemView,
 } from './types'
 import type { Plan, PlanError, PlanMode } from '@/utils/orchestrationPlan'
 
@@ -95,6 +98,74 @@ export function useOrchestrations(context: PluginContext) {
         id,
         afterSeq,
         ...(limit ? { limit } : {}),
+      }),
+
+    rollup: async (projectId?: string): Promise<RollupItemView[]> => {
+      const raw = await execute<{ orchestrations: RollupItemView[] }>(
+        COMMANDS.ORCHESTRATION_ROLLUP,
+        projectId ? { projectId } : {},
+      )
+      return raw.orchestrations
+    },
+
+    inbox: async (projectId?: string, limit?: number): Promise<GateView[]> => {
+      const raw = await execute<{ gates: GateView[] }>(COMMANDS.ORCHESTRATION_INBOX, {
+        ...(projectId ? { projectId } : {}),
+        ...(limit ? { limit } : {}),
+      })
+      return raw.gates
+    },
+
+    answerGate: (id: string, gateId: string, option: string, text?: string) =>
+      execute<{ gate: { id: string; status: string; replyState: string | null } }>(
+        COMMANDS.ORCHESTRATION_GATE_ANSWER,
+        { id, gateId, option, ...(text ? { text } : {}) },
+      ),
+
+    setGatePolicy: (id: string, policy: 'off' | 'readonly' | 'all', confirm?: string) =>
+      execute<{ gatePolicy: OrchestrationView['gatePolicy'] }>(
+        COMMANDS.ORCHESTRATION_SET_GATE_POLICY,
+        { id, policy, ...(confirm ? { confirm } : {}) },
+      ),
+
+    explain: async (id: string, nodeKey?: string): Promise<Record<string, ExplainView>> => {
+      const raw = await execute<{ id: string; nodes: { nodeKey: string; explain: ExplainView }[] }>(
+        COMMANDS.ORCHESTRATION_EXPLAIN,
+        nodeKey ? { id, nodeKey } : { id },
+      )
+      return Object.fromEntries(raw.nodes.map((entry) => [entry.nodeKey, entry.explain]))
+    },
+
+    setLimits: (id: string, limits: Record<string, unknown>) =>
+      execute<{ limits: Record<string, unknown> }>(COMMANDS.ORCHESTRATION_SET_LIMITS, {
+        id,
+        limits,
+      }),
+
+    setScheduling: (id: string, scheduling: { priority?: number; weight?: number }) =>
+      execute<{ scheduling: { priority: number; weight: number } }>(
+        COMMANDS.ORCHESTRATION_SET_SCHEDULING,
+        { id, ...scheduling },
+      ),
+
+    checkpointList: (id: string) =>
+      execute<{ checkpoints: { nodeKey: string; attempt: number; ref: string }[] }>(
+        COMMANDS.ORCHESTRATION_CHECKPOINT_LIST,
+        { id },
+      ),
+
+    checkpointDiff: (id: string, nodeKey: string, attempt?: number) =>
+      execute<{ stat: string; files: string[]; truncated: boolean }>(
+        COMMANDS.ORCHESTRATION_CHECKPOINT_DIFF,
+        { id, nodeKey, ...(attempt === undefined ? {} : { attempt }) },
+      ),
+
+    checkpointRollback: (id: string, nodeKey: string, attempt?: number) =>
+      execute<{ rolledBack: boolean }>(COMMANDS.ORCHESTRATION_CHECKPOINT_ROLLBACK, {
+        id,
+        nodeKey,
+        confirm: true,
+        ...(attempt === undefined ? {} : { attempt }),
       }),
   }
 }

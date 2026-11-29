@@ -105,6 +105,14 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "not-retryable",
             "attempts-exhausted",
             "force-attempt-failed",
+            "fork-sessions-exhausted",
+            "fork-unavailable",
+            "gate-missing",
+            "gate-timeout",
+            "checkpoint-disabled",
+            "checkpoint-missing",
+            "limits-invalid",
+            "scheduling-invalid",
         ]
     );
 
@@ -131,6 +139,10 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "unknown-agent",
             "agent-disabled",
             "planner-invalid-json",
+            "invalid-context-mode",
+            "invalid-limits",
+            "invalid-scheduling",
+            "workflow-unsupported",
         ]
     );
     assert_eq!(
@@ -163,8 +175,14 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "node_blocked",
             "retried",
             "retry_scheduled",
+            "retry_of",
             "attempts_exceeded_by_user",
             "gate_legacy_exempt",
+            "gate_opened",
+            "gate_answered",
+            "gate_expired",
+            "gate_cancelled",
+            "gate_policy_changed",
             "projection_rebuilt",
             "wake_saturated",
             "wake_degraded",
@@ -172,6 +190,15 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "worktree_cleanup_pending",
             "worktree_cleaned",
             "worktree_merge_blocked",
+            "checkpoint_created",
+            "limits_changed",
+            "scheduling_changed",
+            "scheduling_invalid_fallback",
+            "lease_released",
+            "starvation_boost",
+            "fork_of",
+            "session_resumed",
+            "new_session",
             "handoff",
             "note",
         ]
@@ -229,4 +256,12 @@ fn meta_keeps_every_agent_and_reports_orchestratable() {
 
     // 无桥接 CLI 也进清单（池子可建配置），可编排性逐项表达
     assert_eq!(meta(&agents, &[]).agents, agents.to_vec());
+}
+
+#[test]
+fn spawn_is_off_and_has_no_command() {
+    assert!(!super::SPAWN_ENABLED);
+    let codes = meta(&[], &[]).plan_error_codes;
+    assert!(codes.iter().any(|code| code == "workflow-unsupported"));
+    assert!(!codes.iter().any(|code| code.contains("spawn")));
 }

@@ -4,17 +4,18 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{
-    approve, cancel, command_status, create, get, list, pause, rebuild_projection_if_needed,
-    recover_all, request_digest, resume, retry_node, skip_node, start, start_planning, tick,
-    tick_due, tick_with_clock, update_plan, with_receipt, CreateInput, ProjectInfo, RuntimePort,
+    answer_gate, approve, cancel, command_status, create, explain, get, inbox, list, pause,
+    rebuild_projection_if_needed, recover_all, request_digest, resume, retry_node, rollup,
+    set_gate_policy, skip_node, start, start_planning, tick, tick_due, tick_with_clock, update_plan,
+    with_receipt, CreateInput, ProjectInfo, RuntimePort,
 };
 use crate::agent_pool::model::AgentProfile;
 use crate::orchestration::clock::FixedClock;
 use crate::orchestration::dispatch::{CommandState, DispatchPort, DispatchRequest};
 use crate::orchestration::evidence::{CommandResult, EvidencePort, FileFingerprint, GitSnapshot};
 use crate::orchestration::model::{
-    Acceptance, EventKind, NodeStatus, OrchestrationStatus, Plan, PlanMode, ReasonCode, TaskStatus,
-    WaitReason, WorktreeState,
+    Acceptance, ContextMode, EventKind, GateStatus, NodeStatus, OrchestrationStatus, Plan, PlanMode,
+    ReasonCode, TaskStatus, WaitReason, WorktreeState,
 };
 use crate::orchestration::recover::RunState;
 use crate::orchestration::store::{EvidenceKind, EvidenceRecord, MemoryStore, OrchStore};
@@ -115,9 +116,12 @@ struct FakeRuntime {
     is_git: bool,
     snapshot: RefCell<GitSnapshot>,
     task_status: RefCell<Option<TaskStatus>>,
+    task_questions: RefCell<Option<Value>>,
     bridge_ready: RefCell<bool>,
     slots: u8,
     runs: RefCell<Vec<String>>,
+    /// 统一调用计数契约：所有端口副作用按方法名追加，测试只读。
+    calls: RefCell<Vec<String>>,
     task_rows: RefCell<usize>,
     sent: RefCell<Vec<String>>,
     commands: RefCell<Vec<Vec<String>>>,
@@ -180,6 +184,7 @@ impl FakeRuntime {
 
 impl DispatchPort for FakeRuntime {
     fn start_run(&self, _project_id: &str, _agent_id: &str) -> Result<String, String> {
+        self.calls.borrow_mut().push("start_run".to_string());
         let mut runs = self.runs.borrow_mut();
         let run_id = format!("run-{}", runs.len() + 1);
         runs.push(run_id.clone());
@@ -193,6 +198,9 @@ impl DispatchPort for FakeRuntime {
         _agent_id: &str,
         _source: &str,
     ) -> Result<(), String> {
+        self.calls
+            .borrow_mut()
+            .push("create_task_row".to_string());
         *self.task_rows.borrow_mut() += 1;
         // 真实宿主里 task 行建成即 InProgress（prompt 是否发出由 send 回执区分）
         *self.task_status.borrow_mut() = Some(TaskStatus::InProgress);
@@ -230,8 +238,15 @@ impl DispatchPort for FakeRuntime {
     }
 
     fn send(&self, _run_id: &str, text: &str) -> Result<i64, String> {
+        self.calls.borrow_mut().push("send".to_string());
         self.sent.borrow_mut().push(text.to_string());
         Ok(self.sent.borrow().len() as i64)
+    }
+
+    fn input_pty(&self, _run_id: &str, text: &str) -> Result<(), String> {
+        self.calls.borrow_mut().push("input_pty".to_string());
+        self.sent.borrow_mut().push(format!("pty:{text}"));
+        Ok(())
     }
 
     fn converge_task(&self, _run_id: &str, _reason: &str) -> Result<(), String> {
@@ -294,6 +309,10 @@ impl RuntimePort for FakeRuntime {
             return Err(error);
         }
         Ok(*self.task_status.borrow())
+    }
+
+    fn task_questions(&self, _run_id: &str) -> Result<Option<Value>, String> {
+        Ok(self.task_questions.borrow().clone())
     }
 
     fn run_active(&self, _run_id: &str) -> Result<bool, String> {
@@ -2781,4 +2800,324 @@ fn disk_usage_unavailable_is_reported_once() {
         })
         .count();
     assert_eq!(reports, 1, "磁盘记账不可用只发一次可见事件");
+}
+
+fn gate_questions() -> Value {
+    serde_json::json!([{
+        "kind": "permission",
+        "tool": "Read",
+        "prompt": "允许读取文件？",
+        "options": [
+            {"value": "allow-once", "label": "Allow once"},
+            {"value": "deny", "label": "Deny"}
+        ],
+        "defaultOption": "deny"
+    }])
+}
+
+/// 推进单节点到 awaiting-input 并返回当前 open gates。
+fn drive_to_gate(
+    store: &MemoryStore,
+    ports: &FakeRuntime,
+    write_scope: &[&str],
+    policy: Option<&str>,
+) -> Vec<crate::orchestration::store::GateRecord> {
+    let plan = single_node_plan(write_scope, 2);
+    create(
+        store,
+        ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    if let Some(policy) = policy {
+        set_gate_policy(
+            store,
+            "o1",
+            policy,
+            Some("enable-all-auto-approve"),
+            &t(1),
+        )
+        .unwrap();
+    }
+    approve(store, "o1", &t(1)).unwrap();
+    start(store, ports, "o1", &t(2)).unwrap();
+    tick_all(store, ports, &t(3));
+    tick_all(store, ports, &t(4));
+    *ports.task_status.borrow_mut() = Some(TaskStatus::InProgress);
+    tick_all(store, ports, &t(5));
+    assert_eq!(node_status(store, "o1", "n1"), NodeStatus::Running);
+    *ports.task_status.borrow_mut() = Some(TaskStatus::Asking);
+    *ports.task_questions.borrow_mut() = Some(gate_questions());
+    tick_all(store, ports, &t(6));
+    tick_all(store, ports, &t(7));
+    assert_eq!(node_status(store, "o1", "n1"), NodeStatus::AwaitingInput);
+    store.open_gates("o1").unwrap()
+}
+
+#[test]
+fn awaiting_input_opens_a_gate_and_off_policy_keeps_it_open() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let gates = drive_to_gate(&store, &ports, &[], None);
+    assert_eq!(gates.len(), 1);
+    assert_eq!(gates[0].kind, "permission");
+    assert_eq!(gates[0].status, GateStatus::Open);
+
+    let view = get(&store, &ports, "o1").unwrap();
+    assert_eq!(view["gates"][0]["kind"], "permission");
+    assert_eq!(view["nodes"][0]["waitReason"], "gate");
+    let inbox = inbox(&store, None, 20).unwrap();
+    assert_eq!(inbox["gates"].as_array().unwrap().len(), 1);
+    assert!(store
+        .events("o1", 0, 200)
+        .unwrap()
+        .iter()
+        .any(|event| event.kind == EventKind::GateOpened));
+}
+
+#[test]
+fn readonly_policy_auto_answers_with_audit_and_unconfirmed_reply() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let gates = drive_to_gate(&store, &ports, &[], Some("readonly"));
+    assert!(gates.is_empty(), "auto-answered gate must leave the open set");
+
+    let audit = store.gate_audit("o1").unwrap();
+    assert_eq!(audit.len(), 1, "each auto answer writes exactly one audit row");
+    assert_eq!(audit[0].policy, "readonly");
+    assert_eq!(audit[0].decision, "allow-once");
+
+    let answered = store
+        .events("o1", 0, 200)
+        .unwrap()
+        .into_iter()
+        .find(|event| event.kind == EventKind::GateAnswered)
+        .expect("gate answered event");
+    assert_eq!(answered.payload["policy"], "readonly");
+    // 桥接回执 Done 但状态仍 Asking → 显性 pending，不假装送达。
+    assert_eq!(answered.payload["replyState"], "pending");
+}
+
+#[test]
+fn all_policy_requires_the_exact_confirmation_string() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&[], 2);
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+
+    let error = set_gate_policy(&store, "o1", "all", None, &t(1)).unwrap_err();
+    assert!(error.starts_with("gate-policy-confirm-required"), "{error}");
+    set_gate_policy(
+        &store,
+        "o1",
+        "all",
+        Some("enable-all-auto-approve"),
+        &t(2),
+    )
+    .unwrap();
+    let view = get(&store, &ports, "o1").unwrap();
+    assert_eq!(view["gatePolicy"]["policy"], "all");
+    assert_eq!(
+        view["gatePolicy"]["readonlyAllowVersion"],
+        crate::orchestration::gate::READONLY_ALLOW_VERSION
+    );
+}
+
+#[test]
+fn expired_gate_pauses_orchestration_and_an_answer_resumes_it() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let gates = drive_to_gate(&store, &ports, &[], None);
+    let gate_id = gates[0].id.clone();
+
+    let report = tick_due(&store, &ports, &tm(30, 0)).unwrap();
+    assert!(report.errors.is_empty(), "tick errors: {:?}", report.errors);
+    let gate = store.get_gate(&gate_id).unwrap().unwrap();
+    assert_eq!(gate.status, GateStatus::Expired);
+    let record = store.get("o1").unwrap().unwrap();
+    assert_eq!(record.status, OrchestrationStatus::Paused);
+    assert_eq!(record.failure_reason, Some(ReasonCode::GateTimeout));
+
+    answer_gate(&store, &ports, "o1", &gate_id, "deny", "", &tm(31, 0)).unwrap();
+    assert_eq!(
+        store.get_gate(&gate_id).unwrap().unwrap().status,
+        GateStatus::Answered
+    );
+    assert_eq!(
+        store.get("o1").unwrap().unwrap().status,
+        OrchestrationStatus::Running,
+        "answering an expired gate auto-resumes the paused orchestration"
+    );
+}
+
+#[test]
+fn cancelling_an_orchestration_cancels_its_gates_without_deleting_rows() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let gates = drive_to_gate(&store, &ports, &[], None);
+    let gate_id = gates[0].id.clone();
+
+    cancel(&store, &ports, "o1", &t(8)).unwrap();
+    assert!(store.open_gates("o1").unwrap().is_empty());
+    assert_eq!(
+        store.get_gate(&gate_id).unwrap().unwrap().status,
+        GateStatus::Cancelled
+    );
+    assert!(store
+        .events("o1", 0, 200)
+        .unwrap()
+        .iter()
+        .any(|event| event.kind == EventKind::GateCancelled));
+}
+
+#[test]
+fn fork_budget_is_checked_before_capability_and_fails_visible() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&[], 2);
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.context_mode = ContextMode::Fork;
+    record.fork_sessions_limit = 0;
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Ready;
+    node.depends_on = vec!["n0".into()];
+    store.put_node(&node).unwrap();
+
+    super::dispatch_node(&store, &ports, &mut record, &mut node, 1, &t(3)).unwrap();
+    assert_eq!(node.status, NodeStatus::Failed);
+    assert_eq!(
+        node.failure_reason,
+        Some(ReasonCode::ForkSessionsExhausted)
+    );
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Ready;
+    node.failure_reason = None;
+    record.fork_sessions_used = 0;
+    record.fork_sessions_limit = 1;
+    super::dispatch_node(&store, &ports, &mut record, &mut node, 2, &t(4)).unwrap();
+    assert_eq!(node.failure_reason, Some(ReasonCode::ForkUnavailable));
+}
+
+#[test]
+fn dispatch_persists_session_reference_and_new_session_event() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&[], 2);
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    tick_all(&store, &ports, &t(3));
+
+    let node = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(node.session_ref, node.run_id);
+    assert!(store
+        .events("o1", 0, 200)
+        .unwrap()
+        .iter()
+        .any(|event| event.kind == EventKind::NewSession));
+}
+
+#[test]
+fn rollup_and_explain_are_read_only_projections() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&[], 2);
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+
+    let rollup = rollup(&store, None).unwrap();
+    let items = rollup["orchestrations"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], "o1");
+    assert!(items[0]["counts"]["succeeded"].is_u64());
+    assert!(rollup["serverTime"].is_string());
+
+    let explained = explain(&store, "o1", Some("n1")).unwrap();
+    assert_eq!(explained["nodes"][0]["nodeKey"], "n1");
+    assert_eq!(explained["nodes"][0]["explain"]["statusSource"], "hook");
+    let view = get(&store, &ports, "o1").unwrap();
+    assert!(view["nodes"][0]["explain"]["capabilities"].is_array());
+    assert!(view["nodes"][0]["refs"]["runId"].is_null());
+}
+
+#[test]
+fn dispatch_acquires_a_lease_and_stale_leases_are_swept() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&["src"], 2);
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    tick_all(&store, &ports, &t(3));
+
+    let lease = store.get_lease("o1:n1").unwrap().expect("lease acquired");
+    assert_eq!(lease.scopes, vec!["src".to_string()]);
+    let mut stale = lease;
+    stale.stale_at = 0;
+    store.upsert_lease(&stale).unwrap();
+
+    tick_due(&store, &ports, &t(4)).unwrap();
+    // 清扫事件必须可见；活跃节点在同一轮 apply 里会以新 heartbeat 重建 lease。
+    assert!(store
+        .events("o1", 0, 200)
+        .unwrap()
+        .iter()
+        .any(|event| event.kind == EventKind::LeaseReleased));
+}
+
+#[test]
+fn fake_runtime_records_dispatch_calls() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = single_node_plan(&[], 2);
+    create(&store, &ports, create_input("o1", plan, PlanMode::Manual), &t(0)).unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    tick_all(&store, &ports, &t(3));
+    tick_all(&store, &ports, &t(4));
+    let calls = ports.calls.borrow().clone();
+    assert!(calls.iter().any(|call| call == "start_run"));
+    assert!(calls.iter().any(|call| call == "create_task_row"));
+    assert!(calls.iter().any(|call| call == "send"));
+}
+
+#[test]
+fn retries_beyond_max_parallel_are_deferred_by_one_heartbeat() {
+    assert_eq!(super::deferred_retry_delay(0, 2, 5_000), 5_000);
+    assert_eq!(super::deferred_retry_delay(1, 2, 5_000), 5_000);
+    assert_eq!(super::deferred_retry_delay(2, 2, 5_000), 10_000);
+    assert_eq!(super::deferred_retry_delay(0, 0, 5_000), 5_000, "0 并发按 1 处理");
 }

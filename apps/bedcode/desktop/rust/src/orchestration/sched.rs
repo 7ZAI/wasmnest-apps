@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::clock::backoff_with_jitter;
+use super::clock::backoff_with_series;
 use super::evidence::Verdict;
 use super::model::{NodeStatus, OrchestrationStatus, ReasonCode, RetryClass, TaskStatus, WaitReason};
 use super::plan::scopes_overlap;
@@ -26,10 +26,6 @@ pub(crate) fn classification(reason: ReasonCode, isolation: WorktreeIsolation) -
         _ => reason.retry_class(),
     }
 }
-
-/// Verifying 阶段等待证据的窗口：端口持续失败超过它即判证据缺失（可重试），
-/// 不再只能等编排级墙钟兜底。
-const VERIFY_TIMEOUT_MS: i64 = 600_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NodeFacts {
@@ -64,6 +60,12 @@ pub(crate) struct NodeFacts {
     pub resume_due: bool,
     /// Verifying 且证据未成套、到期需要重采。
     pub evidence_due: bool,
+    /// 该节点当前有 open/expired gate；等待中不得判节点墙钟超时。
+    pub has_open_gate: bool,
+    /// 当前 awaiting-input 的可读问题摘要；`None` 表示无内容 gate。
+    pub gate_digest: Option<String>,
+    /// 历史节点（共享树）且无 gate：迁移豁免，沿用旧墙钟兜底。
+    pub gate_legacy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +78,78 @@ pub(crate) struct TickSnapshot {
     pub max_wall_secs: u64,
     pub dispatches_used: u32,
     pub max_dispatches: u32,
+    /// 运行期可配的验证窗口 / 退避序列（空 = 默认）。
+    pub verify_window_ms: i64,
+    pub backoff_ms: Vec<i64>,
     pub nodes: Vec<NodeFacts>,
+}
+
+/// 单编排的全局准入输入：只含排序所需事实，不读节点创建顺序。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OrchAdmission {
+    pub id: String,
+    pub priority: i32,
+    pub weight: u32,
+    pub waiting_since_ms: Option<i64>,
+    pub budget_blocked: bool,
+}
+
+/// 等待超过该阈值提升一级优先级：防低优先级编排饿死。
+const STARVATION_BOOST_MS: i64 = 120_000;
+
+/// 全局排序：预算阻塞出队、优先级降序、信用（weight）降序、等待最久优先。
+///
+/// 信用是跨 tick 的 DRR 债务：被选中一次 -1，归零后重置为 weight。
+pub(crate) fn order_admissions(
+    admissions: &[OrchAdmission],
+    credits: &mut HashMap<String, i64>,
+    now_ms: i64,
+) -> Vec<String> {
+    let mut ranked: Vec<(&OrchAdmission, i32, i64)> = admissions
+        .iter()
+        .map(|admission| {
+            let weight = admission.weight.max(1) as i64;
+            let credit = credits.entry(admission.id.clone()).or_insert(weight);
+            let boosted = admission
+                .waiting_since_ms
+                .is_some_and(|since| now_ms.saturating_sub(since) > STARVATION_BOOST_MS);
+            let effective_priority = admission.priority.saturating_add(i32::from(boosted));
+            (admission, effective_priority, *credit)
+        })
+        .filter(|(admission, _, _)| !admission.budget_blocked)
+        .collect();
+    ranked.sort_by(|left, right| {
+        right
+            .1
+            .cmp(&left.1)
+            .then_with(|| right.2.cmp(&left.2))
+            .then_with(|| left.0.id.cmp(&right.0.id))
+    });
+    let mut blocked: Vec<&OrchAdmission> = admissions
+        .iter()
+        .filter(|admission| admission.budget_blocked)
+        .collect();
+    blocked.sort_by(|left, right| left.id.cmp(&right.id));
+    let mut order: Vec<String> = ranked
+        .into_iter()
+        .map(|(admission, _, _)| admission.id.clone())
+        .collect();
+    order.extend(blocked.into_iter().map(|admission| admission.id.clone()));
+    // 本轮获得服务的编排扣信用；归零重置，保证下一轮从队尾开始。
+    for id in &order {
+        let weight = admissions
+            .iter()
+            .find(|admission| &admission.id == id)
+            .map(|admission| admission.weight.max(1) as i64)
+            .unwrap_or(1);
+        if let Some(credit) = credits.get_mut(id) {
+            *credit -= 1;
+            if *credit <= 0 {
+                *credit = weight;
+            }
+        }
+    }
+    order
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +194,10 @@ pub(crate) enum Decision {
     },
     /// 到期采证：Verifying 节点证据未成套，重新采集一次。
     EnsureEvidence {
+        node_key: String,
+    },
+    /// 观察到 awaiting-input 且无 open gate：为本次 attempt 建交互门控。
+    OpenGate {
         node_key: String,
     },
 }
@@ -186,7 +263,12 @@ fn decide_failure(
         return FailureAction::Fail { reason };
     }
     FailureAction::Retry {
-        delay_ms: backoff_with_jitter(node.attempt, node.max_attempts, jitter),
+        delay_ms: backoff_with_series(
+            node.attempt,
+            node.max_attempts,
+            &snapshot.backoff_ms,
+            jitter,
+        ),
     }
 }
 
@@ -325,7 +407,7 @@ pub(crate) fn plan_tick_with_jitter(
                 None => {
                     // 验证窗口优先于重采：端口持续失败超过窗口即判证据缺失（可重试）。
                     if let Some(started) = node.verifying_started_at_ms {
-                        if snapshot.now_ms - started > VERIFY_TIMEOUT_MS {
+                        if snapshot.now_ms - started > snapshot.verify_window_ms {
                             push_failure(
                                 &mut decisions,
                                 snapshot,
@@ -367,7 +449,10 @@ pub(crate) fn plan_tick_with_jitter(
                 );
                 continue;
             }
+            // 有 open gate 时节点墙钟由 gate deadline 接管：人在思考不能判节点超时。
+            let gate_holds_clock = node.status == N::AwaitingInput && node.has_open_gate;
             if matches!(node.status, N::Running | N::AwaitingInput)
+                && !gate_holds_clock
                 && elapsed > (node.timeout_secs as i64) * 1000
             {
                 push_failure(
@@ -420,11 +505,13 @@ pub(crate) fn plan_tick_with_jitter(
                         reason: None,
                     })
                 }
-                (N::Running | N::AwaitingInput, Some(T::Asking)) => Some(Decision::Transition {
+                (N::Running, Some(T::Asking)) => Some(Decision::Transition {
                     node_key: node.key.clone(),
                     to: N::AwaitingInput,
                     reason: None,
                 }),
+                // 已在 awaiting-input：保持状态，交给门控分支处理，不重复迁移。
+                (N::AwaitingInput, Some(T::Asking)) => None,
                 (N::Dispatching | N::Running | N::AwaitingInput, Some(T::Interrupted)) => {
                     push_failure(
                         &mut decisions,
@@ -439,8 +526,30 @@ pub(crate) fn plan_tick_with_jitter(
                 _ => None,
             }
         };
+        let observed_transition = observed.is_some();
         if let Some(decision) = observed {
             decisions.push(decision);
+        }
+        // awaiting-input 是门控的观察点：无 open gate 时按迁移口径处理，
+        // 不做「看不到问题就继续跑」的静默放行。
+        if node.status == N::AwaitingInput && !observed_transition {
+            if node.has_open_gate {
+                decisions.push(Decision::Wait {
+                    node_key: node.key.clone(),
+                    reason: WaitReason::Gate,
+                    until_ms: node.next_due_at_ms,
+                });
+            } else if node.gate_legacy {
+                decisions.push(Decision::Wait {
+                    node_key: node.key.clone(),
+                    reason: WaitReason::LegacyNoGate,
+                    until_ms: node.next_due_at_ms,
+                });
+            } else {
+                decisions.push(Decision::OpenGate {
+                    node_key: node.key.clone(),
+                });
+            }
         }
     }
 
@@ -584,6 +693,16 @@ pub(crate) fn plan_tick_with_jitter(
                     node_key: node.key.clone(),
                     to: NodeStatus::Ready,
                     reason: None,
+                });
+            } else {
+                decisions.push(Decision::Wait {
+                    node_key: node.key.clone(),
+                    reason: if lease_blocked {
+                        WaitReason::Scope
+                    } else {
+                        WaitReason::Quota
+                    },
+                    until_ms: None,
                 });
             }
             continue;

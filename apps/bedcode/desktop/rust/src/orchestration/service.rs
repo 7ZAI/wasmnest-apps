@@ -19,26 +19,27 @@ use super::handoff::{
     HandoffPayload, WorkOrder, UPSTREAM_LIMIT_MAX_BYTES,
 };
 use super::model::{
-    Acceptance, AgentSnapshot, ContextMode, EventKind, GatePolicy, NodeStatus, OrchestrationStatus,
-    Plan, PlanError, PlanErrorCode, PlanMode, ReasonCode, Role, TaskStatus, WaitReason,
-    WorktreeState, DEFAULT_MAX_ATTEMPTS,
+    Acceptance, AgentSnapshot, ContextMode, EventKind, GatePolicy, GateStatus, NodeStatus,
+    OrchestrationStatus, Plan, PlanError, PlanErrorCode, PlanLimits, PlanMode, ReasonCode, Role,
+    Scheduling, TaskStatus, WaitReason, WorktreeState, DEFAULT_MAX_ATTEMPTS,
 };
 use super::plan;
 use super::recover::{self, RecoveryDecision, RecoveryNode, RecoverySnapshot, RunState};
 use super::sched::{self, Decision, NodeFacts, TickSnapshot, WorktreeIsolation};
 use super::store::{
-    Budget, CommandReceipt, DueRecord, EventDraft, EvidenceKind, EvidenceRecord, NodeRecord,
-    OrchStore, OrchestrationRecord,
+    Budget, CommandReceipt, DecisionLogRecord, DueRecord, EventDraft, EvidenceKind, EvidenceRecord,
+    GateAuditRecord, GateRecord, LeaseRecord, LimitsAuditRecord, NodeRecord, OrchStore,
+    OrchestrationRecord,
 };
 use super::worktree::{self, WorktreeSpec};
 use crate::agent_pool::model::AgentProfile;
 
-/// 节点墙钟（§7.4 默认值；计划级覆盖留待后续版本）
-pub(crate) const NODE_TIMEOUT_SECS: u64 = 1800;
-/// 桥接等待上限（§6.3）
-pub(crate) const BRIDGE_TIMEOUT_MS: i64 = 20_000;
-/// 默认编排墙钟
-pub(crate) const DEFAULT_MAX_WALL_SECS: u64 = 7200;
+/// 节点墙钟默认值；计划 / 运行期可覆盖。
+pub(crate) const NODE_TIMEOUT_SECS: u64 = super::model::DEFAULT_NODE_TIMEOUT_SECS;
+/// 桥接等待默认上限。
+pub(crate) const BRIDGE_TIMEOUT_MS: i64 = super::model::DEFAULT_BRIDGE_TIMEOUT_SECS as i64 * 1000;
+/// 默认编排墙钟。
+pub(crate) const DEFAULT_MAX_WALL_SECS: u64 = super::model::DEFAULT_MAX_WALL_SECS;
 /// planner 默认回退（无池成员时的显性错误文案；v2 不再默认 pi）
 const PLANNER_ORCHESTRATOR_REQUIRED: &str =
     "orchestration requires an orchestrator agent from the pool";
@@ -58,6 +59,50 @@ pub(crate) struct ProjectInfo {
     pub working_dir: String,
 }
 
+/// 写集 lease 的过期窗口：90 s 无心跳即允许清扫。
+const LEASE_TTL_MS: i64 = 90_000;
+/// checkpoint 默认关闭：关闭时不写任何隐藏 ref。
+pub(crate) const CHECKPOINT_ENABLED: bool = false;
+
+/// 运行期生效上限：计划 / `set-limits` 覆盖默认常量后的唯一读取面。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EffectiveLimits {
+    pub wall_secs: u64,
+    pub dispatches: u32,
+    pub node_timeout_secs: u64,
+    pub bridge_timeout_secs: u64,
+    pub verify_window_secs: u64,
+    pub backoff_ms: Vec<i64>,
+    pub max_parallel: u8,
+    pub fork_sessions: u32,
+    pub gate_timeout_secs: u64,
+}
+
+pub(crate) fn effective_limits(record: &OrchestrationRecord) -> EffectiveLimits {
+    let limits = record.limits.clone().unwrap_or_default();
+    EffectiveLimits {
+        wall_secs: record.budget.max_wall_seconds,
+        dispatches: record.budget.max_dispatches,
+        node_timeout_secs: limits
+            .node_timeout_secs
+            .unwrap_or(super::model::DEFAULT_NODE_TIMEOUT_SECS),
+        bridge_timeout_secs: limits
+            .bridge_timeout_secs
+            .unwrap_or(super::model::DEFAULT_BRIDGE_TIMEOUT_SECS),
+        verify_window_secs: limits
+            .verify_window_secs
+            .unwrap_or(super::model::DEFAULT_VERIFY_WINDOW_SECS),
+        backoff_ms: limits
+            .backoff_ms
+            .unwrap_or_else(|| super::clock::RETRY_BACKOFF_MS.to_vec()),
+        max_parallel: record.max_parallel,
+        fork_sessions: record.fork_sessions_limit,
+        gate_timeout_secs: limits
+            .gate_timeout_secs
+            .unwrap_or(super::model::DEFAULT_GATE_TIMEOUT_SECS),
+    }
+}
+
 /// 编排运行时端口：项目 / 运行观察 + 派发 + 证据 + worktree。
 pub(crate) trait RuntimePort: DispatchPort + EvidencePort + super::worktree::WorktreePort {
     fn project(&self, project_id: &str) -> Result<Option<ProjectInfo>, String>;
@@ -65,6 +110,8 @@ pub(crate) trait RuntimePort: DispatchPort + EvidencePort + super::worktree::Wor
     /// 返回被 git 跟踪的文件（`git ls-files -- <path>`）；用于拒绝 `.bedcode` 入库。
     fn tracked_files(&self, working_dir: &str, path: &str) -> Result<Vec<String>, String>;
     fn task_status(&self, run_id: &str) -> Result<Option<TaskStatus>, String>;
+    /// 任务注解槽里的原始 questions JSON；解析归 `gate` 纯逻辑。
+    fn task_questions(&self, run_id: &str) -> Result<Option<Value>, String>;
     fn run_active(&self, run_id: &str) -> Result<bool, String>;
     fn run_state(&self, run_id: &str) -> Result<RunState, String>;
     fn agent_ready(&self, agent_id: &str) -> Result<bool, String>;
@@ -192,7 +239,7 @@ fn nodes_from_plan(orchestration_id: &str, plan: &Plan) -> Vec<NodeRecord> {
             wait_reason: None,
             retry_class: None,
             session_ref: None,
-            context_mode: None,
+            context_mode: node.context_mode,
             fork_of: None,
             checkpoint_ref: None,
             lease_heartbeat_at: None,
@@ -218,6 +265,35 @@ fn apply_plan(
     let bind_errors = plan::bind_agents(&mut plan, profiles);
     record.max_parallel = plan.max_parallel;
     record.budget.max_dispatches = max_dispatches(&plan);
+    if let Some(context_mode) = plan.context_mode {
+        record.context_mode = context_mode;
+    }
+    if let Some(gate_policy) = plan.gate_policy {
+        record.gate_policy = gate_policy;
+    }
+    record.limits = plan.limits.clone();
+    if let Some(limits) = &plan.limits {
+        if let Some(wall) = limits.wall_secs {
+            record.budget.max_wall_seconds = wall;
+        }
+        if let Some(dispatches) = limits.dispatches {
+            record.budget.max_dispatches = dispatches;
+        }
+        if let Some(parallel) = limits.max_parallel {
+            record.max_parallel = parallel;
+        }
+        if let Some(fork_sessions) = limits.fork_sessions {
+            record.fork_sessions_limit = fork_sessions;
+        }
+    }
+    if let Some(scheduling) = &plan.scheduling {
+        if let Some(priority) = scheduling.priority {
+            record.priority = priority;
+        }
+        if let Some(weight) = scheduling.weight {
+            record.weight = weight;
+        }
+    }
     let validation = if bind_errors.is_empty() {
         plan::validate(&plan, mode)
     } else {
@@ -388,6 +464,7 @@ pub(crate) fn create(
         worktree_max_bytes: 2 * 1024 * 1024 * 1024,
         gate_policy: GatePolicy::Off,
         gate_policy_confirmed_at: None,
+        limits: None,
         context_mode: ContextMode::Fresh,
         fork_sessions_limit: 1,
         fork_sessions_used: 0,
@@ -794,6 +871,35 @@ pub(crate) fn resume(store: &impl OrchStore, id: &str, now: &str) -> Result<Valu
     Ok(receipt(&record))
 }
 
+/// 取消门控（不删行，保留可查）：编排级或指定节点级。
+fn cancel_gates(
+    store: &impl OrchStore,
+    orchestration_id: &str,
+    node_key: Option<&str>,
+    reason: &str,
+    now: &str,
+) -> Result<(), String> {
+    for gate in store.open_gates(orchestration_id)? {
+        if let Some(node_key) = node_key {
+            if gate.node_key != node_key {
+                continue;
+            }
+        }
+        if store.cancel_gate(&gate.id, now)? {
+            append_event(
+                store,
+                orchestration_id,
+                EventKind::GateCancelled,
+                Some(&gate.node_key),
+                Some(gate.attempt),
+                json!({ "gateId": gate.id, "reason": reason }),
+                now,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn cancel(
     store: &impl OrchStore,
     ports: &impl RuntimePort,
@@ -816,6 +922,7 @@ pub(crate) fn cancel(
     record.status = OrchestrationStatus::Cancelling;
     record.updated_at = now.to_string();
     store.put(&record)?;
+    cancel_gates(store, id, None, "orchestration-cancelled", now)?;
     append_event(
         store,
         &record.id,
@@ -1037,6 +1144,8 @@ pub(crate) fn skip_node(
         ));
     }
 
+    cancel_gates(store, id, Some(node_key), "node-skipped", now)?;
+
     // 依赖被 skip 节点的整条下游链已经没有可独立执行的输入，一并 Skipped：
     // 只把下游留在 Blocked（吸收态）会让编排永远停在 Running、1Hz 空转（H1）。
     let mut skipped_keys: Vec<String> = vec![node_key.to_string()];
@@ -1118,6 +1227,8 @@ pub(crate) fn list(
 ) -> Result<Value, String> {
     let records = store.list(project_id)?;
     let mut items = Vec::with_capacity(records.len());
+    // 项目名一次解析并复用，避免每个编排各查一次项目（列表 N+1）。
+    let mut project_names: HashMap<String, String> = HashMap::new();
     for record in &records {
         let nodes = store.nodes(&record.id)?;
         let count = |status: NodeStatus| nodes.iter().filter(|node| node.status == status).count();
@@ -1139,10 +1250,18 @@ pub(crate) fn list(
                 agents.push(node.agent_id.clone());
             }
         }
+        let resolved_name = match project_names.get(&record.project_id) {
+            Some(name) => name.clone(),
+            None => {
+                let name = project_name(ports, &record.project_id);
+                project_names.insert(record.project_id.clone(), name.clone());
+                name
+            }
+        };
         items.push(json!({
             "id": record.id,
             "projectId": record.project_id,
-            "projectName": project_name(ports, &record.project_id),
+            "projectName": resolved_name,
             "title": record.title,
             "mode": record.mode.as_str(),
             "status": record.status.as_str(),
@@ -1152,6 +1271,20 @@ pub(crate) fn list(
             "failedCount": count(NodeStatus::Failed),
             "runningCount": running,
             "agents": agents,
+            "rollupCounts": {
+                "running": running,
+                "waitingGate": count(NodeStatus::AwaitingInput),
+                "blocked": count(NodeStatus::Blocked),
+                "failed": count(NodeStatus::Failed),
+                "succeeded": count(NodeStatus::Succeeded),
+                "budgetExhausted": nodes
+                    .iter()
+                    .filter(|node| node.failure_reason == Some(ReasonCode::BudgetExceeded))
+                    .count(),
+            },
+            "gateOpen": store.open_gates(&record.id)?.len(),
+            "priority": record.priority,
+            "weight": record.weight,
             "updatedAt": record.updated_at,
             "startedAt": record.started_at,
             "endedAt": record.ended_at,
@@ -1186,6 +1319,16 @@ fn node_view(node: &NodeRecord) -> Value {
         "worktreeBranch": node.worktree_branch,
         "worktreeBase": node.worktree_base,
         "waitReason": node.wait_reason.map(|reason| reason.as_str()),
+        "retryClass": node.retry_class.map(|class| class.as_str()),
+        "nextDueAt": node.next_due_at,
+        "sessionRef": node.session_ref,
+        "checkpointRef": node.checkpoint_ref,
+        "contextMode": node.context_mode.map(|mode| mode.as_str()),
+        "forkOf": node.fork_of,
+        "refs": {
+            "runId": node.run_id,
+            "commandId": node.command_id,
+        },
     })
 }
 
@@ -1197,6 +1340,14 @@ pub(crate) fn get(
     let record = load(store, id)?;
     let nodes = store.nodes(id)?;
     let evidence = store.evidence(id)?;
+    let gates: Vec<Value> = store.open_gates(id)?.iter().map(gate_view).collect();
+    let explain_events = store.events(id, 0, 500)?;
+    let explain_decisions = store.decision_log(id, 200)?;
+    let gate_policy = json!({
+        "policy": record.gate_policy.as_str(),
+        "confirmedAt": record.gate_policy_confirmed_at,
+        "readonlyAllowVersion": super::gate::READONLY_ALLOW_VERSION,
+    });
     let action_facts = ActionFacts {
         status: record.status,
         mode: record.mode,
@@ -1255,7 +1406,7 @@ pub(crate) fn get(
             "planRev": record.plan_rev,
             "approved": record.approved(),
             "maxParallel": record.max_parallel,
-            "budget": record.budget,
+            "budget": budget_view(&record, &nodes),
             "plannerRunId": record.planner_run_id,
             "plannerAgent": record.planner_agent,
             "planError": record.plan_error,
@@ -1265,18 +1416,627 @@ pub(crate) fn get(
             "updatedAt": record.updated_at,
             "startedAt": record.started_at,
             "endedAt": record.ended_at,
+            "contextMode": record.context_mode.as_str(),
+            "forkSessions": {
+                "used": record.fork_sessions_used,
+                "limit": record.fork_sessions_limit,
+            },
+            "scheduling": {
+                "priority": record.priority,
+                "weight": record.weight,
+            },
+            "realtimeDegraded": record.realtime_degraded,
         },
         "plan": record.plan,
-        "nodes": nodes.iter().map(node_view).collect::<Vec<_>>(),
+        "nodes": nodes
+            .iter()
+            .map(|node| {
+                let mut view = node_view(node);
+                let decision = explain_decisions
+                    .iter()
+                    .find(|decision| decision.node_key.as_deref() == Some(node.key.as_str()));
+                if let Some(object) = view.as_object_mut() {
+                    object.insert(
+                        "explain".to_string(),
+                        explain_view(&record, node, &explain_events, decision),
+                    );
+                }
+                view
+            })
+            .collect::<Vec<_>>(),
         "actions": {
             "orchestration": offered.orchestration,
             "nodes": node_actions,
         },
         "evidence": evidence,
+        "gates": gates,
+        "gatePolicy": gate_policy,
         "eventSeq": store.last_event_seq(id)?,
         "degraded": wake_health.saturated || wake_health.consecutive_errors > 0,
         "degradedReason": degraded_reason,
     }))
+}
+
+fn gate_view(gate: &GateRecord) -> Value {
+    let questions = super::gate::parse_questions(Some(&gate.questions));
+    let policy = gate
+        .decision
+        .as_ref()
+        .and_then(|decision| decision.get("policy"))
+        .and_then(Value::as_str)
+        .unwrap_or("user");
+    json!({
+        "id": gate.id,
+        "gateId": gate.id,
+        "orchestrationId": gate.orchestration_id,
+        "nodeKey": gate.node_key,
+        "attempt": gate.attempt,
+        "kind": gate.kind,
+        "tool": questions.items.first().and_then(|item| item.tool.clone()),
+        "questionsSummary": questions.summary(),
+        "questionsSummarySkipped": questions.missing,
+        "questionsDigest": questions.digest,
+        "questions": gate.questions,
+        "status": gate.status.as_str(),
+        "deadlineAt": gate.deadline_at,
+        "replyState": gate.reply_state,
+        "replyError": gate.reply_error,
+        "policy": policy,
+        "createdAt": gate.created_at,
+        "decidedAt": gate.decided_at,
+    })
+}
+
+/// 跨编排收件箱：open 优先、deadline 升序；只读，不做宿主探测。
+pub(crate) fn inbox(
+    store: &impl OrchStore,
+    project_id: Option<&str>,
+    limit: usize,
+) -> Result<Value, String> {
+    let limit = limit.clamp(1, 200);
+    let mut gates = Vec::new();
+    for gate in store.inbox_gates(limit)? {
+        if let Some(project_id) = project_id {
+            match store.get(&gate.orchestration_id)? {
+                Some(record) if record.project_id == project_id => {}
+                _ => continue,
+            }
+        }
+        gates.push(gate_view(&gate));
+    }
+    Ok(json!({ "gates": gates }))
+}
+
+/// 门控策略：升到 `all` 必须逐字确认；降级无需确认。
+pub(crate) fn set_gate_policy(
+    store: &impl OrchStore,
+    id: &str,
+    policy: &str,
+    confirm: Option<&str>,
+    now: &str,
+) -> Result<Value, String> {
+    let mut record = load(store, id)?;
+    if is_terminal(record.status) {
+        return Err(format!("gate-policy-invalid: orchestration `{id}` is terminal"));
+    }
+    let policy = GatePolicy::from_wire(policy)
+        .ok_or_else(|| format!("gate-policy-invalid: unknown policy `{policy}`"))?;
+    let old = record.gate_policy;
+    if policy == GatePolicy::All
+        && old != GatePolicy::All
+        && confirm != Some(super::gate::ALL_CONFIRM)
+    {
+        return Err(format!(
+            "gate-policy-confirm-required: confirm must be `{}`",
+            super::gate::ALL_CONFIRM
+        ));
+    }
+    record.gate_policy = policy;
+    record.gate_policy_confirmed_at = if policy == GatePolicy::All {
+        Some(now.to_string())
+    } else {
+        None
+    };
+    record.updated_at = now.to_string();
+    store.put(&record)?;
+    append_event(
+        store,
+        &record.id,
+        EventKind::GatePolicyChanged,
+        None,
+        None,
+        json!({
+            "old": old.as_str(),
+            "new": policy.as_str(),
+            "source": "user",
+            "readonlyAllowVersion": super::gate::READONLY_ALLOW_VERSION,
+        }),
+        now,
+    )?;
+    Ok(json!({
+        "gatePolicy": {
+            "policy": record.gate_policy.as_str(),
+            "confirmedAt": record.gate_policy_confirmed_at,
+            "readonlyAllowVersion": super::gate::READONLY_ALLOW_VERSION,
+        }
+    }))
+}
+
+/// 用户答复：条件更新幂等；回注失败显性降级，不假装送达。
+pub(crate) fn answer_gate(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    id: &str,
+    gate_id: &str,
+    option: &str,
+    text: &str,
+    now: &str,
+) -> Result<Value, String> {
+    let gate = store
+        .get_gate(gate_id)?
+        .filter(|gate| gate.orchestration_id == id)
+        .ok_or_else(|| format!("gate-not-found: gate `{gate_id}` does not belong to `{id}`"))?;
+    if !super::gate::can_transition(gate.status, super::gate::GateTransition::Answer) {
+        return Err(format!(
+            "gate-closed: gate `{gate_id}` is {}",
+            gate.status.as_str()
+        ));
+    }
+    let digest = super::gate::answer_digest(option, text);
+    let decision = json!({ "option": option, "text": text, "policy": "user" });
+    if !store.answer_gate(&gate.id, &decision, "user", &digest, now)? {
+        return Ok(json!({
+            "gate": { "id": gate.id, "gateId": gate.id, "status": "answered" },
+            "alreadyApplied": true,
+        }));
+    }
+    let node = store.get_node(id, &gate.node_key)?;
+    let (command_id, reply_state, reply_error) = match node.as_ref() {
+        Some(node) => deliver_gate_reply(ports, node, option, text),
+        None => (
+            None,
+            "unconfirmed".to_string(),
+            Some("orchestration node is missing".to_string()),
+        ),
+    };
+    store.set_gate_reply(&gate.id, command_id, &reply_state, reply_error.as_deref())?;
+    store.insert_gate_audit(&GateAuditRecord {
+        id: format!("{}:audit:{}", gate.id, now_ms(now)?),
+        gate_id: gate.id.clone(),
+        orchestration_id: id.to_string(),
+        node_key: gate.node_key.clone(),
+        attempt: gate.attempt,
+        kind: gate.kind.clone(),
+        tool_name: node
+            .as_ref()
+            .and_then(|_| super::gate::parse_questions(Some(&gate.questions)).items.first().and_then(|item| item.tool.clone())),
+        request_digest: Some(super::gate::parse_questions(Some(&gate.questions)).digest),
+        decision: option.to_string(),
+        policy: "user".to_string(),
+        at: now.to_string(),
+    })?;
+    append_event(
+        store,
+        id,
+        EventKind::GateAnswered,
+        Some(&gate.node_key),
+        Some(gate.attempt),
+        json!({
+            "gateId": gate.id,
+            "decision": option,
+            "policy": "user",
+            "replyState": reply_state,
+        }),
+        now,
+    )?;
+    // 超时升级后用户仍可答复：答复完成即自动恢复被 gate 暂停的编排。
+    let record = load(store, id)?;
+    if record.status == OrchestrationStatus::Paused
+        && record.failure_reason == Some(ReasonCode::GateTimeout)
+    {
+        resume(store, id, now)?;
+    }
+    Ok(json!({
+        "gate": {
+            "id": gate.id,
+            "gateId": gate.id,
+            "status": "answered",
+            "replyState": reply_state,
+            "replyError": reply_error,
+        }
+    }))
+}
+
+fn checkpoint_disabled() -> String {
+    "checkpoint-disabled: checkpoint is off for this build".to_string()
+}
+
+/// 只读 checkpoint 清单：默认关闭，关闭时不触达 git。
+pub(crate) fn checkpoint_list(store: &impl OrchStore, id: &str) -> Result<Value, String> {
+    if !CHECKPOINT_ENABLED {
+        return Err(checkpoint_disabled());
+    }
+    let nodes = store.nodes(id)?;
+    let checkpoints: Vec<Value> = nodes
+        .iter()
+        .filter_map(|node| {
+            node.checkpoint_ref.as_ref().map(|reference| {
+                json!({
+                    "nodeKey": node.key,
+                    "attempt": node.attempt,
+                    "ref": reference,
+                })
+            })
+        })
+        .collect();
+    Ok(json!({ "checkpoints": checkpoints }))
+}
+
+/// checkpoint 差异：仅在开关开启时可用；本期关闭即 fail-visible。
+pub(crate) fn checkpoint_diff(
+    _store: &impl OrchStore,
+    _ports: &impl RuntimePort,
+    _id: &str,
+    _node_key: &str,
+    _attempt: Option<u8>,
+) -> Result<Value, String> {
+    if !CHECKPOINT_ENABLED {
+        return Err(checkpoint_disabled());
+    }
+    Err("checkpoint-missing: checkpoint diff is not implemented in this build".to_string())
+}
+
+/// checkpoint 回滚：只在节点 worktree 内执行；本期默认关闭。
+pub(crate) fn checkpoint_rollback(
+    _store: &impl OrchStore,
+    _ports: &impl RuntimePort,
+    _id: &str,
+    _node_key: &str,
+    _attempt: Option<u8>,
+    _confirm: bool,
+) -> Result<Value, String> {
+    if !CHECKPOINT_ENABLED {
+        return Err(checkpoint_disabled());
+    }
+    Err("checkpoint-missing: checkpoint rollback is not implemented in this build".to_string())
+}
+
+fn budget_view(record: &OrchestrationRecord, nodes: &[NodeRecord]) -> Value {
+    let limits = effective_limits(record);
+    let limits_ref = record.limits.as_ref();
+    let now_ms = timestamp_ms(Some(record.updated_at.as_str())).unwrap_or(0);
+    let started_ms = timestamp_ms(record.started_at.as_deref());
+    let wall_used = started_ms
+        .map(|started| ((now_ms.saturating_sub(started)).max(0) / 1000) as u64)
+        .unwrap_or(0);
+    let active_nodes: Vec<&NodeRecord> = nodes
+        .iter()
+        .filter(|node| node_is_active(node.status))
+        .collect();
+    let node_used = active_nodes
+        .iter()
+        .filter_map(|node| {
+            timestamp_ms(node.started_at.as_deref())
+                .map(|started| ((now_ms.saturating_sub(started)).max(0) / 1000) as u64)
+        })
+        .max()
+        .unwrap_or(0);
+    let source = |given: bool| if given { "plan" } else { "default" };
+    json!({
+        "maxWallSeconds": record.budget.max_wall_seconds,
+        "maxDispatches": record.budget.max_dispatches,
+        "dimensions": {
+            "wall": {
+                "limit": limits.wall_secs,
+                "used": wall_used,
+                "unit": "s",
+                "source": source(limits_ref.and_then(|limits| limits.wall_secs).is_some()),
+            },
+            "dispatches": {
+                "limit": limits.dispatches,
+                "used": record.dispatches_used,
+                "unit": "count",
+                "source": source(limits_ref.and_then(|limits| limits.dispatches).is_some()),
+            },
+            "node-timeout": {
+                "limit": limits.node_timeout_secs,
+                "used": node_used,
+                "unit": "s",
+                "source": source(limits_ref.and_then(|limits| limits.node_timeout_secs).is_some()),
+            },
+            "parallel": {
+                "limit": limits.max_parallel,
+                "used": active_nodes.len() as u64,
+                "unit": "count",
+                "source": source(limits_ref.and_then(|limits| limits.max_parallel).is_some()),
+            },
+            "fork-sessions": {
+                "limit": limits.fork_sessions,
+                "used": record.fork_sessions_used,
+                "unit": "count",
+                "source": source(limits_ref.and_then(|limits| limits.fork_sessions).is_some()),
+            },
+        },
+    })
+}
+
+/// 运行期调整上限：只影响下一次决策，不追溯已结束 attempt。
+pub(crate) fn set_limits(
+    store: &impl OrchStore,
+    id: &str,
+    limits: &PlanLimits,
+    now: &str,
+) -> Result<Value, String> {
+    let mut record = load(store, id)?;
+    if is_terminal(record.status) {
+        return Err(format!("limits-invalid: orchestration `{id}` is terminal"));
+    }
+    let validation_plan = record.plan.clone().unwrap_or_else(|| Plan {
+        version: super::model::PLAN_VERSION,
+        title: record.title.clone(),
+        goal: record.goal.clone(),
+        max_parallel: record.max_parallel,
+        nodes: Vec::new(),
+        gate_policy: None,
+        context_mode: None,
+        limits: None,
+        scheduling: None,
+        workflow: None,
+    });
+    let mut errors = Vec::new();
+    plan::validate_limits(&validation_plan, limits, &mut errors);
+    if let Some(error) = errors.first() {
+        return Err(format!("limits-invalid: {}", error.message));
+    }
+    let old = record.limits.clone();
+    if let Some(wall) = limits.wall_secs {
+        record.budget.max_wall_seconds = wall;
+    }
+    if let Some(dispatches) = limits.dispatches {
+        record.budget.max_dispatches = dispatches;
+    }
+    if let Some(parallel) = limits.max_parallel {
+        record.max_parallel = parallel;
+    }
+    if let Some(fork_sessions) = limits.fork_sessions {
+        record.fork_sessions_limit = fork_sessions;
+    }
+    record.limits = Some(limits.clone());
+    record.updated_at = now.to_string();
+    store.put(&record)?;
+    store.append_limits_audit(&LimitsAuditRecord {
+        id: 0,
+        orchestration_id: id.to_string(),
+        at: now.to_string(),
+        dimension: "limits".to_string(),
+        scope: "orchestration".to_string(),
+        node_key: None,
+        old_value: old
+            .as_ref()
+            .and_then(|value| serde_json::to_string(value).ok()),
+        new_value: serde_json::to_string(limits).unwrap_or_default(),
+        source: "user".to_string(),
+    })?;
+    append_event(
+        store,
+        id,
+        EventKind::LimitsChanged,
+        None,
+        None,
+        json!({ "old": old, "new": limits, "source": "user" }),
+        now,
+    )?;
+    Ok(json!({
+        "limits": limits,
+        "budget": budget_view(&record, &[]),
+    }))
+}
+
+/// 运行期调整公平调度参数；下一次 admit 生效，不追溯。
+pub(crate) fn set_scheduling(
+    store: &impl OrchStore,
+    id: &str,
+    priority: Option<i32>,
+    weight: Option<u32>,
+    now: &str,
+) -> Result<Value, String> {
+    let mut record = load(store, id)?;
+    if is_terminal(record.status) {
+        return Err(format!(
+            "scheduling-invalid: orchestration `{id}` is terminal"
+        ));
+    }
+    let scheduling = Scheduling { priority, weight };
+    let mut errors = Vec::new();
+    plan::validate_scheduling(&scheduling, &mut errors);
+    if let Some(error) = errors.first() {
+        return Err(format!("scheduling-invalid: {}", error.message));
+    }
+    if let Some(priority) = priority {
+        store.append_limits_audit(&LimitsAuditRecord {
+            id: 0,
+            orchestration_id: id.to_string(),
+            at: now.to_string(),
+            dimension: "priority".to_string(),
+            scope: "orchestration".to_string(),
+            node_key: None,
+            old_value: Some(record.priority.to_string()),
+            new_value: priority.to_string(),
+            source: "user".to_string(),
+        })?;
+        record.priority = priority;
+    }
+    if let Some(weight) = weight {
+        store.append_limits_audit(&LimitsAuditRecord {
+            id: 0,
+            orchestration_id: id.to_string(),
+            at: now.to_string(),
+            dimension: "weight".to_string(),
+            scope: "orchestration".to_string(),
+            node_key: None,
+            old_value: Some(record.weight.to_string()),
+            new_value: weight.to_string(),
+            source: "user".to_string(),
+        })?;
+        record.weight = weight;
+    }
+    record.updated_at = now.to_string();
+    store.put(&record)?;
+    append_event(
+        store,
+        id,
+        EventKind::SchedulingChanged,
+        None,
+        None,
+        json!({
+            "priority": record.priority,
+            "weight": record.weight,
+            "source": "user",
+        }),
+        now,
+    )?;
+    Ok(json!({
+        "scheduling": { "priority": record.priority, "weight": record.weight }
+    }))
+}
+
+/// 列表轻量投影：只读库，不做宿主探测。
+pub(crate) fn rollup(store: &impl OrchStore, project_id: Option<&str>) -> Result<Value, String> {
+    let mut items = Vec::new();
+    for record in store.list(project_id)? {
+        let nodes = store.nodes(&record.id)?;
+        let count = |status: NodeStatus| {
+            nodes
+                .iter()
+                .filter(|node| node.status == status)
+                .count() as u64
+        };
+        let budget_exhausted = nodes
+            .iter()
+            .filter(|node| node.failure_reason == Some(ReasonCode::BudgetExceeded))
+            .count() as u64;
+        let gate_open = store.open_gates(&record.id)?.len() as u64;
+        let running = count(NodeStatus::Running) + count(NodeStatus::Dispatching);
+        items.push((
+            record.updated_at.clone(),
+            gate_open.min(1),
+            running.min(1),
+            json!({
+                "id": record.id,
+                "status": record.status.as_str(),
+                "counts": {
+                    "running": running,
+                    "waitingGate": count(NodeStatus::AwaitingInput),
+                    "blocked": count(NodeStatus::Blocked),
+                    "failed": count(NodeStatus::Failed),
+                    "succeeded": count(NodeStatus::Succeeded),
+                    "budgetExhausted": budget_exhausted,
+                },
+                "gateOpen": gate_open,
+                "updatedAt": record.updated_at,
+                "seq": store.last_event_seq(&record.id)?,
+            }),
+        ));
+    }
+    // gate 待答 > 失败 > 运行中 > 最近更新。
+    items.sort_by(|left, right| {
+        let left_failed = left.3["counts"]["failed"].as_u64().unwrap_or(0);
+        let right_failed = right.3["counts"]["failed"].as_u64().unwrap_or(0);
+        right
+            .1
+            .cmp(&left.1)
+            .then_with(|| right_failed.cmp(&left_failed))
+            .then_with(|| right.2.cmp(&left.2))
+            .then_with(|| right.0.cmp(&left.0))
+    });
+    let orchestrations: Vec<Value> = items.into_iter().map(|(_, _, _, value)| value).collect();
+    Ok(json!({
+        "orchestrations": orchestrations,
+        "serverTime": crate::config::model::now_rfc3339(),
+    }))
+}
+
+fn explain_view(
+    record: &OrchestrationRecord,
+    node: &NodeRecord,
+    events: &[super::store::EventRecord],
+    decision: Option<&DecisionLogRecord>,
+) -> Value {
+    let capabilities = super::capability::capabilities_for(&node.agent_id);
+    let last_transition = events
+        .iter()
+        .rev()
+        .find(|event| event.node_key.as_deref() == Some(node.key.as_str()))
+        .map(|event| {
+            json!({
+                "kind": event.kind.as_str(),
+                "to": event.payload.get("to"),
+                "reason": event.payload.get("reason"),
+                "at": event.at,
+                "seq": event.seq,
+            })
+        });
+    let waiting_on = node.wait_reason.map(|reason| {
+        let detail = match reason {
+            WaitReason::Gate => "waiting for a gate answer",
+            WaitReason::Deps => "waiting for upstream nodes",
+            WaitReason::Quota => "waiting for a global slot",
+            WaitReason::Scope => "write scope overlaps an active node",
+            WaitReason::Budget => "waiting for dispatch budget",
+            WaitReason::WorktreeLimit => "worktree count / disk limit reached",
+            WaitReason::Backoff => "retry backoff",
+            WaitReason::LegacyNoGate => "legacy node without a gate",
+        };
+        json!({ "kind": reason.as_str(), "detail": detail })
+    });
+    let decision = decision.map(|decision| {
+        json!({
+            "action": decision.action,
+            "reason": decision.reason,
+            "at": decision.at,
+        })
+    });
+    json!({
+        "statusSource": "hook",
+        "lastTransition": last_transition,
+        "nextDueAt": node.next_due_at,
+        "waitingOn": waiting_on,
+        "capabilities": capabilities.names(),
+        "missingCapabilities": capabilities.missing(&[]),
+        "decision": decision,
+        "retryClass": node.retry_class.map(|class| class.as_str()),
+        "contextMode": node.context_mode.unwrap_or(record.context_mode).as_str(),
+        "forkSessions": {
+            "used": record.fork_sessions_used,
+            "limit": record.fork_sessions_limit,
+        },
+    })
+}
+
+/// 只读 explain：与 `get.nodes[].explain` 同源。
+pub(crate) fn explain(
+    store: &impl OrchStore,
+    id: &str,
+    node_key: Option<&str>,
+) -> Result<Value, String> {
+    let record = load(store, id)?;
+    let events = store.events(id, 0, 500)?;
+    let decisions = store.decision_log(id, 200)?;
+    let nodes = store.nodes(id)?;
+    let items: Vec<Value> = nodes
+        .iter()
+        .filter(|node| node_key.is_none_or(|key| node.key == key))
+        .map(|node| {
+            let decision = decisions
+                .iter()
+                .find(|decision| decision.node_key.as_deref() == Some(node.key.as_str()));
+            json!({
+                "nodeKey": node.key,
+                "explain": explain_view(&record, node, &events, decision),
+            })
+        })
+        .collect();
+    Ok(json!({ "id": id, "nodes": items }))
 }
 
 /// 只读 worktree 清单：节点记录里的 worktree 投影。
@@ -1825,6 +2585,25 @@ pub(crate) fn tick_due(
     now: &str,
 ) -> Result<TickReport, String> {
     let now_ms_value = now_ms(now)?;
+    for lease in store.stale_leases(now_ms_value, 64)? {
+        store.delete_lease(&lease.id)?;
+        append_event(
+            store,
+            &lease.orchestration_id,
+            EventKind::LeaseReleased,
+            Some(&lease.node_key),
+            None,
+            json!({ "nodeKey": lease.node_key, "reason": "stale" }),
+            now,
+        )?;
+        let _ = super::wake::enqueue(super::wake::WakeSignal {
+            orchestration_id: Some(lease.orchestration_id.clone()),
+            node_key: Some(lease.node_key.clone()),
+            source: super::wake::WakeSource::Hook,
+            dedup_key: format!("lease-stale:{}", lease.id),
+            at_ms: now_ms_value,
+        });
+    }
     let mut candidates: Vec<String> = Vec::new();
     let mut woke: Vec<String> = Vec::new();
     super::wake::drain_with(super::wake::WAKE_SIGNAL_LIMIT, now_ms_value, |batch| {
@@ -1858,6 +2637,12 @@ pub(crate) fn tick_due(
             store.delete_due(&id)?;
             continue;
         };
+        if !is_due_active(record.status) {
+            store.delete_due(&id)?;
+            continue;
+        }
+        // gate 到期先于本轮决策：过期后节点保持 awaiting-input，编排落 Paused。
+        expire_due_gates(store, &mut record, now_ms_value, now)?;
         if !is_due_active(record.status) {
             store.delete_due(&id)?;
             continue;
@@ -1912,7 +2697,7 @@ pub(crate) fn tick_due(
     }
 
     let mut jitter = random_jitter;
-    let outcomes = admit_all(&pending, &mut jitter);
+    let outcomes = admit_all(&pending, &mut jitter, pty_slots.unwrap_or(0), now_ms_value);
     for (mut facts, outcome) in pending.into_iter().zip(outcomes) {
         let id = facts.record.id.clone();
         report.ticked += 1;
@@ -2032,11 +2817,14 @@ fn rebuild_projection_if_needed(
 }
 
 /// collect 阶段的事实包：节点行 + 本轮探测结果。
+#[derive(Clone)]
 struct OrchFacts {
     record: OrchestrationRecord,
     nodes: Vec<NodeRecord>,
     snapshot: TickSnapshot,
     probe_errors: Vec<(String, String)>,
+    /// awaiting-input 节点的问题解析结果；apply 阶段据此建 gate。
+    gate_questions: HashMap<String, super::gate::TaskQuestions>,
 }
 
 /// admit 阶段的输出：决策 + 需要落可见 note 的探测降级。
@@ -2068,13 +2856,14 @@ fn collect_facts(
     force_due: bool,
 ) -> Result<OrchFacts, String> {
     let nodes = store.nodes(&record.id)?;
-    let (snapshot, probe_errors) =
+    let (snapshot, probe_errors, gate_questions) =
         build_snapshot(store, &record, &nodes, ports, now, pty_slots, force_due)?;
     Ok(OrchFacts {
         record,
         nodes,
         snapshot,
         probe_errors,
+        gate_questions,
     })
 }
 
@@ -2128,8 +2917,78 @@ fn admit(facts: &OrchFacts, jitter: &mut impl FnMut(i64) -> i64) -> AdmitOutcome
 /// 全局准入的单一入口：本轮所有候选的事实一次转成决策。
 ///
 /// 跨编排的优先级与配额排序在调度层扩展；tick 不再逐编排各自准入。
-fn admit_all(facts: &[OrchFacts], jitter: &mut impl FnMut(i64) -> i64) -> Vec<AdmitOutcome> {
-    facts.iter().map(|facts| admit(facts, jitter)).collect()
+fn orch_credits() -> &'static std::sync::Mutex<HashMap<String, i64>> {
+    static CREDITS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, i64>>> =
+        std::sync::OnceLock::new();
+    CREDITS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// 全局准入：跨编排按优先级 / DRR 排序后逐个准入，PTY 槽在编排间共享扣减。
+fn admit_all(
+    facts: &[OrchFacts],
+    jitter: &mut impl FnMut(i64) -> i64,
+    pty_slots: u8,
+    now_ms: i64,
+) -> Vec<AdmitOutcome> {
+    if facts.len() <= 1 {
+        return facts
+            .iter()
+            .map(|facts| admit(facts, jitter))
+            .collect();
+    }
+    let admissions: Vec<sched::OrchAdmission> = facts
+        .iter()
+        .map(|facts| sched::OrchAdmission {
+            id: facts.record.id.clone(),
+            priority: facts.record.priority,
+            weight: facts.record.weight,
+            waiting_since_ms: facts
+                .snapshot
+                .nodes
+                .iter()
+                .any(|node| matches!(node.status, NodeStatus::Pending | NodeStatus::Ready))
+                .then(|| timestamp_ms(facts.record.started_at.as_deref()).unwrap_or(now_ms))
+                .filter(|_| facts.record.status == OrchestrationStatus::Running),
+            budget_blocked: facts.record.status == OrchestrationStatus::BudgetExhausted,
+        })
+        .collect();
+    let mut credits = orch_credits()
+        .lock()
+        .expect("orchestration credits lock poisoned")
+        .clone();
+    let order = sched::order_admissions(&admissions, &mut credits, now_ms);
+    *orch_credits()
+        .lock()
+        .expect("orchestration credits lock poisoned") = credits;
+
+    let mut outcomes: Vec<Option<AdmitOutcome>> =
+        (0..facts.len()).map(|_| None).collect();
+    let mut remaining = pty_slots;
+    for id in order {
+        let index = facts
+            .iter()
+            .position(|facts| facts.record.id == id)
+            .expect("admission id comes from the same batch");
+        let mut adjusted = facts[index].clone();
+        adjusted.snapshot.pty_slots = remaining;
+        let outcome = admit(&adjusted, jitter);
+        let dispatched = outcome
+            .decisions
+            .iter()
+            .filter(|decision| matches!(decision, Decision::Dispatch { .. }))
+            .count() as u8;
+        remaining = remaining.saturating_sub(dispatched);
+        outcomes[index] = Some(outcome);
+    }
+    outcomes
+        .into_iter()
+        .map(|outcome| {
+            outcome.unwrap_or(AdmitOutcome {
+                decisions: Vec::new(),
+                degraded: Vec::new(),
+            })
+        })
+        .collect()
 }
 
 fn apply_decisions(
@@ -2168,6 +3027,8 @@ fn apply_decisions(
         })
     };
     let mut touched = false;
+    // 同轮自动重试最多安排 max_parallel 个；其余按一个心跳周期顺延。
+    let mut retries = 0u8;
 
     for decision in outcome.decisions {
         match decision {
@@ -2177,7 +3038,7 @@ fn apply_decisions(
                 dispatch_node(
                     store,
                     ports,
-                    &facts.record,
+                    &mut facts.record,
                     &mut facts.nodes[position],
                     attempt,
                     now,
@@ -2235,12 +3096,15 @@ fn apply_decisions(
                     true,
                     now,
                 )?;
+                let deferred_delay =
+                    deferred_retry_delay(retries, facts.record.max_parallel, delay_ms);
+                retries = retries.saturating_add(1);
                 apply_retry(
                     store,
                     &facts.record,
                     &mut facts.nodes[position],
                     attempt,
-                    delay_ms,
+                    deferred_delay,
                     reason,
                     now,
                 )?;
@@ -2252,6 +3116,22 @@ fn apply_decisions(
             } => {
                 let position = position_of(&node_key)?;
                 let node = &mut facts.nodes[position];
+                if reason == WaitReason::LegacyNoGate {
+                    // 历史节点无 gate 的迁移豁免：只发一次，不补建 gate。
+                    store.append_transition_event(
+                        &facts.record.id,
+                        EventKind::GateLegacyExempt,
+                        Some(&node.key),
+                        Some(node.attempt),
+                        &format!("gate_legacy_exempt:{}:{}", node.key, node.attempt),
+                        json!({
+                            "nodeKey": node.key,
+                            "attempt": node.attempt,
+                            "reason": WaitReason::LegacyNoGate.as_str(),
+                        }),
+                        now,
+                    )?;
+                }
                 if node.wait_reason != Some(reason) || node.next_due_at != until_ms {
                     node.wait_reason = Some(reason);
                     node.next_due_at = until_ms;
@@ -2260,6 +3140,9 @@ fn apply_decisions(
                 }
             }
             Decision::Orchestration { to, reason } => {
+                if to == OrchestrationStatus::BudgetExhausted {
+                    emit_budget_dimensions(store, &facts.record, now)?;
+                }
                 apply_orchestration_transition(store, &mut facts.record, to, reason, now)?;
                 touched = true;
             }
@@ -2326,19 +3209,423 @@ fn apply_decisions(
                 node.next_due_at = Some(now_ms(now)? + VERIFY_RETRY_MS);
                 store.put_node(node)?;
             }
+            Decision::OpenGate { node_key } => {
+                touched = true;
+                let position = position_of(&node_key)?;
+                let questions = facts
+                    .gate_questions
+                    .get(&node_key)
+                    .cloned()
+                    .unwrap_or_else(|| super::gate::parse_questions(None));
+                ensure_gate(
+                    store,
+                    ports,
+                    &facts.record,
+                    &mut facts.nodes[position],
+                    &questions,
+                    now,
+                )?;
+            }
         }
     }
 
+    for node in &facts.nodes {
+        if node_is_active(node.status) {
+            ensure_lease(store, &facts.record.id, node, now)?;
+        } else if store.get_lease(&lease_id(&facts.record.id, &node.key))?.is_some() {
+            store.delete_lease(&lease_id(&facts.record.id, &node.key))?;
+            append_event(
+                store,
+                &facts.record.id,
+                EventKind::LeaseReleased,
+                Some(&node.key),
+                Some(node.attempt),
+                json!({ "nodeKey": node.key, "reason": "terminal" }),
+                now,
+            )?;
+        }
+    }
+    record_decisions(store, &facts.record, &facts.nodes, now)?;
     if touched {
         // claim_dispatch 已把派发计数写进存储；facts.record 是 tick 开头的快照，
         // 直接用旧值回写会吞掉本轮的 +1，必须先取回最新计数。
         if let Some(latest) = store.get(&facts.record.id)? {
             facts.record.dispatches_used = latest.dispatches_used;
+            facts.record.fork_sessions_used = latest.fork_sessions_used;
         }
         facts.record.updated_at = now.to_string();
         store.put(&facts.record)?;
     }
     Ok(())
+}
+
+/// 决策日志：只写「未派发 / 等待 / 失败」的摘要；同 (action, reason) 连续相同不重复。
+fn record_decisions(
+    store: &impl OrchStore,
+    record: &OrchestrationRecord,
+    nodes: &[NodeRecord],
+    now: &str,
+) -> Result<(), String> {
+    let recent = store.decision_log(&record.id, 200)?;
+    for node in nodes {
+        let (action, reason) = match node.status {
+            NodeStatus::Failed => (
+                "fail".to_string(),
+                node.failure_reason
+                    .map(|reason| reason.as_str())
+                    .unwrap_or("unknown")
+                    .to_string(),
+            ),
+            NodeStatus::Blocked => (
+                "blocked".to_string(),
+                ReasonCode::DependencyFailed.as_str().to_string(),
+            ),
+            NodeStatus::Ready | NodeStatus::Pending => {
+                let Some(wait) = node.wait_reason else {
+                    continue;
+                };
+                (format!("wait:{}", wait.as_str()), wait.as_str().to_string())
+            }
+            NodeStatus::AwaitingInput => (
+                "wait:gate".to_string(),
+                node.wait_reason
+                    .unwrap_or(WaitReason::Gate)
+                    .as_str()
+                    .to_string(),
+            ),
+            NodeStatus::Dispatching
+            | NodeStatus::Running
+            | NodeStatus::Verifying
+            | NodeStatus::Succeeded
+            | NodeStatus::Cancelled
+            | NodeStatus::Skipped => continue,
+        };
+        let last = recent
+            .iter()
+            .find(|row| row.node_key.as_deref() == Some(node.key.as_str()));
+        if last.is_some_and(|row| row.action == action && row.reason == reason) {
+            continue;
+        }
+        let digest = request_digest(&[
+            node.key.as_str(),
+            action.as_str(),
+            reason.as_str(),
+            &node.attempt.to_string(),
+        ]);
+        store.append_decision(&DecisionLogRecord {
+            id: 0,
+            orchestration_id: record.id.clone(),
+            at: now.to_string(),
+            trigger: "tick".to_string(),
+            input_digest: digest,
+            action,
+            reason,
+            node_key: Some(node.key.clone()),
+        })?;
+    }
+    Ok(())
+}
+
+/// 预算耗尽时逐个维度发事件；幂等键绑定已用量，重放不重复。
+fn emit_budget_dimensions(
+    store: &impl OrchStore,
+    record: &OrchestrationRecord,
+    now: &str,
+) -> Result<(), String> {
+    let limits = effective_limits(record);
+    let now_ms = now_ms(now)?;
+    let started = timestamp_ms(record.started_at.as_deref()).unwrap_or(now_ms);
+    let wall_used = ((now_ms.saturating_sub(started)).max(0) / 1000) as u64;
+    if wall_used >= limits.wall_secs {
+        store.append_transition_event(
+            &record.id,
+            EventKind::BudgetDimension,
+            None,
+            None,
+            &format!("budget_dimension:wall:{wall_used}"),
+            json!({
+                "dimension": "wall",
+                "scope": "orchestration",
+                "used": wall_used,
+                "limit": limits.wall_secs,
+                "unit": "s",
+                "action": "exhausted",
+            }),
+            now,
+        )?;
+    }
+    if record.dispatches_used >= limits.dispatches {
+        store.append_transition_event(
+            &record.id,
+            EventKind::BudgetDimension,
+            None,
+            None,
+            &format!("budget_dimension:dispatches:{}", record.dispatches_used),
+            json!({
+                "dimension": "dispatches",
+                "scope": "orchestration",
+                "used": record.dispatches_used,
+                "limit": limits.dispatches,
+                "unit": "count",
+                "action": "exhausted",
+            }),
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+fn lease_id(orchestration_id: &str, node_key: &str) -> String {
+    format!("{orchestration_id}:{node_key}")
+}
+
+/// 派发 / 心跳共用：保留首次获取时间，只推进 heartbeat 与 stale_at。
+fn ensure_lease(
+    store: &impl OrchStore,
+    orchestration_id: &str,
+    node: &NodeRecord,
+    now: &str,
+) -> Result<(), String> {
+    if node.write_scope.is_empty() {
+        return Ok(());
+    }
+    let now_ms = now_ms(now)?;
+    let id = lease_id(orchestration_id, &node.key);
+    let acquired = store
+        .get_lease(&id)?
+        .map(|lease| lease.acquired_at)
+        .unwrap_or(now_ms);
+    store.upsert_lease(&LeaseRecord {
+        id,
+        orchestration_id: orchestration_id.to_string(),
+        node_key: node.key.clone(),
+        scopes: node.write_scope.clone(),
+        holder_run_id: node.run_id.clone().unwrap_or_default(),
+        acquired_at: acquired,
+        heartbeat_at: now_ms,
+        stale_at: now_ms + LEASE_TTL_MS,
+    })
+}
+
+/// gate 到期：置 expired、写事件、编排暂停；节点保持 awaiting-input（不判失败）。
+fn expire_due_gates(
+    store: &impl OrchStore,
+    record: &mut OrchestrationRecord,
+    now_ms: i64,
+    now: &str,
+) -> Result<(), String> {
+    let mut expired = false;
+    for gate in store.open_gates(&record.id)? {
+        if gate.status != GateStatus::Open || gate.deadline_at > now_ms {
+            continue;
+        }
+        if store.expire_gate(&gate.id, now)? {
+            append_event(
+                store,
+                &record.id,
+                EventKind::GateExpired,
+                Some(&gate.node_key),
+                Some(gate.attempt),
+                json!({ "gateId": gate.id, "deadlineAt": gate.deadline_at }),
+                now,
+            )?;
+            expired = true;
+        }
+    }
+    if expired && record.status == OrchestrationStatus::Running {
+        apply_orchestration_transition(
+            store,
+            record,
+            OrchestrationStatus::Paused,
+            Some(ReasonCode::GateTimeout),
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+/// 建 gate：条件插入（同节点同 attempt 仅一个 open）→ gate_opened → 节点等待原因。
+fn ensure_gate(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    record: &OrchestrationRecord,
+    node: &mut NodeRecord,
+    questions: &super::gate::TaskQuestions,
+    now: &str,
+) -> Result<(), String> {
+    let deadline_at = now_ms(now)? + effective_limits(record).gate_timeout_secs as i64 * 1000;
+    let raw = if questions.raw.is_null() {
+        json!({ "missing": true })
+    } else {
+        questions.raw.clone()
+    };
+    let suffix = questions.digest.chars().take(8).collect::<String>();
+    let gate = GateRecord {
+        id: format!("{}:{}:{}:{}", record.id, node.key, node.attempt, suffix),
+        orchestration_id: record.id.clone(),
+        node_key: node.key.clone(),
+        attempt: node.attempt,
+        kind: questions.kind().as_str().to_string(),
+        questions: raw,
+        status: GateStatus::Open,
+        deadline_at,
+        decision: None,
+        decided_by: None,
+        created_at: now.to_string(),
+        decided_at: None,
+        reply_command_id: None,
+        reply_state: None,
+        reply_error: None,
+        answer_digest: None,
+    };
+    let created = store.open_gate(&gate)?;
+    node.wait_reason = Some(WaitReason::Gate);
+    node.next_due_at = Some(deadline_at);
+    store.put_node(node)?;
+    if created {
+        append_event(
+            store,
+            &record.id,
+            EventKind::GateOpened,
+            Some(&node.key),
+            Some(node.attempt),
+            json!({
+                "gateId": gate.id,
+                "kind": gate.kind,
+                "tool": questions.items.first().and_then(|item| item.tool.clone()),
+                "questionsDigest": questions.digest,
+                "deadlineAt": deadline_at,
+            }),
+            now,
+        )?;
+        if let Some(answer) = super::gate::policy_decision(record.gate_policy, questions) {
+            apply_auto_answer(store, ports, record, node, &gate, &answer, questions, now)?;
+        }
+    }
+    Ok(())
+}
+
+/// 策略自动答复：落 answered + 审计 + 事件，回注能力不足时显式 unconfirmed。
+fn apply_auto_answer(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    record: &OrchestrationRecord,
+    node: &NodeRecord,
+    gate: &GateRecord,
+    answer: &super::gate::AutoAnswer,
+    questions: &super::gate::TaskQuestions,
+    now: &str,
+) -> Result<(), String> {
+    let digest = super::gate::answer_digest(&answer.option, "");
+    let decision = json!({
+        "option": answer.option,
+        "source": "policy",
+        "policy": answer.policy,
+    });
+    if !store.answer_gate(&gate.id, &decision, "policy", &digest, now)? {
+        return Ok(());
+    }
+    let (command_id, reply_state, reply_error) = deliver_gate_reply(ports, node, &answer.option, "");
+    store.set_gate_reply(&gate.id, command_id, &reply_state, reply_error.as_deref())?;
+    store.insert_gate_audit(&GateAuditRecord {
+        id: format!("{}:audit:{}", gate.id, now_ms(now)?),
+        gate_id: gate.id.clone(),
+        orchestration_id: record.id.clone(),
+        node_key: node.key.clone(),
+        attempt: node.attempt,
+        kind: gate.kind.clone(),
+        tool_name: questions.items.first().and_then(|item| item.tool.clone()),
+        request_digest: Some(questions.digest.clone()),
+        decision: answer.option.clone(),
+        policy: answer.policy.to_string(),
+        at: now.to_string(),
+    })?;
+    append_event(
+        store,
+        &record.id,
+        EventKind::GateAnswered,
+        Some(&node.key),
+        Some(node.attempt),
+        json!({
+            "gateId": gate.id,
+            "decision": answer.option,
+            "policy": answer.policy,
+            "replyState": reply_state,
+        }),
+        now,
+    )?;
+    Ok(())
+}
+
+/// 回注通道：桥接优先，PTY 降级；只有「回执 + 状态离开」才算 acknowledged。
+fn deliver_gate_reply(
+    ports: &impl RuntimePort,
+    node: &NodeRecord,
+    option: &str,
+    text: &str,
+) -> (Option<i64>, String, Option<String>) {
+    let Some(run_id) = node.run_id.as_deref() else {
+        return (
+            None,
+            "unconfirmed".to_string(),
+            Some("run is not started".to_string()),
+        );
+    };
+    let body = if text.is_empty() {
+        option.to_string()
+    } else {
+        format!("{option}\n{text}")
+    };
+    match ports.send(run_id, &body) {
+        Ok(command_id) => {
+            let state = match ports.command_state(run_id, command_id) {
+                Ok(Some(dispatch::CommandState::Done)) => match ports.task_status(run_id) {
+                    Ok(Some(TaskStatus::Asking)) => "pending",
+                    _ => "acknowledged",
+                },
+                Ok(Some(dispatch::CommandState::Failed(_))) => {
+                    return (
+                        Some(command_id),
+                        "failed".to_string(),
+                        Some(format!(
+                            "bridge command failed (reply {} bytes)",
+                            body.len()
+                        )),
+                    )
+                }
+                Ok(Some(dispatch::CommandState::Pending)) | Ok(None) => "unconfirmed",
+                Err(_) => "unconfirmed",
+            };
+            (Some(command_id), state.to_string(), None)
+        }
+        Err(_) => match ports.input_pty(run_id, &format!("{body}\n")) {
+            Ok(()) => match ports.task_status(run_id) {
+                Ok(Some(TaskStatus::Asking)) => (
+                    None,
+                    "unconfirmed".to_string(),
+                    Some("pty write without task state change".to_string()),
+                ),
+                _ => (None, "acknowledged".to_string(), None),
+            },
+            Err(_) => (
+                None,
+                "failed".to_string(),
+                Some(format!(
+                    "both reply channels failed (reply {} bytes)",
+                    body.len()
+                )),
+            ),
+        },
+    }
+}
+
+/// 同轮重试顺延：第 `index` 个 Retry 在 `index >= max_parallel` 时多等一个心跳周期。
+fn deferred_retry_delay(index: u8, max_parallel: u8, delay_ms: i64) -> i64 {
+    if index < max_parallel.max(1) {
+        delay_ms
+    } else {
+        delay_ms.saturating_add(DUE_HEARTBEAT_MS)
+    }
 }
 
 fn tick_one(
@@ -2397,10 +3684,20 @@ fn build_snapshot(
     now: &str,
     pty_slots: u8,
     force_due: bool,
-) -> Result<(TickSnapshot, Vec<(String, String)>), String> {
+) -> Result<
+    (
+        TickSnapshot,
+        Vec<(String, String)>,
+        HashMap<String, super::gate::TaskQuestions>,
+    ),
+    String,
+> {
     let now_ms = now_ms(now)?;
+    let limits = effective_limits(record);
     let mut facts = Vec::with_capacity(nodes.len());
     let mut probe_errors = Vec::new();
+    let mut gate_questions = HashMap::new();
+    let open_gates = store.open_gates(&record.id)?;
     for node in nodes {
         let active = matches!(
             node.status,
@@ -2430,6 +3727,34 @@ fn build_snapshot(
             },
             None => false,
         };
+        let has_open_gate = open_gates.iter().any(|gate| {
+            gate.node_key == node.key
+                && matches!(
+                    gate.status,
+                    super::model::GateStatus::Open | super::model::GateStatus::Expired
+                )
+        });
+        // 仅 awaiting-input 需要读问题；其它状态不额外探测任务注解槽。
+        let mut gate_digest = None;
+        if node.status == NodeStatus::AwaitingInput {
+            match active_run {
+                Some(run_id) => match ports.task_questions(run_id) {
+                    Ok(raw) => {
+                        let questions = super::gate::parse_questions(raw.as_ref());
+                        gate_digest = Some(questions.digest.clone());
+                        gate_questions.insert(node.key.clone(), questions);
+                    }
+                    Err(detail) => {
+                        probe_errors.push((node.key.clone(), format!("task_questions: {detail}")));
+                    }
+                },
+                None => {
+                    let questions = super::gate::parse_questions(None);
+                    gate_digest = Some(questions.digest.clone());
+                    gate_questions.insert(node.key.clone(), questions);
+                }
+            }
+        }
         let evidence = if node.status == NodeStatus::Verifying {
             let evidence = evidence_for_attempt(store, record, node)?;
             verdict_from_evidence(node, &evidence)
@@ -2464,7 +3789,7 @@ fn build_snapshot(
             // 任务行在派发时即 InProgress，但 prompt 可能还没发出：只有拿到
             // send 回执（command_id 落库）才允许离开 Dispatching。
             send_acknowledged: node.command_id.is_some(),
-            timeout_secs: NODE_TIMEOUT_SECS,
+            timeout_secs: limits.node_timeout_secs,
             verifying_started_at_ms: ms(node.verifying_started_at.as_deref()),
             evidence,
             max_attempts: node.max_attempts,
@@ -2477,6 +3802,9 @@ fn build_snapshot(
                 && (force_due || node.next_due_at.map_or(true, |due| due <= now_ms)),
             evidence_due: node.status == NodeStatus::Verifying
                 && (force_due || node.next_due_at.map_or(true, |due| due <= now_ms)),
+            has_open_gate,
+            gate_digest,
+            gate_legacy: node.worktree_state == Some(WorktreeState::LegacySharedTree),
         });
     }
     Ok((
@@ -2489,9 +3817,12 @@ fn build_snapshot(
             max_wall_secs: record.budget.max_wall_seconds,
             dispatches_used: record.dispatches_used,
             max_dispatches: record.budget.max_dispatches,
+            verify_window_ms: limits.verify_window_secs as i64 * 1000,
+            backoff_ms: limits.backoff_ms,
             nodes: facts,
         },
         probe_errors,
+        gate_questions,
     ))
 }
 
@@ -3175,13 +4506,108 @@ fn ensure_node_worktree(
 fn dispatch_node(
     store: &impl OrchStore,
     ports: &impl RuntimePort,
-    record: &OrchestrationRecord,
+    record: &mut OrchestrationRecord,
     node: &mut NodeRecord,
     attempt: u8,
     now: &str,
 ) -> Result<(), String> {
     if !matches!(node.status, NodeStatus::Pending | NodeStatus::Ready) {
         return Ok(());
+    }
+    let context_mode = node.context_mode.unwrap_or(record.context_mode);
+    node.context_mode = Some(context_mode);
+    if context_mode == ContextMode::Fork {
+        let parent_key = node.depends_on.first().cloned();
+        let parent_session = match parent_key.as_deref() {
+            Some(key) => store
+                .get_node(&record.id, key)?
+                .and_then(|parent| parent.session_ref),
+            None => None,
+        };
+        let Some(parent_key) = parent_key else {
+            return fail_fork(
+                store,
+                ports,
+                &record.id,
+                node,
+                ReasonCode::ForkUnavailable,
+                "fork requires an upstream node",
+                now,
+            );
+        };
+        if record.fork_sessions_used >= record.fork_sessions_limit {
+            let used = record.fork_sessions_used;
+            let limit = record.fork_sessions_limit;
+            fail_node(
+                store,
+                ports,
+                &record.id,
+                node,
+                ReasonCode::ForkSessionsExhausted,
+                false,
+                now,
+            )?;
+            append_event(
+                store,
+                &record.id,
+                EventKind::ForkOf,
+                Some(&node.key),
+                Some(node.attempt),
+                json!({
+                    "nodeKey": node.key,
+                    "parentNodeKey": parent_key,
+                    "used": used,
+                    "limit": limit,
+                    "action": "exhausted",
+                }),
+                now,
+            )?;
+            return Ok(());
+        }
+    if context_mode == ContextMode::Fork
+        && !super::capability::capabilities_for(&node.agent_id)
+            .contains(super::capability::Capability::Fork)
+    {
+        return fail_fork(
+            store,
+            ports,
+            &record.id,
+            node,
+            ReasonCode::ForkUnavailable,
+            "agent has no fork capability; falling back to fresh is not allowed",
+            now,
+        );
+    }
+        let Some(parent_session) = parent_session else {
+            return fail_fork(
+                store,
+                ports,
+                &record.id,
+                node,
+                ReasonCode::ForkUnavailable,
+                "upstream session reference is not persisted",
+                now,
+            );
+        };
+        record.fork_sessions_used = record.fork_sessions_used.saturating_add(1);
+        node.fork_of = Some(parent_key.clone());
+        node.session_ref = Some(parent_session.clone());
+        store.put(record)?;
+        append_event(
+            store,
+            &record.id,
+            EventKind::ForkOf,
+            Some(&node.key),
+            Some(node.attempt),
+            json!({
+                "nodeKey": node.key,
+                "parentNodeKey": parent_key,
+                "parentSessionRef": parent_session,
+                "used": record.fork_sessions_used,
+                "limit": record.fork_sessions_limit,
+            }),
+            now,
+        )?;
     }
     let project = match ports.project(&record.project_id)? {
         Some(project) => project,
@@ -3282,6 +4708,7 @@ fn dispatch_node(
     node.started_at = None;
     node.ended_at = None;
     store.put_node(node)?;
+    ensure_lease(store, &record.id, node, now)?;
 
     let bundle = build_work_order(store, ports, record, node)?;
     let claimed = store.claim_dispatch(
@@ -3328,9 +4755,9 @@ fn dispatch_node(
         command_id: node.command_id,
         dispatched_at_ms: ms(node.dispatched_at.as_deref()),
         now_ms: now_ms(now)?,
-        bridge_timeout_ms: BRIDGE_TIMEOUT_MS,
+        bridge_timeout_ms: effective_limits(record).bridge_timeout_secs as i64 * 1000,
     };
-    let retry_at = now_ms(now)? + BRIDGE_TIMEOUT_MS;
+    let retry_at = now_ms(now)? + effective_limits(record).bridge_timeout_secs as i64 * 1000;
     match dispatch::dispatch(ports, &request) {
         Ok(DispatchOutcome::WaitingForBridge { run_id }) => {
             node.run_id = Some(run_id);
@@ -3365,6 +4792,9 @@ fn dispatch_node(
             )?;
         }
     }
+    if node.status == NodeStatus::Dispatching {
+        settle_session(store, record, node, now)?;
+    }
     Ok(())
 }
 
@@ -3392,9 +4822,9 @@ fn resume_dispatch(
         command_id: None,
         dispatched_at_ms: ms(node.dispatched_at.as_deref()),
         now_ms: now_ms(now)?,
-        bridge_timeout_ms: BRIDGE_TIMEOUT_MS,
+        bridge_timeout_ms: effective_limits(record).bridge_timeout_secs as i64 * 1000,
     };
-    let retry_at = now_ms(now)? + BRIDGE_TIMEOUT_MS;
+    let retry_at = now_ms(now)? + effective_limits(record).bridge_timeout_secs as i64 * 1000;
     match dispatch::dispatch(ports, &request) {
         Ok(DispatchOutcome::WaitingForBridge { run_id }) => {
             node.run_id = Some(run_id);
@@ -3577,6 +5007,79 @@ fn converge_failed_run(ports: &impl RuntimePort, node: &NodeRecord) -> Vec<Strin
         }
     }
     warnings
+}
+
+fn fail_fork(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    orchestration_id: &str,
+    node: &mut NodeRecord,
+    reason: ReasonCode,
+    detail: &str,
+    now: &str,
+) -> Result<(), String> {
+    append_event(
+        store,
+        orchestration_id,
+        EventKind::Note,
+        Some(&node.key),
+        Some(node.attempt),
+        json!({ "reason": reason.as_str(), "detail": detail }),
+        now,
+    )?;
+    fail_node(store, ports, orchestration_id, node, reason, false, now)
+}
+
+/// 会话引用落库：能力未接入时只记录 `new_session`，不假装复用旧会话。
+fn settle_session(
+    store: &impl OrchStore,
+    record: &OrchestrationRecord,
+    node: &mut NodeRecord,
+    now: &str,
+) -> Result<(), String> {
+    let Some(run_id) = node.run_id.clone() else {
+        return Ok(());
+    };
+    if node.context_mode.unwrap_or(record.context_mode) == ContextMode::Fork {
+        return Ok(());
+    }
+    let previous = node.session_ref.clone();
+    let can_resume = previous
+        .as_deref()
+        .is_some_and(|previous| previous != run_id)
+        && super::capability::capabilities_for(&node.agent_id)
+            .contains(super::capability::Capability::SessionResume);
+    let (kind, payload) = if can_resume {
+        (
+            EventKind::SessionResumed,
+            json!({
+                "nodeKey": node.key,
+                "attempt": node.attempt,
+                "sessionRef": previous,
+            }),
+        )
+    } else {
+        (
+            EventKind::NewSession,
+            json!({
+                "nodeKey": node.key,
+                "attempt": node.attempt,
+                "sessionRef": run_id,
+            }),
+        )
+    };
+    node.session_ref = Some(run_id);
+    store.append_transition_event(
+        &record.id,
+        kind,
+        Some(&node.key),
+        Some(node.attempt),
+        &format!("session:{}:{}", node.key, node.attempt),
+        payload,
+        now,
+    )?;
+    store.put_node(node)?;
+    Ok(())
 }
 
 fn fail_node(
@@ -3983,9 +5486,11 @@ fn recover_one(
         recovery_nodes.push(RecoveryNode {
             key: node.key.clone(),
             status: node.status,
+            run_id_present: node.run_id.is_some(),
             run_state,
             bridge_online,
             send_acknowledged: node.command_id.is_some(),
+            task_row_created: node.task_row_created,
         });
     }
 
@@ -3998,7 +5503,22 @@ fn recover_one(
     for decision in decisions {
         match decision {
             RecoveryDecision::KeepRunning => any_keep_running = true,
-            RecoveryDecision::MarkFailed {
+            RecoveryDecision::Resume { node_key } => {
+                any_keep_running = true;
+                if let Some(mut node) = store.get_node(&record.id, &node_key)? {
+                    // 补发一次：任务行已建且 send 未回执；实际发送在下一 tick 到期决策。
+                    if node.command_id.is_none() && node.task_row_created {
+                        node.next_due_at = Some(now_ms(now)?);
+                        store.put_node(&node)?;
+                    }
+                }
+            }
+            RecoveryDecision::Interrupted {
+                node_key,
+                reason,
+                retryable,
+            }
+            | RecoveryDecision::MarkFailed {
                 node_key,
                 reason,
                 retryable,

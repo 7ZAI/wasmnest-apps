@@ -338,3 +338,16 @@ fn auto_plans_reject_node_eval_and_script_paths() {
         assert_eq!(validate(&plan, PlanMode::Manual), Ok(()));
     }
 }
+
+#[test]
+fn workflow_scripts_are_rejected_with_a_named_code() {
+    let mut plan = golden_plan();
+    plan.workflow = Some(serde_json::json!({ "steps": [] }));
+    let errors = validate(&plan, PlanMode::Manual).expect_err("workflow scripts must be rejected");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.code == "workflow-unsupported"),
+        "errors: {errors:?}"
+    );
+}

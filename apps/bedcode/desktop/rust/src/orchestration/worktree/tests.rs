@@ -171,3 +171,94 @@ fn multiple_upstreams_require_merge_tree_and_deduplicate() {
         ]))
     );
 }
+
+/// 真实 git 夹具：验证 worktree add / stash create / merge-tree + commit-tree 的
+/// 组合在当前 git 版本上可用（TD.2/TD.4 的真实面）。
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn real_git_supports_worktrees_snapshot_and_merge_tree() {
+    use std::path::Path;
+    use std::process::Command;
+
+    fn git(args: &[&str], cwd: &Path) -> String {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    let version = git(&["--version"], Path::new("."));
+    let parsed = parse_git_version(&version).expect("git version parses");
+    assert!(
+        supports_merge_tree(parsed),
+        "git {version} must support merge-tree --write-tree"
+    );
+
+    let root = std::env::temp_dir().join(format!(
+        "bedcode-worktree-fixture-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).expect("fixture directory");
+    let worktree = root.join("writer");
+    let cleanup = || {
+        let _ = std::process::Command::new("git")
+            .args(["worktree", "remove", "--force", worktree.to_str().expect("utf8")])
+            .current_dir(&root)
+            .output();
+        let _ = std::fs::remove_dir_all(&root);
+    };
+
+    let result = std::panic::catch_unwind(|| {
+        git(&["init", "-q"], &root);
+        git(&["config", "user.name", "BedCode Fixture"], &root);
+        git(&["config", "user.email", "fixture@example.invalid"], &root);
+        std::fs::write(root.join("base.txt"), "base\n").expect("write base");
+        git(&["add", "base.txt"], &root);
+        git(&["commit", "-qm", "base"], &root);
+        let base = git(&["rev-parse", "HEAD"], &root);
+
+        git(
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "bedcode/orch/o1/n1",
+                worktree.to_str().expect("utf8"),
+                &base,
+            ],
+            &root,
+        );
+        std::fs::write(worktree.join("base.txt"), "changed\n").expect("write change");
+        let snapshot = git(&["stash", "create"], &worktree);
+        assert!(!snapshot.is_empty(), "stash create must return a commit");
+
+        let tree = git(
+            &["merge-tree", "--write-tree", &base, &snapshot],
+            &root,
+        );
+        let tree = tree.lines().next().expect("merge-tree tree").trim();
+        assert!(!tree.is_empty());
+        let merged = git(
+            &["commit-tree", tree, "-m", "bedcode fixture merge"],
+            &root,
+        );
+        assert_eq!(git(&["cat-file", "-t", &merged], &root), "commit");
+    });
+    cleanup();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}

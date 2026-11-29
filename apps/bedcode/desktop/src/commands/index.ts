@@ -174,6 +174,16 @@ export const COMMANDS = {
   ORCHESTRATION_WORKTREE_LIST: 'orchestration.worktree-list',
   ORCHESTRATION_WORKTREE_DIFF: 'orchestration.worktree-diff',
   ORCHESTRATION_WORKTREE_CLEAN: 'orchestration.worktree-clean',
+  ORCHESTRATION_INBOX: 'orchestration.inbox',
+  ORCHESTRATION_GATE_ANSWER: 'orchestration.gate-answer',
+  ORCHESTRATION_SET_GATE_POLICY: 'orchestration.set-gate-policy',
+  ORCHESTRATION_ROLLUP: 'orchestration.rollup',
+  ORCHESTRATION_EXPLAIN: 'orchestration.explain',
+  ORCHESTRATION_SET_LIMITS: 'orchestration.set-limits',
+  ORCHESTRATION_SET_SCHEDULING: 'orchestration.set-scheduling',
+  ORCHESTRATION_CHECKPOINT_LIST: 'orchestration.checkpoint-list',
+  ORCHESTRATION_CHECKPOINT_DIFF: 'orchestration.checkpoint-diff',
+  ORCHESTRATION_CHECKPOINT_ROLLBACK: 'orchestration.checkpoint-rollback',
   ORCHESTRATION_WORKTREE_MERGE: 'orchestration.worktree-merge',
 } as const
 

@@ -46,6 +46,7 @@ fn orchestration(id: &str) -> OrchestrationRecord {
         worktree_max_bytes: 2 * 1024 * 1024 * 1024,
         gate_policy: GatePolicy::Off,
         gate_policy_confirmed_at: None,
+        limits: None,
         context_mode: ContextMode::Fresh,
         fork_sessions_limit: 1,
         fork_sessions_used: 0,
@@ -515,7 +516,13 @@ fn gate_open_and_answer_are_idempotent() {
     assert_eq!(loaded.status, GateStatus::Answered);
     assert_eq!(loaded.answer_digest.as_deref(), Some("digest"));
     assert!(store.open_gates("o1").unwrap().is_empty());
-    assert!(store.open_gate(&gate("g3", "o1", "n1", 1, 300)).unwrap());
+    assert!(
+        !store.open_gate(&gate("g3", "o1", "n1", 1, 300)).unwrap(),
+        "同一 attempt 同一问题摘要不得重复建 gate"
+    );
+    let mut different = gate("g4", "o1", "n1", 1, 400);
+    different.questions = serde_json::json!([{"id": "q2", "text": "write?"}]);
+    assert!(store.open_gate(&different).unwrap(), "不同问题摘要可新建");
 }
 
 #[test]
@@ -602,8 +609,8 @@ fn decision_log_keeps_latest_and_limits_audit_appends() {
     }
     let latest = store.decision_log("o1", 2).unwrap();
     assert_eq!(latest.len(), 2);
-    assert_eq!(latest[0].action, "dispatch:n1");
-    assert_eq!(latest[1].action, "pause:budget");
+    assert_eq!(latest[0].action, "pause:budget", "最新一条在前");
+    assert_eq!(latest[1].action, "dispatch:n1");
 
     store
         .append_limits_audit(&LimitsAuditRecord {

@@ -812,3 +812,52 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     }
   })
 })
+
+/**
+ * 多 Agent 编排 v2：锚点驱动用例。
+ *
+ * 交互面判据见 tasks TN.1；依赖真实 Agent hook 的裁决 / 重试 / explain 用例
+ * 在无桩宿主里显式 skip（不伪装通过），待测试桩接入后启用。
+ */
+describe('BedCode 编排 v2（桌面端 · 锚点）', () => {
+  async function openOrchestrationRoute(path: string): Promise<void> {
+    await browser.execute((p: string) => {
+      history.pushState(null, '', p)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
+  }
+
+  beforeEach(async () => {
+    await waitForHostReady()
+    await goHome()
+    await openApp(APP_NAME)
+    await waitFor('bedcode-root')
+  })
+
+  it('编排列表渲染自动刷新入口与实时性降级徽标', async () => {
+    await openOrchestrationRoute('/orchestrations')
+    await waitFor('orchestration-list')
+    await waitFor('orchestration-realtime-degraded')
+    expectEqual(
+      (await exists('orchestration-create')) || (await exists('orchestration-empty')),
+      true,
+      '列表必须给出创建入口或空态',
+    )
+  })
+
+  it.skip('手动新建编排后进入详情并渲染计划编辑面（需可用项目 / Agent）', async () => {
+    // 依赖宿主里的项目与 Agent 池；无夹具时提交会停在业务错误，不伪造通过。
+  })
+
+  it.skip('gate 裁决：hook 注入 questions → 卡片答复（需测试桩宿主）', async () => {
+    // 依赖测试桩 hook 注入 questions；真实宿主不会凭空产生权限请求。
+  })
+
+  it.skip('节点重试 / force 重试（需真实失败节点）', async () => {
+    // 依赖真实 Agent 失败路径；无桩环境下不可稳定复现。
+  })
+
+  it.skip('explain 面板展示等待对象与下一次到期（需真实等待节点）', async () => {
+    // 依赖真实运行节点；无桩环境下不可稳定复现。
+  })
+})

@@ -33,6 +33,59 @@ pub(crate) const MAX_ATTEMPTS: u8 = 3;
 /// 计划缺省重试上限：默认配置下必须允许自动重试发生。
 pub(crate) const DEFAULT_MAX_ATTEMPTS: u8 = 2;
 
+/// 运行上限默认值：`meta.defaults` 与运行期有效值共用同一组常量。
+pub(crate) const DEFAULT_NODE_TIMEOUT_SECS: u64 = 1800;
+pub(crate) const DEFAULT_BRIDGE_TIMEOUT_SECS: u64 = 20;
+pub(crate) const DEFAULT_VERIFY_WINDOW_SECS: u64 = 600;
+pub(crate) const DEFAULT_GATE_TIMEOUT_SECS: u64 = 900;
+pub(crate) const DEFAULT_MAX_WALL_SECS: u64 = 7200;
+pub(crate) const DEFAULT_PARALLEL: u8 = 2;
+pub(crate) const DEFAULT_FORK_SESSIONS: u32 = 1;
+
+// ==================== P2 预留（仅规格，不暴露命令） ====================
+
+/// P2 运行时 spawn 的开关：默认关闭，命令面不暴露 spawn。
+pub(crate) const SPAWN_ENABLED: bool = false;
+
+/// 任务板端口桩：本期只定义契约，不实现、不注册命令。
+#[allow(dead_code)]
+pub(crate) trait TaskBoardPort {
+    /// 子节点写集必须是父节点允许范围的子集；违反时拒绝，不做静默裁剪。
+    fn spawn(
+        &self,
+        parent_node_key: &str,
+        child_key: &str,
+        write_scope: &[String],
+    ) -> Result<(), String>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpawnLimits {
+    pub max_children: u8,
+    pub max_depth: u8,
+}
+
+/// Workflow 脚本能力 / 上限声明（P2 编译器接入前只用于拒绝形状）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkflowCapabilities {
+    pub max_nodes: u32,
+    pub max_edges: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkflowLimits {
+    pub max_nodes: u32,
+    pub max_edges: u32,
+    pub max_depth: u32,
+}
+
+/// 未读状态预留位：契约存在，本期不落库、不出现在响应字段里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MarkSeenRequest {
+    pub orchestration_id: &'static str,
+    pub seen: bool,
+}
+
 fn default_max_parallel() -> u8 {
     2
 }
@@ -73,7 +126,58 @@ pub(crate) struct Plan {
     pub goal: String,
     #[serde(default = "default_max_parallel")]
     pub max_parallel: u8,
+    #[serde(default)]
     pub nodes: Vec<PlanNode>,
+    /// 计划级默认门控策略；缺省沿用编排当前值。
+    #[serde(default)]
+    pub gate_policy: Option<GatePolicy>,
+    /// 计划级默认上下文模式；节点可覆盖。
+    #[serde(default)]
+    pub context_mode: Option<ContextMode>,
+    /// 计划级预算 / 超时覆盖。
+    #[serde(default)]
+    pub limits: Option<PlanLimits>,
+    /// 公平调度参数（优先级 / 权重）。
+    #[serde(default)]
+    pub scheduling: Option<Scheduling>,
+    /// P2 预留：Workflow 脚本源码。本期只接受已编译好的 Plan，
+    /// 收到脚本字段必须显性拒绝，不做静默忽略。
+    #[serde(default)]
+    pub workflow: Option<serde_json::Value>,
+}
+
+/// 计划可覆盖的运行上限；未给出的项沿用默认值。
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PlanLimits {
+    #[serde(default)]
+    pub wall_secs: Option<u64>,
+    #[serde(default)]
+    pub dispatches: Option<u32>,
+    #[serde(default)]
+    pub node_timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub bridge_timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub verify_window_secs: Option<u64>,
+    #[serde(default)]
+    pub backoff_ms: Option<Vec<i64>>,
+    #[serde(default)]
+    pub max_parallel: Option<u8>,
+    #[serde(default)]
+    pub fork_sessions: Option<u32>,
+    #[serde(default)]
+    pub gate_timeout_secs: Option<u64>,
+}
+
+/// 跨编排公平调度参数；范围由计划校验与运行期设置共同守护。
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Scheduling {
+    #[serde(default)]
+    pub priority: Option<i32>,
+    #[serde(default)]
+    pub weight: Option<u32>,
 }
 
 /// 派发快照：计划批准 / 节点派发时对池成员的只读拷贝。
@@ -121,6 +225,9 @@ pub(crate) struct PlanNode {
     pub acceptance: Acceptance,
     #[serde(default = "default_max_attempts")]
     pub max_attempts: u8,
+    /// 节点级上下文模式；缺省沿用计划 / 编排默认。
+    #[serde(default)]
+    pub context_mode: Option<ContextMode>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,6 +479,14 @@ pub(crate) enum ReasonCode {
     NotRetryable,
     AttemptsExhausted,
     ForceAttemptFailed,
+    ForkSessionsExhausted,
+    ForkUnavailable,
+    GateMissing,
+    GateTimeout,
+    CheckpointDisabled,
+    CheckpointMissing,
+    LimitsInvalid,
+    SchedulingInvalid,
 }
 
 vocabulary!(ReasonCode;
@@ -411,6 +526,14 @@ vocabulary!(ReasonCode;
     NotRetryable => "not-retryable",
     AttemptsExhausted => "attempts-exhausted",
     ForceAttemptFailed => "force-attempt-failed",
+    ForkSessionsExhausted => "fork-sessions-exhausted",
+    ForkUnavailable => "fork-unavailable",
+    GateMissing => "gate-missing",
+    GateTimeout => "gate-timeout",
+    CheckpointDisabled => "checkpoint-disabled",
+    CheckpointMissing => "checkpoint-missing",
+    LimitsInvalid => "limits-invalid",
+    SchedulingInvalid => "scheduling-invalid",
 );
 
 impl ReasonCode {
@@ -452,7 +575,15 @@ impl ReasonCode {
             | ReasonCode::RunStartFailed
             | ReasonCode::NotRetryable
             | ReasonCode::AttemptsExhausted
-            | ReasonCode::ForceAttemptFailed => RetryClass::Never,
+            | ReasonCode::ForceAttemptFailed
+            | ReasonCode::ForkSessionsExhausted
+            | ReasonCode::ForkUnavailable
+            | ReasonCode::GateMissing
+            | ReasonCode::GateTimeout
+            | ReasonCode::CheckpointDisabled
+            | ReasonCode::CheckpointMissing
+            | ReasonCode::LimitsInvalid
+            | ReasonCode::SchedulingInvalid => RetryClass::Never,
         }
     }
 }
@@ -480,6 +611,10 @@ pub(crate) enum PlanErrorCode {
     UnknownAgent,
     AgentDisabled,
     PlannerInvalidJson,
+    InvalidContextMode,
+    InvalidLimits,
+    InvalidScheduling,
+    WorkflowUnsupported,
 }
 
 vocabulary!(PlanErrorCode;
@@ -503,6 +638,10 @@ vocabulary!(PlanErrorCode;
     UnknownAgent => "unknown-agent",
     AgentDisabled => "agent-disabled",
     PlannerInvalidJson => "planner-invalid-json",
+    InvalidContextMode => "invalid-context-mode",
+    InvalidLimits => "invalid-limits",
+    InvalidScheduling => "invalid-scheduling",
+    WorkflowUnsupported => "workflow-unsupported",
 );
 
 /// 编排时间线事件类型（§7.13）；协议值 snake_case，UI 文案按 key 映射。
@@ -536,8 +675,14 @@ pub(crate) enum EventKind {
     NodeBlocked,
 Retried,
     RetryScheduled,
+    RetryOf,
     AttemptsExceededByUser,
     GateLegacyExempt,
+    GateOpened,
+    GateAnswered,
+    GateExpired,
+    GateCancelled,
+    GatePolicyChanged,
     ProjectionRebuilt,
     WakeSaturated,
     WakeDegraded,
@@ -545,6 +690,16 @@ Retried,
     WorktreeCleanupPending,
     WorktreeCleaned,
     WorktreeMergeBlocked,
+    CheckpointCreated,
+
+    LimitsChanged,
+    SchedulingChanged,
+    SchedulingInvalidFallback,
+    LeaseReleased,
+    StarvationBoost,
+    ForkOf,
+    SessionResumed,
+    NewSession,
     Handoff,
     Note,
 }
@@ -577,8 +732,14 @@ vocabulary!(EventKind;
     NodeBlocked => "node_blocked",
 Retried => "retried",
     RetryScheduled => "retry_scheduled",
+    RetryOf => "retry_of",
     AttemptsExceededByUser => "attempts_exceeded_by_user",
     GateLegacyExempt => "gate_legacy_exempt",
+    GateOpened => "gate_opened",
+    GateAnswered => "gate_answered",
+    GateExpired => "gate_expired",
+    GateCancelled => "gate_cancelled",
+    GatePolicyChanged => "gate_policy_changed",
     ProjectionRebuilt => "projection_rebuilt",
     WakeSaturated => "wake_saturated",
     WakeDegraded => "wake_degraded",
@@ -586,6 +747,15 @@ Retried => "retried",
     WorktreeCleanupPending => "worktree_cleanup_pending",
     WorktreeCleaned => "worktree_cleaned",
     WorktreeMergeBlocked => "worktree_merge_blocked",
+    CheckpointCreated => "checkpoint_created",
+    LimitsChanged => "limits_changed",
+    SchedulingChanged => "scheduling_changed",
+    SchedulingInvalidFallback => "scheduling_invalid_fallback",
+    LeaseReleased => "lease_released",
+    StarvationBoost => "starvation_boost",
+    ForkOf => "fork_of",
+    SessionResumed => "session_resumed",
+    NewSession => "new_session",
     Handoff => "handoff",
     Note => "note",
 );
@@ -655,6 +825,13 @@ pub(crate) struct MetaView {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MetaDefaults {
     pub backoff_ms: Vec<i64>,
+    pub max_wall_secs: u64,
+    pub node_timeout_secs: u64,
+    pub bridge_timeout_secs: u64,
+    pub verify_window_secs: u64,
+    pub gate_timeout_secs: u64,
+    pub max_parallel: u8,
+    pub fork_sessions: u32,
 }
 
 pub(crate) const ACCEPTANCE_TYPES: &[&str] = &["none", "command", "verdict"];
@@ -695,6 +872,13 @@ pub(crate) fn meta(
             .collect(),
         defaults: MetaDefaults {
             backoff_ms: super::clock::RETRY_BACKOFF_MS.to_vec(),
+            max_wall_secs: DEFAULT_MAX_WALL_SECS,
+            node_timeout_secs: DEFAULT_NODE_TIMEOUT_SECS,
+            bridge_timeout_secs: DEFAULT_BRIDGE_TIMEOUT_SECS,
+            verify_window_secs: DEFAULT_VERIFY_WINDOW_SECS,
+            gate_timeout_secs: DEFAULT_GATE_TIMEOUT_SECS,
+            max_parallel: DEFAULT_PARALLEL,
+            fork_sessions: DEFAULT_FORK_SESSIONS,
         },
         // 全量下发：池子允许为所有已安装 CLI 建配置；能否编排由
         // `orchestratable` 逐项表达（过滤在前端/计划校验做，不在清单里隐去）。
