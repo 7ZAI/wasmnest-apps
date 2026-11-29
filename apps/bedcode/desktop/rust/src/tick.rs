@@ -106,7 +106,7 @@ pub(crate) fn handle_tick(args: Value) -> anyhow::Result<Value> {
         &now_utc,
         now_ms,
         |now| task::tick_via_host(&host, now),
-        |now| orchestration::invoke_command(orchestration::TICK_COMMAND, json!({ "now_utc": now })),
+        |now| orchestration::tick_due_via_host(now),
         ws_terminal::drain_all_on_tick,
         voice::tick_now,
     ))

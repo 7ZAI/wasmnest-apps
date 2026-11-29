@@ -1612,6 +1612,10 @@ export type MessageSchema = {
   'orchestration.detail.acceptance': string
   'orchestration.detail.openTerminal': string
   'orchestration.detail.retry': string
+  'orchestration.detail.retryForce': string
+  'orchestration.detail.retryForceConfirm': string
+  'orchestration.detail.retryForceConfirmYes': string
+  'orchestration.detail.retryForceCancel': string
   'orchestration.detail.skip': string
   'orchestration.detail.failure': string
   'orchestration.detail.actionFailed': string
@@ -1703,6 +1707,9 @@ export type MessageSchema = {
   'orchestration.reason.project-not-git': string
   'orchestration.reason.working-tree-dirty': string
   'orchestration.reason.project-trust-required': string
+  'orchestration.reason.worktree-project-dirty': string
+  'orchestration.reason.worktree-base-unsupported': string
+  'orchestration.reason.upstream-conflict': string
   'orchestration.reason.bridge-offline': string
   'orchestration.reason.run-start-failed': string
   'orchestration.reason.send-failed': string
@@ -1726,6 +1733,7 @@ export type MessageSchema = {
   'orchestration.reason.run-ended': string
   'orchestration.reason.not-retryable': string
   'orchestration.reason.attempts-exhausted': string
+  'orchestration.reason.force-attempt-failed': string
   'orchestration.planError.unsupported-version': string
   'orchestration.planError.invalid-node-count': string
   'orchestration.planError.invalid-max-parallel': string
@@ -1758,7 +1766,9 @@ export type MessageSchema = {
   'orchestration.event.completed': string
   'orchestration.event.failed': string
   'orchestration.event.budget_exhausted': string
+  'orchestration.event.budget_dimension': string
   'orchestration.event.node_ready': string
+  'orchestration.event.attempts_exceeded_by_user': string
   'orchestration.event.dispatched': string
   'orchestration.event.node_running': string
   'orchestration.event.awaiting_input': string
@@ -1769,6 +1779,7 @@ export type MessageSchema = {
   'orchestration.event.node_skipped': string
   'orchestration.event.node_blocked': string
   'orchestration.event.retried': string
+  'orchestration.event.retry_scheduled': string
   'orchestration.event.note': string
   'orchestration.action.approve': string
   'orchestration.action.start': string

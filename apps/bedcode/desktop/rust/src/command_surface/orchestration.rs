@@ -16,6 +16,11 @@ pub(crate) const ORCHESTRATION_CANCEL: &str = "orchestration.cancel";
 pub(crate) const ORCHESTRATION_RETRY_NODE: &str = "orchestration.retry-node";
 pub(crate) const ORCHESTRATION_SKIP_NODE: &str = "orchestration.skip-node";
 pub(crate) const ORCHESTRATION_EVENTS: &str = "orchestration.events";
+pub(crate) const ORCHESTRATION_COMMAND_STATUS: &str = "orchestration.command-status";
+pub(crate) const ORCHESTRATION_WORKTREE_LIST: &str = "orchestration.worktree-list";
+pub(crate) const ORCHESTRATION_WORKTREE_DIFF: &str = "orchestration.worktree-diff";
+pub(crate) const ORCHESTRATION_WORKTREE_CLEAN: &str = "orchestration.worktree-clean";
+pub(crate) const ORCHESTRATION_WORKTREE_MERGE: &str = "orchestration.worktree-merge";
 pub(crate) const ORCHESTRATION_TICK: &str = "orchestration.tick";
 
 /// 宿主统一定时回调的内部命令。

@@ -4,6 +4,7 @@
 //! 纯逻辑在 `plan` / `sched` / `evidence` / `service`，持久化在 `store`。
 
 pub(crate) mod actions;
+pub(crate) mod clock;
 pub(crate) mod dispatch;
 pub(crate) mod evidence;
 pub(crate) mod handoff;
@@ -13,9 +14,40 @@ pub(crate) mod recover;
 pub(crate) mod sched;
 pub(crate) mod service;
 pub(crate) mod store;
+pub(crate) mod wake;
+pub(crate) mod worktree;
 
 /// 宿主定时器回调命令名（需在 `plugin.json` contributes.commands 声明）
 pub(crate) const TICK_COMMAND: &str = "orchestration.tick";
+
+/// 任务状态变化后立即唤醒编排；仅 wasm 宿主内可查库。
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn wake_for_run(
+    host: &wasmnest_plugin_api::wasm_host::WasmHost,
+    run_id: &str,
+    at_ms: i64,
+) {
+    use store::OrchStore as _;
+    let Ok(Some((orchestration_id, node_key, _))) = host.find_node_by_run(run_id) else {
+        return;
+    };
+    let _ = wake::enqueue(wake::WakeSignal {
+        orchestration_id: Some(orchestration_id),
+        node_key: Some(node_key),
+        source: wake::WakeSource::Hook,
+        dedup_key: format!("hook:{run_id}"),
+        at_ms,
+    });
+}
+
+/// native 构建无宿主数据库，唤醒为空操作。
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn wake_for_run(
+    _host: &wasmnest_plugin_api::wasm_host::WasmHost,
+    _run_id: &str,
+    _at_ms: i64,
+) {
+}
 
 /// 与 `plugin.json` 的 `ptyQuota` 保持一致
 const PTY_QUOTA: u8 = 8;
@@ -94,6 +126,45 @@ mod wasm_commands {
         args.get(key).and_then(Value::as_i64)
     }
 
+    fn with_receipt(
+        args: &Value,
+        kind: &str,
+        id: &str,
+        now: &str,
+        run: impl FnOnce() -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        let digest_parts = [kind, id, arg_str(args, "nodeKey").unwrap_or("")];
+        with_receipt_parts(args, kind, id, &digest_parts, now, run)
+    }
+
+    /// 回执摘要与编排 id 解耦：`create` 每次重放都会生成新 id，摘要只覆盖业务参数。
+    fn with_receipt_parts(
+        args: &Value,
+        kind: &str,
+        id: &str,
+        digest_parts: &[&str],
+        now: &str,
+        run: impl FnOnce() -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        let command_id = arg_str(args, "commandId");
+        let digest = service::request_digest(digest_parts);
+        let result = service::with_receipt(&WasmHost, command_id, kind, id, &digest, now, run)?;
+        let at_ms = crate::config::model::unix_from_rfc3339(now)
+            .map(|seconds| seconds as i64 * 1000)
+            .unwrap_or(0);
+        super::wake::enqueue(super::wake::WakeSignal {
+            orchestration_id: Some(id.to_string()),
+            node_key: arg_str(args, "nodeKey").map(str::to_string),
+            source: super::wake::WakeSource::Command,
+            dedup_key: format!(
+                "command:{kind}:{id}:{}",
+                arg_str(args, "commandId").unwrap_or("")
+            ),
+            at_ms,
+        });
+        Ok(result)
+    }
+
     fn new_id() -> Result<String, String> {
         crate::config::model::new_config_id()
     }
@@ -104,6 +175,17 @@ mod wasm_commands {
             WasmHost.log_warn(&format!("orchestration command `{name}` failed: {error}"));
             super::command_error(error)
         })
+    }
+
+    /// 宿主统一定时回调的编排分支：按到期队列与自愈集推进，不再全量扫描。
+    pub(crate) fn tick_due_via_host(now: &str) -> Result<Value, String> {
+        let report = service::tick_due(&WasmHost, &WasmHost, now)?;
+        for (id, error) in &report.errors {
+            WasmHost.log_error(&format!(
+                "orchestration due tick failed (id={id}): {error}"
+            ));
+        }
+        Ok(json!({ "ticked": report.ticked, "errors": report.errors }))
     }
 
     fn dispatch_command(name: &str, args: Value) -> Result<Value, String> {
@@ -147,20 +229,37 @@ mod wasm_commands {
                     ),
                     _ => None,
                 };
-                service::create(
-                    &WasmHost,
-                    &WasmHost,
-                    CreateInput {
-                        id: new_id()?,
-                        project_id: project_id.to_string(),
-                        title: title.to_string(),
-                        goal: goal.to_string(),
-                        mode,
-                        orchestrator_agent_id,
-                        require_approval,
-                        plan,
-                    },
+                let orchestration_id = new_id()?;
+                let digest_parts = [
+                    "create",
+                    project_id,
+                    title,
+                    goal,
+                    arg_str(&args, "mode").unwrap_or("manual"),
+                ];
+                with_receipt_parts(
+                    &args,
+                    "create",
+                    &orchestration_id,
+                    &digest_parts,
                     &now,
+                    move || {
+                        service::create(
+                            &WasmHost,
+                            &WasmHost,
+                            CreateInput {
+                                id: orchestration_id,
+                                project_id: project_id.to_string(),
+                                title: title.to_string(),
+                                goal: goal.to_string(),
+                                mode,
+                                orchestrator_agent_id,
+                                require_approval,
+                                plan,
+                            },
+                            &now,
+                        )
+                    },
                 )
             }
             crate::command_surface::orchestration::ORCHESTRATION_UPDATE_PLAN => {
@@ -172,46 +271,75 @@ mod wasm_commands {
                         .ok_or_else(|| "orchestration.update-plan: plan required".to_string())?,
                 )
                 .map_err(|e| format!("plan-invalid: {e}"))?;
-                service::update_plan(&WasmHost, &WasmHost, id, &plan, &now)
+                with_receipt(&args, "update-plan", id, &now, || {
+                    service::update_plan(&WasmHost, &WasmHost, id, &plan, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_APPROVE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.approve: id required".to_string())?;
-                service::approve(&WasmHost, id, &now)
+                with_receipt(&args, "approve", id, &now, || {
+                    service::approve(&WasmHost, id, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_START => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.start: id required".to_string())?;
-                service::start(&WasmHost, &WasmHost, id, &now)
+                with_receipt(&args, "start", id, &now, || {
+                    service::start(&WasmHost, &WasmHost, id, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_PAUSE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.pause: id required".to_string())?;
-                service::pause(&WasmHost, id, &now)
+                with_receipt(&args, "pause", id, &now, || {
+                    service::pause(&WasmHost, id, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_RESUME => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.resume: id required".to_string())?;
-                service::resume(&WasmHost, id, &now)
+                with_receipt(&args, "resume", id, &now, || {
+                    service::resume(&WasmHost, id, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_CANCEL => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.cancel: id required".to_string())?;
-                service::cancel(&WasmHost, &WasmHost, id, &now)
+                with_receipt(&args, "cancel", id, &now, || {
+                    service::cancel(&WasmHost, &WasmHost, id, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_RETRY_NODE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.retry-node: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.retry-node: nodeKey required".to_string())?;
-                service::retry_node(&WasmHost, &WasmHost, id, node_key, &now)
+                let force = args
+                    .get("force")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let acknowledge = arg_str(&args, "acknowledge");
+                with_receipt(&args, "retry-node", id, &now, || {
+                    service::retry_node(
+                        &WasmHost,
+                        &WasmHost,
+                        id,
+                        node_key,
+                        force,
+                        acknowledge,
+                        &now,
+                    )
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_SKIP_NODE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.skip-node: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.skip-node: nodeKey required".to_string())?;
-                service::skip_node(&WasmHost, id, node_key, &now)
+                with_receipt(&args, "skip-node", id, &now, || {
+                    service::skip_node(&WasmHost, id, node_key, &now)
+                })
             }
             crate::command_surface::orchestration::ORCHESTRATION_EVENTS => {
                 let id = arg_str(&args, "id")
@@ -220,11 +348,72 @@ mod wasm_commands {
                 let limit = arg_i64(&args, "limit").map(|value| value.max(1) as usize);
                 service::events(&WasmHost, id, after_seq, limit)
             }
+            crate::command_surface::orchestration::ORCHESTRATION_COMMAND_STATUS => {
+                let command_id = arg_str(&args, "commandId")
+                    .or_else(|| arg_str(&args, "id"))
+                    .ok_or_else(|| {
+                        "orchestration.command-status: commandId required".to_string()
+                    })?;
+                service::command_status(&WasmHost, command_id)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_WORKTREE_LIST => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.worktree-list: id required".to_string())?;
+                service::worktree_list(&WasmHost, id)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_WORKTREE_DIFF => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.worktree-diff: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey")
+                    .ok_or_else(|| "orchestration.worktree-diff: nodeKey required".to_string())?;
+                service::worktree_diff(&WasmHost, &WasmHost, id, node_key)
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_WORKTREE_CLEAN => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.worktree-clean: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey")
+                    .ok_or_else(|| "orchestration.worktree-clean: nodeKey required".to_string())?;
+                let force = args
+                    .get("force")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let digest_parts = [
+                    "worktree-clean",
+                    id,
+                    node_key,
+                    if force { "force" } else { "normal" },
+                ];
+                with_receipt_parts(&args, "worktree-clean", id, &digest_parts, &now, || {
+                    service::worktree_clean(&WasmHost, &WasmHost, id, node_key, force, &now)
+                })
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_WORKTREE_MERGE => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.worktree-merge: id required".to_string())?;
+                let node_key = arg_str(&args, "nodeKey")
+                    .ok_or_else(|| "orchestration.worktree-merge: nodeKey required".to_string())?;
+                let confirm = args
+                    .get("confirm")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let digest_parts = [
+                    "worktree-merge",
+                    id,
+                    node_key,
+                    if confirm { "confirmed" } else { "unconfirmed" },
+                ];
+                with_receipt_parts(&args, "worktree-merge", id, &digest_parts, &now, || {
+                    service::worktree_merge(&WasmHost, &WasmHost, id, node_key, confirm, &now)
+                })
+            }
             crate::command_surface::orchestration::ORCHESTRATION_PLAN => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.plan: id required".to_string())?;
                 let agent_profile_id = arg_str(&args, "agentProfileId");
-                service::start_planning(&WasmHost, &WasmHost, id, agent_profile_id, &now)
+                let digest_parts = ["plan", id, agent_profile_id.unwrap_or("")];
+                with_receipt_parts(&args, "plan", id, &digest_parts, &now, || {
+                    service::start_planning(&WasmHost, &WasmHost, id, agent_profile_id, &now)
+                })
             }
             TICK_COMMAND => {
                 let now = args
@@ -280,8 +469,22 @@ mod wasm_commands {
             });
         }
         let profiles = crate::agent_pool::list_views()?;
-        serde_json::to_value(model::meta(&agents, &profiles))
-            .map_err(|e| format!("serialize orchestration meta failed: {e}"))
+        let mut value = serde_json::to_value(model::meta(&agents, &profiles))
+            .map_err(|e| format!("serialize orchestration meta failed: {e}"))?;
+        let health = super::wake::health();
+        if let Some(object) = value.as_object_mut() {
+            object.insert(
+                "wakeHealth".to_string(),
+                json!({
+                    "lastSignalAt": health.last_signal_at,
+                    "lastDrainAt": health.last_drain_at,
+                    "lastError": health.last_error,
+                    "consecutiveErrors": health.consecutive_errors,
+                    "saturated": health.saturated,
+                }),
+            );
+        }
+        Ok(value)
     }
 
     // ==================== 宿主端口 ====================
@@ -572,6 +775,20 @@ mod wasm_commands {
             Ok(crate::project::git::is_git_repo(self, working_dir))
         }
 
+        fn tracked_files(&self, working_dir: &str, path: &str) -> Result<Vec<String>, String> {
+            let stdout = run_git(
+                working_dir,
+                &["ls-files".to_string(), "--".to_string(), path.to_string()],
+                super::evidence::GIT_SNAPSHOT_TIMEOUT_SECS,
+            )?;
+            Ok(stdout
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect())
+        }
+
         fn task_status(&self, run_id: &str) -> Result<Option<model::TaskStatus>, String> {
             task_status(run_id)
         }
@@ -609,11 +826,237 @@ mod wasm_commands {
                 .saturating_sub(RESERVED_PTY_SLOTS)
                 .saturating_sub(active))
         }
+
+        fn head_commit(&self, working_dir: &str) -> Result<String, String> {
+            run_git(
+                working_dir,
+                &["rev-parse".to_string(), "HEAD".to_string()],
+                super::evidence::GIT_SNAPSHOT_TIMEOUT_SECS,
+            )
+            .map(|stdout| stdout.trim().to_string())
+        }
+    }
+
+    impl super::worktree::WorktreePort for WasmHost {
+        fn project_head_commit(&self, project_root: &str) -> Result<String, String> {
+            run_git(
+                project_root,
+                &["rev-parse".to_string(), "HEAD".to_string()],
+                super::evidence::GIT_SNAPSHOT_TIMEOUT_SECS,
+            )
+            .map(|stdout| stdout.trim().to_string())
+        }
+
+        fn git_version(
+            &self,
+            project_root: &str,
+        ) -> Result<super::worktree::GitVersion, String> {
+            let stdout = run_git(
+                project_root,
+                &["--version".to_string()],
+                super::evidence::GIT_SNAPSHOT_TIMEOUT_SECS,
+            )?;
+            super::worktree::parse_git_version(&stdout)
+                .ok_or_else(|| format!("unrecognized git version output: {}", stdout.trim()))
+        }
+
+        fn create(
+            &self,
+            spec: &super::worktree::WorktreeSpec<'_>,
+        ) -> Result<super::worktree::WorktreeRef, String> {
+            let relative =
+                super::worktree::worktree_path(spec.orchestration_id, spec.node_key)?;
+            let absolute = super::worktree::join_project(spec.project_root, &relative);
+            let branch = super::worktree::branch_name(
+                spec.orchestration_id,
+                spec.node_key,
+                spec.readonly,
+            );
+            let mut args = vec!["worktree".to_string(), "add".to_string()];
+            match &branch {
+                Some(branch) => {
+                    args.push("-b".to_string());
+                    args.push(branch.clone());
+                }
+                None => args.push("--detach".to_string()),
+            }
+            args.push(absolute);
+            args.push(spec.base_commit.to_string());
+            run_git(
+                spec.project_root,
+                &args,
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            Ok(super::worktree::WorktreeRef {
+                path: relative,
+                branch,
+                base: spec.base_commit.to_string(),
+            })
+        }
+
+        fn remove(&self, worktree_path: &str, force: bool) -> Result<(), String> {
+            // 调用方传绝对路径：worktree 内的 `.git` 文件指向主仓库，可在其内移除自身。
+            let mut args = vec!["worktree".to_string(), "remove".to_string()];
+            if force {
+                args.push("--force".to_string());
+            }
+            args.push(worktree_path.to_string());
+            run_git(
+                worktree_path,
+                &args,
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            Ok(())
+        }
+
+        fn list(&self, project_root: &str) -> Result<Vec<String>, String> {
+            let stdout = run_git(
+                project_root,
+                &[
+                    "worktree".to_string(),
+                    "list".to_string(),
+                    "--porcelain".to_string(),
+                ],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            Ok(stdout
+                .lines()
+                .filter_map(|line| line.strip_prefix("worktree "))
+                .map(str::to_string)
+                .collect())
+        }
+
+        fn snapshot_commit(&self, worktree_path: &str) -> Result<Option<String>, String> {
+            let stdout = run_git(
+                worktree_path,
+                &["stash".to_string(), "create".to_string()],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            let commit = stdout.trim();
+            if commit.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(commit.to_string()))
+            }
+        }
+
+        fn merge_snapshot(
+            &self,
+            project_root: &str,
+            commits: &[String],
+        ) -> Result<String, String> {
+            if commits.len() < 2 {
+                return Err("merge snapshot requires at least two commits".to_string());
+            }
+            let mut args = vec!["merge-tree".to_string(), "--write-tree".to_string()];
+            args.extend(commits.iter().cloned());
+            let stdout = run_git(
+                project_root,
+                &args,
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            let tree = stdout
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .ok_or_else(|| "merge-tree returned no tree".to_string())?;
+            run_git(
+                project_root,
+                &[
+                    "commit-tree".to_string(),
+                    tree.to_string(),
+                    "-m".to_string(),
+                    "bedcode reviewer base".to_string(),
+                ],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )
+            .map(|commit| commit.trim().to_string())
+        }
+
+        fn bytes_used(&self, _worktree_path: &str) -> Result<Option<u64>, String> {
+            // 宿主没有跨平台 du 原语；磁盘记账降级为「不可用」，不阻止派发。
+            Ok(None)
+        }
+
+        fn diff_stat(&self, worktree_path: &str) -> Result<String, String> {
+            run_git(
+                worktree_path,
+                &["diff".to_string(), "--stat".to_string()],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )
+        }
+
+        fn commit_all(&self, worktree_path: &str, message: &str) -> Result<String, String> {
+            run_git(
+                worktree_path,
+                &["add".to_string(), "-A".to_string()],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            run_git(
+                worktree_path,
+                &[
+                    "commit".to_string(),
+                    "-m".to_string(),
+                    message.to_string(),
+                ],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            run_git(
+                worktree_path,
+                &["rev-parse".to_string(), "HEAD".to_string()],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )
+            .map(|commit| commit.trim().to_string())
+        }
+
+        fn merge_branch(
+            &self,
+            project_root: &str,
+            branch: &str,
+            message: &str,
+        ) -> Result<String, String> {
+            run_git(
+                project_root,
+                &[
+                    "merge".to_string(),
+                    "--no-ff".to_string(),
+                    branch.to_string(),
+                    "-m".to_string(),
+                    message.to_string(),
+                ],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )?;
+            run_git(
+                project_root,
+                &["rev-parse".to_string(), "HEAD".to_string()],
+                super::evidence::GIT_SNAPSHOT_TIMEOUT_SECS,
+            )
+            .map(|commit| commit.trim().to_string())
+        }
+
+        fn delete_branch(&self, project_root: &str, branch: &str) -> Result<(), String> {
+            if !branch.starts_with("bedcode/orch/") {
+                return Err(format!(
+                    "refusing to delete a branch outside `bedcode/orch/`: {branch}"
+                ));
+            }
+            run_git(
+                project_root,
+                &[
+                    "branch".to_string(),
+                    "-D".to_string(),
+                    branch.to_string(),
+                ],
+                super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
+            )
+            .map(|_| ())
+        }
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use wasm_commands::{ensure_schema, invoke_command, recover_on_activate};
+pub(crate) use wasm_commands::{ensure_schema, invoke_command, recover_on_activate, tick_due_via_host};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn ensure_schema() -> Result<(), String> {
@@ -630,6 +1073,11 @@ pub(crate) fn invoke_command(
     _args: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     Err("orchestration commands are only available in the wasm host".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn tick_due_via_host(_now: &str) -> Result<serde_json::Value, String> {
+    Err("orchestration due tick is only available in the wasm host".to_string())
 }
 
 #[cfg(test)]

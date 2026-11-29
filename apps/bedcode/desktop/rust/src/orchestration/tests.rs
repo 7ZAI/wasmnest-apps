@@ -28,6 +28,11 @@ fn manifest_declares_the_orchestration_command_surface() {
         "orchestration.retry-node",
         "orchestration.skip-node",
         "orchestration.events",
+        "orchestration.command-status",
+        "orchestration.worktree-list",
+        "orchestration.worktree-diff",
+        "orchestration.worktree-clean",
+        "orchestration.worktree-merge",
     ] {
         assert!(
             declared.contains(&command),

@@ -47,6 +47,8 @@ export interface ActionView {
   kind: ActionKind
   enabled: boolean
   reason: string | null
+  /** 该动作必须带 force + 逐字 acknowledge 才能执行（一次性超限重试） */
+  force?: boolean
 }
 
 export interface NodeActionsView {
@@ -122,6 +124,11 @@ export interface NodeView {
   dispatchedAt: string | null
   startedAt: string | null
   endedAt: string | null
+  worktreeState: string | null
+  worktreePath: string | null
+  worktreeBranch: string | null
+  worktreeBase: string | null
+  waitReason: string | null
 }
 
 export interface EvidenceView {

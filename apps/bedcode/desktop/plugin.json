@@ -745,6 +745,26 @@
       {
         "id": "orchestration.events",
         "title": "Orchestration: Events"
+      },
+      {
+        "id": "orchestration.command-status",
+        "title": "Orchestration: Command Status"
+      },
+      {
+        "id": "orchestration.worktree-list",
+        "title": "Orchestration: Worktree List"
+      },
+      {
+        "id": "orchestration.worktree-diff",
+        "title": "Orchestration: Worktree Diff"
+      },
+      {
+        "id": "orchestration.worktree-clean",
+        "title": "Orchestration: Worktree Clean"
+      },
+      {
+        "id": "orchestration.worktree-merge",
+        "title": "Orchestration: Worktree Merge"
       }
     ],
     "wsEndpoints": [

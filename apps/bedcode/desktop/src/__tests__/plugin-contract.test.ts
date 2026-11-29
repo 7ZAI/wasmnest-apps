@@ -373,6 +373,11 @@ describe('C1 工程身份五处一致', () => {
       'orchestration.retry-node',
       'orchestration.skip-node',
       'orchestration.events',
+      'orchestration.command-status',
+      'orchestration.worktree-list',
+      'orchestration.worktree-diff',
+      'orchestration.worktree-clean',
+      'orchestration.worktree-merge',
     ])
     // ABI v29（HTTP 路由代码注册下沉）：manifest `contributes.httpEndpoints` 静态声明面
     // 已退役（用户裁定 ④：不通过声明配置路由，插件代码运行时注册）。

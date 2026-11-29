@@ -4,17 +4,21 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{
-    approve, cancel, create, get, list, pause, recover_all, resume, retry_node, skip_node, start,
-    start_planning, tick, update_plan, CreateInput, ProjectInfo, RuntimePort,
+    approve, cancel, command_status, create, get, list, pause, rebuild_projection_if_needed,
+    recover_all, request_digest, resume, retry_node, skip_node, start, start_planning, tick,
+    tick_due, tick_with_clock, update_plan, with_receipt, CreateInput, ProjectInfo, RuntimePort,
 };
 use crate::agent_pool::model::AgentProfile;
+use crate::orchestration::clock::FixedClock;
 use crate::orchestration::dispatch::{CommandState, DispatchPort, DispatchRequest};
 use crate::orchestration::evidence::{CommandResult, EvidencePort, FileFingerprint, GitSnapshot};
 use crate::orchestration::model::{
     Acceptance, EventKind, NodeStatus, OrchestrationStatus, Plan, PlanMode, ReasonCode, TaskStatus,
+    WaitReason, WorktreeState,
 };
 use crate::orchestration::recover::RunState;
 use crate::orchestration::store::{EvidenceKind, EvidenceRecord, MemoryStore, OrchStore};
+use crate::orchestration::worktree::{GitVersion, WorktreePort, WorktreeRef, WorktreeSpec};
 
 fn t(second: u32) -> String {
     format!("2026-11-05T00:00:{second:02}Z")
@@ -134,6 +138,22 @@ struct FakeRuntime {
     git_status_error: RefCell<Option<String>>,
     /// PTY 余量探测失败（不得跳过整编排的收敛）
     pty_slots_error: RefCell<Option<String>>,
+    /// `.bedcode` 被 git 跟踪的文件（启动拒绝回归）
+    tracked_paths: RefCell<Vec<String>>,
+    /// 已创建的 worktree 相对路径（模拟 `git worktree list`）
+    worktrees: RefCell<Vec<String>>,
+    /// 每次 create 使用的 base commit
+    worktree_bases: RefCell<Vec<String>>,
+    /// worktree 创建失败注入
+    worktree_create_error: RefCell<Option<String>>,
+    /// worktree 合成 base 合并失败注入
+    worktree_merge_error: RefCell<Option<String>>,
+    /// git 版本（默认 2.51，可注入低于 merge-tree 门槛的版本）
+    worktree_version: RefCell<Option<GitVersion>>,
+    /// 上游 worktree 的未提交快照（key = 绝对路径）
+    source_snapshots: RefCell<BTreeMap<String, String>>,
+    /// worktree 磁盘占用（None = 宿主不可测）
+    worktree_bytes: RefCell<Option<u64>>,
 }
 
 impl FakeRuntime {
@@ -265,6 +285,10 @@ impl RuntimePort for FakeRuntime {
         Ok(self.is_git)
     }
 
+    fn tracked_files(&self, _working_dir: &str, _path: &str) -> Result<Vec<String>, String> {
+        Ok(self.tracked_paths.borrow().clone())
+    }
+
     fn task_status(&self, _run_id: &str) -> Result<Option<TaskStatus>, String> {
         if let Some(error) = self.task_status_error.borrow().clone() {
             return Err(error);
@@ -293,6 +317,96 @@ impl RuntimePort for FakeRuntime {
             return Err(error);
         }
         Ok(self.slots)
+    }
+
+    fn head_commit(&self, _working_dir: &str) -> Result<String, String> {
+        Ok("0000000000000000000000000000000000000000".to_string())
+    }
+}
+
+impl WorktreePort for FakeRuntime {
+    fn project_head_commit(&self, _project_root: &str) -> Result<String, String> {
+        Ok("0000000000000000000000000000000000000000".to_string())
+    }
+
+    fn git_version(&self, _project_root: &str) -> Result<GitVersion, String> {
+        Ok(self
+            .worktree_version
+            .borrow()
+            .unwrap_or(GitVersion {
+                major: 2,
+                minor: 51,
+            }))
+    }
+
+    fn create(&self, spec: &WorktreeSpec<'_>) -> Result<WorktreeRef, String> {
+        if let Some(error) = self.worktree_create_error.borrow().clone() {
+            return Err(error);
+        }
+        let path = crate::orchestration::worktree::worktree_path(
+            spec.orchestration_id,
+            spec.node_key,
+        )?;
+        self.worktrees.borrow_mut().push(path.clone());
+        self.worktree_bases
+            .borrow_mut()
+            .push(spec.base_commit.to_string());
+        Ok(WorktreeRef {
+            path,
+            branch: crate::orchestration::worktree::branch_name(
+                spec.orchestration_id,
+                spec.node_key,
+                spec.readonly,
+            ),
+            base: spec.base_commit.to_string(),
+        })
+    }
+
+    fn remove(&self, _worktree_path: &str, _force: bool) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn list(&self, _project_root: &str) -> Result<Vec<String>, String> {
+        Ok(self.worktrees.borrow().clone())
+    }
+
+    fn snapshot_commit(&self, worktree_path: &str) -> Result<Option<String>, String> {
+        Ok(self.source_snapshots.borrow().get(worktree_path).cloned())
+    }
+
+    fn merge_snapshot(&self, _project_root: &str, _commits: &[String]) -> Result<String, String> {
+        if let Some(error) = self.worktree_merge_error.borrow().clone() {
+            return Err(error);
+        }
+        Ok("1111111111111111111111111111111111111111".to_string())
+    }
+
+    fn bytes_used(&self, _worktree_path: &str) -> Result<Option<u64>, String> {
+        Ok(*self.worktree_bytes.borrow())
+    }
+
+    fn diff_stat(&self, _worktree_path: &str) -> Result<String, String> {
+        Ok(String::new())
+    }
+
+    fn commit_all(&self, _worktree_path: &str, _message: &str) -> Result<String, String> {
+        Ok("2222222222222222222222222222222222222222".to_string())
+    }
+
+    fn merge_branch(
+        &self,
+        _project_root: &str,
+        _branch: &str,
+        _message: &str,
+    ) -> Result<String, String> {
+        Ok("3333333333333333333333333333333333333333".to_string())
+    }
+
+    fn delete_branch(&self, _project_root: &str, branch: &str) -> Result<(), String> {
+        if !branch.starts_with("bedcode/orch/") {
+            return Err(format!("refusing to delete `{branch}`"));
+        }
+        Ok(())
     }
 }
 
@@ -376,8 +490,9 @@ fn create_approve_start_tick_closes_the_loop() {
     tick_all(&store, &ports, &t(6));
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Verifying);
 
-    // 5) 写集内改动 + 验收 exit 0 → succeeded
+    // 5) 写集内改动 + 验收 exit 0 → succeeded（采证与裁决分属前后两轮）
     *ports.snapshot.borrow_mut() = snapshot(&[("apps/file-transfer/desktop/src/a.rs", "v1")]);
+    tick_all(&store, &ports, &t(7));
     tick_all(&store, &ports, &t(7));
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Succeeded);
 
@@ -393,6 +508,8 @@ fn create_approve_start_tick_closes_the_loop() {
     assert_eq!(node_status(&store, "o1", "n2"), NodeStatus::Verifying);
 
     // 6) reviewer 的 VERDICT: PASS → succeeded → 编排 completed
+    tick_all(&store, &ports, &t(9));
+    tick_all(&store, &ports, &t(9));
     tick_all(&store, &ports, &t(9));
     assert_eq!(node_status(&store, "o1", "n2"), NodeStatus::Succeeded);
     tick_all(&store, &ports, &t(10));
@@ -506,7 +623,9 @@ fn scope_violation_fails_the_node_and_is_not_retryable() {
     *ports.snapshot.borrow_mut() = snapshot(&[("secret.txt", "leak")]);
     *ports.task_status.borrow_mut() = Some(TaskStatus::Completed);
     tick_all(&store, &ports, &t(4)); // → verifying
+    tick_all(&store, &ports, &t(5)); // 采集证据
     tick_all(&store, &ports, &t(5)); // 证据 → scope-violation
+    tick_all(&store, &ports, &t(5)); // 失败投影收敛
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Failed);
     let node = store.get_node("o1", "n1").unwrap().unwrap();
     assert_eq!(node.failure_reason, Some(ReasonCode::ScopeViolation));
@@ -517,7 +636,7 @@ fn scope_violation_fails_the_node_and_is_not_retryable() {
         store.get("o1").unwrap().unwrap().status,
         OrchestrationStatus::Paused
     );
-    let error = retry_node(&store, &ports, "o1", "n1", &t(7)).unwrap_err();
+    let error = retry_node(&store, &ports, "o1", "n1", false, None, &t(7)).unwrap_err();
     assert!(error.starts_with("not-retryable:"), "{error}");
 }
 
@@ -979,6 +1098,7 @@ fn slow_bridge_still_sends_the_work_order_on_a_later_tick() {
     *ports.bridge_ready.borrow_mut() = true;
     tick_all(&store, &ports, &t(6)); // agent-control 入队
     tick_all(&store, &ports, &t(7)); // 回执 done → send
+    tick_all(&store, &ports, &t(7)); // send 回执 → running
     assert_eq!(
         ports.sent.borrow().len(),
         1,
@@ -1038,7 +1158,7 @@ fn retrying_a_failed_node_unblocks_its_dependents() {
     record.status = OrchestrationStatus::Paused;
     store.put(&record).unwrap();
 
-    retry_node(&store, &ports, "o1", "n1", &t(3)).unwrap();
+    retry_node(&store, &ports, "o1", "n1", false, None, &t(3)).unwrap();
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Ready);
     assert_eq!(
         node_status(&store, "o1", "n2"),
@@ -1319,13 +1439,14 @@ fn retry_clears_a_still_active_run_before_redispatch() {
     ports.command_result.exit_code = Some(1);
     tick_all(&store, &ports, &t(7));
     tick_all(&store, &ports, &t(8));
+    tick_all(&store, &ports, &t(8));
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Failed);
     assert_eq!(
         store.get("o1").unwrap().unwrap().status,
         OrchestrationStatus::Paused
     );
 
-    retry_node(&store, &ports, "o1", "n1", &t(9)).unwrap();
+    retry_node(&store, &ports, "o1", "n1", false, None, &t(9)).unwrap();
     assert!(
         store
             .get_node("o1", "n1")
@@ -1388,7 +1509,7 @@ fn retry_releases_the_whole_blocked_downstream_chain() {
     record.status = OrchestrationStatus::Paused;
     store.put(&record).unwrap();
 
-    retry_node(&store, &ports, "o1", "n1", &t(3)).unwrap();
+    retry_node(&store, &ports, "o1", "n1", false, None, &t(3)).unwrap();
     assert_eq!(node_status(&store, "o1", "n2"), NodeStatus::Pending);
     assert_eq!(
         node_status(&store, "o1", "n3"),
@@ -1428,10 +1549,20 @@ fn verifying_times_out_when_evidence_ports_stay_down() {
     *ports.git_status_error.borrow_mut() = Some("working dir vanished".to_string());
     tick_all(&store, &ports, &t(7));
     tick_all(&store, &ports, &tm(12, 0));
+    let events = store.events("o1", 0, 1000).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == EventKind::RetryScheduled),
+        "证据端口持续失败必须安排可重试退避，不能永久判死: {events:?}"
+    );
     let node = store.get_node("o1", "n1").unwrap().unwrap();
-    assert_eq!(node.status, NodeStatus::Failed);
-    assert_eq!(node.failure_reason, Some(ReasonCode::EvidenceMissing));
     assert!(node.retryable, "端口故障判可重试，不能永久判死");
+    assert_ne!(
+        node.failure_reason,
+        Some(ReasonCode::EvidenceMissing),
+        "退避重试后节点已离开失败态"
+    );
 }
 
 #[test]
@@ -1523,6 +1654,7 @@ fn recovery_with_live_runs_lands_in_pausing_not_paused() {
     tick_all(&store, &ports, &t(8));
     tick_all(&store, &ports, &t(9));
     tick_all(&store, &ports, &t(10));
+    tick_all(&store, &ports, &t(11));
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Succeeded);
     assert_eq!(
         store.get("o1").unwrap().unwrap().status,
@@ -1588,6 +1720,7 @@ fn replan_resets_evidence_and_dispatch_markers_for_reused_keys() {
     ports.command_result.exit_code = Some(1);
     tick_all(&store, &ports, &t(7));
     tick_all(&store, &ports, &t(8));
+    tick_all(&store, &ports, &t(8));
     assert_eq!(
         store.get("o1").unwrap().unwrap().status,
         OrchestrationStatus::Paused
@@ -1635,6 +1768,7 @@ fn replan_resets_evidence_and_dispatch_markers_for_reused_keys() {
     *ports.task_status.borrow_mut() = Some(TaskStatus::Completed);
     tick_all(&store, &ports, &t(17));
     tick_all(&store, &ports, &t(18));
+    tick_all(&store, &ports, &t(18));
     assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Succeeded);
     assert!(!ports.commands.borrow().is_empty(), "验收命令必须真实重跑");
 }
@@ -1661,10 +1795,990 @@ fn partial_evidence_is_recollected_instead_of_judged_as_missing() {
         .unwrap();
 
     tick_all(&store, &ports, &t(7));
+    tick_all(&store, &ports, &t(7));
     assert_eq!(
         node_status(&store, "o1", "n1"),
         NodeStatus::Succeeded,
         "半套证据必须重采补齐，不能按 NotRun 判证据缺失"
     );
     assert_eq!(ports.commands.borrow().len(), 1);
+}
+#[test]
+fn injected_clock_drives_tick_without_the_wall_clock() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let clock = FixedClock::new(1_700_000_000_000, "2026-11-28T00:00:00Z");
+
+    let report = tick_with_clock(&store, &ports, &clock).unwrap();
+    assert_eq!(report.ticked, 0, "空库不应产生编排 tick");
+    assert!(report.errors.is_empty());
+}
+#[test]
+fn recovery_marks_legacy_shared_tree_and_exempts_gate_less_awaiting_input() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    let mut record = store.get("o1").unwrap().unwrap();
+    assert!(record.base_commit.is_some(), "新编排启动时必须钉住 base commit");
+    record.base_commit = None;
+    record.status = OrchestrationStatus::Paused;
+    store.put(&record).unwrap();
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::AwaitingInput;
+    node.attempt = 1;
+    node.run_id = Some("run-legacy".to_string());
+    node.command_id = Some(1);
+    node.worktree_state = None;
+    node.wait_reason = None;
+    store.put_node(&node).unwrap();
+
+    let report = recover_all(&store, &ports, &t(3)).unwrap();
+    assert!(report.errors.is_empty(), "recovery errors: {:?}", report.errors);
+
+    let stored = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(
+        stored.worktree_state,
+        Some(WorktreeState::LegacySharedTree),
+        "老编排已开始节点保留共享树语义"
+    );
+    assert_eq!(
+        stored.wait_reason,
+        Some(WaitReason::LegacyNoGate),
+        "历史 awaiting-input 无 gate 时必须显式豁免"
+    );
+
+    let exempt_count = || {
+        store
+            .events("o1", 0, 200)
+            .unwrap()
+            .into_iter()
+            .filter(|event| event.kind == EventKind::GateLegacyExempt)
+            .count()
+    };
+    assert_eq!(exempt_count(), 1, "豁免事件只发一次");
+
+    recover_all(&store, &ports, &t(4)).unwrap();
+    assert_eq!(exempt_count(), 1, "重复恢复不得重复发豁免事件");
+}
+#[test]
+fn tick_due_self_heals_active_orchestrations_without_a_due_row() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    assert!(
+        store.get_due("o1").unwrap().is_none(),
+        "启动时还没有到期行"
+    );
+
+    let report = tick_due(&store, &ports, &t(3)).unwrap();
+    assert_eq!(report.ticked, 1, "缺失到期行的活跃编排必须自愈");
+    assert!(store.get_due("o1").unwrap().is_some(), "处理完必须重排到期行");
+
+    let report = tick_due(&store, &ports, &t(3)).unwrap();
+    assert_eq!(report.ticked, 0, "未到期不得重复处理");
+}
+
+#[test]
+fn tick_due_drops_due_rows_for_terminal_orchestrations() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    store
+        .upsert_due(&crate::orchestration::store::DueRecord::new(
+            "o1",
+            3_000,
+            vec!["heartbeat".to_string()],
+            t(3),
+        ))
+        .unwrap();
+
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.status = OrchestrationStatus::Cancelled;
+    store.put(&record).unwrap();
+
+    let report = tick_due(&store, &ports, &t(3)).unwrap();
+    assert_eq!(report.ticked, 0, "终态编排不进入到期处理");
+    assert!(
+        store.get_due("o1").unwrap().is_none(),
+        "终态编排的到期行必须清理"
+    );
+}
+#[test]
+fn command_receipts_make_writes_idempotent_and_detect_conflicts() {
+    let store = MemoryStore::default();
+    let mut calls = 0;
+    let digest = request_digest(&["start", "o1"]);
+
+    let first = with_receipt(&store, Some("c1"), "start", "o1", &digest, &t(1), || {
+        calls += 1;
+        Ok(serde_json::json!({"status": "running"}))
+    })
+    .unwrap();
+    assert_eq!(first["receipt"]["applied"], true);
+
+    let replay = with_receipt(&store, Some("c1"), "start", "o1", &digest, &t(2), || {
+        calls += 1;
+        Ok(serde_json::json!({"status": "running"}))
+    })
+    .unwrap();
+    assert_eq!(replay["receipt"]["alreadyApplied"], true);
+    assert_eq!(calls, 1, "重放不得重复执行副作用");
+    assert_eq!(replay["status"], "running", "必须返回原结果");
+
+    let conflict = with_receipt(
+        &store,
+        Some("c1"),
+        "start",
+        "o1",
+        &request_digest(&["start", "o2"]),
+        &t(3),
+        || {
+            calls += 1;
+            Ok(serde_json::json!({}))
+        },
+    );
+    assert!(conflict.is_err(), "同一 commandId 不同摘要必须显性拒绝");
+    assert_eq!(calls, 1);
+
+    let status = command_status(&store, "c1").unwrap();
+    assert_eq!(status["status"], "applied");
+    assert!(
+        command_status(&store, "missing").is_err(),
+        "未命中不得返回空成功"
+    );
+}
+#[test]
+fn command_wake_signal_bypasses_the_due_schedule() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    tick_due(&store, &ports, &t(3)).unwrap();
+
+    crate::orchestration::wake::reset_for_tests();
+    let before = tick_due(&store, &ports, &t(3)).unwrap();
+    assert_eq!(before.ticked, 0, "到期前且无唤醒时不得处理");
+
+    let outcome = crate::orchestration::wake::enqueue(crate::orchestration::wake::WakeSignal {
+        orchestration_id: Some("o1".to_string()),
+        node_key: None,
+        source: crate::orchestration::wake::WakeSource::Command,
+        dedup_key: "command:start:o1:c1".to_string(),
+        at_ms: 3_000,
+    });
+    assert_eq!(
+        outcome,
+        crate::orchestration::wake::WakeOutcome::Accepted
+    );
+
+    let after = tick_due(&store, &ports, &t(3)).unwrap();
+    assert_eq!(after.ticked, 1, "唤醒信号必须绕过到期时间立即处理");
+    crate::orchestration::wake::reset_for_tests();
+}
+#[test]
+fn projection_rebuilds_from_the_latest_transition_event() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Pending;
+    store.put_node(&node).unwrap();
+    store
+        .append_transition_event(
+            "o1",
+            EventKind::NodeRunning,
+            Some("n1"),
+            Some(1),
+            "node_running:n1:1:running",
+            serde_json::json!({"attempt": 1, "to": "running"}),
+            &t(3),
+        )
+        .unwrap();
+
+    tick_all(&store, &ports, &t(3));
+    let record = store.get("o1").unwrap().unwrap();
+    let mut nodes = store.nodes("o1").unwrap();
+    rebuild_projection_if_needed(&store, &record, &mut nodes, &t(4)).unwrap();
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.key == "n1")
+            .unwrap()
+            .status,
+        NodeStatus::Running,
+        "事件已记 running 而投影仍是 Pending 时必须重建"
+    );
+    assert!(
+        store
+            .events("o1", 0, 200)
+            .unwrap()
+            .iter()
+            .any(|event| event.kind == EventKind::ProjectionRebuilt),
+        "重建必须落可见事件"
+    );
+}
+
+#[test]
+fn tick_entrance_rebuilds_a_stale_projection_before_deciding() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Pending;
+    node.last_event_seq = None;
+    store.put_node(&node).unwrap();
+    store
+        .append_transition_event(
+            "o1",
+            EventKind::NodeRunning,
+            Some("n1"),
+            Some(1),
+            "node_running:n1:1:running",
+            serde_json::json!({"attempt": 1, "to": "running"}),
+            &t(3),
+        )
+        .unwrap();
+
+    tick_all(&store, &ports, &t(3));
+    assert!(
+        store
+            .events("o1", 0, 200)
+            .unwrap()
+            .iter()
+            .any(|event| event.kind == EventKind::ProjectionRebuilt),
+        "tick 入口必须先重建投影再决策"
+    );
+}
+
+#[test]
+fn stale_transition_event_does_not_overwrite_a_newer_projection() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    store
+        .append_transition_event(
+            "o1",
+            EventKind::NodeFailed,
+            Some("n1"),
+            Some(1),
+            "node_failed:n1:1:failed",
+            serde_json::json!({"attempt": 1, "to": "failed"}),
+            &t(3),
+        )
+        .unwrap();
+    let last_seq = store
+        .events("o1", 0, 200)
+        .unwrap()
+        .last()
+        .map(|event| event.seq)
+        .expect("transition event exists");
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Dispatching;
+    node.attempt = 2;
+    node.last_event_seq = Some(last_seq);
+    store.put_node(&node).unwrap();
+
+    let record = store.get("o1").unwrap().unwrap();
+    let mut nodes = store.nodes("o1").unwrap();
+    rebuild_projection_if_needed(&store, &record, &mut nodes, &t(4)).unwrap();
+    assert_eq!(
+        nodes[0].status,
+        NodeStatus::Dispatching,
+        "已应用的新投影不得被旧 attempt 的事件覆盖"
+    );
+}
+
+#[test]
+fn get_reports_wake_degradation_and_recovers() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let plan = golden_plan();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+
+    crate::orchestration::wake::reset_for_tests();
+    crate::orchestration::wake::record_drain_error("store unavailable");
+    let degraded = get(&store, &ports, "o1").unwrap();
+    assert_eq!(degraded["degraded"], true);
+    assert_eq!(degraded["degradedReason"], "store unavailable");
+
+    crate::orchestration::wake::record_drain_success();
+    let recovered = get(&store, &ports, "o1").unwrap();
+    assert_eq!(recovered["degraded"], false);
+    assert!(
+        recovered["degradedReason"].is_null(),
+        "恢复后必须清空降级原因"
+    );
+    crate::orchestration::wake::reset_for_tests();
+}
+#[test]
+fn budget_consumption_is_attempt_independent() {
+    let store = MemoryStore::default();
+    let mut ports = FakeRuntime::ready();
+    // 让首轮派发穿过 profile 控制回执，落到真实 send；否则 t24 会走
+    // resume_dispatch 直连超时，绕过预算判据。
+    ports.control_state = CommandState::Done;
+    let plan = single_node_plan(&["src"], 3);
+    let attempt_sum: u32 = plan
+        .nodes
+        .iter()
+        .map(|node| node.max_attempts as u32)
+        .sum();
+    create(
+        &store,
+        &ports,
+        create_input("o1", plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+
+    let record = store.get("o1").unwrap().unwrap();
+    assert_eq!(
+        record.budget.max_dispatches, 2,
+        "默认预算给每个节点留出默认重试额度"
+    );
+    assert_ne!(
+        record.budget.max_dispatches, attempt_sum,
+        "派发预算必须与 Σ maxAttempts 解耦"
+    );
+
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    // 压到节点数下限，专门验证预算闸（可配范围下界合法）。
+    let mut tight = store.get("o1").unwrap().unwrap();
+    tight.budget.max_dispatches = 1;
+    store.put(&tight).unwrap();
+    tick_all(&store, &ports, &t(3)); // profile 控制命令入队
+    tick_all(&store, &ports, &t(4)); // 回执 done → send
+    tick_all(&store, &ports, &t(4)); // send 回执 → running
+    assert_eq!(
+        store.get("o1").unwrap().unwrap().dispatches_used,
+        1,
+        "首次派发独立计数 +1"
+    );
+    assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Running);
+    let events = store.events("o1", 0, 1000).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == EventKind::BudgetDimension),
+        "到限必须落预算维度事件: {events:?}"
+    );
+
+    // 首次派发已用尽预算：可重试失败不得获得额外额度。
+    *ports.task_status.borrow_mut() = Some(TaskStatus::Interrupted);
+    tick_all(&store, &ports, &t(24));
+    let record = store.get("o1").unwrap().unwrap();
+    assert_eq!(
+        record.status,
+        OrchestrationStatus::BudgetExhausted,
+        "dispatches_used={} limit={}",
+        record.dispatches_used,
+        record.budget.max_dispatches
+    );
+    assert_eq!(record.dispatches_used, 1);
+    let node = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(node.failure_reason, Some(ReasonCode::BudgetExceeded));
+    let dispatched = store
+        .events("o1", 0, 1000)
+        .unwrap()
+        .iter()
+        .filter(|event| event.kind == EventKind::Dispatched)
+        .count();
+    assert_eq!(dispatched, 1, "预算耗尽后不得再派发");
+}
+#[test]
+fn release_blocked_downstream_restores_the_whole_chain() {
+    let mut plan = single_node_plan(&["src"], 1);
+    let base = plan.nodes[0].clone();
+    let mut n2 = base.clone();
+    n2.key = "n2".to_string();
+    n2.depends_on = vec!["n1".to_string()];
+    n2.write_scope = vec!["src2".to_string()];
+    let mut n3 = base;
+    n3.key = "n3".to_string();
+    n3.depends_on = vec!["n2".to_string()];
+    n3.write_scope = vec!["src3".to_string()];
+    plan.nodes.push(n2);
+    plan.nodes.push(n3);
+
+    let mut nodes = super::nodes_from_plan("o1", &plan);
+    nodes[0].status = NodeStatus::Succeeded;
+    for node in nodes.iter_mut().skip(1) {
+        node.status = NodeStatus::Blocked;
+        node.failure_reason = Some(ReasonCode::DependencyFailed);
+        node.ended_at = Some(t(3));
+    }
+
+    let released = super::release_blocked_downstream(&mut nodes, "n1");
+    assert_eq!(
+        released,
+        vec!["n2".to_string(), "n3".to_string()],
+        "整条链都要释放，不能只放直接子节点"
+    );
+    for node in nodes.iter().skip(1) {
+        assert_eq!(node.status, NodeStatus::Pending);
+        assert!(node.failure_reason.is_none());
+        assert!(node.ended_at.is_none());
+    }
+
+    // 与上游无依赖关系的 Blocked 节点不得被顺手释放。
+    nodes[2].status = NodeStatus::Blocked;
+    nodes[2].failure_reason = Some(ReasonCode::DependencyFailed);
+    nodes[2].depends_on = vec!["other".to_string()];
+    let released = super::release_blocked_downstream(&mut nodes, "n2");
+    assert!(
+        !released.contains(&"n3".to_string()),
+        "不可达的 Blocked 节点不得释放"
+    );
+    assert_eq!(nodes[2].status, NodeStatus::Blocked);
+}
+fn mark_node_failed(store: &MemoryStore, attempt: u8, max_attempts: u8) {
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.status = NodeStatus::Failed;
+    node.attempt = attempt;
+    node.max_attempts = max_attempts;
+    node.failure_reason = Some(ReasonCode::TaskTimeout);
+    node.retryable = true;
+    node.ended_at = Some(t(4));
+    store.put_node(&node).unwrap();
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.status = OrchestrationStatus::Paused;
+    store.put(&record).unwrap();
+}
+
+#[test]
+fn force_retry_grants_exactly_one_overrun_attempt() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_failed(&store, 1, 1);
+
+    let error = retry_node(&store, &ports, "o1", "n1", false, None, &t(5)).unwrap_err();
+    assert!(error.starts_with("attempts-exhausted:"), "{error}");
+    let error = retry_node(
+        &store,
+        &ports,
+        "o1",
+        "n1",
+        true,
+        Some("retry-despite-not-the-reason"),
+        &t(5),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("not-retryable:"), "{error}");
+
+    retry_node(
+        &store,
+        &ports,
+        "o1",
+        "n1",
+        true,
+        Some("retry-despite-task-timeout"),
+        &t(6),
+    )
+    .unwrap();
+    let node = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(node.attempt_overrun, 1, "force 只授予一次超限");
+    assert_eq!(node.status, NodeStatus::Ready);
+    assert_eq!(node.max_attempts, 1, "force 不改 maxAttempts");
+    let events = store.events("o1", 0, 1000).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptsExceededByUser)
+            .count(),
+        1,
+        "授予事件只发一次"
+    );
+
+    // 超限 attempt 再失败后不可重复授予。
+    mark_node_failed(&store, 2, 1);
+    let error = retry_node(
+        &store,
+        &ports,
+        "o1",
+        "n1",
+        true,
+        Some("retry-despite-task-timeout"),
+        &t(7),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("force-attempt-failed:"), "{error}");
+}
+
+#[test]
+fn force_retry_is_rejected_when_dispatch_budget_is_exhausted() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_failed(&store, 1, 1);
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.dispatches_used = record.budget.max_dispatches;
+    store.put(&record).unwrap();
+
+    let error = retry_node(
+        &store,
+        &ports,
+        "o1",
+        "n1",
+        true,
+        Some("retry-despite-task-timeout"),
+        &t(5),
+    )
+    .unwrap_err();
+    assert!(
+        error.starts_with("budget-exceeded:"),
+        "{error}"
+    );
+    assert_eq!(
+        store
+            .get_node("o1", "n1")
+            .unwrap()
+            .unwrap()
+            .attempt_overrun,
+        0,
+        "预算拒绝时不得授予超限"
+    );
+}
+
+#[test]
+fn start_rejects_a_project_that_tracks_bedcode() {
+    let store = MemoryStore::default();
+    let mut ports = FakeRuntime::ready();
+    *ports.tracked_paths.borrow_mut() =
+        vec![".bedcode/worktrees/o1/n1/README".to_string()];
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+
+    let error = start(&store, &ports, "o1", &t(2)).unwrap_err();
+    assert!(error.starts_with("worktree-project-dirty:"), "{error}");
+    assert_eq!(
+        store.get("o1").unwrap().unwrap().status,
+        OrchestrationStatus::AwaitingApproval,
+        "拒绝启动不得改变计划状态"
+    );
+
+    ports.tracked_paths.borrow_mut().clear();
+    start(&store, &ports, "o1", &t(3)).expect("clean project starts");
+}
+
+/// 把节点手工置为「已成功」，用于只读节点的上游 base 组装用例。
+fn mark_node_succeeded(store: &MemoryStore, key: &str) {
+    let mut node = store.get_node("o1", key).unwrap().unwrap();
+    node.status = NodeStatus::Succeeded;
+    node.attempt = 1;
+    node.worktree_state = Some(WorktreeState::Ready);
+    node.worktree_path = Some(format!(".bedcode/worktrees/o1/{key}"));
+    node.worktree_base = Some("base-commit".to_string());
+    store.put_node(&node).unwrap();
+}
+
+/// 两个并行 writer + 一个依赖两者的 reviewer。
+fn two_upstream_plan() -> Plan {
+    let mut plan = golden_plan();
+    let mut n3 = plan.nodes[0].clone();
+    n3.key = "n3".to_string();
+    n3.title = "第三个".to_string();
+    n3.prompt = "第三个任务".to_string();
+    n3.depends_on.clear();
+    n3.write_scope = vec!["apps/news/desktop/src/".to_string()];
+    plan.nodes.push(n3);
+    plan.nodes[1].depends_on = vec!["n1".to_string(), "n3".to_string()];
+    plan
+}
+
+#[test]
+fn dispatch_creates_a_node_worktree_before_running() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    tick_all(&store, &ports, &t(3));
+
+    let node = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(node.worktree_state, Some(WorktreeState::Ready));
+    assert_eq!(
+        node.worktree_path.as_deref(),
+        Some(".bedcode/worktrees/o1/n1")
+    );
+    assert_eq!(ports.worktrees.borrow().len(), 1);
+    assert!(store
+        .events("o1", 0, 100)
+        .unwrap()
+        .iter()
+        .any(|event| event.kind == EventKind::WorktreeCreated));
+}
+
+#[test]
+fn worktree_create_failure_fails_the_node_without_shared_tree_fallback() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    *ports.worktree_create_error.borrow_mut() = Some("disk full".to_string());
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    tick_all(&store, &ports, &t(3));
+
+    let node = store.get_node("o1", "n1").unwrap().unwrap();
+    assert_eq!(node.status, NodeStatus::Failed);
+    assert_eq!(
+        node.failure_reason,
+        Some(ReasonCode::WorktreeCreateFailed)
+    );
+    assert_ne!(
+        node.worktree_state,
+        Some(WorktreeState::LegacySharedTree),
+        "创建失败不得回退共享树"
+    );
+    assert!(ports.sent.borrow().is_empty());
+}
+
+#[test]
+fn legacy_shared_tree_node_skips_worktree_creation() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", single_node_plan(&["src"], 1), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    let mut node = store.get_node("o1", "n1").unwrap().unwrap();
+    node.worktree_state = Some(WorktreeState::LegacySharedTree);
+    node.worktree_path = None;
+    store.put_node(&node).unwrap();
+
+    tick_all(&store, &ports, &t(3));
+
+    assert!(
+        ports.worktrees.borrow().is_empty(),
+        "legacy 节点沿用共享树，不得创建 worktree"
+    );
+    assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Dispatching);
+}
+
+#[test]
+fn readonly_base_uses_upstream_worktree_snapshot() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", golden_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_succeeded(&store, "n1");
+    ports
+        .source_snapshots
+        .borrow_mut()
+        .insert("/repo/.bedcode/worktrees/o1/n1".to_string(), "snap-1".to_string());
+
+    tick_all(&store, &ports, &t(3));
+
+    assert_eq!(node_status(&store, "o1", "n2"), NodeStatus::Dispatching);
+    assert_eq!(
+        ports.worktree_bases.borrow().last().map(String::as_str),
+        Some("snap-1"),
+        "reviewer 必须看到上游未提交改动"
+    );
+}
+
+#[test]
+fn multiple_upstreams_with_old_git_fail_explicitly() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", two_upstream_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_succeeded(&store, "n1");
+    mark_node_succeeded(&store, "n3");
+    ports
+        .source_snapshots
+        .borrow_mut()
+        .insert("/repo/.bedcode/worktrees/o1/n1".to_string(), "snap-1".to_string());
+    *ports.worktree_version.borrow_mut() = Some(GitVersion {
+        major: 2,
+        minor: 37,
+    });
+
+    tick_all(&store, &ports, &t(3));
+
+    let node = store.get_node("o1", "n2").unwrap().unwrap();
+    assert_eq!(node.status, NodeStatus::Failed);
+    assert_eq!(
+        node.failure_reason,
+        Some(ReasonCode::WorktreeBaseUnsupported),
+        "多上游 + 老 git 必须显性失败，不能静默只读第一个上游"
+    );
+}
+
+#[test]
+fn multiple_upstreams_merge_conflict_fails_explicitly() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", two_upstream_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_succeeded(&store, "n1");
+    mark_node_succeeded(&store, "n3");
+    ports
+        .source_snapshots
+        .borrow_mut()
+        .insert("/repo/.bedcode/worktrees/o1/n1".to_string(), "snap-1".to_string());
+    ports
+        .source_snapshots
+        .borrow_mut()
+        .insert("/repo/.bedcode/worktrees/o1/n3".to_string(), "snap-2".to_string());
+    *ports.worktree_merge_error.borrow_mut() =
+        Some("CONFLICT (content): src/a.rs".to_string());
+
+    tick_all(&store, &ports, &t(3));
+
+    let node = store.get_node("o1", "n2").unwrap().unwrap();
+    assert_eq!(node.status, NodeStatus::Failed);
+    assert_eq!(
+        node.failure_reason,
+        Some(ReasonCode::UpstreamConflict),
+        "合成 base 冲突必须显性失败"
+    );
+}
+/// 两个无依赖的并行 writer。
+fn two_parallel_writer_plan() -> Plan {
+    let mut plan = single_node_plan(&["src-a"], 1);
+    let mut n2 = plan.nodes[0].clone();
+    n2.key = "n2".to_string();
+    n2.title = "第二路".to_string();
+    n2.prompt = "第二路".to_string();
+    n2.write_scope = vec!["src-b".to_string()];
+    plan.nodes.push(n2);
+    plan
+}
+
+fn mark_node_ready_with_worktree(store: &MemoryStore, key: &str) {
+    let mut node = store.get_node("o1", key).unwrap().unwrap();
+    node.status = NodeStatus::Ready;
+    node.worktree_state = Some(WorktreeState::Ready);
+    node.worktree_path = Some(format!(".bedcode/worktrees/o1/{key}"));
+    node.worktree_base = Some("base-commit".to_string());
+    store.put_node(&node).unwrap();
+}
+
+#[test]
+fn worktree_count_limit_waits_instead_of_evicting() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", two_parallel_writer_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.worktree_max_count = 1;
+    store.put(&record).unwrap();
+    mark_node_ready_with_worktree(&store, "n1");
+
+    tick_all(&store, &ports, &t(3));
+
+    let n2 = store.get_node("o1", "n2").unwrap().unwrap();
+    assert_eq!(
+        n2.wait_reason,
+        Some(WaitReason::WorktreeLimit),
+        "数量到限必须拒绝新派发，不得驱逐最旧"
+    );
+    assert_eq!(node_status(&store, "o1", "n1"), NodeStatus::Dispatching);
+}
+
+#[test]
+fn worktree_disk_limit_waits_before_creating() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", two_parallel_writer_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    let mut record = store.get("o1").unwrap().unwrap();
+    record.worktree_max_bytes = 1;
+    store.put(&record).unwrap();
+    *ports.worktree_bytes.borrow_mut() = Some(100);
+    mark_node_ready_with_worktree(&store, "n1");
+
+    tick_all(&store, &ports, &t(3));
+
+    let n2 = store.get_node("o1", "n2").unwrap().unwrap();
+    assert_eq!(
+        n2.wait_reason,
+        Some(WaitReason::WorktreeLimit),
+        "磁盘到限必须拒绝新派发"
+    );
+}
+
+#[test]
+fn disk_usage_unavailable_is_reported_once() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", two_parallel_writer_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+    mark_node_ready_with_worktree(&store, "n1");
+
+    tick_all(&store, &ports, &t(3));
+    tick_all(&store, &ports, &t(4));
+
+    let reports = store
+        .events("o1", 0, 200)
+        .unwrap()
+        .iter()
+        .filter(|event| {
+            event.payload.get("reason").and_then(Value::as_str)
+                == Some("disk-usage-unavailable")
+        })
+        .count();
+    assert_eq!(reports, 1, "磁盘记账不可用只发一次可见事件");
 }

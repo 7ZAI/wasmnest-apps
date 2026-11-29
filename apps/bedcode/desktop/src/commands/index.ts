@@ -170,6 +170,11 @@ export const COMMANDS = {
   ORCHESTRATION_RETRY_NODE: 'orchestration.retry-node',
   ORCHESTRATION_SKIP_NODE: 'orchestration.skip-node',
   ORCHESTRATION_EVENTS: 'orchestration.events',
+  ORCHESTRATION_COMMAND_STATUS: 'orchestration.command-status',
+  ORCHESTRATION_WORKTREE_LIST: 'orchestration.worktree-list',
+  ORCHESTRATION_WORKTREE_DIFF: 'orchestration.worktree-diff',
+  ORCHESTRATION_WORKTREE_CLEAN: 'orchestration.worktree-clean',
+  ORCHESTRATION_WORKTREE_MERGE: 'orchestration.worktree-merge',
 } as const
 
 export type BedcodeCommandId = (typeof COMMANDS)[keyof typeof COMMANDS]

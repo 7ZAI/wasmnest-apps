@@ -74,11 +74,21 @@ export function useOrchestrations(context: PluginContext) {
 
     cancel: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_CANCEL, { id }),
 
-    retryNode: (id: string, nodeKey: string) =>
-      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RETRY_NODE, { id, nodeKey }),
+    retryNode: (id: string, nodeKey: string, options?: { force?: boolean; acknowledge?: string }) =>
+      execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RETRY_NODE, {
+        id,
+        nodeKey,
+        ...(options?.force ? { force: true, acknowledge: options.acknowledge } : {}),
+      }),
 
     skipNode: (id: string, nodeKey: string) =>
       execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_SKIP_NODE, { id, nodeKey }),
+
+    cleanWorktree: (id: string, nodeKey: string) =>
+      execute<{ nodeKey: string; cleaned: boolean }>(COMMANDS.ORCHESTRATION_WORKTREE_CLEAN, {
+        id,
+        nodeKey,
+      }),
 
     events: (id: string, afterSeq = 0, limit?: number) =>
       execute<EventsResponse>(COMMANDS.ORCHESTRATION_EVENTS, {

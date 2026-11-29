@@ -1621,6 +1621,12 @@ fn handle_update_task_status(host: &WasmHost, body: &Value) -> Value {
         crate::task::queue::try_dispatch_next(host, &resolved_session_id);
     }
 
+    // 任务状态变化立即唤醒编排；1Hz 到期集只作兜底。
+    let at_ms = crate::config::model::unix_from_rfc3339(&crate::config::model::now_rfc3339())
+        .map(|seconds| seconds as i64 * 1000)
+        .unwrap_or(0);
+    crate::orchestration::wake_for_run(host, &resolved_session_id, at_ms);
+
     http_response::ok()
 }
 

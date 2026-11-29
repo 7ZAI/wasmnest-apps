@@ -30,12 +30,15 @@ pub(crate) const MAX_NODES: usize = 20;
 pub(crate) const MAX_PARALLEL: u8 = 4;
 pub(crate) const MAX_ATTEMPTS: u8 = 3;
 
+/// 计划缺省重试上限：默认配置下必须允许自动重试发生。
+pub(crate) const DEFAULT_MAX_ATTEMPTS: u8 = 2;
+
 fn default_max_parallel() -> u8 {
     2
 }
 
 fn default_max_attempts() -> u8 {
-    1
+    DEFAULT_MAX_ATTEMPTS
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +141,110 @@ vocabulary!(Role;
     Custom => "custom",
 );
 
+/// 交互门控自动放行策略。默认关闭；`all` 必须显式二次确认。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum GatePolicy {
+    #[default]
+    Off,
+    Readonly,
+    All,
+}
+
+vocabulary!(GatePolicy;
+    Off => "off",
+    Readonly => "readonly",
+    All => "all",
+);
+
+/// 下游节点获取上下文的模式：独立新会话或从上游 fork。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ContextMode {
+    #[default]
+    Fresh,
+    Fork,
+}
+
+vocabulary!(ContextMode;
+    Fresh => "fresh",
+    Fork => "fork",
+);
+
+/// 节点工作树生命周期状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum WorktreeState {
+    Ready,
+    Retained,
+    CleanupPending,
+    LegacySharedTree,
+}
+
+vocabulary!(WorktreeState;
+    Ready => "ready",
+    Retained => "retained",
+    CleanupPending => "cleanup-pending",
+    LegacySharedTree => "legacy-shared-tree",
+);
+
+/// 节点当前等待原因；不写到期时间，只解释「为什么还没派发」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum WaitReason {
+    Quota,
+    Scope,
+    Deps,
+    Gate,
+    Budget,
+    WorktreeLimit,
+    Backoff,
+    LegacyNoGate,
+}
+
+vocabulary!(WaitReason;
+    Quota => "quota",
+    Scope => "scope",
+    Deps => "deps",
+    Gate => "gate",
+    Budget => "budget",
+    WorktreeLimit => "worktree-limit",
+    Backoff => "backoff",
+    LegacyNoGate => "legacy-no-gate",
+);
+
+/// 失败原因的重试分类：未知原因不自动重试，交给人工裁决。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RetryClass {
+    Never,
+    Transient,
+    Unknown,
+}
+
+vocabulary!(RetryClass;
+    Never => "never",
+    Transient => "transient",
+    Unknown => "unknown",
+);
+
+/// 交互门控生命周期。open 是唯一会阻塞下游的状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum GateStatus {
+    Open,
+    Answered,
+    Expired,
+    Cancelled,
+}
+
+vocabulary!(GateStatus;
+    Open => "open",
+    Answered => "answered",
+    Expired => "expired",
+    Cancelled => "cancelled",
+);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum Acceptance {
@@ -236,6 +343,11 @@ pub(crate) enum ReasonCode {
     ProjectNotGit,
     WorkingTreeDirty,
     ProjectTrustRequired,
+    WorktreeProjectDirty,
+    WorktreeCreateFailed,
+    WorktreeSnapshotFailed,
+    WorktreeBaseUnsupported,
+    UpstreamConflict,
     BridgeOffline,
     RunStartFailed,
     SendFailed,
@@ -259,6 +371,7 @@ pub(crate) enum ReasonCode {
     RunEnded,
     NotRetryable,
     AttemptsExhausted,
+    ForceAttemptFailed,
 }
 
 vocabulary!(ReasonCode;
@@ -269,6 +382,11 @@ vocabulary!(ReasonCode;
     ProjectNotGit => "project-not-git",
     WorkingTreeDirty => "working-tree-dirty",
     ProjectTrustRequired => "project-trust-required",
+    WorktreeProjectDirty => "worktree-project-dirty",
+    WorktreeCreateFailed => "worktree-create-failed",
+    WorktreeSnapshotFailed => "worktree-snapshot-failed",
+    WorktreeBaseUnsupported => "worktree-base-unsupported",
+    UpstreamConflict => "upstream-conflict",
     BridgeOffline => "bridge-offline",
     RunStartFailed => "run-start-failed",
     SendFailed => "send-failed",
@@ -292,7 +410,52 @@ vocabulary!(ReasonCode;
     RunEnded => "run-ended",
     NotRetryable => "not-retryable",
     AttemptsExhausted => "attempts-exhausted",
+    ForceAttemptFailed => "force-attempt-failed",
 );
+
+impl ReasonCode {
+    /// 原因码的默认重试分类；未知原因不自动重试。
+    pub(crate) fn retry_class(self) -> RetryClass {
+        match self {
+            ReasonCode::BridgeOffline
+            | ReasonCode::TaskTimeout
+            | ReasonCode::EvidenceMissing
+            | ReasonCode::AgentInterrupted
+            | ReasonCode::RunEnded
+            | ReasonCode::StatusUnknown
+            | ReasonCode::DispatchUnknown
+            | ReasonCode::SendFailed
+            | ReasonCode::AgentProfileFailed
+            | ReasonCode::AutoStartFailed
+            | ReasonCode::WorktreeCreateFailed
+            | ReasonCode::WorktreeSnapshotFailed => RetryClass::Transient,
+            ReasonCode::QuotaWait => RetryClass::Unknown,
+            ReasonCode::AgentUnsupported
+            | ReasonCode::AgentNotReady
+            | ReasonCode::ProjectNotGit
+            | ReasonCode::WorkingTreeDirty
+            | ReasonCode::ProjectTrustRequired
+            | ReasonCode::WorktreeProjectDirty
+            | ReasonCode::WorktreeBaseUnsupported
+            | ReasonCode::UpstreamConflict
+            | ReasonCode::PermissionWaiting
+            | ReasonCode::ScopeViolation
+            | ReasonCode::AcceptanceFailed
+            | ReasonCode::PlanInvalid
+            | ReasonCode::PlannerFailed
+            | ReasonCode::PlannerInvalidJson
+            | ReasonCode::BudgetExceeded
+            | ReasonCode::DeadlockSuspected
+            | ReasonCode::ApprovalRequired
+            | ReasonCode::DependencyFailed
+            | ReasonCode::NodeFailed
+            | ReasonCode::RunStartFailed
+            | ReasonCode::NotRetryable
+            | ReasonCode::AttemptsExhausted
+            | ReasonCode::ForceAttemptFailed => RetryClass::Never,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -360,6 +523,7 @@ pub(crate) enum EventKind {
     Completed,
     Failed,
     BudgetExhausted,
+    BudgetDimension,
     NodeReady,
     Dispatched,
     NodeRunning,
@@ -370,7 +534,18 @@ pub(crate) enum EventKind {
     NodeCancelled,
     NodeSkipped,
     NodeBlocked,
-    Retried,
+Retried,
+    RetryScheduled,
+    AttemptsExceededByUser,
+    GateLegacyExempt,
+    ProjectionRebuilt,
+    WakeSaturated,
+    WakeDegraded,
+    WorktreeCreated,
+    WorktreeCleanupPending,
+    WorktreeCleaned,
+    WorktreeMergeBlocked,
+    Handoff,
     Note,
 }
 
@@ -389,6 +564,7 @@ vocabulary!(EventKind;
     Completed => "completed",
     Failed => "failed",
     BudgetExhausted => "budget_exhausted",
+    BudgetDimension => "budget_dimension",
     NodeReady => "node_ready",
     Dispatched => "dispatched",
     NodeRunning => "node_running",
@@ -399,7 +575,18 @@ vocabulary!(EventKind;
     NodeCancelled => "node_cancelled",
     NodeSkipped => "node_skipped",
     NodeBlocked => "node_blocked",
-    Retried => "retried",
+Retried => "retried",
+    RetryScheduled => "retry_scheduled",
+    AttemptsExceededByUser => "attempts_exceeded_by_user",
+    GateLegacyExempt => "gate_legacy_exempt",
+    ProjectionRebuilt => "projection_rebuilt",
+    WakeSaturated => "wake_saturated",
+    WakeDegraded => "wake_degraded",
+    WorktreeCreated => "worktree_created",
+    WorktreeCleanupPending => "worktree_cleanup_pending",
+    WorktreeCleaned => "worktree_cleaned",
+    WorktreeMergeBlocked => "worktree_merge_blocked",
+    Handoff => "handoff",
     Note => "note",
 );
 
@@ -423,6 +610,9 @@ pub(crate) struct Action {
     pub kind: ActionKind,
     pub enabled: bool,
     pub reason: Option<ReasonCode>,
+    /// 该动作需要 `force` + 逐字 `acknowledge` 才能执行（一次性超限重试）。
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -453,10 +643,18 @@ pub(crate) struct MetaView {
     pub reason_codes: Vec<String>,
     pub plan_error_codes: Vec<String>,
     pub event_kinds: Vec<String>,
+    pub defaults: MetaDefaults,
     /// 旧面：CLI 清单（全量已适配 CLI；`orchestratable` 表达桥接能力）
     pub agents: Vec<AgentOption>,
     /// 新面：Agent 池（编排选人的唯一候选集）
     pub agent_profiles: Vec<crate::agent_pool::model::AgentProfileView>,
+}
+
+/// 前端不复制常量：退避序列由 meta 下发。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MetaDefaults {
+    pub backoff_ms: Vec<i64>,
 }
 
 pub(crate) const ACCEPTANCE_TYPES: &[&str] = &["none", "command", "verdict"];
@@ -495,6 +693,9 @@ pub(crate) fn meta(
             .iter()
             .map(|value| value.as_str().to_string())
             .collect(),
+        defaults: MetaDefaults {
+            backoff_ms: super::clock::RETRY_BACKOFF_MS.to_vec(),
+        },
         // 全量下发：池子允许为所有已安装 CLI 建配置；能否编排由
         // `orchestratable` 逐项表达（过滤在前端/计划校验做，不在清单里隐去）。
         agents: agents.to_vec(),

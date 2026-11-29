@@ -20,6 +20,7 @@ const emit = defineEmits<{
   retry: [key: string]
   skip: [key: string]
   openTerminal: [runId: string]
+  cleanWorktree: [key: string]
 }>()
 const t = useAppI18n()
 const display = computed(() => agentDisplay(props.node, props.agentProfiles ?? []))
@@ -73,7 +74,10 @@ function actionTitle(action: ActionView | undefined, key: string): string {
       <span data-testid="orchestration-node-status">
         <StatusBadge :status="node.status" kind="node" />
       </span>
-      <span class="wb-mono ml-auto text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]">
+      <span
+      class="wb-mono ml-auto text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+      data-testid="orchestration-node-attempt"
+    >
         {{
           t('orchestration.detail.nodeAttempt', { attempt: node.attempt, max: node.maxAttempts })
         }}
@@ -93,6 +97,13 @@ function actionTitle(action: ActionView | undefined, key: string): string {
       <span class="wb-mono text-[var(--text-secondary)]" data-testid="orchestration-node-role">{{
         t(`orchestration.role.${node.role}`)
       }}</span>
+      <span
+        v-if="node.worktreeState"
+        class="wb-mono rounded-tag border border-[var(--border)] bg-[var(--bg-page)] px-1.5 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
+        :title="node.worktreePath ?? ''"
+        data-testid="orchestration-worktree-badge"
+        >{{ t(`orchestration.worktree.state.${node.worktreeState}`) }}</span
+      >
       <span
         v-if="node.dependsOn.length"
         class="wb-mono inline-flex items-center gap-1 text-[var(--text-tertiary)]"
@@ -156,11 +167,15 @@ function actionTitle(action: ActionView | undefined, key: string): string {
         v-if="retryAction"
         class="wb-btn-ghost"
         :disabled="!retryAction.enabled"
-        :title="actionTitle(retryAction, 'orchestration.detail.retry')"
-        data-testid="orchestration-node-retry"
+        :title="actionTitle(retryAction, retryAction.force ? 'orchestration.detail.retryForce' : 'orchestration.detail.retry')"
+        :data-testid="retryAction.force ? 'orchestration-retry-force' : 'orchestration-node-retry'"
         @click.stop="emit('retry', node.key)"
       >
-        {{ t('orchestration.detail.retry') }}
+        {{
+          retryAction.force
+            ? t('orchestration.detail.retryForce')
+            : t('orchestration.detail.retry')
+        }}
       </button>
       <button
         v-if="skipAction"
@@ -171,6 +186,17 @@ function actionTitle(action: ActionView | undefined, key: string): string {
         @click.stop="emit('skip', node.key)"
       >
         {{ t('orchestration.detail.skip') }}
+      </button>
+      <button
+        v-if="
+          node.worktreeState &&
+          ['succeeded', 'failed', 'cancelled', 'skipped'].includes(node.status)
+        "
+        class="wb-btn-ghost"
+        data-testid="orchestration-worktree-clean"
+        @click.stop="emit('cleanWorktree', node.key)"
+      >
+        {{ t('orchestration.detail.cleanWorktree') }}
       </button>
       <button
         v-if="node.runId"

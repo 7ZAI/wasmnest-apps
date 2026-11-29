@@ -60,6 +60,7 @@ const selectedKey = ref('')
 const selectedAgent = ref('')
 const editingPlan = ref(false)
 const savingPlan = ref(false)
+const forceRetry = ref<{ nodeKey: string; reason: string } | null>(null)
 
 const detail = computed(() => view.value?.orchestration ?? null)
 const nodes = computed(() => view.value?.nodes ?? [])
@@ -256,14 +257,50 @@ function nodeActions(node: NodeView): ActionView[] {
   return view.value?.actions.nodes.find((entry) => entry.nodeKey === node.key)?.actions ?? []
 }
 
-async function retryNode(nodeKey: string) {
+async function cleanWorktree(nodeKey: string) {
   try {
-    await api.retryNode(id.value, nodeKey)
+    await api.cleanWorktree(id.value, nodeKey)
+    await refresh()
+  } catch (error) {
+    console.error('[orchestration] worktree clean failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.detail.actionFailed'))
+  }
+}
+
+async function retryNode(nodeKey: string) {
+  const node = nodes.value.find((candidate) => candidate.key === nodeKey)
+  const action = node
+    ? nodeActions(node).find((candidate) => candidate.kind === 'retry-node')
+    : undefined
+  if (action?.force) {
+    // 不可自动重试 / attempt 耗尽：只授予一次超限，必须二次确认。
+    forceRetry.value = { nodeKey, reason: action.reason ?? '' }
+    return
+  }
+  await submitRetry(nodeKey)
+}
+
+async function submitRetry(
+  nodeKey: string,
+  options?: { force?: boolean; acknowledge?: string },
+) {
+  try {
+    await api.retryNode(id.value, nodeKey, options)
+    forceRetry.value = null
     await refresh()
   } catch (error) {
     console.error('[orchestration] retry failed', error)
     toast.error(resolvePluginErrorText(context, error, 'orchestration.detail.actionFailed'))
   }
+}
+
+function confirmForceRetry() {
+  const pending = forceRetry.value
+  if (!pending) return
+  void submitRetry(pending.nodeKey, {
+    force: true,
+    acknowledge: pending.reason ? `retry-despite-${pending.reason}` : '',
+  })
 }
 
 async function skipNode(nodeKey: string) {
@@ -692,6 +729,36 @@ onDeactivated(() => {
             </p>
           </div>
           <div v-else class="space-y-2">
+            <div
+              v-if="forceRetry"
+              class="rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-3 text-[calc(11px*var(--ui-scale))]"
+              data-testid="orchestration-retry-force-confirm"
+            >
+              <p class="text-[var(--text-secondary)]">
+                {{
+                  t('orchestration.detail.retryForceConfirm', {
+                    node: forceRetry.nodeKey,
+                    reason: forceRetry.reason ? t(reasonKey(forceRetry.reason)) : '',
+                  })
+                }}
+              </p>
+              <div class="mt-2 flex items-center gap-2">
+                <button
+                  class="wb-btn-ghost"
+                  data-testid="orchestration-retry-force-confirm-yes"
+                  @click="confirmForceRetry"
+                >
+                  {{ t('orchestration.detail.retryForceConfirmYes') }}
+                </button>
+                <button
+                  class="wb-btn-ghost"
+                  data-testid="orchestration-retry-force-confirm-cancel"
+                  @click="forceRetry = null"
+                >
+                  {{ t('orchestration.detail.retryForceCancel') }}
+                </button>
+              </div>
+            </div>
             <NodeCard
               v-for="node in visibleNodes"
               :key="node.key"
@@ -703,6 +770,7 @@ onDeactivated(() => {
               @retry="retryNode"
               @skip="skipNode"
               @open-terminal="(runId) => openTerminal(runId, node)"
+              @clean-worktree="cleanWorktree"
             />
             <div
               v-if="visibleNodes.length === 0"

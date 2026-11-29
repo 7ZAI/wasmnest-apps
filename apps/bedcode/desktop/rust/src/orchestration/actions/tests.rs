@@ -8,6 +8,16 @@ fn action(kind: ActionKind, enabled: bool, reason: Option<ReasonCode>) -> Action
         kind,
         enabled,
         reason,
+        force: false,
+    }
+}
+
+fn forced(kind: ActionKind, reason: Option<ReasonCode>) -> Action {
+    Action {
+        kind,
+        enabled: true,
+        reason,
+        force: true,
     }
 }
 
@@ -28,6 +38,8 @@ fn node(key: &str, status: NodeStatus) -> NodeActionFacts {
         attempt: 1,
         max_attempts: 2,
         retryable: true,
+        failure_reason: None,
+        attempt_overrun: false,
     }
 }
 
@@ -93,22 +105,41 @@ fn node_retry_is_bounded_and_respects_retryability() {
             NodeActions {
                 node_key: "exhausted".into(),
                 actions: vec![
-                    action(
-                        ActionKind::RetryNode,
-                        false,
-                        Some(ReasonCode::AttemptsExhausted)
-                    ),
+                    forced(ActionKind::RetryNode, None),
                     action(ActionKind::SkipNode, true, None),
                 ],
             },
             NodeActions {
                 node_key: "violating".into(),
                 actions: vec![
-                    action(ActionKind::RetryNode, false, Some(ReasonCode::NotRetryable)),
+                    forced(ActionKind::RetryNode, None),
                     action(ActionKind::SkipNode, true, None),
                 ],
             },
         ]
+    );
+}
+
+#[test]
+fn allocated_overrun_cannot_be_granted_twice() {
+    let mut paused = facts(OrchestrationStatus::Paused, true);
+    paused.nodes = vec![node("used", NodeStatus::Failed)];
+    paused.nodes[0].attempt = 3;
+    paused.nodes[0].attempt_overrun = true;
+
+    assert_eq!(
+        allowed(&paused).nodes,
+        vec![NodeActions {
+            node_key: "used".into(),
+            actions: vec![
+                action(
+                    ActionKind::RetryNode,
+                    false,
+                    Some(ReasonCode::ForceAttemptFailed)
+                ),
+                action(ActionKind::SkipNode, true, None),
+            ],
+        }]
     );
 }
 

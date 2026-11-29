@@ -2,9 +2,30 @@
 
 use std::collections::HashMap;
 
+use super::clock::backoff_with_jitter;
 use super::evidence::Verdict;
-use super::model::{NodeStatus, OrchestrationStatus, ReasonCode, TaskStatus};
+use super::model::{NodeStatus, OrchestrationStatus, ReasonCode, RetryClass, TaskStatus, WaitReason};
 use super::plan::scopes_overlap;
+
+/// 节点隔离形态；分类修正只看 SharedTree 的并发写者。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WorktreeIsolation {
+    SharedTree { concurrent_writers: bool },
+    Worktree,
+}
+
+/// 原因码级分类 + 隔离修正：worktree 内越界恒不可重试，共享树并发写者例外。
+pub(crate) fn classification(reason: ReasonCode, isolation: WorktreeIsolation) -> RetryClass {
+    match (reason, isolation) {
+        (
+            ReasonCode::ScopeViolation,
+            WorktreeIsolation::SharedTree {
+                concurrent_writers: true,
+            },
+        ) => RetryClass::Transient,
+        _ => reason.retry_class(),
+    }
+}
 
 /// Verifying 阶段等待证据的窗口：端口持续失败超过它即判证据缺失（可重试），
 /// 不再只能等编排级墙钟兜底。
@@ -29,6 +50,20 @@ pub(crate) struct NodeFacts {
     /// 不再只能等编排级墙钟兜底。
     pub verifying_started_at_ms: Option<i64>,
     pub evidence: Option<Verdict>,
+    /// 自动重试上限（计划字段）；人工 force 不改它。
+    pub max_attempts: u8,
+    /// 一次性超限授予：允许再执行一次 attempt。
+    pub attempt_overrun: bool,
+    /// 节点隔离形态：越界分类只在 legacy 共享树且存在并发写者时修正为可重试。
+    pub isolation: WorktreeIsolation,
+    /// 退避到期点；未到期的 Ready 节点不得派发（不占活跃槽）。
+    pub next_due_at_ms: Option<i64>,
+    /// 上一次准入写下的等待原因（退避 / worktree 上限 / 配额）。
+    pub wait_reason: Option<WaitReason>,
+    /// Dispatching 且 send 未回执、到期需要补发。
+    pub resume_due: bool,
+    /// Verifying 且证据未成套、到期需要重采。
+    pub evidence_due: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,11 +95,32 @@ pub(crate) enum Decision {
         reason: ReasonCode,
         retryable: bool,
     },
+    /// 安排一次退避重试：节点回到 Ready，不占活跃槽，不改变编排状态。
+    Retry {
+        node_key: String,
+        attempt: u8,
+        delay_ms: i64,
+        reason: ReasonCode,
+    },
+    /// 可解释等待：当前轮不派发，等待原因进节点 explain。
+    Wait {
+        node_key: String,
+        reason: WaitReason,
+        until_ms: Option<i64>,
+    },
     Orchestration {
         to: OrchestrationStatus,
         reason: Option<ReasonCode>,
     },
     CancelNode {
+        node_key: String,
+    },
+    /// 到期补发：已建 run/task 行但 send 未回执的 Dispatching 节点。
+    ResumeDispatch {
+        node_key: String,
+    },
+    /// 到期采证：Verifying 节点证据未成套，重新采集一次。
+    EnsureEvidence {
         node_key: String,
     },
 }
@@ -86,7 +142,110 @@ fn is_active(status: NodeStatus) -> bool {
     )
 }
 
+/// 失败后的统一定夺：先按原因码分类，再看 attempt 额度与派发预算。
+enum FailureAction {
+    Retry { delay_ms: i64 },
+    Fail { reason: ReasonCode },
+    BudgetExhausted,
+}
+
+/// 失败判据（纯函数）：不可重试、attempt 耗尽、预算耗尽、未知分类都不自动重试。
+///
+/// 只有可重试失败且编排仍在 Running 时才安排退避；退避期间节点是 Ready，
+/// 不占活跃槽，也不进入 Pausing。
+fn decide_failure(
+    snapshot: &TickSnapshot,
+    node: &NodeFacts,
+    reason: ReasonCode,
+    jitter: &mut impl FnMut(i64) -> i64,
+) -> FailureAction {
+    // 超限 attempt 已用尽：force 失败统一记 force-attempt-failed，不复用
+    // attempts-exhausted，避免用户误以为还有额度。
+    if node.attempt_overrun
+        && node.attempt >= node.max_attempts.saturating_add(1)
+    {
+        return FailureAction::Fail {
+            reason: ReasonCode::ForceAttemptFailed,
+        };
+    }
+    let class = classification(reason, node.isolation);
+    if class == RetryClass::Never {
+        return FailureAction::Fail { reason };
+    }
+    let overrun = u8::from(node.attempt_overrun);
+    if node.attempt >= node.max_attempts.saturating_add(overrun) {
+        return FailureAction::Fail { reason };
+    }
+    if snapshot.dispatches_used >= snapshot.max_dispatches {
+        return FailureAction::BudgetExhausted;
+    }
+    if class == RetryClass::Unknown {
+        return FailureAction::Fail { reason };
+    }
+    if snapshot.status != OrchestrationStatus::Running {
+        return FailureAction::Fail { reason };
+    }
+    FailureAction::Retry {
+        delay_ms: backoff_with_jitter(node.attempt, node.max_attempts, jitter),
+    }
+}
+
+/// 把一次失败按判据落成决策；预算耗尽同时结束编排，避免继续派发。
+pub(crate) fn push_failure(
+    decisions: &mut Vec<Decision>,
+    snapshot: &TickSnapshot,
+    node: &NodeFacts,
+    reason: ReasonCode,
+    retryable: bool,
+    jitter: &mut impl FnMut(i64) -> i64,
+) {
+    match decide_failure(snapshot, node, reason, jitter) {
+        FailureAction::Retry { delay_ms } => decisions.push(Decision::Retry {
+            node_key: node.key.clone(),
+            attempt: node.attempt.saturating_add(1),
+            delay_ms,
+            reason,
+        }),
+        FailureAction::Fail { reason } => decisions.push(Decision::Fail {
+            node_key: node.key.clone(),
+            reason,
+            retryable,
+        }),
+        FailureAction::BudgetExhausted => {
+            decisions.push(Decision::Fail {
+                node_key: node.key.clone(),
+                reason: ReasonCode::BudgetExceeded,
+                retryable: false,
+            });
+            if !decisions.iter().any(|decision| {
+                matches!(
+                    decision,
+                    Decision::Orchestration {
+                        to: OrchestrationStatus::BudgetExhausted,
+                        ..
+                    }
+                )
+            }) {
+                decisions.push(Decision::Orchestration {
+                    to: OrchestrationStatus::BudgetExhausted,
+                    reason: Some(ReasonCode::BudgetExceeded),
+                });
+            }
+        }
+    }
+}
+
+/// 调度入口：测试与纯逻辑使用确定的中点抖动。
 pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
+    let mut midpoint = |upper: i64| upper / 2;
+    plan_tick_with_jitter(snapshot, &mut midpoint)
+}
+
+/// 调度入口：抖动由调用方注入，生产路径使用宿主随机源。
+pub(crate) fn plan_tick_with_jitter(
+    snapshot: &TickSnapshot,
+    jitter: &mut impl FnMut(i64) -> i64,
+) -> Vec<Decision> {
     let statuses: HashMap<&str, NodeStatus> = snapshot
         .nodes
         .iter()
@@ -153,46 +312,72 @@ pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
                     continue;
                 }
                 Some(Verdict::Failed { reason, retryable }) => {
-                    decisions.push(Decision::Fail {
-                        node_key: node.key.clone(),
-                        reason: *reason,
-                        retryable: *retryable,
-                    });
+                    push_failure(
+                        &mut decisions,
+                        snapshot,
+                        node,
+                        *reason,
+                        *retryable,
+                        jitter,
+                    );
                     continue;
                 }
                 None => {
+                    // 验证窗口优先于重采：端口持续失败超过窗口即判证据缺失（可重试）。
                     if let Some(started) = node.verifying_started_at_ms {
                         if snapshot.now_ms - started > VERIFY_TIMEOUT_MS {
-                            decisions.push(Decision::Fail {
-                                node_key: node.key.clone(),
-                                reason: ReasonCode::EvidenceMissing,
-                                retryable: true,
-                            });
+                            push_failure(
+                                &mut decisions,
+                                snapshot,
+                                node,
+                                ReasonCode::EvidenceMissing,
+                                true,
+                                jitter,
+                            );
                             continue;
                         }
+                    }
+                    if node.evidence_due {
+                        decisions.push(Decision::EnsureEvidence {
+                            node_key: node.key.clone(),
+                        });
+                        continue;
                     }
                 }
             }
         }
 
+        // 到期补发：send 还没回执且到期，才会重新发一次（不是每 tick 轮询）。
+        if node.status == N::Dispatching && !node.send_acknowledged && node.resume_due {
+            decisions.push(Decision::ResumeDispatch {
+                node_key: node.key.clone(),
+            });
+        }
+
         if let Some(started) = node.dispatched_at_ms {
             let elapsed = snapshot.now_ms - started;
             if node.status == N::Dispatching && !node.bridge_ready && elapsed > 20_000 {
-                decisions.push(Decision::Fail {
-                    node_key: node.key.clone(),
-                    reason: ReasonCode::BridgeOffline,
-                    retryable: true,
-                });
+                push_failure(
+                    &mut decisions,
+                    snapshot,
+                    node,
+                    ReasonCode::BridgeOffline,
+                    true,
+                    jitter,
+                );
                 continue;
             }
             if matches!(node.status, N::Running | N::AwaitingInput)
                 && elapsed > (node.timeout_secs as i64) * 1000
             {
-                decisions.push(Decision::Fail {
-                    node_key: node.key.clone(),
-                    reason: ReasonCode::TaskTimeout,
-                    retryable: true,
-                });
+                push_failure(
+                    &mut decisions,
+                    snapshot,
+                    node,
+                    ReasonCode::TaskTimeout,
+                    true,
+                    jitter,
+                );
                 continue;
             }
         }
@@ -204,11 +389,14 @@ pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
             && node.bridge_ready
             && node.task_status.is_none()
         {
-            decisions.push(Decision::Fail {
-                node_key: node.key.clone(),
-                reason: ReasonCode::StatusUnknown,
-                retryable: true,
-            });
+            push_failure(
+                &mut decisions,
+                snapshot,
+                node,
+                ReasonCode::StatusUnknown,
+                true,
+                jitter,
+            );
             continue;
         }
 
@@ -238,11 +426,15 @@ pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
                     reason: None,
                 }),
                 (N::Dispatching | N::Running | N::AwaitingInput, Some(T::Interrupted)) => {
-                    Some(Decision::Fail {
-                        node_key: node.key.clone(),
-                        reason: ReasonCode::AgentInterrupted,
-                        retryable: true,
-                    })
+                    push_failure(
+                        &mut decisions,
+                        snapshot,
+                        node,
+                        ReasonCode::AgentInterrupted,
+                        true,
+                        jitter,
+                    );
+                    None
                 }
                 _ => None,
             }
@@ -281,10 +473,14 @@ pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
 
     // 只对「本轮新失败」暂停：已有 failed 节点在显式 resume 后应允许独立分支继续收敛，
     // 否则 resume 会立刻被再次暂停，变成永远无效的按钮。
+    // 预算耗尽等判据已经给出编排迁移时，不得再被 Pausing 覆盖。
     let node_failed = decisions
         .iter()
         .any(|decision| matches!(decision, Decision::Fail { .. }));
-    if snapshot.status == OrchestrationStatus::Running && node_failed {
+    let already_transitioned = decisions
+        .iter()
+        .any(|decision| matches!(decision, Decision::Orchestration { .. }));
+    if snapshot.status == OrchestrationStatus::Running && node_failed && !already_transitioned {
         decisions.push(Decision::Orchestration {
             to: OrchestrationStatus::Pausing,
             reason: Some(ReasonCode::NodeFailed),
@@ -354,6 +550,20 @@ pub(crate) fn plan_tick(snapshot: &TickSnapshot) -> Vec<Decision> {
 
     for node in &snapshot.nodes {
         if !matches!(node.status, NodeStatus::Pending | NodeStatus::Ready) {
+            continue;
+        }
+        // 退避期间节点保持 Ready 但不派发：不占活跃槽，也不抢抢先于到期点。
+        if node
+            .next_due_at_ms
+            .is_some_and(|due| due > snapshot.now_ms)
+        {
+            if node.status == NodeStatus::Ready {
+                decisions.push(Decision::Wait {
+                    node_key: node.key.clone(),
+                    reason: node.wait_reason.unwrap_or(WaitReason::Backoff),
+                    until_ms: node.next_due_at_ms,
+                });
+            }
             continue;
         }
         let deps_succeeded = node.depends_on.iter().all(|dep| {

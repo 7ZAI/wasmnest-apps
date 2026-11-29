@@ -347,6 +347,13 @@ fn handle_run_events(host: &WasmHost, body: &Value) -> Result<Value, RouteError>
     )
     .map_err(RouteError::Internal)?;
     sync_run_meta(&record, driver, events, &now)?;
+    if report.created + report.updated > 0 {
+        // 桥接事件改变 run 状态，立即唤醒编排；1Hz 到期集仍作兜底。
+        let at_ms = crate::config::model::unix_from_rfc3339(&now)
+            .map(|seconds| seconds as i64 * 1000)
+            .unwrap_or(0);
+        crate::orchestration::wake_for_run(host, run_id, at_ms);
+    }
 
     if report.unknown > 0 {
         host.log_warn(&format!(
@@ -423,6 +430,12 @@ fn handle_run_commands_ack(host: &WasmHost, body: &Value) -> Result<Value, Route
             failed += 1;
         }
     }
+    // 命令回执改变 run 状态，立即唤醒编排；1Hz 到期集仍作兜底。
+    let at_ms = crate::config::model::unix_from_rfc3339(&now)
+        .map(|seconds| seconds as i64 * 1000)
+        .unwrap_or(0);
+    crate::orchestration::wake_for_run(host, run_id, at_ms);
+
     Ok(wasmnest_plugin_api::http_response::ok_with_data(json!({
         "acked": acked,
         "failed": failed,

@@ -42,6 +42,9 @@ const REASON_CODES = [
   'project-not-git',
   'working-tree-dirty',
   'project-trust-required',
+  'worktree-project-dirty',
+  'worktree-base-unsupported',
+  'upstream-conflict',
   'bridge-offline',
   'run-start-failed',
   'send-failed',
@@ -65,6 +68,7 @@ const REASON_CODES = [
   'run-ended',
   'not-retryable',
   'attempts-exhausted',
+  'force-attempt-failed',
 ]
 const PLAN_ERROR_CODES = [
   'unsupported-version',
@@ -103,7 +107,9 @@ const EVENT_KINDS = [
   'completed',
   'failed',
   'budget_exhausted',
+  'budget_dimension',
   'node_ready',
+  'attempts_exceeded_by_user',
   'dispatched',
   'node_running',
   'awaiting_input',
@@ -114,6 +120,7 @@ const EVENT_KINDS = [
   'node_skipped',
   'node_blocked',
   'retried',
+  'retry_scheduled',
   'note',
 ]
 const ACTION_KINDS = [

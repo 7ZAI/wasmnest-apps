@@ -1,9 +1,11 @@
 use super::{
-    Budget, EventDraft, EvidenceKind, EvidenceRecord, MemoryStore, NodeRecord, OrchStore,
+    Budget, CommandReceipt, DecisionLogRecord, DueRecord, EventDraft, EvidenceKind, EvidenceRecord,
+    GateAuditRecord, GateRecord, LeaseRecord, LimitsAuditRecord, MemoryStore, NodeRecord, OrchStore,
     OrchestrationRecord,
 };
 use crate::orchestration::model::{
-    Acceptance, EventKind, NodeStatus, OrchestrationStatus, Plan, PlanMode, Role,
+    Acceptance, ContextMode, EventKind, GatePolicy, GateStatus, NodeStatus, OrchestrationStatus,
+    Plan, PlanMode, Role,
 };
 
 fn orchestration(id: &str) -> OrchestrationRecord {
@@ -39,6 +41,18 @@ fn orchestration(id: &str) -> OrchestrationRecord {
         updated_at: "2026-11-05T00:00:00Z".to_string(),
         started_at: None,
         ended_at: None,
+        base_commit: None,
+        worktree_max_count: 20,
+        worktree_max_bytes: 2 * 1024 * 1024 * 1024,
+        gate_policy: GatePolicy::Off,
+        gate_policy_confirmed_at: None,
+        context_mode: ContextMode::Fresh,
+        fork_sessions_limit: 1,
+        fork_sessions_used: 0,
+        priority: 0,
+        weight: 1,
+        dispatches_used: 0,
+        realtime_degraded: true,
     }
 }
 
@@ -81,6 +95,20 @@ fn node(orchestration_id: &str, key: &str) -> NodeRecord {
         cancel_requested_at: None,
         started_at: None,
         ended_at: None,
+        worktree_path: None,
+        worktree_branch: None,
+        worktree_state: None,
+        worktree_base: None,
+        next_due_at: None,
+        wait_reason: None,
+        retry_class: None,
+        session_ref: None,
+        context_mode: None,
+        fork_of: None,
+        checkpoint_ref: None,
+        lease_heartbeat_at: None,
+        attempt_overrun: 0,
+        last_event_seq: None,
     }
 }
 
@@ -132,8 +160,9 @@ fn approval_is_invalidated_by_a_new_plan_revision() {
 }
 
 #[test]
-fn dispatch_claim_is_unique_per_attempt() {
+fn dispatch_claim_is_unique_per_attempt_and_counts_independently() {
     let store = MemoryStore::default();
+    store.put(&orchestration("o1")).unwrap();
     let first = store
         .claim_dispatch(
             "o1",
@@ -142,8 +171,10 @@ fn dispatch_claim_is_unique_per_attempt() {
             serde_json::json!({"runId": "r1"}),
             "2026-11-05T00:00:01Z",
         )
-        .unwrap();
-    assert_eq!(first, Some(1));
+        .unwrap()
+        .expect("first claim succeeds");
+    assert_eq!(first.seq, 1);
+    assert_eq!(first.dispatches_used, 1);
 
     let replay = store
         .claim_dispatch(
@@ -164,8 +195,18 @@ fn dispatch_claim_is_unique_per_attempt() {
             serde_json::json!({"runId": "r2"}),
             "2026-11-05T00:00:03Z",
         )
-        .unwrap();
-    assert_eq!(retry, Some(2), "新 attempt 必须可以重新占位");
+        .unwrap()
+        .expect("new attempt claims again");
+    assert_eq!(retry.seq, 2, "新 attempt 必须可以重新占位");
+    assert_eq!(
+        retry.dispatches_used, 2,
+        "派发计数按 claim 次数递增，与 attempt 总和无关"
+    );
+    assert_eq!(
+        store.get("o1").unwrap().unwrap().dispatches_used,
+        2,
+        "计数落在编排行上"
+    );
 
     let events = store.events("o1", 0, 100).unwrap();
     assert_eq!(
@@ -288,6 +329,7 @@ fn reset_execution_plane_clears_evidence_and_dispatch_markers_only() {
             },
         )
         .unwrap();
+    store.put(&orchestration("o1")).unwrap();
     store
         .claim_dispatch("o1", "n1", 1, serde_json::json!({}), "2026-11-05T00:00:01Z")
         .unwrap();
@@ -309,6 +351,11 @@ fn reset_execution_plane_clears_evidence_and_dispatch_markers_only() {
 
     assert!(store.evidence("o1").unwrap().is_empty());
     assert_eq!(store.evidence("o2").unwrap().len(), 1, "别的编排不受影响");
+    assert_eq!(
+        store.get("o1").unwrap().unwrap().dispatches_used,
+        0,
+        "重规划后派发计数按新计划重算"
+    );
     let events = store.events("o1", 0, 100).unwrap();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, EventKind::Created, "审计事件保留");
@@ -318,5 +365,276 @@ fn reset_execution_plane_clears_evidence_and_dispatch_markers_only() {
             .unwrap()
             .is_some(),
         "派发占位已清除，新计划可重新认领"
+    );
+}
+#[test]
+fn due_queue_roundtrips_and_orders_by_wake_time() {
+    let store = MemoryStore::default();
+    store
+        .upsert_due(&DueRecord::new("o1", 2_000, vec!["wall".to_string()], "t1"))
+        .unwrap();
+    store
+        .upsert_due(&DueRecord::new("o2", 1_000, vec!["timeout".to_string()], "t2"))
+        .unwrap();
+
+    let due = store.list_due(1_500, 8).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].orchestration_id, "o2");
+
+    store
+        .upsert_due(&DueRecord::new(
+            "o2",
+            3_000,
+            vec!["gate-deadline".to_string()],
+            "t3",
+        ))
+        .unwrap();
+    let all = store.list_due(10_000, 8).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1].orchestration_id, "o2", "按 next_wake_at 升序");
+    assert_eq!(
+        store.get_due("o2").unwrap().unwrap().next_wake_at,
+        3_000,
+        "upsert 覆盖同一编排的到期行"
+    );
+
+    store.delete_due("o2").unwrap();
+    assert!(store.get_due("o2").unwrap().is_none());
+}
+
+#[test]
+fn command_receipts_are_idempotent_by_command_id() {
+    let store = MemoryStore::default();
+    let receipt = CommandReceipt {
+        command_id: "c1".to_string(),
+        orchestration_id: "o1".to_string(),
+        kind: "start".to_string(),
+        request_digest: "digest".to_string(),
+        status: "accepted".to_string(),
+        result: None,
+        error_code: None,
+        at: "t1".to_string(),
+        finished_at: None,
+    };
+    assert!(store.insert_receipt(&receipt).unwrap(), "首次写入");
+    assert!(
+        !store.insert_receipt(&receipt).unwrap(),
+        "同一 commandId 重放不得重复写入"
+    );
+
+    store
+        .finish_receipt(
+            "c1",
+            "applied",
+            Some(&serde_json::json!({"ok": true})),
+            None,
+            "t2",
+        )
+        .unwrap();
+    let loaded = store.get_receipt("c1").unwrap().expect("回执存在");
+    assert_eq!(loaded.status, "applied");
+    assert_eq!(loaded.result, Some(serde_json::json!({"ok": true})));
+    assert_eq!(loaded.finished_at.as_deref(), Some("t2"));
+}
+
+#[test]
+fn new_columns_keep_safe_defaults() {
+    let record = orchestration("o1");
+    assert_eq!(record.gate_policy, GatePolicy::Off);
+    assert_eq!(record.context_mode, ContextMode::Fresh);
+    assert_eq!(record.fork_sessions_limit, 1);
+    assert_eq!(record.dispatches_used, 0);
+    assert!(record.realtime_degraded);
+
+    let store = MemoryStore::default();
+    store.put(&record).unwrap();
+    let loaded = store.get("o1").unwrap().unwrap();
+    assert_eq!(loaded.gate_policy, GatePolicy::Off);
+    assert!(loaded.realtime_degraded);
+    assert_eq!(loaded.weight, 1);
+}
+fn gate(
+    id: &str,
+    orchestration_id: &str,
+    node_key: &str,
+    attempt: u8,
+    deadline_at: i64,
+) -> GateRecord {
+    GateRecord {
+        id: id.to_string(),
+        orchestration_id: orchestration_id.to_string(),
+        node_key: node_key.to_string(),
+        attempt,
+        kind: "permission".to_string(),
+        questions: serde_json::json!([{"id": "q1", "text": "allow?"}]),
+        status: GateStatus::Open,
+        deadline_at,
+        decision: None,
+        decided_by: None,
+        created_at: "2026-11-05T00:00:00Z".to_string(),
+        decided_at: None,
+        reply_command_id: None,
+        reply_state: None,
+        reply_error: None,
+        answer_digest: None,
+    }
+}
+
+#[test]
+fn gate_open_and_answer_are_idempotent() {
+    let store = MemoryStore::default();
+    assert!(store.open_gate(&gate("g1", "o1", "n1", 1, 100)).unwrap());
+    assert!(
+        !store.open_gate(&gate("g2", "o1", "n1", 1, 200)).unwrap(),
+        "同一节点同一 attempt 只能存在一个 open gate"
+    );
+
+    assert!(store
+        .answer_gate(
+            "g1",
+            &serde_json::json!({"option": "allow"}),
+            "user",
+            "digest",
+            "t1",
+        )
+        .unwrap());
+    assert!(
+        !store
+            .answer_gate(
+                "g1",
+                &serde_json::json!({"option": "allow"}),
+                "user",
+                "digest",
+                "t2",
+            )
+            .unwrap(),
+        "重复答复不得二次生效"
+    );
+
+    let loaded = store.get_gate("g1").unwrap().expect("gate exists");
+    assert_eq!(loaded.status, GateStatus::Answered);
+    assert_eq!(loaded.answer_digest.as_deref(), Some("digest"));
+    assert!(store.open_gates("o1").unwrap().is_empty());
+    assert!(store.open_gate(&gate("g3", "o1", "n1", 1, 300)).unwrap());
+}
+
+#[test]
+fn gate_inbox_orders_by_deadline_and_cancel_clears_open() {
+    let store = MemoryStore::default();
+    store.open_gate(&gate("g-late", "o1", "n1", 1, 900)).unwrap();
+    store.open_gate(&gate("g-early", "o1", "n2", 1, 100)).unwrap();
+
+    let inbox = store.inbox_gates(10).unwrap();
+    assert_eq!(
+        inbox.iter().map(|gate| gate.id.as_str()).collect::<Vec<_>>(),
+        vec!["g-early", "g-late"]
+    );
+
+    store.cancel_open_gates("o1", "t9").unwrap();
+    assert!(store.open_gates("o1").unwrap().is_empty());
+    assert!(store.inbox_gates(10).unwrap().is_empty());
+}
+
+#[test]
+fn gate_audit_is_append_only_by_id() {
+    let store = MemoryStore::default();
+    let audit = GateAuditRecord {
+        id: "a1".to_string(),
+        gate_id: "g1".to_string(),
+        orchestration_id: "o1".to_string(),
+        node_key: "n1".to_string(),
+        attempt: 1,
+        kind: "permission".to_string(),
+        tool_name: Some("bash".to_string()),
+        request_digest: Some("d".to_string()),
+        decision: "allow".to_string(),
+        policy: "readonly".to_string(),
+        at: "t1".to_string(),
+    };
+    store.insert_gate_audit(&audit).unwrap();
+    store.insert_gate_audit(&audit).unwrap();
+    assert_eq!(store.gate_audit("o1").unwrap().len(), 1, "同 id 不重复");
+}
+#[test]
+fn lease_upsert_renews_and_stale_scan_filters() {
+    let store = MemoryStore::default();
+    let lease = LeaseRecord {
+        id: "o1:n1".to_string(),
+        orchestration_id: "o1".to_string(),
+        node_key: "n1".to_string(),
+        scopes: vec!["src".to_string()],
+        holder_run_id: "r1".to_string(),
+        acquired_at: 100,
+        heartbeat_at: 100,
+        stale_at: 200,
+    };
+    store.upsert_lease(&lease).unwrap();
+    assert!(store.stale_leases(199, 10).unwrap().is_empty());
+    assert_eq!(store.stale_leases(200, 10).unwrap().len(), 1);
+
+    let mut renewed = lease.clone();
+    renewed.heartbeat_at = 300;
+    renewed.stale_at = 400;
+    store.upsert_lease(&renewed).unwrap();
+    assert!(store.stale_leases(200, 10).unwrap().is_empty(), "续租后不再过期");
+    assert_eq!(store.get_lease("o1:n1").unwrap().unwrap().heartbeat_at, 300);
+
+    store.delete_lease("o1:n1").unwrap();
+    assert!(store.get_lease("o1:n1").unwrap().is_none());
+}
+
+#[test]
+fn decision_log_keeps_latest_and_limits_audit_appends() {
+    let store = MemoryStore::default();
+    for (index, action) in ["wait:quota", "dispatch:n1", "pause:budget"].iter().enumerate() {
+        store
+            .append_decision(&DecisionLogRecord {
+                id: 0,
+                orchestration_id: "o1".to_string(),
+                at: format!("t{index}"),
+                trigger: "tick".to_string(),
+                input_digest: "digest".to_string(),
+                action: action.to_string(),
+                reason: "reason".to_string(),
+                node_key: None,
+            })
+            .unwrap();
+    }
+    let latest = store.decision_log("o1", 2).unwrap();
+    assert_eq!(latest.len(), 2);
+    assert_eq!(latest[0].action, "dispatch:n1");
+    assert_eq!(latest[1].action, "pause:budget");
+
+    store
+        .append_limits_audit(&LimitsAuditRecord {
+            id: 0,
+            orchestration_id: "o1".to_string(),
+            at: "t1".to_string(),
+            dimension: "wall".to_string(),
+            scope: "orchestration".to_string(),
+            node_key: None,
+            old_value: Some("7200".to_string()),
+            new_value: "3600".to_string(),
+            source: "user".to_string(),
+        })
+        .unwrap();
+    let audit = store.limits_audit("o1").unwrap();
+    assert_eq!(audit.len(), 1);
+    assert_eq!(audit[0].new_value, "3600");
+}
+#[test]
+fn node_is_found_by_run_id_only_when_linked() {
+    let store = MemoryStore::default();
+    let mut row = node("o1", "n1");
+    row.run_id = Some("run-1".to_string());
+    store.put_node(&row).unwrap();
+
+    assert_eq!(
+        store.find_node_by_run("run-1").unwrap(),
+        Some(("o1".to_string(), "n1".to_string(), 0))
+    );
+    assert!(
+        store.find_node_by_run("run-other").unwrap().is_none(),
+        "非编排 run 必须返回 None"
     );
 }

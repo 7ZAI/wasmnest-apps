@@ -277,6 +277,26 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         Domain::Orchestration,
     ),
     declared(orchestration::ORCHESTRATION_EVENTS, Domain::Orchestration),
+    declared(
+        orchestration::ORCHESTRATION_COMMAND_STATUS,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_WORKTREE_LIST,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_WORKTREE_DIFF,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_WORKTREE_CLEAN,
+        Domain::Orchestration,
+    ),
+    declared(
+        orchestration::ORCHESTRATION_WORKTREE_MERGE,
+        Domain::Orchestration,
+    ),
     internal(
         orchestration::ORCHESTRATION_TICK,
         Domain::Orchestration,

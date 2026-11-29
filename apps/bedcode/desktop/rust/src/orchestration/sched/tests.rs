@@ -1,6 +1,59 @@
-use super::{plan_tick, Decision, NodeFacts, TickSnapshot};
+use super::{classification, plan_tick, Decision, NodeFacts, TickSnapshot, WorktreeIsolation};
 use crate::orchestration::evidence::Verdict;
-use crate::orchestration::model::{NodeStatus, OrchestrationStatus, ReasonCode, TaskStatus};
+use crate::orchestration::model::{
+    NodeStatus, OrchestrationStatus, ReasonCode, RetryClass, TaskStatus, WaitReason,
+};
+
+#[test]
+fn retry_classification_is_reason_level_and_scope_is_isolation_sensitive() {
+    assert_eq!(ReasonCode::SendFailed.retry_class(), RetryClass::Transient);
+    assert_eq!(
+        ReasonCode::AcceptanceFailed.retry_class(),
+        RetryClass::Never,
+        "产出不达标不得自动重试"
+    );
+    assert_eq!(
+        classification(ReasonCode::ScopeViolation, WorktreeIsolation::Worktree),
+        RetryClass::Never,
+        "worktree 内越界恒不可重试"
+    );
+    assert_eq!(
+        classification(
+            ReasonCode::ScopeViolation,
+            WorktreeIsolation::SharedTree {
+                concurrent_writers: true
+            },
+        ),
+        RetryClass::Transient,
+        "共享树并发写者存在时保留可重试兼容"
+    );
+
+    for reason in ReasonCode::ALL {
+        assert!(
+            matches!(
+                reason.retry_class(),
+                RetryClass::Transient | RetryClass::Never | RetryClass::Unknown
+            ),
+            "每个原因码都必须有确定分类: {}",
+            reason.as_str()
+        );
+    }
+    assert_eq!(
+        ReasonCode::QuotaWait.retry_class(),
+        RetryClass::Unknown,
+        "未分类原因不自动重试，但必须显性记录"
+    );
+    assert_eq!(
+        ReasonCode::AgentNotReady.retry_class(),
+        RetryClass::Never,
+        "代理不可用是确定性错误"
+    );
+    assert_eq!(
+        ReasonCode::RunEnded.retry_class(),
+        RetryClass::Transient,
+        "run 结束属于可恢复外部条件"
+    );
+}
 
 fn node(key: &str, status: NodeStatus, depends_on: &[&str]) -> NodeFacts {
     NodeFacts {
@@ -16,6 +69,15 @@ fn node(key: &str, status: NodeStatus, depends_on: &[&str]) -> NodeFacts {
         timeout_secs: 1800,
         verifying_started_at_ms: None,
         evidence: None,
+        max_attempts: 2,
+        attempt_overrun: false,
+        isolation: WorktreeIsolation::SharedTree {
+            concurrent_writers: false,
+        },
+        next_due_at_ms: None,
+        wait_reason: None,
+        resume_due: false,
+        evidence_due: false,
     }
 }
 
@@ -185,17 +247,12 @@ fn bridge_wait_times_out_after_twenty_seconds() {
     snapshot.now_ms = 20_001;
     assert_eq!(
         plan_tick(&snapshot),
-        vec![
-            Decision::Fail {
-                node_key: "n1".into(),
-                reason: ReasonCode::BridgeOffline,
-                retryable: true,
-            },
-            Decision::Orchestration {
-                to: OrchestrationStatus::Pausing,
-                reason: Some(ReasonCode::NodeFailed),
-            },
-        ]
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 1,
+            delay_ms: 3_750,
+            reason: ReasonCode::BridgeOffline,
+        }]
     );
 }
 
@@ -214,17 +271,12 @@ fn running_node_times_out_after_its_wall_clock_budget() {
     after.now_ms = 1_800_001;
     assert_eq!(
         plan_tick(&after),
-        vec![
-            Decision::Fail {
-                node_key: "n1".into(),
-                reason: ReasonCode::TaskTimeout,
-                retryable: true,
-            },
-            Decision::Orchestration {
-                to: OrchestrationStatus::Pausing,
-                reason: Some(ReasonCode::NodeFailed),
-            },
-        ]
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 1,
+            delay_ms: 3_750,
+            reason: ReasonCode::TaskTimeout,
+        }]
     );
 }
 
@@ -298,17 +350,12 @@ fn asking_waits_for_human_and_interruption_fails_the_node() {
     interrupted.task_status = Some(TaskStatus::Interrupted);
     assert_eq!(
         plan_tick(&running(vec![interrupted])),
-        vec![
-            Decision::Fail {
-                node_key: "n1".into(),
-                reason: ReasonCode::AgentInterrupted,
-                retryable: true,
-            },
-            Decision::Orchestration {
-                to: OrchestrationStatus::Pausing,
-                reason: Some(ReasonCode::NodeFailed),
-            },
-        ]
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 1,
+            delay_ms: 3_750,
+            reason: ReasonCode::AgentInterrupted,
+        }]
     );
 }
 
@@ -477,17 +524,12 @@ fn verifying_without_evidence_times_out_as_retryable() {
     beyond.now_ms = 601_000;
     assert_eq!(
         plan_tick(&beyond),
-        vec![
-            Decision::Fail {
-                node_key: "n1".into(),
-                reason: ReasonCode::EvidenceMissing,
-                retryable: true,
-            },
-            Decision::Orchestration {
-                to: OrchestrationStatus::Pausing,
-                reason: Some(ReasonCode::NodeFailed),
-            },
-        ]
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 1,
+            delay_ms: 3_750,
+            reason: ReasonCode::EvidenceMissing,
+        }]
     );
 }
 
@@ -525,15 +567,187 @@ fn dispatching_with_ack_but_missing_task_row_fails_visibly() {
     snapshot.now_ms = 1_000;
     assert_eq!(
         plan_tick(&snapshot),
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 1,
+            delay_ms: 3_750,
+            reason: ReasonCode::StatusUnknown,
+        }]
+    );
+}
+#[test]
+fn never_class_failure_pauses_without_automatic_retry() {
+    let mut failing = node("n1", NodeStatus::Verifying, &[]);
+    failing.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::AcceptanceFailed,
+        retryable: true,
+    });
+    assert_eq!(
+        plan_tick(&running(vec![failing])),
         vec![
             Decision::Fail {
                 node_key: "n1".into(),
-                reason: ReasonCode::StatusUnknown,
+                reason: ReasonCode::AcceptanceFailed,
                 retryable: true,
             },
             Decision::Orchestration {
                 to: OrchestrationStatus::Pausing,
                 reason: Some(ReasonCode::NodeFailed),
+            },
+        ]
+    );
+}
+
+#[test]
+fn unknown_class_failure_skips_automatic_retry() {
+    let mut failing = node("n1", NodeStatus::Verifying, &[]);
+    failing.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::QuotaWait,
+        retryable: true,
+    });
+    assert_eq!(
+        plan_tick(&running(vec![failing])),
+        vec![
+            Decision::Fail {
+                node_key: "n1".into(),
+                reason: ReasonCode::QuotaWait,
+                retryable: true,
+            },
+            Decision::Orchestration {
+                to: OrchestrationStatus::Pausing,
+                reason: Some(ReasonCode::NodeFailed),
+            },
+        ]
+    );
+}
+
+#[test]
+fn attempt_exhaustion_stops_automatic_retry() {
+    let mut failing = node("n1", NodeStatus::Verifying, &[]);
+    failing.attempt = 2;
+    failing.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::TaskTimeout,
+        retryable: true,
+    });
+    assert_eq!(
+        plan_tick(&running(vec![failing])),
+        vec![
+            Decision::Fail {
+                node_key: "n1".into(),
+                reason: ReasonCode::TaskTimeout,
+                retryable: true,
+            },
+            Decision::Orchestration {
+                to: OrchestrationStatus::Pausing,
+                reason: Some(ReasonCode::NodeFailed),
+            },
+        ]
+    );
+}
+
+#[test]
+fn overrun_grant_allows_one_more_attempt() {
+    let mut failing = node("n1", NodeStatus::Verifying, &[]);
+    failing.attempt = 2;
+    failing.attempt_overrun = true;
+    failing.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::TaskTimeout,
+        retryable: true,
+    });
+    assert_eq!(
+        plan_tick(&running(vec![failing])),
+        vec![Decision::Retry {
+            node_key: "n1".into(),
+            attempt: 3,
+            delay_ms: 22_500,
+            reason: ReasonCode::TaskTimeout,
+        }]
+    );
+}
+
+#[test]
+fn retryable_failure_does_not_pause_but_a_never_failure_in_the_same_tick_does() {
+    let mut retryable = node("n1", NodeStatus::Verifying, &[]);
+    retryable.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::TaskTimeout,
+        retryable: true,
+    });
+    let mut never = node("n2", NodeStatus::Verifying, &[]);
+    never.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::PlanInvalid,
+        retryable: false,
+    });
+
+    assert_eq!(
+        plan_tick(&running(vec![retryable, never])),
+        vec![
+            Decision::Retry {
+                node_key: "n1".into(),
+                attempt: 1,
+                delay_ms: 3_750,
+                reason: ReasonCode::TaskTimeout,
+            },
+            Decision::Fail {
+                node_key: "n2".into(),
+                reason: ReasonCode::PlanInvalid,
+                retryable: false,
+            },
+            Decision::Orchestration {
+                to: OrchestrationStatus::Pausing,
+                reason: Some(ReasonCode::NodeFailed),
+            },
+        ]
+    );
+}
+
+#[test]
+fn backoff_ready_node_waits_until_due_instead_of_dispatching() {
+    let mut ready = node("n1", NodeStatus::Ready, &[]);
+    ready.next_due_at_ms = Some(5_000);
+
+    let mut waiting = running(vec![ready.clone()]);
+    waiting.now_ms = 4_000;
+    assert_eq!(
+        plan_tick(&waiting),
+        vec![Decision::Wait {
+            node_key: "n1".into(),
+            reason: WaitReason::Backoff,
+            until_ms: Some(5_000),
+        }]
+    );
+
+    let mut due = running(vec![ready]);
+    due.now_ms = 5_000;
+    assert_eq!(
+        plan_tick(&due),
+        vec![Decision::Dispatch {
+            node_key: "n1".into(),
+            attempt: 1,
+        }]
+    );
+}
+#[test]
+fn retryable_failure_with_exhausted_dispatch_budget_ends_the_orchestration() {
+    let mut failing = node("n1", NodeStatus::Verifying, &[]);
+    failing.evidence = Some(Verdict::Failed {
+        reason: ReasonCode::TaskTimeout,
+        retryable: true,
+    });
+    let mut snapshot = running(vec![failing]);
+    snapshot.dispatches_used = 1;
+    snapshot.max_dispatches = 1;
+
+    assert_eq!(
+        plan_tick(&snapshot),
+        vec![
+            Decision::Fail {
+                node_key: "n1".into(),
+                reason: ReasonCode::BudgetExceeded,
+                retryable: false,
+            },
+            Decision::Orchestration {
+                to: OrchestrationStatus::BudgetExhausted,
+                reason: Some(ReasonCode::BudgetExceeded),
             },
         ]
     );

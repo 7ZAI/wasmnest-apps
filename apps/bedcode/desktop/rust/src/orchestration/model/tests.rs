@@ -76,6 +76,11 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "project-not-git",
             "working-tree-dirty",
             "project-trust-required",
+            "worktree-project-dirty",
+            "worktree-create-failed",
+            "worktree-snapshot-failed",
+            "worktree-base-unsupported",
+            "upstream-conflict",
             "bridge-offline",
             "run-start-failed",
             "send-failed",
@@ -99,6 +104,7 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "run-ended",
             "not-retryable",
             "attempts-exhausted",
+            "force-attempt-failed",
         ]
     );
 
@@ -144,6 +150,7 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "completed",
             "failed",
             "budget_exhausted",
+            "budget_dimension",
             "node_ready",
             "dispatched",
             "node_running",
@@ -155,6 +162,17 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "node_skipped",
             "node_blocked",
             "retried",
+            "retry_scheduled",
+            "attempts_exceeded_by_user",
+            "gate_legacy_exempt",
+            "projection_rebuilt",
+            "wake_saturated",
+            "wake_degraded",
+            "worktree_created",
+            "worktree_cleanup_pending",
+            "worktree_cleaned",
+            "worktree_merge_blocked",
+            "handoff",
             "note",
         ]
     );

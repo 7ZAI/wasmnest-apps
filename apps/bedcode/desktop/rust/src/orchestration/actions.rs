@@ -9,6 +9,8 @@ pub(crate) struct NodeActionFacts {
     pub attempt: u8,
     pub max_attempts: u8,
     pub retryable: bool,
+    pub failure_reason: Option<ReasonCode>,
+    pub attempt_overrun: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +39,17 @@ fn action(kind: ActionKind, enabled: bool, reason: Option<ReasonCode>) -> Action
         kind,
         enabled,
         reason,
+        force: false,
+    }
+}
+
+/// 需要 `force` + 逐字 `acknowledge` 的动作（一次性超限重试）。
+fn forced_action(kind: ActionKind, reason: Option<ReasonCode>) -> Action {
+    Action {
+        kind,
+        enabled: true,
+        reason,
+        force: true,
     }
 }
 
@@ -96,16 +109,19 @@ pub(crate) fn allowed(facts: &ActionFacts) -> OfferedActions {
     for node in &facts.nodes {
         let mut actions = Vec::new();
         if node.status == NodeStatus::Failed && facts.status == OrchestrationStatus::Paused {
-            let retry = if !node.retryable {
-                action(ActionKind::RetryNode, false, Some(ReasonCode::NotRetryable))
-            } else if node.attempt >= node.max_attempts {
+            let normal_retry = node.retryable && node.attempt < node.max_attempts;
+            let retry = if normal_retry {
+                action(ActionKind::RetryNode, true, None)
+            } else if !node.attempt_overrun {
+                // 不可自动重试 / attempt 耗尽时仍允许一次显式超限：
+                // force 不改 maxAttempts，也不绕过派发预算。
+                forced_action(ActionKind::RetryNode, node.failure_reason)
+            } else {
                 action(
                     ActionKind::RetryNode,
                     false,
-                    Some(ReasonCode::AttemptsExhausted),
+                    Some(ReasonCode::ForceAttemptFailed),
                 )
-            } else {
-                action(ActionKind::RetryNode, true, None)
             };
             actions.push(retry);
         }
