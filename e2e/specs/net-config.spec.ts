@@ -30,7 +30,7 @@ import {
   waitForHostReady,
 } from '../harness/driver'
 import { expectEqual, expectInSet } from '../harness/expect'
-import { goHome, homeAppCards, homeSystemCards, openSystemApp } from '../harness/shell'
+import { goHome, homeAppCards, openServiceApp } from '../harness/shell'
 import {
   APP_NAME,
   CLEAR,
@@ -57,24 +57,18 @@ import {
   REFRESH,
   STATE_CONFIGURED,
   STATE_EMPTY,
-  SYS_ENTRY_NAMES,
+  PLUGIN_ID,
   WAN,
   WAN_EMPTY,
   WAN_ERROR,
+  WAN_ORPHANS,
   deployMode,
 } from '../pages/netConfig'
 
-/** 主屏服务宫格找到网络配置入口并打开 */
+/** 经「服务管理」页打开网络配置（服务入口已从主屏宫格收敛到该页） */
 async function openNetConfig(): Promise<void> {
   await goHome()
-  const cards = await homeSystemCards()
-  const hit = cards.find((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name))
-  if (!hit) {
-    throw new Error(
-      `主屏服务宫格找不到网络配置（可接受：${SYS_ENTRY_NAMES.join(' / ')}）；实际：${JSON.stringify(cards)}`,
-    )
-  }
-  await openSystemApp(hit.name)
+  await openServiceApp(PLUGIN_ID, '/network')
   await waitFor(PAGE)
 }
 
@@ -84,14 +78,8 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
     await openNetConfig()
   })
 
-  it('入口与服务面：主屏服务区可见，应用网格不含；四张卡完整渲染', async () => {
+  it('入口与服务面：服务卡住「服务管理」页，应用网格不含；四张卡完整渲染', async () => {
     await goHome()
-    const sysCards = await homeSystemCards()
-    expectEqual(
-      sysCards.some((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name)),
-      true,
-      '主屏服务宫格存在网络配置入口',
-    )
     const appCards = await homeAppCards()
     expectEqual(
       appCards.some((card) => card.name === APP_NAME),
@@ -99,6 +87,8 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
       '主屏应用网格不含系统服务 Network Config',
     )
 
+    // 服务入口 2026-11-20 起从主屏宫格收敛到「服务管理」系统页：openNetConfig
+    // 能走到服务面，本身即「服务卡在该页且可点」的断言（缺失会 fail-visible 抛错）
     await openNetConfig()
     for (const id of [CURRENT_CARD, WAN, DEPLOY, IMPORT, PROBE]) {
       expectEqual(await visible(id), true, `卡片 ${id} 可见`)
@@ -191,12 +181,22 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
     expectEqual(await visible(PROBE_UNSUPPORTED), false, '未点击前不得冒充「宿主未装配」')
   })
 
-  it('业务注册表：行状态取值域；空表走空态；读取失败显性可见', async () => {
+  it('业务注册表：行状态取值域；无业务行且无失效条目时走空态；读取失败显性可见', async () => {
     const rows = await browser.execute(
       () => document.querySelectorAll('[data-testid^="net-config-wan-row-"]').length,
     )
+    const orphanRows = await browser.execute(
+      () => document.querySelectorAll('[data-testid^="net-config-wan-orphan-row-"]').length,
+    )
     if ((await exists(WAN_ERROR)) === false) {
-      expectEqual(await visible(WAN_EMPTY), rows === 0, '无行时显示空态')
+      expectEqual(
+        await visible(WAN_EMPTY),
+        rows === 0 && orphanRows === 0,
+        '无业务行且无失效条目时显示空态',
+      )
+      if (orphanRows > 0) {
+        expectEqual(await visible(WAN_ORPHANS), true, '有失效条目时显示失效区')
+      }
       if (rows > 0) {
         const allowed = await browser.execute(
           () =>

@@ -1,15 +1,16 @@
 /**
  * Auth Center 页面对象（桌面端 · 系统服务面）
  *
- * 认证中心是宿主系统级服务（internal-business）：入口在主屏「服务」宫格，
- * 不进应用网格。页面只读展示就位三态、认证方式、接入应用与密钥代次。
+ * 认证中心是宿主系统级服务（internal-business）：服务入口 2026-11-20 起从主屏
+ * 宫格收敛到「服务管理」系统页（壳层 ShellHome.vue），不进应用网格。页面只读
+ * 展示就位三态、认证方式、接入应用与密钥代次。
  */
 
 /** 应用显示名（= plugin.json `name`） */
 export const APP_NAME = 'Auth Center'
 
-/** 主屏服务宫格显示名（宿主本地化：zh-CN「认证中心」/ en「Auth Center」） */
-export const SYS_ENTRY_NAMES = ['认证中心', 'Auth Center'] as const
+/** 插件 id（= 产物目录名 / 服务卡 testid 键；导航封装见 harness/shell.ts#openServiceApp） */
+export const PLUGIN_ID = 'com.wasmnest.auth-center'
 
 export const PAGE = 'auth-center-page'
 export const STATUS = 'auth-center-status'

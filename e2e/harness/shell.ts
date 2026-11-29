@@ -195,6 +195,109 @@ export async function openSystemApp(displayName: string, timeout = DEFAULT_TIMEO
   )
 }
 
+/**
+ * 经「服务管理」系统页打开服务型应用（monitor / auth-center / net-config 等 L1/L2）
+ *
+ * 服务入口 2026-11-20 起从主屏宫格收敛到「服务管理」系统页（壳层 ShellHome.vue：
+ * 主屏系统宫格只剩宿主系统页卡，不再铺服务宫格）——所以「打开服务」不再是
+ * 主屏宫格点卡，而是：进 `/sys/services` → 点服务卡。
+ *
+ * 前置导航（去服务页）走壳路由直达（同 goHome 的理由：主屏系统宫格卡没有
+ * testid，条目名随宿主语言变）；被测交互 = **真实点击**服务卡（testid 稳定，
+ * `SysServicesView.vue` 的 `sys-services-card-<pluginId>`）。
+ *
+ * @param pluginId 服务插件 id（服务卡 testid 键，如 `com.wasmnest.monitor`）
+ * @param routePrefix 服务运行面的路由前缀（如 `/monitor`；keepalive 续接上次
+ *   路由时同前缀）
+ * @throws 服务卡不存在时点名并列出当前服务卡（fail-visible：静默跳过会把
+ *   「服务没装上 / 没进服务清单」伪装成「用例通过」）
+ */
+export async function openServiceApp(
+  pluginId: string,
+  routePrefix: string,
+  timeout = DEFAULT_TIMEOUT,
+): Promise<void> {
+  const card = `sys-services-card-${pluginId}`
+  // 1) 前置导航：路由直达「服务管理」系统页（壳路由 /sys/<pageId>）
+  await browser.execute(() => {
+    history.pushState(null, '', '/sys/services')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  // 2) 等服务卡渲染（服务清单随注册表投影异步拉取），失败时点名当前清单
+  try {
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(
+          (t: string) => document.querySelector(`[data-testid="${t}"]`) !== null,
+          card,
+        ),
+      { timeout, interval: 150 },
+    )
+  } catch {
+    const present = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid^="sys-services-card-"]')).map((el) =>
+        el.getAttribute('data-testid'),
+      ),
+    )
+    throw new Error(
+      `「服务管理」页找不到服务卡「${card}」（服务可能没装上 / 没进服务清单）。当前服务卡：${JSON.stringify(present)}`,
+    )
+  }
+  // 3) 真实点击服务卡，等壳路由切到服务运行面
+  const clicked = await browser.execute((t: string) => {
+    const el = document.querySelector(`[data-testid="${t}"]`) as HTMLElement | null
+    if (!el) return false
+    el.click()
+    return true
+  }, card)
+  if (!clicked) {
+    throw new Error(`服务卡「${card}」点击失败（步骤 2 已确认存在，此处不可达即壳层异常）`)
+  }
+  try {
+    await browser.waitUntil(
+      async () => {
+        const path = await browser.execute(() => window.location.pathname)
+        return typeof path === 'string' && path.startsWith(routePrefix)
+      },
+      { timeout, interval: 150 },
+    )
+  } catch {
+    // 路由没切过去 = openApp 的激活链在某步失败（壳层只在 activate 成功后 push）。
+    // 点名现场：按钮 disabled 态（busyId 挂起检测）+ history.state + 补点「服务
+    // 详情」首按钮（open(app) 直连 handler）再复查路由——区分「handler 没跑」
+    // 「激活挂起」「激活失败静默返回」
+    const diag = await browser.execute(async (prefix: string, card: string) => {
+      const sel = `[data-testid="${card}"]`
+      const btnState = () =>
+        Array.from(
+          document.querySelectorAll(`${sel} button, ${sel} [role="switch"]`),
+        ).map((b) => (b as HTMLButtonElement).disabled === true)
+      const state = JSON.stringify(history.state)
+      const btnBefore = btnState()
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const btnAfter = btnState()
+      const actions = document.querySelector(`${sel} .actions, ${sel}`)!
+      const firstBtn = actions.querySelector('button') as HTMLElement | null
+      firstBtn?.click()
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      const view = document.querySelector('[data-testid$="-view"]')
+      return {
+        pathname: window.location.pathname,
+        state,
+        btnBefore,
+        btnAfter1s5: btnAfter,
+        pathnameAfterDetailClick: window.location.pathname,
+        targetMounted: !!view,
+        viewProbe: view ? view.getAttribute('data-testid') : null,
+        bodySnippet: (document.body?.innerText || '').slice(0, 300),
+      }
+    }, routePrefix, card)
+    throw new Error(
+      `点开服务卡「${card}」后壳路由未到 ${routePrefix}（服务可能装载失败）。现场：${JSON.stringify(diag)}`,
+    )
+  }
+}
+
 /** 当前壳路由路径 */
 export async function currentRoute(): Promise<string> {
   return browser.execute(() => window.location.pathname)

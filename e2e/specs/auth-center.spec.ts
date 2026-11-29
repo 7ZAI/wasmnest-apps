@@ -25,7 +25,7 @@ import {
   waitForHostReady,
 } from '../harness/driver'
 import { expectEqual, expectInSet } from '../harness/expect'
-import { goHome, homeAppCards, homeSystemCards, openSystemApp } from '../harness/shell'
+import { goHome, homeAppCards, openServiceApp } from '../harness/shell'
 import {
   APP_NAME,
   CONSUMER_BEDCODE,
@@ -50,20 +50,13 @@ import {
   STATE,
   STATE_DOMAIN,
   STATUS,
-  SYS_ENTRY_NAMES,
+  PLUGIN_ID,
 } from '../pages/authCenter'
 
-/** 主屏服务宫格找到认证中心入口并打开 */
+/** 经「服务管理」页打开认证中心（服务入口已从主屏宫格收敛到该页） */
 async function openAuthCenter(): Promise<void> {
   await goHome()
-  const cards = await homeSystemCards()
-  const hit = cards.find((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name))
-  if (!hit) {
-    throw new Error(
-      `主屏服务宫格找不到认证中心（可接受：${SYS_ENTRY_NAMES.join(' / ')}）；实际：${JSON.stringify(cards)}`,
-    )
-  }
-  await openSystemApp(hit.name)
+  await openServiceApp(PLUGIN_ID, '/auth')
   await waitFor(PAGE)
   await waitFor(STATUS)
 }
@@ -74,14 +67,8 @@ describe('Auth Center（桌面端 · 系统服务面）', () => {
     await openAuthCenter()
   })
 
-  it('入口与服务面：主屏服务区可见，应用网格不含；四张卡完整渲染', async () => {
+  it('入口与服务面：服务卡住「服务管理」页，应用网格不含；四张卡完整渲染', async () => {
     await goHome()
-    const sysCards = await homeSystemCards()
-    expectEqual(
-      sysCards.some((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name)),
-      true,
-      '主屏服务宫格存在认证中心入口',
-    )
     const appCards = await homeAppCards()
     expectEqual(
       appCards.some((card) => card.name === APP_NAME),
@@ -89,6 +76,8 @@ describe('Auth Center（桌面端 · 系统服务面）', () => {
       '主屏应用网格不含系统服务 Auth Center',
     )
 
+    // 服务入口 2026-11-20 起从主屏宫格收敛到「服务管理」系统页：openAuthCenter
+    // 能走到服务面，本身即「服务卡在该页且可点」的断言（缺失会 fail-visible 抛错）
     await openAuthCenter()
     for (const id of [PAGE, STATUS, METHODS, CONSUMERS, KEYS]) {
       expectEqual(await visible(id), true, `卡片 ${id} 可见`)

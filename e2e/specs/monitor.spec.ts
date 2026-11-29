@@ -25,7 +25,7 @@ import {
   waitForHostReady,
 } from '../harness/driver'
 import { expectEqual, expectInSet } from '../harness/expect'
-import { goHome, homeAppCards, homeSystemCards, openSystemApp } from '../harness/shell'
+import { goHome, homeAppCards, openServiceApp } from '../harness/shell'
 import {
   ALERTS,
   ALERTS_EMPTY,
@@ -52,7 +52,6 @@ import {
   SELF_CARD,
   SELF_QUOTA_TOGGLE,
   SELF_ROLE,
-  SYS_ENTRY_NAMES,
 } from '../pages/monitor'
 
 /**
@@ -69,17 +68,10 @@ function pageTop(testid: string): Promise<number | null> {
   }, testid)
 }
 
-/** 在主屏系统宫格找到 Monitor 入口（宿主语言决定显示名）并打开 */
+/** 经「服务管理」页打开 Monitor（服务入口已从主屏宫格收敛到该页） */
 async function openMonitor(): Promise<void> {
   await goHome()
-  const cards = await homeSystemCards()
-  const hit = cards.find((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name))
-  if (!hit) {
-    throw new Error(
-      `主屏系统宫格找不到 Monitor 入口（可接受：${SYS_ENTRY_NAMES.join(' / ')}）；实际：${JSON.stringify(cards)}`,
-    )
-  }
-  await openSystemApp(hit.name)
+  await openServiceApp(MONITOR_PLUGIN_ID, '/monitor')
   await waitFor('monitor-view')
   await waitFor(SELF_CARD)
   // 全量运行时 staging 含多个 app，默认选中行不一定是 monitor；先选中自身。
@@ -104,14 +96,8 @@ describe('Monitor（桌面端 · 宿主内挂载）', () => {
     await openMonitor()
   })
 
-  it('主屏「服务」区显示 Monitor 入口；应用网格不含系统服务', async () => {
+  it('主屏应用网格不含系统服务；Monitor 服务卡住在「服务管理」页', async () => {
     await goHome()
-    const sysCards = await homeSystemCards()
-    expectEqual(
-      sysCards.some((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name)),
-      true,
-      '主屏系统宫格存在 Monitor 入口',
-    )
     const appCards = await homeAppCards()
     expectEqual(
       appCards.some((card) => card.name === APP_NAME),
@@ -119,9 +105,10 @@ describe('Monitor（桌面端 · 宿主内挂载）', () => {
       '主屏应用网格不含系统服务 Monitor',
     )
 
-    await openSystemApp(
-      sysCards.find((card) => (SYS_ENTRY_NAMES as readonly string[]).includes(card.name))!.name,
-    )
+    // 服务入口 2026-11-20 起从主屏宫格收敛到「服务管理」系统页：主屏系统宫格
+    // 只剩宿主系统页卡（应用管理/服务管理/权限与授权/设置），Monitor 的服务卡
+    // 住该页（壳层 ShellHome.vue 头注释），整卡点击进入运行面。
+    await openServiceApp(MONITOR_PLUGIN_ID, '/monitor')
     await waitFor('monitor-view')
     await waitForEnabled('monitor-refresh')
     await waitFor('monitor-live')

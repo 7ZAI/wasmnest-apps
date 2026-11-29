@@ -1,21 +1,16 @@
 /**
  * Network Config 页面对象（桌面端 · 系统服务面，T18）
  *
- * 网络配置中心与 auth-center 同为 L2 服务型 wasm：入口在主屏「服务」宫格，
- * 不进应用网格。页面承载 relay 配置（当前值 / 部署文本 / 导入 / 探测出路）与
- * 业务 WAN 注册表。
+ * 网络配置中心与 auth-center 同为 L2 服务型 wasm：服务入口 2026-11-20 起从
+ * 主屏宫格收敛到「服务管理」系统页（壳层 ShellHome.vue），不进应用网格。页面
+ * 承载 relay 配置（当前值 / 部署文本 / 导入 / 探测出路）与业务 WAN 注册表。
  */
 
-/**
- * 应用显示名（= plugin.json `name`）
- *
- * 服务宫格逐字显示清单 `name`（net-config 不在宿主 `SERVICE_NAME_KEYS` 里，
- * 没有 zh-CN / en 两套本地化名），改名后这里与 `SYS_ENTRY_NAMES` 必须同步。
- */
+/** 应用显示名（= plugin.json `name`；服务管理页服务卡逐字显示清单 `name`） */
 export const APP_NAME = '内网穿透'
 
-/** 主屏服务宫格可接受的显示名（当前清单名 + 历史名，兼容未重装旧产物） */
-export const SYS_ENTRY_NAMES = ['内网穿透', '网络配置', 'Network Config', '网络配置中心'] as const
+/** 插件 id（= 产物目录名 / 服务卡 testid 键；导航封装见 harness/shell.ts#openServiceApp） */
+export const PLUGIN_ID = 'com.wasmnest.net-config'
 
 export const PAGE = 'net-config-page'
 export const REFRESH = 'net-config-refresh'
@@ -58,6 +53,12 @@ export const PROBE_DOCTOR = 'net-config-probe-doctor'
 export const WAN = 'net-config-wan'
 export const WAN_EMPTY = 'net-config-wan-empty'
 export const WAN_ERROR = 'net-config-wan-error'
+export const WAN_HOSTS_UNAVAILABLE = 'net-config-wan-hosts-unavailable'
+export const WAN_ORPHANS = 'net-config-wan-orphans'
+export const WAN_ORPHANS_CLEARED = 'net-config-wan-orphans-cleared'
+export const WAN_ORPHAN_CLEAR = 'net-config-wan-orphan-clear'
 export const wanRow = (pluginId: string): string => `net-config-wan-row-${pluginId}`
 export const wanState = (pluginId: string): string => `net-config-wan-state-${pluginId}`
 export const wanToggle = (pluginId: string): string => `net-config-wan-toggle-${pluginId}`
+export const wanOrphanRow = (pluginId: string): string =>
+  `net-config-wan-orphan-row-${pluginId}`
