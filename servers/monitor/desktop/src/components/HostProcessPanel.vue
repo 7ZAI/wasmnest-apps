@@ -15,7 +15,14 @@
 import { computed, inject } from 'vue'
 import type { MonitorAppContext } from '../appContext'
 import type { HostProcessMetrics, ProcessSample, ProcessScope } from '../types'
-import { formatBytes, formatNumber, formatPercent, formatRatio, usageRatio } from '../utils/format'
+import {
+  formatBytes,
+  formatNumber,
+  formatPercent,
+  formatRatio,
+  isFiniteNumber,
+  usageRatio,
+} from '../utils/format'
 
 const props = defineProps<{ metrics: HostProcessMetrics | null }>()
 const context = inject<MonitorAppContext>('pluginContext')!
@@ -53,11 +60,6 @@ const detailRows = computed<ProcessSample[]>(() => {
   )
 })
 
-const detailBase = computed(() => {
-  const rows = detailRows.value
-  return rows.reduce((max, row) => Math.max(max, row.pssBytes ?? row.rssBytes ?? 0), 0)
-})
-
 function pssText(scope: ProcessScope | null | undefined): string {
   return formatBytes(scope?.pssBytes ?? null)
 }
@@ -88,9 +90,15 @@ function rowPss(sample: ProcessSample): string {
   return formatBytes(sample.pssBytes ?? sample.rssBytes ?? null)
 }
 
-function rowScale(sample: ProcessSample): number {
-  const value = sample.pssBytes ?? sample.rssBytes ?? 0
-  return detailBase.value > 0 ? Math.min(1, value / detailBase.value) : 0
+/**
+ * 明细行占用条按「占单核百分比」填充（0..100 → 0..1），与同行的 CPU 读数同口径。
+ * 不能再按「相对最大进程的内存」归一化：那样最大的 WebKit 渲染进程永远是满格条，
+ * 即便它实际只有 20%~40% 的占用。CPU 缺基线（null）时为空条，不冒充满格。
+ */
+function rowCpuScale(sample: ProcessSample): number {
+  const cpu = sample.cpuPercent
+  if (!isFiniteNumber(cpu) || cpu <= 0) return 0
+  return Math.min(1, cpu / 100)
 }
 
 function rowCpu(sample: ProcessSample): string {
@@ -201,7 +209,7 @@ function rowCpu(sample: ProcessSample): string {
             <span class="mn-proc-detail-bar" aria-hidden="true">
               <span
                 class="mn-proc-detail-bar-fill"
-                :style="{ transform: `scaleX(${rowScale(sample)})` }"
+                :style="{ transform: `scaleX(${rowCpuScale(sample)})` }"
               ></span>
             </span>
           </li>

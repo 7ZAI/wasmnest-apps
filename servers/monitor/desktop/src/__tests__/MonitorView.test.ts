@@ -127,11 +127,51 @@ describe('MonitorView（桌面界面契约）', () => {
     expect(wrapper.find('[data-testid="monitor-process-self"]').text()).toContain('200 B')
     expect(wrapper.find('[data-testid="monitor-process-tree"]').text()).toContain('600 KiB')
     // WebView 明细行：内核截断后的进程名原样透传
-    expect(wrapper.find('[data-testid="monitor-process-list-webview"]').text()).toContain(
-      'WebKitWebProces',
-    )
+    const webRow = wrapper.find('[data-testid="monitor-process-list-webview"]')
+    expect(webRow.text()).toContain('WebKitWebProces')
+    // 占用条按同行的 CPU 读数（12.5% → scaleX(0.125)）填充，不因它是最大进程而满格
+    expect(webRow.find('.mn-proc-detail-bar-fill').attributes('style')).toContain('scaleX(0.125)')
     // 不是原始键名列表：process 段不进 SystemPanel
     expect(wrapper.find('[data-testid="monitor-system-process"]').exists()).toBe(false)
+  })
+
+  it('进程明细占用条：CPU 无基线时为空条，不冒充满格', async () => {
+    const execute = vi.fn(async () =>
+      snapshot(
+        { a: metrics() },
+        {
+          process: {
+            available: true,
+            cores: 8,
+            self: { pid: 1, name: 'host', role: 'host', rssBytes: 1, pssBytes: 1, cpuPercent: 1 },
+            webview: {
+              present: true,
+              processCount: 1,
+              rssBytes: 614400,
+              pssBytes: 307200,
+              cpuPercent: null,
+              processes: [
+                {
+                  pid: 1001,
+                  name: 'WebKitWebProces',
+                  role: 'webview',
+                  rssBytes: 614400,
+                  pssBytes: 307200,
+                  cpuPercent: null,
+                },
+              ],
+            },
+            tree: { processCount: 2, rssBytes: 614401, pssBytes: 307201, cpuPercent: null },
+          },
+        },
+      ),
+    )
+    const wrapper = mountView(makeContext(execute, async () => []))
+
+    await flushPromises()
+
+    const webRow = wrapper.find('[data-testid="monitor-process-list-webview"]')
+    expect(webRow.find('.mn-proc-detail-bar-fill').attributes('style')).toContain('scaleX(0)')
   })
 
   it('版面顺序：平台总览 → 宿主进程 → 台账 → 预警（预警在最后）', async () => {
