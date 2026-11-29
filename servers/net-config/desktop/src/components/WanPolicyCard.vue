@@ -2,19 +2,22 @@
 /**
  * 业务 WAN 注册表（逐业务开关）
  *
- * 只展示**自注册**的业务（注册表条目）；开关写 `net-config.wan-policy.set`。
- * 关闭后业务下次配置时自然不再建立中继预留（LAN 入口不受影响）；本卡片不参与
- * 任何业务的 `expose` / `connect`。
+ * 主列表只展示**当前已安装且非服务型**的注册条目；未安装残留条目单独列在
+ * 失效区，可显式清除（不参与业务计数，也不提供开关）。宿主清单读不到时
+ * 显性提示并保留全部条目，不凭猜测隐藏。
  *
- * 注册由业务在激活时经 `wan-register` 互调完成（缺则建、有则不覆盖）；
- * 未登记的生效值是**允许**（与后端默认一致）；首次点击写入显式 `false`。
+ * 开关写 `net-config.wan-policy.set`。关闭后业务下次配置时自然不再建立中继
+ * 预留（LAN 入口不受影响）；本卡片不参与任何业务的 `expose` / `connect`。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { effectiveAllowWan, type WanPolicyRow } from '@/composables/useWanPolicy'
 
 const props = defineProps<{
   rows: WanPolicyRow[]
-  /** 读取 / 切换失败原因（null = 正常）；文案统一走 `error.body` */
+  orphanRows: WanPolicyRow[]
+  hostsError: string | null
+  clearedCount: number
+  /** 读取 / 切换 / 清理失败原因（null = 正常）；文案统一走 `error.body` */
   errorText: string | null
   busy: boolean
   t: (key: string, params?: Record<string, unknown>) => string
@@ -22,14 +25,22 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'toggle', pluginId: string, allowWan: boolean): void
+  (e: 'clear-orphans'): void
 }>()
 
 const allowedCount = computed(() => props.rows.filter((row) => effectiveAllowWan(row.entry)).length)
+const clearButton = ref<HTMLButtonElement | null>(null)
 
 function toggle(row: WanPolicyRow): void {
   if (props.busy) return
   emit('toggle', row.pluginId, !effectiveAllowWan(row.entry))
 }
+
+function focusClearButton(): void {
+  clearButton.value?.focus()
+}
+
+defineExpose({ focusClearButton })
 </script>
 
 <template>
@@ -47,11 +58,20 @@ function toggle(row: WanPolicyRow): void {
       {{ t('error.body', { message: errorText }) }}
     </p>
 
-    <p v-if="rows.length === 0" class="nc-hint" data-testid="net-config-wan-empty">
+    <p v-if="hostsError" class="nc-warn" data-testid="net-config-wan-hosts-unavailable">
+      {{ t('wan.hostsUnavailable') }}
+      <code class="nc-mono nc-break nc-block">{{ hostsError }}</code>
+    </p>
+
+    <p
+      v-if="rows.length === 0 && orphanRows.length === 0"
+      class="nc-hint"
+      data-testid="net-config-wan-empty"
+    >
       {{ t('wan.empty') }}
     </p>
 
-    <ul v-else class="nc-rows">
+    <ul v-if="rows.length > 0" class="nc-rows">
       <li
         v-for="row in rows"
         :key="row.pluginId"
@@ -79,7 +99,7 @@ function toggle(row: WanPolicyRow): void {
             class="nc-row-updated"
             :data-testid="`net-config-wan-updated-${row.pluginId}`"
           >
-            {{ row.entry?.updatedAt || '—' }}
+            {{ row.entry.updatedAt || '—' }}
           </span>
           <span
             class="nc-switch"
@@ -102,5 +122,44 @@ function toggle(row: WanPolicyRow): void {
         </div>
       </li>
     </ul>
+
+    <div v-if="orphanRows.length > 0" class="nc-orphans" data-testid="net-config-wan-orphans">
+      <div class="nc-orphans-head">
+        <span class="nc-orphans-title">{{ t('wan.orphanTitle') }}</span>
+        <span class="nc-tag">{{ orphanRows.length }}</span>
+      </div>
+      <p class="nc-orphans-hint">{{ t('wan.orphanHint', { count: orphanRows.length }) }}</p>
+      <ul class="nc-orphan-list">
+        <li
+          v-for="row in orphanRows"
+          :key="row.pluginId"
+          class="nc-orphan-row"
+          :data-testid="`net-config-wan-orphan-row-${row.pluginId}`"
+        >
+          <span class="nc-mono nc-break">{{ row.pluginId }}</span>
+          <span class="nc-orphan-date">{{ row.entry.updatedAt || '—' }}</span>
+        </li>
+      </ul>
+      <div class="nc-actions">
+        <button
+          ref="clearButton"
+          class="nc-btn nc-btn-danger"
+          data-testid="net-config-wan-orphan-clear"
+          :disabled="busy"
+          @click="emit('clear-orphans')"
+        >
+          {{ t('wan.orphanClear') }}
+        </button>
+      </div>
+    </div>
+
+    <p
+      v-if="clearedCount > 0"
+      class="nc-ok"
+      role="status"
+      data-testid="net-config-wan-orphans-cleared"
+    >
+      {{ t('wan.orphanCleared', { count: clearedCount }) }}
+    </p>
   </section>
 </template>

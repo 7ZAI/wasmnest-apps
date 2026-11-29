@@ -4,7 +4,7 @@ import type { MessageSchema } from './messages'
 const en: MessageSchema = {
   title: 'Network',
   refresh: 'Refresh',
-  'error.body': 'Failed to read: {message}',
+  'error.body': 'Operation failed: {message}',
 
   'overview.relay': 'Relay',
   'overview.wan': 'WAN apps',
@@ -127,6 +127,18 @@ const en: MessageSchema = {
   'wan.state.blocked': 'Blocked',
   'wan.noneAllowed':
     'A relay address is configured, but no app currently allows WAN: apps stay reachable on the LAN and the cross-network entry stays closed.',
+  'wan.orphanTitle': 'Stale entries',
+  'wan.orphanHint':
+    '{count} app(s) left a WAN policy in the registry but are no longer installed. They no longer affect any app; you can remove these entries.',
+  'wan.orphanClear': 'Clear stale entries',
+  'wan.orphanCleared': 'Cleared {count} stale registry entries',
+  'wan.orphanConfirmTitle': 'Clear stale entries?',
+  'wan.orphanConfirmBody':
+    'This removes {count} registry entries for apps that are no longer installed. This cannot be undone.',
+  'wan.orphanConfirmCancel': 'Cancel',
+  'wan.orphanConfirmOk': 'Clear',
+  'wan.hostsUnavailable':
+    'The host app list is unavailable, so all registry entries are shown; installed status cannot be determined.',
 
   'preview.title': 'Network',
   'preview.configured': '{count} relay address(es)',

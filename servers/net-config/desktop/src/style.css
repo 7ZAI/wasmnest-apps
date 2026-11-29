@@ -393,6 +393,61 @@
   margin-left: 6px;
 }
 
+/* ==================== 失效条目 ==================== */
+
+.nc-orphans {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong, var(--bg-hover));
+  border-radius: var(--radius-button);
+  background: var(--bg-input, var(--bg-page));
+}
+
+.nc-orphans-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nc-orphans-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nc-orphans-hint {
+  margin: 6px 0 0;
+  color: var(--text-tertiary);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.6;
+}
+
+.nc-orphan-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nc-orphan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--text-tertiary);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nc-orphan-date {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ==================== 开关（checkbox 语义 + role=switch，自绘轨道与旋钮） ==================== */
 
 .nc-switch {

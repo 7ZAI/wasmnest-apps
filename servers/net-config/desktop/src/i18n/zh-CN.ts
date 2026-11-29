@@ -4,7 +4,7 @@ import type { MessageSchema } from './messages'
 const zhCN: MessageSchema = {
   title: '网络配置',
   refresh: '刷新',
-  'error.body': '读取失败：{message}',
+  'error.body': '操作失败：{message}',
 
   'overview.relay': '中继配置',
   'overview.wan': '外网业务',
@@ -116,6 +116,17 @@ const zhCN: MessageSchema = {
   'wan.state.blocked': '禁止',
   'wan.noneAllowed':
     '已配置中转地址，但当前没有业务允许走外网：业务仍可局域网访问，跨网入口保持关闭。',
+  'wan.orphanTitle': '失效条目',
+  'wan.orphanHint':
+    '有 {count} 个应用曾在注册表留下外网策略，但当前不在本机。它们不再影响业务；可清除这些条目。',
+  'wan.orphanClear': '清除失效条目',
+  'wan.orphanCleared': '已清除 {count} 条失效条目',
+  'wan.orphanConfirmTitle': '确认清除失效条目？',
+  'wan.orphanConfirmBody': '将删除 {count} 条已不在本机的注册表条目，此操作不可撤销。',
+  'wan.orphanConfirmCancel': '取消',
+  'wan.orphanConfirmOk': '确认清除',
+  'wan.hostsUnavailable':
+    '无法读取宿主应用清单，暂按注册表全部展示；无法判断条目是否仍有效。',
 
   'preview.title': '网络配置',
   'preview.configured': '{count} 个中转地址',

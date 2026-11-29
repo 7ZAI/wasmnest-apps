@@ -54,6 +54,13 @@ export interface WanPolicy {
   apps: Record<string, WanPolicyEntry>
 }
 
+/** `net-config.wan-policy.prune` 的回执 */
+export interface WanPolicyPruneResult {
+  /** 实际删除的条目数（不存在的 id 计入调用但不计数） */
+  removed: number
+  policy: WanPolicy
+}
+
 /** `net-config.status`（页面横幅 / 预览卡） */
 export interface NetConfigStatus {
   configured: boolean

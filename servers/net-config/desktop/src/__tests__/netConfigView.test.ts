@@ -9,7 +9,8 @@
  * - R5 中心读取失败 / 指纹不一致时只报错、不显示「未配置」；显式移除才删键；
  * - R6 连通性探测（T19）：未配置禁用 + 空态；已配置可点并按报告 / 错误码渲染；
  *   宿主未装配（tunnel-unavailable）与未知码都显性，不伪造可用或成功；
- * - R7 业务注册表：只列自注册业务（宿主清单仅补显示名）、逐业务开关（switch 控件）、显示更新时间。
+ * - R7 业务注册表：只列已安装且非服务型的注册条目、逐业务开关（switch 控件）、
+ *   显示更新时间；未安装残留条目归入失效区并可显式清除；宿主清单读不到时不过滤。
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -83,9 +84,13 @@ interface EnvOptions {
   clearError?: Error
   /** `net-config.wan-policy.set` 是否失败 */
   policySetError?: Error
+  /** `net-config.wan-policy.prune` 是否失败 */
+  policyPruneError?: Error
   /** `net-config.relay.probe` 的回执；`Error` = 命令失败（`code: detail` 串在 message 里） */
   probe?: Record<string, unknown> | Error
   hosts?: Array<Record<string, unknown>>
+  /** 宿主清单读取失败（不给 `hosts` 时生效） */
+  hostsError?: Error
 }
 
 /** 探测成功回执（能力域 `host-tunnel.probe-relay` v1 形状） */
@@ -153,6 +158,20 @@ function makeHarness(options: EnvOptions = {}): Harness {
         }
         return policy
       }
+      case 'net-config.wan-policy.prune': {
+        if (options.policyPruneError) throw options.policyPruneError
+        const ids = (args[0] as { pluginIds: string[] }).pluginIds
+        const apps = { ...(policy?.apps ?? {}) }
+        let removed = 0
+        for (const pluginId of ids) {
+          if (pluginId in apps) {
+            delete apps[pluginId]
+            removed += 1
+          }
+        }
+        policy = { version: 1, apps }
+        return { removed, policy }
+      }
       case 'net-config.status':
         return {
           configured: false,
@@ -169,6 +188,7 @@ function makeHarness(options: EnvOptions = {}): Harness {
 
   const hostInvoke = vi.fn(async (command: string) => {
     if (command !== 'plugin_list_loaded') throw new Error(`unexpected host command: ${command}`)
+    if (options.hostsError) throw options.hostsError
     return (
       options.hosts ?? [
         { id: BEDCODE, name: 'BedCode', kind: 'business-app' },
@@ -523,7 +543,7 @@ describe('R6 连通性探测（T19：只读、只测已保存地址）', () => {
   })
 })
 
-describe('R7 业务注册表（应用自注册）', () => {
+describe('R7 业务注册表（应用自注册 + 安装态过滤 + 失效清理）', () => {
   it('只列自注册业务；宿主清单里未注册的业务不出现', async () => {
     const wrapper = await mountView(
       makeHarness({ policy: policyWith(BEDCODE, true, '2026-11-08T00:00:00Z') }),
@@ -584,15 +604,136 @@ describe('R7 业务注册表（应用自注册）', () => {
     )
   })
 
-  it('注册表里已有但未安装的业务仍然可见（不被宿主清单吞掉）', async () => {
+  it('未安装业务的残留条目进入失效区，不进入业务列表也不计入计数', async () => {
+    const wrapper = await mountView(
+      makeHarness({
+        policy: {
+          version: 1,
+          apps: {
+            [BEDCODE]: { allowWan: true, note: '', updatedAt: '2026-11-08T00:00:00Z' },
+            'com.wasmnest.file-transfer': {
+              allowWan: true,
+              note: '',
+              updatedAt: '2026-11-09T00:00:00Z',
+            },
+          },
+        },
+      }),
+    )
+    expect(wrapper.find(`[data-testid="net-config-wan-row-${BEDCODE}"]`).exists()).toBe(true)
+    expect(
+      wrapper.find('[data-testid="net-config-wan-row-com.wasmnest.file-transfer"]').exists(),
+    ).toBe(false)
+    expect(
+      wrapper
+        .find('[data-testid="net-config-wan-orphan-row-com.wasmnest.file-transfer"]')
+        .exists(),
+    ).toBe(true)
+    expect(wrapper.get('[data-testid="net-config-wan-count"]').text()).toContain('1 / 1')
+  })
+
+  it('清除失效条目：二次确认后只删失效 id，成功后提示数量', async () => {
+    const harness = makeHarness({
+      policy: {
+        version: 1,
+        apps: {
+          [BEDCODE]: { allowWan: true, note: '', updatedAt: '2026-11-08T00:00:00Z' },
+          'com.wasmnest.file-transfer': {
+            allowWan: true,
+            note: '',
+            updatedAt: '2026-11-09T00:00:00Z',
+          },
+        },
+      },
+    })
+    const wrapper = await mountView(harness)
+
+    await wrapper.get('[data-testid="net-config-wan-orphan-clear"]').trigger('click')
+    await flushPromises()
+    expect(
+      document.body.querySelector('[data-testid="net-config-wan-orphan-confirm"]'),
+    ).not.toBeNull()
+
+    const ok = document.body.querySelector(
+      '[data-testid="net-config-wan-orphan-confirm-ok"]',
+    ) as HTMLElement | null
+    expect(ok).not.toBeNull()
+    ok!.click()
+    await flushPromises()
+
+    const prunes = harness.calls.filter((c) => c.command === 'net-config.wan-policy.prune')
+    expect(prunes).toHaveLength(1)
+    expect(prunes[0].args).toEqual({ pluginIds: ['com.wasmnest.file-transfer'] })
+    expect(wrapper.find('[data-testid="net-config-wan-orphans"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="net-config-wan-orphans-cleared"]').text()).toContain('1')
+  })
+
+  it('取消清除失效条目不写注册表', async () => {
+    const harness = makeHarness({
+      policy: policyWith('com.wasmnest.file-transfer', true, '2026-11-08T00:00:00Z'),
+      hosts: [],
+    })
+    const wrapper = await mountView(harness)
+    await wrapper.get('[data-testid="net-config-wan-orphan-clear"]').trigger('click')
+    await flushPromises()
+
+    const cancel = document.body.querySelector(
+      '[data-testid="net-config-wan-orphan-confirm-cancel"]',
+    ) as HTMLElement | null
+    expect(cancel).not.toBeNull()
+    cancel!.click()
+    await flushPromises()
+
+    expect(harness.calls.some((c) => c.command === 'net-config.wan-policy.prune')).toBe(false)
+    expect(wrapper.find('[data-testid="net-config-wan-orphans"]').exists()).toBe(true)
+  })
+
+  it('清除失效条目失败时保留条目并显性报错', async () => {
+    const harness = makeHarness({
+      policy: policyWith('com.wasmnest.file-transfer', true, '2026-11-08T00:00:00Z'),
+      hosts: [],
+      policyPruneError: new Error('denied'),
+    })
+    const wrapper = await mountView(harness)
+    await wrapper.get('[data-testid="net-config-wan-orphan-clear"]').trigger('click')
+    await flushPromises()
+
+    const ok = document.body.querySelector(
+      '[data-testid="net-config-wan-orphan-confirm-ok"]',
+    ) as HTMLElement | null
+    ok!.click()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="net-config-wan-error"]').text()).toContain('denied')
+    expect(wrapper.find('[data-testid="net-config-wan-orphans"]').exists()).toBe(true)
+  })
+
+  it('宿主清单读取失败时不过滤条目，显性提示且不提供清理', async () => {
     const wrapper = await mountView(
       makeHarness({
         policy: policyWith('com.wasmnest.file-transfer', true, '2026-11-08T00:00:00Z'),
-        hosts: [],
+        hostsError: new Error('host unavailable'),
       }),
     )
     expect(
       wrapper.find('[data-testid="net-config-wan-row-com.wasmnest.file-transfer"]').exists(),
+    ).toBe(true)
+    expect(wrapper.get('[data-testid="net-config-wan-hosts-unavailable"]').text()).toContain(
+      'host unavailable',
+    )
+    expect(wrapper.find('[data-testid="net-config-wan-orphans"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="net-config-wan-orphan-clear"]').exists()).toBe(false)
+  })
+
+  it('服务型插件的注册表条目视为失效，不进入业务列表', async () => {
+    const wrapper = await mountView(
+      makeHarness({
+        policy: policyWith(AUTH_CENTER, true, '2026-11-08T00:00:00Z'),
+      }),
+    )
+    expect(wrapper.find(`[data-testid="net-config-wan-row-${AUTH_CENTER}"]`).exists()).toBe(false)
+    expect(
+      wrapper.find(`[data-testid="net-config-wan-orphan-row-${AUTH_CENTER}"]`).exists(),
     ).toBe(true)
   })
 

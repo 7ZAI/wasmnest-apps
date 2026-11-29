@@ -156,6 +156,38 @@ pub fn register_policy(
     }))
 }
 
+/// 按调用方给出的插件 id 集合删除注册表条目（幂等）→ `{removed, policy}`
+///
+/// 中心不持有宿主安装清单，「哪些条目已失效」由调用方（页面）判定后传入；
+/// 本函数只按 id 删除，不猜测、不按时间清理。空集合视为非法调用，避免把
+/// 「没有可删的」误报成清理成功；不存在的 id 直接忽略；没有删到任何条目时不写盘。
+pub fn prune_policy(store: &impl NetConfigStore, plugin_ids: &[String]) -> Result<Value, String> {
+    if plugin_ids.is_empty() {
+        return Err("pluginIds required".to_string());
+    }
+    for plugin_id in plugin_ids {
+        if !crate::model::plugin_id_is_valid(plugin_id) {
+            return Err(format!("invalid plugin id: {plugin_id}"));
+        }
+    }
+    let mut policy = load_policy(store)?;
+    let mut removed = 0u64;
+    for plugin_id in plugin_ids {
+        if policy.apps.remove(plugin_id).is_some() {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        let stored =
+            serde_json::to_value(&policy).map_err(|e| format!("wan policy serialize: {e}"))?;
+        store.write(WAN_POLICY_KEY, &stored)?;
+    }
+    Ok(serde_json::json!({
+        "removed": removed,
+        "policy": policy,
+    }))
+}
+
 /// 只读 api / 命令面：`{configured, config}`（未配置 = `configured:false`，不是错误）
 pub fn relay_config_view(store: &impl NetConfigStore) -> Result<Value, String> {
     let config = load_relay(store)?;
@@ -376,6 +408,62 @@ mod tests {
         let err = register_policy(&store, "bedcode", "", 0).expect_err("必须报错");
         assert!(err.contains("invalid plugin id"), "{err}");
         assert!(load_policy(&store).expect("read").apps.is_empty());
+    }
+
+    #[test]
+    fn prune_removes_only_given_ids_and_persists() {
+        let store = MemoryStore::default();
+        set_policy(&store, "com.wasmnest.bedcode", true, "", 1_700_000_000).expect("set");
+        set_policy(
+            &store,
+            "com.wasmnest.file-transfer",
+            true,
+            "",
+            1_700_000_001,
+        )
+        .expect("set");
+        set_policy(&store, "com.wasmnest.ai-chatbox", false, "", 1_700_000_002).expect("set");
+
+        let reply = prune_policy(&store, &["com.wasmnest.ai-chatbox".to_string()]).expect("prune");
+        assert_eq!(reply["removed"], serde_json::json!(1));
+        assert!(reply["policy"]["apps"]
+            .get("com.wasmnest.ai-chatbox")
+            .is_none());
+        assert!(reply["policy"]["apps"]
+            .get("com.wasmnest.bedcode")
+            .is_some());
+
+        let read = load_policy(&store).expect("read");
+        assert_eq!(read.apps.len(), 2);
+        assert!(!read.apps.contains_key("com.wasmnest.ai-chatbox"));
+    }
+
+    #[test]
+    fn prune_is_idempotent_for_missing_ids() {
+        let store = MemoryStore::default();
+        set_policy(&store, "com.wasmnest.bedcode", true, "", 1_700_000_000).expect("set");
+
+        let reply = prune_policy(&store, &["com.wasmnest.ai-chatbox".to_string()]).expect("prune");
+        assert_eq!(reply["removed"], serde_json::json!(0));
+        assert_eq!(load_policy(&store).expect("read").apps.len(), 1);
+    }
+
+    #[test]
+    fn prune_rejects_empty_or_invalid_ids_without_writing() {
+        let store = MemoryStore::default();
+        assert!(prune_policy(&store, &[]).is_err());
+        assert!(prune_policy(&store, &["bedcode".to_string()]).is_err());
+        assert!(store.get(WAN_POLICY_KEY).is_none());
+    }
+
+    #[test]
+    fn prune_refuses_to_write_when_policy_is_corrupt() {
+        let corrupt = serde_json::json!({ "version": 9, "apps": {} });
+        let store = MemoryStore::with(WAN_POLICY_KEY, corrupt.clone());
+        let err = prune_policy(&store, &["com.wasmnest.bedcode".to_string()])
+            .expect_err("损坏表必须报错");
+        assert!(err.contains("version"), "{err}");
+        assert_eq!(store.get(WAN_POLICY_KEY), Some(corrupt));
     }
 
     #[test]

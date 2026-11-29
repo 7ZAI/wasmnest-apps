@@ -18,7 +18,7 @@
 | 支持端 | 桌面（服务型 wasm，`type: internal-business`，L2 只借装配顺序） |
 | 桌面入口 | 宿主主屏「服务」宫格（显示清单 `name`，当前「内网穿透」）→ `/network`；应用管理 `/sys/apps` 系统服务区可见 |
 | 权限 | `storage` + `tunnel:probe`（只读探测；**不含** `network:http` / `tunnel:serve` / `tunnel:connect` / `host-process`） |
-| 页面数据面 | `net-config.status`、`net-config.relay.get\|save\|clear\|adopt\|probe`、`net-config.wan-policy.get\|set`；宿主 `plugin_list_loaded` |
+| 页面数据面 | `net-config.status`、`net-config.relay.get\|save\|clear\|adopt\|probe`、`net-config.wan-policy.get\|set\|prune`；宿主 `plugin_list_loaded` |
 | 互调 API | `com.wasmnest.net-config.relay-config`（只读）、`.wan-policy`（只读）、`.relay-adopt`（幂等补空，唯一写例外） |
 | 存储键 | `network.relay`（`version: 1`，`relayAddrs` 为地址真源）、`network.wanPolicy`（按插件 id 的 `allowWan` / `note` / `updatedAt`） |
 | 自动化基线 | 桌面 `node scripts/e2e.mjs --app net-config`（`e2e/specs/net-config.spec.ts`，7 例） |
@@ -50,7 +50,7 @@
 | F-03 | 部署文本 | Compose / Docker / systemd 三形态，对外主机 / 端口 / 版本可改；复制与下载；非法输入显性报错；**不含任何凭据** | 桌面 | 自动（三形态 + 非法）+ 手动（复制/下载） | 剪贴板可用 |
 | F-04 | 地址导入 | `print-addrs --json` / 纯文本 / 单条 multiaddr 三形态；版本与协议不匹配、PeerId 非法、含 `/p2p-circuit` 均显性拒绝且不改配置 | 桌面 | 自动（非法不改）+ 手动（成功落盘）+ 单测 | 一份真实 `print-addrs` 输出 |
 | F-05 | 连通性探测 | 对**已保存**的中继地址做一次只读探测（TCP + Noise + PeerId 校验 + ping）：可达结论、PeerId 指纹、RTT、检查时间；失败按端口 / 防火墙 / DNS / 身份不符 / 限流给可操作原因 | 桌面 | 自动（禁用与可点锚点）+ 手动（真实点击）+ 单测（成功 / 六类错误 / 限流） | 已导入一份合法 relay 地址；宿主已重打并导出 `host-tunnel.probe-relay`（T19） |
-| F-06 | 业务 WAN 注册表 | 按插件 id 的允许外网开关、生效值、最近更新；切换与失败原因可见 | 桌面 | 自动（取值域）+ 手动（切换）+ 单测 | 宿主插件清单可读 |
+| F-06 | 业务 WAN 注册表 | 只列已安装且非服务型的注册条目；按插件 id 的允许外网开关、生效值、最近更新；未安装残留条目归入失效区，可二次确认后清除；宿主清单读不到时显性降级、不过滤 | 桌面 | 自动（取值域 + 失效区锚点）+ 手动（切换 / 清理）+ 单测 | 宿主插件清单可读 |
 | F-07 | 加载 / 刷新 / 错误 | 读取中态、错误带原因、重试、不静默清空存储、刷新不残留 loading | 桌面 | 自动（刷新）+ 手动（错误注入） | 可制造命令失败 |
 | F-08 | 消费链路（间接） | BedCode 读中心地址、WAN 闸门生效、首启收养迁移、中心不可用时的缓存降级 | 双端 | 手动（间接）+ 单测 | BedCode 双端在线 |
 | F-09 | 多任务预览 | 只读摘要：已配置 / 未配置 / 读取失败（损坏不得冒充未配置） | 桌面 | 手动 + 单测 | 宿主预览面 |
@@ -117,11 +117,13 @@
 
 ### F-06 业务 WAN 注册表（核心）
 
-- [ ] **S-06-01** 查看注册表。期望：列出宿主动态加载的业务应用（不含本服务与其它服务型 wasm）；每行显示显示名、插件 id、生效开关、最近更新。
+- [ ] **S-06-01** 查看注册表。期望：只列出**已安装且非服务型**的注册业务（宿主清单为本机安装态真源）；每行显示显示名、插件 id、生效开关、最近更新；未安装残留条目不出现在业务列表。
 - [ ] **S-06-02** 首次切换某个业务。期望：写入显式值并回显；「未登记 = 允许」的生效值口径与后端一致（未登记行显示「允许」）。
 - [ ] **S-06-03** 制造策略读取失败。期望：显示错误与原因，不把整表打成「全部禁止」。
 - [ ] **S-06-04** 制造策略写入失败（只读存储 / 命令失败）。期望：显性报错，徽标不翻转成假成功。
 - [ ] **S-06-05** 对照 BedCode 实际行为（F-08）。期望：BedCode 行关闭后，其下次 `session.tunnel.prepare` 不再带 relay 地址；已有预留不立即撤销（记录实际观察）。
+- [ ] **S-06-06** 卸载一个曾在注册表里留过条目的业务后重开本页。期望：该条目从业务列表移入「失效条目」区，不参与业务计数与开关；点「清除失效条目」弹二次确认，确认后条目消失并出现「已清除 N 条」提示；取消不写注册表。
+- [ ] **S-06-07** 制造 `plugin_list_loaded` 读取失败。期望：业务列表保留全部注册条目（不过滤），页面显性提示「无法读取宿主应用清单」；不显示失效区与清除入口，不把「读不到」显示成「全部未安装」。
 
 ### F-07 加载 / 刷新 / 错误（核心）
 
@@ -169,6 +171,6 @@
 
 ## 5. 模板维护
 
-- **触发**：卡片增删 / 锚点改名 / 导入格式或校验口径变化 / 注册表语义变化 / 消费方接入变化 / 探测能力落地。
+- **触发**：卡片增删 / 锚点改名 / 导入格式或校验口径变化 / 注册表语义变化（含安装态过滤与失效清理）/ 消费方接入变化 / 探测能力落地。
 - **同批更新**：本文件 §1 / §3 / §4、`servers/net-config/desktop/src/components/NetConfigView.vue`、`e2e/pages/netConfig.ts`、`e2e/specs/net-config.spec.ts`、`docs/design/nat-traversal/tickets/T18-net-config-service.md`。
 - **改名纪律**：页面与服务宫格的显示名逐字取自 `plugin.json` 的 `name`（net-config 不在宿主 `SERVICE_NAME_KEYS` 本地化表里）；改 `name` 必须同步 `e2e/pages/netConfig.ts` 的 `APP_NAME` 与 `SYS_ENTRY_NAMES`，否则 E2E 定位失败。

@@ -50,6 +50,10 @@ async function runProbe(): Promise<void> {
 }
 
 const wanError = ref<string | null>(null)
+const wanCard = ref<{ focusClearButton: () => void } | null>(null)
+const orphanClearedCount = ref(0)
+const clearOrphansOpen = ref(false)
+const clearOrphansCancelBtn = ref<HTMLButtonElement | null>(null)
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -200,6 +204,10 @@ function onRemoveDialogKeydown(event: KeyboardEvent): void {
 // 平台返回键：不可逆移除确认框先关（与 Escape 同一动作）；配置主界面交平台回主屏
 onScopeDispose(
   registerAppBack(() => {
+    if (clearOrphansOpen.value) {
+      closeClearOrphans()
+      return true
+    }
     if (!confirmRemoveOpen.value) return false
     closeRemoveConfirm()
     return true
@@ -209,6 +217,7 @@ onScopeDispose(
 // ==================== 业务注册表 ====================
 
 async function loadWan(): Promise<void> {
+  orphanClearedCount.value = 0
   await wan.load()
   wanError.value = wan.loadError.value
 }
@@ -220,6 +229,33 @@ async function toggleWan(pluginId: string, allowWan: boolean): Promise<void> {
   } catch (error) {
     wanError.value = messageOf(error)
   }
+}
+
+function openClearOrphans(): void {
+  if (wan.busy.value || wan.orphanRows.value.length === 0) return
+  clearOrphansOpen.value = true
+  void nextTick(() => clearOrphansCancelBtn.value?.focus())
+}
+
+function closeClearOrphans(): void {
+  clearOrphansOpen.value = false
+  void nextTick(() => wanCard.value?.focusClearButton())
+}
+
+async function confirmClearOrphans(): Promise<void> {
+  closeClearOrphans()
+  try {
+    orphanClearedCount.value = await wan.pruneOrphans()
+    wanError.value = null
+  } catch (error) {
+    wanError.value = messageOf(error)
+  }
+}
+
+function onClearOrphansDialogKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  closeClearOrphans()
 }
 
 const allowedWanCount = computed(
@@ -436,11 +472,16 @@ onMounted(async () => {
 
       <!-- 业务注册表 -->
       <WanPolicyCard
+        ref="wanCard"
         :rows="wan.rows.value"
+        :orphan-rows="wan.orphanRows.value"
+        :hosts-error="wan.hostsError.value"
+        :cleared-count="orphanClearedCount"
         :error-text="wanError"
         :busy="wan.busy.value"
         :t="t"
         @toggle="toggleWan"
+        @clear-orphans="openClearOrphans"
       />
 
         <p
@@ -703,6 +744,46 @@ onMounted(async () => {
               @click="confirmRemove"
             >
               {{ t('relay.import.removeConfirmOk') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-if="clearOrphansOpen"
+        class="nc-confirm-overlay"
+        data-testid="net-config-wan-orphan-confirm"
+        @click.self="closeClearOrphans"
+        @keydown="onClearOrphansDialogKeydown"
+      >
+        <div
+          class="nc-confirm-sheet"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('wan.orphanConfirmTitle')"
+          aria-describedby="net-config-wan-orphan-confirm-body"
+          data-testid="net-config-wan-orphan-confirm-dialog"
+        >
+          <h2 class="nc-confirm-title">{{ t('wan.orphanConfirmTitle') }}</h2>
+          <p id="net-config-wan-orphan-confirm-body" class="nc-confirm-body">
+            {{ t('wan.orphanConfirmBody', { count: wan.orphanRows.value.length }) }}
+          </p>
+          <div class="nc-confirm-actions">
+            <button
+              ref="clearOrphansCancelBtn"
+              class="nc-btn"
+              data-testid="net-config-wan-orphan-confirm-cancel"
+              @click="closeClearOrphans"
+            >
+              {{ t('wan.orphanConfirmCancel') }}
+            </button>
+            <button
+              class="nc-btn nc-confirm-danger"
+              data-testid="net-config-wan-orphan-confirm-ok"
+              :disabled="wan.busy.value"
+              @click="confirmClearOrphans"
+            >
+              {{ t('wan.orphanConfirmOk') }}
             </button>
           </div>
         </div>

@@ -53,6 +53,10 @@
       {
         "id": "net-config.wan-policy.set",
         "title": "Network Config: Set WAN Policy"
+      },
+      {
+        "id": "net-config.wan-policy.prune",
+        "title": "Network Config: Prune WAN Policy"
       }
     ]
   }

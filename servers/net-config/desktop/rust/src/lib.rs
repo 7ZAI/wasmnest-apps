@@ -122,6 +122,23 @@ fn dispatch_command(name: &str, args: Value) -> anyhow::Result<Value> {
                 .map_err(anyhow::Error::msg)?;
             serde_json::to_value(policy).map_err(|e| anyhow::anyhow!("wan policy serialize: {}", e))
         }
+        "net-config.wan-policy.prune" => {
+            let plugin_ids = args
+                .get("pluginIds")
+                .and_then(Value::as_array)
+                .ok_or_else(|| anyhow::anyhow!("pluginIds required"))?
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                        .ok_or_else(|| anyhow::anyhow!("pluginIds must contain non-empty strings"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            ops::prune_policy(&store, &plugin_ids).map_err(anyhow::Error::msg)
+        }
         other => Err(anyhow::anyhow!("Unknown command: {}", other)),
     }
 }
@@ -325,6 +342,32 @@ mod tests {
             let err = dispatch_command("net-config.wan-policy.set", args).expect_err("必须报错");
             assert!(err.to_string().contains(needle), "{needle}: {err}");
         }
+    }
+
+    #[test]
+    fn wan_policy_prune_requires_valid_arguments() {
+        for (args, needle) in [
+            (serde_json::json!({}), "pluginIds required"),
+            (serde_json::json!({ "pluginIds": [] }), "pluginIds required"),
+            (
+                serde_json::json!({ "pluginIds": [1] }),
+                "pluginIds must contain non-empty strings",
+            ),
+            (
+                serde_json::json!({ "pluginIds": ["not-a-plugin-id"] }),
+                "invalid plugin id",
+            ),
+        ] {
+            let err = dispatch_command("net-config.wan-policy.prune", args).expect_err("必须报错");
+            assert!(err.to_string().contains(needle), "{needle}: {err}");
+        }
+
+        let err = dispatch_command(
+            "net-config.wan-policy.prune",
+            serde_json::json!({ "pluginIds": ["com.wasmnest.bedcode"] }),
+        )
+        .expect_err("native 必须显性失败");
+        assert!(err.to_string().contains("outside wasm runtime"), "{err}");
     }
 
     #[test]

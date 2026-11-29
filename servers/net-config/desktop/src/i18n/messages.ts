@@ -120,6 +120,15 @@ export type MessageSchema = {
   'wan.state.allowed': string
   'wan.state.blocked': string
   'wan.noneAllowed': string
+  'wan.orphanTitle': string
+  'wan.orphanHint': string
+  'wan.orphanClear': string
+  'wan.orphanCleared': string
+  'wan.orphanConfirmTitle': string
+  'wan.orphanConfirmBody': string
+  'wan.orphanConfirmCancel': string
+  'wan.orphanConfirmOk': string
+  'wan.hostsUnavailable': string
 
   // ==================== 预览 ====================
   'preview.title': string
