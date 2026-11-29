@@ -10,7 +10,7 @@ import Composer from './Composer.vue'
 import MessageList from './MessageList.vue'
 import NestMascot from './NestMascot.vue'
 import type { MascotState } from '../ui/mascot-state'
-import type { ChatMessage } from '@nest-shared/types'
+import type { ChatMessage, TextAttachment, VoicePhase } from '@nest-shared/types'
 
 defineProps<{
   messages: ChatMessage[]
@@ -19,6 +19,14 @@ defineProps<{
   errorMessage?: string
   motionEnabled?: boolean
   t: (key: string) => string
+  /** 已通过门禁的文本附件；不传则不显示附件入口 */
+  attachments?: TextAttachment[]
+  attachmentsPicking?: boolean
+  voicePhase?: VoicePhase
+  voiceElapsedSeconds?: number
+  voicePartialText?: string
+  voiceResultText?: string
+  voiceRetryable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +35,10 @@ const emit = defineEmits<{
   send: [text: string]
   stop: []
   retry: []
+  'pick-attachments': []
+  'remove-attachment': [id: string]
+  'voice-toggle': []
+  'voice-retry': []
 }>()
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
@@ -118,9 +130,20 @@ onBeforeUnmount(() => {
       ref="composer"
       :streaming="streaming"
       :error-message="errorMessage"
+      :attachments="attachments"
+      :attachments-picking="attachmentsPicking"
+      :voice-phase="voicePhase"
+      :voice-elapsed-seconds="voiceElapsedSeconds"
+      :voice-partial-text="voicePartialText"
+      :voice-result-text="voiceResultText"
+      :voice-retryable="voiceRetryable"
       :t="t"
       @send="emit('send', $event)"
       @stop="emit('stop')"
+      @pick-attachments="emit('pick-attachments')"
+      @remove-attachment="emit('remove-attachment', $event)"
+      @voice-toggle="emit('voice-toggle')"
+      @voice-retry="emit('voice-retry')"
     />
   </aside>
 </template>

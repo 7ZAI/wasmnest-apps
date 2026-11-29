@@ -11,8 +11,15 @@ import QuickPanel from './QuickPanel.vue'
 import { ChatPreconditionError, NestChatSession } from '../chat/session'
 import { deriveMascotState } from '../ui/mascot-state'
 import { formatCommandError, ensureEncryptionKey } from '../crypto'
+import { useAttachments, describeRejections } from '../composables/useAttachments'
+import { useVoiceInput, formatVoiceError } from '../composables/useVoiceInput'
 import type { NestPrefsAdapter } from '../ui/prefs'
-import type { AssistantInvoke, ChatMessage } from '../types'
+import type {
+  AssistantInvoke,
+  ChatMessage,
+  RejectedAttachment,
+} from '../types'
+import { composeMessageText } from '../types'
 
 const props = defineProps<{
   invoke: AssistantInvoke
@@ -155,12 +162,63 @@ async function bootstrap(): Promise<void> {
 
 async function onSend(text: string): Promise<void> {
   composerError.value = ''
+  // 附件以分隔块内联进消息正文；发送成功才清空，失败保留供重发
+  const content = composeMessageText(text, attachments.items.value)
+  if (!content.trim()) return
   try {
-    await session.send(text)
+    await session.send(content)
+    attachments.clear()
   } catch (e) {
     composerError.value =
       e instanceof ChatPreconditionError ? e.message : formatCommandError(e, props.t)
   }
+}
+
+// ==================== 附件与语音（浮层只在桌面装载，入口常开） ====================
+
+const attachments = useAttachments(props.invoke)
+
+async function onPickAttachments(): Promise<void> {
+  composerError.value = ''
+  try {
+    const rejected: RejectedAttachment[] = await attachments.pick()
+    if (rejected.length > 0) {
+      composerError.value = describeRejections(rejected, props.t)
+    }
+  } catch (e) {
+    composerError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+const voiceInput = useVoiceInput({
+  invoke: props.invoke,
+  events: { on: props.subscribe },
+  onError: (code, message, errorKind) => {
+    composerError.value = formatVoiceError(code, message, errorKind, props.t)
+  },
+  onNoSpeech: () => {
+    composerError.value = props.t('assistant.voice.error.noSpeech')
+  },
+})
+
+const voiceState = computed(() => ({
+  phase: voiceInput.phase.value,
+  elapsedSeconds: voiceInput.elapsedSeconds.value,
+  partialText: voiceInput.partialText.value,
+  resultText: voiceInput.resultText.value,
+  retryable: voiceInput.retryable.value,
+}))
+
+function onVoiceToggle(): void {
+  void voiceInput.toggle()
+}
+
+function onVoiceRetry(): void {
+  void voiceInput.retry()
+}
+
+function onRemoveAttachment(id: string): void {
+  attachments.remove(id)
 }
 
 function onStop(): void {
@@ -250,12 +308,23 @@ onBeforeUnmount(() => {
       :mascot-state="mascotState"
       :error-message="composerError"
       :motion-enabled="motionEnabled"
+      :attachments="attachments.items.value"
+      :attachments-picking="attachments.picking.value"
+      :voice-phase="voiceState.phase"
+      :voice-elapsed-seconds="voiceState.elapsedSeconds"
+      :voice-partial-text="voiceState.partialText"
+      :voice-result-text="voiceState.resultText"
+      :voice-retryable="voiceState.retryable"
       :t="t"
       @close="closePanel"
       @expand="openFullView"
       @send="onSend"
       @stop="onStop"
       @retry="onRetry"
+      @pick-attachments="onPickAttachments"
+      @remove-attachment="onRemoveAttachment"
+      @voice-toggle="onVoiceToggle"
+      @voice-retry="onVoiceRetry"
     />
     <FloatBall
       :state="mascotState"

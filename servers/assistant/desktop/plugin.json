@@ -15,8 +15,11 @@
   "icon": "icon.svg",
   "permissions": [
     "apps:control",
+    "fs:pick",
+    "fs:read",
     "network:http",
     "storage",
+    "timer:schedule",
     "ui:globalEntry"
   ],
   "contributes": {
@@ -136,6 +139,38 @@
       {
         "id": "assistant.audit-clear",
         "title": "Assistant: Audit Clear"
+      },
+      {
+        "id": "assistant.attach-pick",
+        "title": "Assistant: Pick Attachments"
+      },
+      {
+        "id": "assistant.voice.probe",
+        "title": "Assistant: Voice Probe"
+      },
+      {
+        "id": "assistant.voice.start",
+        "title": "Assistant: Voice Start"
+      },
+      {
+        "id": "assistant.voice.stop",
+        "title": "Assistant: Voice Stop"
+      },
+      {
+        "id": "assistant.voice.cancel",
+        "title": "Assistant: Voice Cancel"
+      },
+      {
+        "id": "assistant.voice.status",
+        "title": "Assistant: Voice Status"
+      },
+      {
+        "id": "assistant.voice.preview",
+        "title": "Assistant: Voice Preview"
+      },
+      {
+        "id": "assistant.voice.retry",
+        "title": "Assistant: Voice Retry"
       }
     ],
     "globalEntries": [

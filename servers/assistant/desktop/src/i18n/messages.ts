@@ -169,4 +169,36 @@ export type MessageSchema = {
   'assistant.notice.title': string
   'assistant.notice.body': string
   'assistant.notice.dismiss': string
+
+  // ==================== 附件（桌面增强） ====================
+  'assistant.chat.attach': string
+  'assistant.chat.attachmentRemove': string
+  'assistant.chat.attachRejectTooLarge': string
+  'assistant.chat.attachRejectUnreadable': string
+  'assistant.chat.attachRejectEmpty': string
+  'assistant.chat.attachRejectTooMany': string
+
+  // ==================== 语音输入（桌面增强） ====================
+  'assistant.voice.start': string
+  'assistant.voice.stop': string
+  'assistant.voice.retryRecognition': string
+  'assistant.voice.error.fallback': string
+  'assistant.voice.error.noSpeech': string
+  'assistant.voice.error.alreadyRecording': string
+  'assistant.voice.error.notRecording': string
+  'assistant.voice.error.serviceNotReady': string
+  'assistant.voice.error.serviceUnavailable': string
+  'assistant.voice.error.resultTimeout': string
+  'assistant.voice.error.jobFailed': string
+  'assistant.voice.error.waitUnsupported': string
+  'assistant.voice.error.notRetryable': string
+  'assistant.voice.error.replayUnavailable': string
+  'assistant.voice.error.kind.authFailed': string
+  'assistant.voice.error.kind.rateLimited': string
+  'assistant.voice.error.kind.network': string
+  'assistant.voice.error.kind.providerError': string
+  'assistant.voice.error.kind.protocolMismatch': string
+  'assistant.voice.error.kind.providerNotConfigured': string
+  'assistant.voice.error.kind.clockUnavailable': string
+  'assistant.voice.error.kind.captureNotRunning': string
 }

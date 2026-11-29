@@ -135,6 +135,40 @@
 
 ---
 
+## 7. 2026-11-29 悬浮球重设计 + 附件 + 语音输入（桌面增强）
+
+### 7.1 改动范围
+
+- **悬浮球**：`shared/components/FloatBall.vue` 重做为光感渐变球（accent 渐变底 + 白色光核 + 状态光环 + 柔光晕呼吸；5 态沿用 `data-ball-state`，错误态转危险色；`NestMascot` 保留给空态 / 小窗头不动）。
+- **附件**：`shared/components/Composer.vue` 增回形针入口 + chips（`nest-composer-attach` / `nest-composer-attachment[-remove]`）；Rust `assistant.attach-pick`（系统选择框 → fs_stat 2MB 门 → fs_read UTF-8 → 逐文件拒绝 too-large / unreadable / empty / too-many）；发送时经 `composeMessageText` 内联进消息正文（`--- 附件: name ---` 分隔块），发送成功才清空。
+- **语音**：Rust `voice/{mod,session,tick,error}.rs` 消费语音服务 `capture-stream-*` 流式听写（callerTag `assistant`，令牌口径 `enable_retry_if_token` / `settle_retry_token` 与 bedcode 同源）；命令面 `assistant.voice.probe/start/stop/cancel/status/preview/retry`；统一 tick（`assistant.tick` 内部命令 + `timer:schedule`）。前端 `shared/composables/useVoiceInput.ts`（100ms preview 轮询 + `voice:state` 事件）、麦克风按钮（录音红脉冲 + 计时 / 转写 spinner）+ live 行（`nest-voice-live`）；识别结果自动回填 textarea（不自动发送）。
+- **能力开关**：ChatView 新增 `features` prop（`{ voice, attachments }`），桌面 `entry.ts` 传 `{ voice: true, attachments: true }`；移动端不传 → 语音控制器不创建、入口不渲染（零回归）。
+- **权限**：桌面 plugin.json 增 `fs:pick` / `fs:read` / `timer:schedule`（跨应用互调无需权限）；命令面增 8 条。
+
+### 7.2 新增锚点（E2E 候选）
+
+`nest-composer-attach`、`nest-composer-attachment`、`nest-composer-attachment-remove`、`nest-composer-mic`、`nest-voice-live`、`nest-voice-retry`（其余沿用既有清单）。
+
+### 7.3 本轮已跑命令
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| 桌面单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **256 passed**（29 文件；新增 composer-voice-attach / composables-voice-attach） |
+| Rust 单测 | `cargo test`（`servers/assistant/rust/plugin`） | **51 passed**（voice 状态机 / tick / attach 门禁） |
+| wasm 构建 | `cargo build --target wasm32-wasip3 …`（经 `pnpm run build`） | **绿，0 warning**，`wasmHash` 注入（c5ba9ffb…） |
+| 应用仓 lint | `pnpm run lint`（仓根） | 见本轮报告（0 error 口径） |
+
+### 7.4 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主目验 | ⏭ 见报告 | 悬浮球新样式 / 附件挑选（fs_auth 授权弹窗）/ 真实听写（需语音服务渠道就绪） |
+| 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts`；锚点见 §7.2 |
+| 移动端 | ⏭ 本期不接 | 语音 / 附件为桌面增强；移动 plugin.json 未加命令与权限（`assistant.voice.*` 在移动端未声明） |
+| 图片附件 | ⏭ 平台约束 | host-fs 仅 UTF-8 文本读取原语，二进制逐文件点名 `unreadable`；要支持图片需跨仓扩 WIT（后续票） |
+
+---
+
 ## 6. 2026-11-21 输入区对齐 chat-demo（本地预览实测）
 
 ### 6.1 变更范围

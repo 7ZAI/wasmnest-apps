@@ -117,6 +117,7 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
     lang: env.locale === 'en' ? 'en' : 'zh-CN',
     apps: env.apps ?? null,
     interactiveFloat: true,
+    features: { voice: true, attachments: true },
     overlayState: env.overlay
       ? { supported: env.overlay.supported, enabled: env.overlay.enabled }
       : undefined,

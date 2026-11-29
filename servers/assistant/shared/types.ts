@@ -342,3 +342,88 @@ export const DEFAULT_CONTEXT_LIMIT = 20
  */
 export const SUMMARY_THRESHOLD_SETTING = 'conversation.summaryThreshold'
 export const DEFAULT_SUMMARY_THRESHOLD = 40
+
+// ==================== 附件与语音输入（桌面） ====================
+
+/** 系统文件选择 + 逐文件文本门禁，回复 { attachments, rejected } */
+export const ASSISTANT_ATTACH_PICK_COMMAND = 'assistant.attach-pick'
+
+export const ASSISTANT_VOICE_PROBE_COMMAND = 'assistant.voice.probe'
+export const ASSISTANT_VOICE_START_COMMAND = 'assistant.voice.start'
+export const ASSISTANT_VOICE_STOP_COMMAND = 'assistant.voice.stop'
+export const ASSISTANT_VOICE_CANCEL_COMMAND = 'assistant.voice.cancel'
+export const ASSISTANT_VOICE_STATUS_COMMAND = 'assistant.voice.status'
+export const ASSISTANT_VOICE_PREVIEW_COMMAND = 'assistant.voice.preview'
+export const ASSISTANT_VOICE_RETRY_COMMAND = 'assistant.voice.retry'
+
+/** 插件后端语音状态事件名；载荷与 `assistant.voice.status` 同构 */
+export const ASSISTANT_VOICE_STATE_EVENT = 'voice:state'
+
+/** 附件门禁逐文件拒绝理由（与 Rust attach.rs 词表同值） */
+export type AttachmentRejectReason = 'too-large' | 'unreadable' | 'empty' | 'too-many'
+
+/** 已读入的文本附件（content 只在前端内存，随消息内联后丢弃） */
+export interface TextAttachment {
+  /** 实例内唯一 id（前端生成，用于 chips 与移除） */
+  id: string
+  /** 宿主授权路径（只用于去重，不进消息、不进日志） */
+  path: string
+  name: string
+  size: number
+  content: string
+}
+
+/** 被门禁拒绝的文件（逐文件点名，不静默丢弃） */
+export interface RejectedAttachment {
+  path: string
+  name: string
+  reason: AttachmentRejectReason
+}
+
+/** `assistant.attach-pick` 回复形状 */
+export interface AttachPickResult {
+  attachments: Array<Omit<TextAttachment, 'id'>>
+  rejected: RejectedAttachment[]
+}
+
+/** 语音会话相位（与 Rust voice::session::Phase 同词表） */
+export type VoicePhase =
+  | 'idle'
+  | 'starting'
+  | 'recording'
+  | 'transcribing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+/** 插件后端语音会话视图（字段弱契约：缺字段按未知处理） */
+export interface VoiceView {
+  ok?: boolean
+  phase?: string | null
+  speechSessionId?: string | null
+  elapsedMs?: number
+  audioBytes?: number
+  startedAtMs?: number | null
+  jobId?: string | null
+  channel?: string | null
+  text?: string | null
+  partialText?: string | null
+  committedText?: string | null
+  tentativeText?: string | null
+  seq?: number
+  retryable?: boolean
+  replayAvailable?: boolean
+  noSpeech?: boolean
+  code?: string | null
+  errorKind?: string | null
+  message?: string | null
+}
+
+/** 发送前把文本附件内联进消息内容（纯函数，可测） */
+export function composeMessageText(text: string, attachments: TextAttachment[]): string {
+  const blocks = attachments.map(
+    (item) => `--- 附件: ${item.name} ---\n${item.content.replace(/\s+$/, '')}`,
+  )
+  const body = [text.trim(), ...blocks].filter((part) => part.length > 0).join('\n\n')
+  return body
+}

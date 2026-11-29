@@ -168,6 +168,38 @@ const zhCN: MessageSchema = {
   'assistant.memory.injectTitle': '本次会带上这些记忆',
   'assistant.memory.injectHint': '这些记忆会随本次请求发送给模型；可在记忆页查看或删除。',
   'assistant.memory.notice': '本轮未提取记忆',
+
+  // ==================== 附件（桌面增强） ====================
+  'assistant.chat.attach': '添加附件',
+  'assistant.chat.attachmentRemove': '移除附件',
+  'assistant.chat.attachRejectTooLarge': '超过 2 MB 上限',
+  'assistant.chat.attachRejectUnreadable': '无法按文本读取（可能为二进制文件）',
+  'assistant.chat.attachRejectEmpty': '空文件',
+  'assistant.chat.attachRejectTooMany': '超出单次数量上限',
+
+  // ==================== 语音输入（桌面增强） ====================
+  'assistant.voice.start': '开始语音输入',
+  'assistant.voice.stop': '停止并识别',
+  'assistant.voice.retryRecognition': '重试识别',
+  'assistant.voice.error.fallback': '语音输入失败',
+  'assistant.voice.error.noSpeech': '没有识别到语音，请靠近麦克风再试。',
+  'assistant.voice.error.alreadyRecording': '已在录音中。',
+  'assistant.voice.error.notRecording': '当前没有录音。',
+  'assistant.voice.error.serviceNotReady': '语音服务未就绪：请检查语音识别服务的模型或渠道配置。',
+  'assistant.voice.error.serviceUnavailable': '语音服务没有响应，请稍后再试。',
+  'assistant.voice.error.resultTimeout': '识别等待超时，可重试识别或重新录音。',
+  'assistant.voice.error.jobFailed': '识别失败，已保留已识别文本。',
+  'assistant.voice.error.waitUnsupported': '宿主定时器不可用，语音输入暂不可用。',
+  'assistant.voice.error.notRetryable': '当前失败没有可重用的录音缓存。',
+  'assistant.voice.error.replayUnavailable': '录音缓存已不可用，请重新录音。',
+  'assistant.voice.error.kind.authFailed': '语音服务鉴权失败，请检查凭证配置。',
+  'assistant.voice.error.kind.rateLimited': '语音服务调用达到限额，请稍后再试。',
+  'assistant.voice.error.kind.network': '网络异常，识别服务不可达。',
+  'assistant.voice.error.kind.providerError': '识别供应商返回错误，请稍后再试。',
+  'assistant.voice.error.kind.protocolMismatch': '识别服务协议不匹配，请更新语音服务配置。',
+  'assistant.voice.error.kind.providerNotConfigured': '识别渠道未配置，请先在语音服务中配置。',
+  'assistant.voice.error.kind.clockUnavailable': '宿主时钟不可用，无法完成识别收尾。',
+  'assistant.voice.error.kind.captureNotRunning': '采集会话已结束，请重新录音。',
 }
 
 export default zhCN

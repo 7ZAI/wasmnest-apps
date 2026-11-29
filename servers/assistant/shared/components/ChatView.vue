@@ -41,11 +41,15 @@ import {
   ASSISTANT_VAULT_SET_SECRET_COMMAND,
   DEFAULT_COMPANION_ID,
   FIRST_RUN_NOTICE_SETTING,
+  composeMessageText,
   providerSecretKey,
   type AssistantInvoke,
   type AppInvokeBridge,
   type ProviderRecord,
+  type RejectedAttachment,
 } from '../types'
+import { useAttachments, describeRejections } from '../composables/useAttachments'
+import { useVoiceInput, formatVoiceError } from '../composables/useVoiceInput'
 
 const props = defineProps<{
   invoke: AssistantInvoke
@@ -65,6 +69,8 @@ const props = defineProps<{
   overlayState?: { supported: boolean; enabled: boolean }
   /** 界面偏好适配器；缺省时不持久化形态与浮球位置 */
   prefs?: NestPrefsAdapter
+  /** 桌面增强能力开关（附件 / 语音）；移动端不传则对应入口不渲染 */
+  features?: { voice?: boolean; attachments?: boolean }
 }>()
 
 const showSettings = ref(false)
@@ -180,6 +186,59 @@ function onViewportResize(): void {
 const composerError = ref('')
 const providers = ref<ProviderRecord[]>([])
 const keySet = ref<Record<string, boolean>>({})
+
+// ==================== 附件与语音（桌面增强；features 缺省关闭） ====================
+
+const attachments = useAttachments(props.invoke)
+
+async function onPickAttachments(): Promise<void> {
+  composerError.value = ''
+  try {
+    const rejected: RejectedAttachment[] = await attachments.pick()
+    if (rejected.length > 0) {
+      composerError.value = describeRejections(rejected, props.t)
+    }
+  } catch (e) {
+    composerError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+// 语音控制器只在桌面增强开启时创建：移动端既不渲染入口，也不发任何语音命令
+const voiceInput = props.features?.voice
+  ? useVoiceInput({
+      invoke: props.invoke,
+      subscribe: props.subscribe,
+      onError: (code, message, errorKind) => {
+        composerError.value = formatVoiceError(code, message, errorKind, props.t)
+      },
+      onNoSpeech: () => {
+        composerError.value = props.t('assistant.voice.error.noSpeech')
+      },
+    })
+  : null
+
+const voiceState = computed(() => {
+  if (!voiceInput) return null
+  return {
+    phase: voiceInput.phase.value,
+    elapsedSeconds: voiceInput.elapsedSeconds.value,
+    partialText: voiceInput.partialText.value,
+    resultText: voiceInput.resultText.value,
+    retryable: voiceInput.retryable.value,
+  }
+})
+
+function onVoiceToggle(): void {
+  void voiceInput?.toggle()
+}
+
+function onVoiceRetry(): void {
+  void voiceInput?.retry()
+}
+
+function onRemoveAttachment(id: string): void {
+  attachments.remove(id)
+}
 const conversations = ref<Array<{ id: string; title: string; updatedAt: string }>>([])
 const archivedConversations = ref<Array<{ id: string; title: string; updatedAt: string }>>([])
 const showArchived = ref(false)
@@ -369,8 +428,12 @@ async function refreshKeySet(): Promise<void> {
 async function onSend(text: string): Promise<void> {
   composerError.value = ''
   if (!session) return
+  // 附件以分隔块内联进消息正文；发送成功才清空，失败保留供重发
+  const content = composeMessageText(text, attachments.items.value)
+  if (!content.trim()) return
   try {
-    await session.send(text)
+    await session.send(content)
+    attachments.clear()
     syncConversations()
   } catch (e) {
     if (e instanceof ChatPreconditionError) {
@@ -862,10 +925,21 @@ onBeforeUnmount(() => {
             :error-message="composerError"
             :model-label="activeModelLabel"
             :memory-facts="currentMemoryFacts"
+            :attachments="features?.attachments ? attachments.items.value : undefined"
+            :attachments-picking="attachments.picking.value"
+            :voice-phase="voiceState?.phase"
+            :voice-elapsed-seconds="voiceState?.elapsedSeconds"
+            :voice-partial-text="voiceState?.partialText"
+            :voice-result-text="voiceState?.resultText"
+            :voice-retryable="voiceState?.retryable"
             :t="t"
             @send="onSend"
             @stop="onStop"
             @open-settings="showSettings = true"
+            @pick-attachments="onPickAttachments"
+            @remove-attachment="onRemoveAttachment"
+            @voice-toggle="onVoiceToggle"
+            @voice-retry="onVoiceRetry"
           />
         </main>
 
@@ -890,12 +964,23 @@ onBeforeUnmount(() => {
       :mascot-state="mascotState"
       :error-message="composerError"
       :motion-enabled="motionEnabled"
+      :attachments="features?.attachments ? attachments.items.value : undefined"
+      :attachments-picking="attachments.picking.value"
+      :voice-phase="voiceState?.phase"
+      :voice-elapsed-seconds="voiceState?.elapsedSeconds"
+      :voice-partial-text="voiceState?.partialText"
+      :voice-result-text="voiceState?.resultText"
+      :voice-retryable="voiceState?.retryable"
       :t="t"
       @close="closePanel"
       @expand="expandToFull"
       @send="onSend"
       @stop="onStop"
       @retry="onRetry"
+      @pick-attachments="onPickAttachments"
+      @remove-attachment="onRemoveAttachment"
+      @voice-toggle="onVoiceToggle"
+      @voice-retry="onVoiceRetry"
     />
     <FloatBall
       v-if="floatAvailable && viewMode === 'panel'"

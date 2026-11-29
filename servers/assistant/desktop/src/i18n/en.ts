@@ -172,6 +172,43 @@ const en: MessageSchema = {
   'assistant.memory.injectHint':
     'These memories are sent with this request to the model. View or delete them in the memory page.',
   'assistant.memory.notice': 'Memory was not extracted this turn',
+
+  // ==================== Attachments (desktop enhancement) ====================
+  'assistant.chat.attach': 'Attach files',
+  'assistant.chat.attachmentRemove': 'Remove attachment',
+  'assistant.chat.attachRejectTooLarge': 'exceeds the 2 MB limit',
+  'assistant.chat.attachRejectUnreadable': 'not readable as text (possibly binary)',
+  'assistant.chat.attachRejectEmpty': 'empty file',
+  'assistant.chat.attachRejectTooMany': 'beyond the per-send limit',
+
+  // ==================== Voice input (desktop enhancement) ====================
+  'assistant.voice.start': 'Start voice input',
+  'assistant.voice.stop': 'Stop and transcribe',
+  'assistant.voice.retryRecognition': 'Retry recognition',
+  'assistant.voice.error.fallback': 'Voice input failed',
+  'assistant.voice.error.noSpeech': 'No speech detected. Move closer to the microphone and try again.',
+  'assistant.voice.error.alreadyRecording': 'Already recording.',
+  'assistant.voice.error.notRecording': 'No active recording.',
+  'assistant.voice.error.serviceNotReady':
+    'Speech service is not ready: check its model or channel configuration.',
+  'assistant.voice.error.serviceUnavailable': 'Speech service is not responding. Try again later.',
+  'assistant.voice.error.resultTimeout': 'Recognition timed out. Retry or record again.',
+  'assistant.voice.error.jobFailed': 'Recognition failed. Recognized text has been kept.',
+  'assistant.voice.error.waitUnsupported':
+    'Host timer is unavailable; voice input is disabled here.',
+  'assistant.voice.error.notRetryable': 'This failure has no reusable audio cache.',
+  'assistant.voice.error.replayUnavailable': 'Audio cache is no longer available. Record again.',
+  'assistant.voice.error.kind.authFailed': 'Speech service authentication failed. Check credentials.',
+  'assistant.voice.error.kind.rateLimited': 'Speech service quota reached. Try again later.',
+  'assistant.voice.error.kind.network': 'Network error: the recognition service is unreachable.',
+  'assistant.voice.error.kind.providerError': 'Recognition provider returned an error. Try again later.',
+  'assistant.voice.error.kind.protocolMismatch':
+    'Recognition protocol mismatch. Update the speech service configuration.',
+  'assistant.voice.error.kind.providerNotConfigured':
+    'Recognition channel is not configured. Set it up in the speech service first.',
+  'assistant.voice.error.kind.clockUnavailable':
+    'Host clock is unavailable; recognition could not be finalized.',
+  'assistant.voice.error.kind.captureNotRunning': 'Capture session ended. Record again.',
 }
 
 export default en

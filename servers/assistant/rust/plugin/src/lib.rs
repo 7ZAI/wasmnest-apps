@@ -13,6 +13,11 @@
 //! - 会话 / 消息：`assistant.conversations-*` / `assistant.messages-*`（票 09：
 //!   默认陪伴会话激活时幂等建立且不可归档；`conversations-archive` 带守卫）
 //! - 导出 / 清空：`assistant.export` / `assistant.clear-data`
+//! - 附件：`assistant.attach-pick`（系统选择框 → 逐文件文本门禁 → 内容内联回复）
+//! - 语音输入：`assistant.voice.probe / start / stop / cancel / status / preview /
+//!   retry`（互调语音服务 `capture-stream-*` 流式听写；识别结果只回填输入框，
+//!   不自动发送）
+//! - 内部：`assistant.tick`（宿主定时回调，语音域周期推进；不进对外命令面）
 //!
 //! 失败语义：未知命令、密钥未就绪读密文、缺参数 / 时间戳等一律
 //! **点名缺什么**，不静默返回空对象冒充成功。
@@ -32,14 +37,20 @@
 use serde_json::{json, Value};
 
 use wasmnest_plugin_api::host::HostLog;
+#[cfg(target_arch = "wasm32")]
+use wasmnest_plugin_api::host::HostTimer;
 use wasmnest_plugin_api::types::PluginManifest;
 use wasmnest_plugin_api::{WasmHost, WasmPlugin};
 
+mod attach;
 mod audit;
 mod chat;
 mod crypto;
 mod export;
 mod store;
+#[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
+mod tick;
+mod voice;
 
 #[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
 use crate::store::{AuditEntry, Conversation, MemoryFact, Message, Provider, Store};
@@ -87,6 +98,22 @@ impl WasmPlugin for AssistantPlugin {
             }
             // 默认长期陪伴会话幂等建立（固定 id；已存在但被归档的脏数据自愈）
             ensure_default_companion().map_err(anyhow::Error::msg)?;
+            // 统一 tick 定时器（语音域周期推进）；注册失败语音开麦会显性拒绝
+            match WasmHost.timer_register(tick::TICK_INTERVAL_SECS, tick::TICK_COMMAND) {
+                Ok(()) => {
+                    tick::set_timer_ready(true);
+                    WasmHost.log_info(&format!(
+                        "assistant tick timer registered: interval={}s",
+                        tick::TICK_INTERVAL_SECS
+                    ));
+                }
+                Err(error) => {
+                    tick::set_timer_ready(false);
+                    WasmHost.log_warn(&format!(
+                        "assistant tick timer registration failed (voice degraded): {error}"
+                    ));
+                }
+            }
         }
         WasmHost.log_info("Nest assistant activated (data foundation ready)");
         Ok(())
@@ -99,6 +126,10 @@ impl WasmPlugin for AssistantPlugin {
 
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     fn invoke_command(name: &str, args: Value) -> anyhow::Result<Value> {
+        // 内部定时回调：不进对外命令面，宿主按注册名直接回调
+        if name == tick::TICK_COMMAND {
+            return tick::handle_tick(args);
+        }
         let result: Result<Value, String> = match name {
             "assistant.ping" => Ok(json!({ "ok": true, "appId": PLUGIN_ID })),
 
@@ -173,6 +204,26 @@ impl WasmPlugin for AssistantPlugin {
             "assistant.export" => cmd_export(),
             #[cfg(target_arch = "wasm32")]
             "assistant.clear-data" => cmd_clear_data(),
+
+            // ==================== 附件 ====================
+            #[cfg(target_arch = "wasm32")]
+            "assistant.attach-pick" => Ok(attach::pick_attachments(&args)),
+
+            // ==================== 语音输入（互调语音服务流式听写） ====================
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.probe" => Ok(voice::probe()),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.start" => Ok(voice::capture_start(&args)),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.stop" => Ok(voice::capture_stop()),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.cancel" => Ok(voice::capture_cancel()),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.status" => Ok(voice::status()),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.preview" => Ok(voice::preview()),
+            #[cfg(target_arch = "wasm32")]
+            "assistant.voice.retry" => Ok(voice::retry()),
 
             other => Err(format!("Unknown assistant command: {other}")),
         };
