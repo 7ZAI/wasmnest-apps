@@ -1041,6 +1041,18 @@ function cancelPairing() {
   void clearCode()
 }
 
+/** 恢复既有二维码；命令失败在本页收口，不能冒泡成 Vue 全局异常 */
+async function restoreExistingQr(): Promise<void> {
+  qrGenerateError.value = null
+  try {
+    await restoreQr(selectedHost.value || undefined)
+  } catch (e) {
+    console.error('[Device Center] restore qr failed:', e)
+    qrGenerateError.value = e instanceof Error ? e.message : String(e)
+    toast.error(t('pairing.qr.generateFailed'))
+  }
+}
+
 /** 刷新：网络信息 + 设备列表 + 就位状态一并取最新 */
 async function refreshAll() {
   // 本机地址会随换网络 / DHCP 续租变化，服务器端口也可能已重启换过（与 ServerView 的
@@ -1049,7 +1061,7 @@ async function refreshAll() {
   // 已挂出二维码时按新地址重组载荷（token 不变、不重新签发）：地址已变却还挂着旧 IP 的码，
   // 扫出来照样连不上
   if (hasQr.value) {
-    await restoreQr(selectedHost.value || undefined)
+    await restoreExistingQr()
   }
   await loadDevices()
   // 顺带重读就位状态：用户「停用并重新启用插件」后的第一手反馈就来自这次点击，
@@ -1143,8 +1155,13 @@ onMounted(async () => {
   // 隧道准备（写通道配置 + 暴露 HTTP 面，幂等）→ 状态栏；失败由 composable 收口
   await tunnel.prepare()
   // 恢复既有 QR / 配对码（不重新生成，与宿主原页一致）
-  await restoreQr(selectedHost.value || undefined)
-  await restoreCode()
+  await restoreExistingQr()
+  try {
+    await restoreCode()
+  } catch (e) {
+    console.error('[Device Center] restore pairing code failed:', e)
+    toast.error(t('pairing.error.loadFailed'))
+  }
   // 后端事件驱动状态流转（配对码自动清除 / 设备在线态 / 扫码消耗重生成）
   subscribeHostEvents((code) => {
     toast.info(t('pairing.code.request', { code }))

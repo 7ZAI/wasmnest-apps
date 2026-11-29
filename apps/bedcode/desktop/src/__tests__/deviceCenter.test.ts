@@ -309,6 +309,49 @@ describe('DeviceCenterView（设备与配对页面）', () => {
     expect(wrapper.find('canvas').exists()).toBe(true)
   })
 
+  it('C5b-fail QR 恢复失败：错误上屏且不冒泡成 Vue 全局异常', async () => {
+    const errorHandler = vi.fn()
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.SESSION_QR_INFO) throw new Error('auth center unavailable')
+      return defaultExecute(command)
+    })
+    const wrapper = mount(DeviceCenterView, {
+      global: {
+        provide: { pluginContext: makeContext() },
+        stubs: { teleport: true },
+        config: { errorHandler },
+      },
+    })
+    await flushPromises()
+
+    expect(errorHandler).not.toHaveBeenCalled()
+    const error = wrapper.find('[data-testid="pairing-qr-generate-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toBe('pairing.qr.generateFailed')
+    expect(error.attributes('title')).toBe('auth center unavailable')
+  })
+
+  it('C5b-fail 配对码恢复失败：提示加载失败且不冒泡成 Vue 全局异常', async () => {
+    const errorHandler = vi.fn()
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.SESSION_PAIRING_STATUS) throw new Error('pairing status unavailable')
+      return defaultExecute(command)
+    })
+    const wrapper = mount(DeviceCenterView, {
+      global: {
+        provide: { pluginContext: makeContext() },
+        stubs: { teleport: true },
+        config: { errorHandler },
+      },
+    })
+    await flushPromises()
+
+    const { toast } = await import('vue-sonner')
+    expect(errorHandler).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith('pairing.error.loadFailed')
+    expect(wrapper.text()).toContain('9000')
+  })
+
   it('C5c Tab 切走再切回：canvas 元素重建后按现有载荷重绘（QR 不空白）', async () => {
     execute.mockImplementation(async (command: string) => {
       if (command === COMMANDS.SESSION_QR_INFO) return seed.qr

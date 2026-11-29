@@ -2059,13 +2059,24 @@ mod wasm_impl {
 
     impl OrchStore for WasmHost {
         fn ensure_schema(&self) -> Result<(), String> {
-            for statement in SCHEMA {
+            // Indexes must wait for column migration because CREATE TABLE IF NOT EXISTS leaves existing tables unchanged.
+            for statement in SCHEMA
+                .iter()
+                .filter(|statement| !statement.contains(" INDEX "))
+            {
                 self.plugin_db_execute(statement)
                     .map_err(|e| format!("orchestration schema init failed: {}", e.message))?;
             }
             ensure_columns(self, "orchestrations", ORCHESTRATION_COLUMN_MIGRATIONS)?;
             ensure_columns(self, "orchestration_nodes", NODE_COLUMN_MIGRATIONS)?;
             ensure_columns(self, "orchestration_events", EVENT_COLUMN_MIGRATIONS)?;
+            for statement in SCHEMA
+                .iter()
+                .filter(|statement| statement.contains(" INDEX "))
+            {
+                self.plugin_db_execute(statement)
+                    .map_err(|e| format!("orchestration schema init failed: {}", e.message))?;
+            }
             self.plugin_db_execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_orchestration_transition \
                  ON orchestration_events(orchestration_id, transition_key) \
