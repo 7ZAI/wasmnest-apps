@@ -6,13 +6,13 @@ use super::Watermark;
 #[cfg(target_arch = "wasm32")]
 use super::{prepare_replay, REPLAY_CLEAR_SEQUENCE};
 #[cfg(target_arch = "wasm32")]
+use crate::lock::lock_or_recover;
+#[cfg(target_arch = "wasm32")]
 use std::sync::Mutex;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::host::HostLog;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::wasm_host::WasmHost;
-#[cfg(target_arch = "wasm32")]
-use crate::lock::lock_or_recover;
 
 /// 订阅模式：live = 每帧触发 drain + tick 兜底；poll = 仅在客户端 poll/ack 时拉
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

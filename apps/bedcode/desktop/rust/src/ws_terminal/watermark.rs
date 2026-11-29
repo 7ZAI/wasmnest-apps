@@ -4,9 +4,9 @@
 
 #[cfg(target_arch = "wasm32")]
 use super::{send_text, with_conn};
-use crate::output::{decide_pull_gate, PullGate, HIGH_WATER_BYTES, LOW_WATER_BYTES};
 #[cfg(target_arch = "wasm32")]
 use crate::lock::lock_or_recover;
+use crate::output::{decide_pull_gate, PullGate, HIGH_WATER_BYTES, LOW_WATER_BYTES};
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::host::{HostEvents, HostLog, HostPty, HostWebsocket};
 #[cfg(target_arch = "wasm32")]

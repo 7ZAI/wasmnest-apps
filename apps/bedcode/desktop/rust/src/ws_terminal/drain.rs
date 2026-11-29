@@ -7,17 +7,15 @@ use super::{
     REPLAY_CLEAR_SEQUENCE,
 };
 #[cfg(target_arch = "wasm32")]
-use super::{
-    send_text, with_conn, TerminalMode, WsWatermarkRow, CONNECTIONS,
-};
-use crate::output::{HIGH_WATER_BYTES, LOW_WATER_BYTES};
+use super::{send_text, with_conn, TerminalMode, WsWatermarkRow, CONNECTIONS};
 #[cfg(target_arch = "wasm32")]
 use crate::lock::lock_or_recover;
+use crate::output::{HIGH_WATER_BYTES, LOW_WATER_BYTES};
+use wasmnest_plugin_api::host::PtyRingFetch;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::host::{HostLog, HostPty, HostWebsocket};
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::wasm_host::WasmHost;
-use wasmnest_plugin_api::host::PtyRingFetch;
 
 #[cfg(target_arch = "wasm32")]
 const EXIT_TAIL_MAX_FETCHES: u32 = 16;

@@ -23,20 +23,20 @@ pub(crate) use connection::{TerminalConnection, TerminalMode};
 pub(crate) use drain::{drain_for, HostDrain};
 #[cfg(test)]
 pub(crate) use drain::{drain_round, DrainPort, DrainState};
-#[cfg(test)]
-pub(crate) use frame::{error_frame_json, TerminalError, TerminalFrame};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use frame::send_text;
+#[cfg(test)]
+pub(crate) use frame::{error_frame_json, TerminalError, TerminalFrame};
 #[cfg(test)]
 pub(crate) use frame::{ERR_CODE_OTHER, ERR_CODE_SESSION_MISSING};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use watermark::{prepare_replay, probe_producer};
 #[cfg(test)]
-pub(crate) use watermark::{
-    replay_align_skip, replay_tail_start, REPLAY_TAIL_BYTES,
-};
+pub(crate) use watermark::{replay_align_skip, replay_tail_start, REPLAY_TAIL_BYTES};
 pub(crate) use watermark::{ring_resync_payload, Gate, Watermark};
-pub(crate) use watermark::{MAX_FETCHES_PER_CYCLE, MAX_FETCH_BYTES, PARK_MAX_CYCLES, REPLAY_CLEAR_SEQUENCE};
+pub(crate) use watermark::{
+    MAX_FETCHES_PER_CYCLE, MAX_FETCH_BYTES, PARK_MAX_CYCLES, REPLAY_CLEAR_SEQUENCE,
+};
 
 #[cfg(target_arch = "wasm32")]
 pub use connection::{on_client_connect, on_client_disconnect, purge_all};
