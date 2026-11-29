@@ -97,7 +97,7 @@ wasmnest-apps/e2e/
 ├─ tsconfig.json             TS 配置（e2e 作用域）
 ├─ harness/
 │  ├─ driver.ts              DOM 原语：exists / visible / text / click / waitFor / waitGone …
-│  ├─ shell.ts               宿主壳：goHome / openApp / homeAppCards
+│  ├─ shell.ts               宿主壳：goHome / openApp / openServiceApp / homeAppCards
 │  └─ expect.ts              带失败上下文的断言（jest 的 expect 不收第二个参数）
 ├─ pages/<slug>.ts           该 app 的页面对象（app 语义，不碰组件内部结构）
 └─ specs/<slug>.spec.ts      该 app 的用例（一 app 一文件）
@@ -118,6 +118,7 @@ node scripts/e2e.mjs --app bedcode
 node scripts/e2e.mjs --app file-transfer
 node scripts/e2e.mjs --app monitor
 node scripts/e2e.mjs --app auth-center
+node scripts/e2e.mjs --app latency-bench   # 前端全环时延测量（点页内档位按钮采样）
 
 # 全量（依次跑每个 app：每个 app 单独一次 wdio，宿主单实例故不能并行）
 node scripts/e2e.mjs
@@ -130,6 +131,25 @@ node scripts/e2e.mjs --app bedcode --spec e2e/specs/bedcode.spec.ts
 --build-full   连 wasm 后端一起构建（默认只重建前端：E2E 关注交互层）
 --isolate      用临时 XDG_DATA_HOME 隔离宿主持久状态
 ```
+
+### 规模阶梯（真实 GUI 容量测试，`scripts/e2e-scale.mjs`）
+
+回答「真实桌面环境里装 N 个应用副本，前端 + 后端整体什么时候开始卡」：
+以 monitor 随包产物为原型生成 N 个改名副本（`com.wasmnest.scale.NN`，删
+contributes / permissions / type / update，其余原样）+ 1 个真 monitor 探针，
+逐 tier 起一次真实宿主；spec（`e2e/specs/scale.spec.ts`）经宿主命令面把 N 个
+副本真激活（常驻，不挂前端面），再采 RAF 卡顿 / 主屏卡列表 / monitor 面板
+就绪与指标读数，JSON 落 `e2e/artifacts/scale/tier-<N>.json`。
+
+```bash
+node scripts/e2e-scale.mjs                    # 默认阶梯 {1,4,8,16,32,64,128}
+node scripts/e2e-scale.mjs --tiers 1,8,64     # 只跑指定 tier
+node scripts/e2e-scale.mjs --isolate          # 隔离宿主持久状态
+```
+
+**不要手工跑 `e2e/specs/scale.spec.ts`**：它依赖运行器注入的
+`WASMNEST_SCALE_TIER` / `WASMNEST_SCALE_ARTIFACTS_DIR`，且激活链会消费 loader
+会话的一次性签发（spec 内部以 reload 重新武装，见 `activateReplicas` 注释）。
 
 > **数据根落在 `$HOME` 的 app**（当前只有 `lanbitou`）：运行器会额外把宿主 `HOME`
 > 指到临时目录（`scripts/e2e.mjs` 的 `HOME_SCOPED_APPS`），避免用例写进
@@ -184,6 +204,12 @@ E2E 只认 `data-testid`。命名 = `<域>-<元素>`，kebab-case，**不带 app
 
 **宿主壳元素没有 testid**（宿主仓未加）：`harness/shell.ts` 只依赖 **ARIA 语义**
 （`role="list"` / `role="listitem"` / `aria-label`）+ 可见文本，不依赖内部 class 名。
+
+**服务入口在「服务管理」系统页，不在主屏宫格**（壳层 2026-11-20 收敛）：monitor /
+auth-center / net-config 等 L1/L2 服务从 `/sys/services` 的服务卡进入——服务卡有稳定
+testid（`sys-services-card-<pluginId>`），导航统一走 `harness/shell.ts#openServiceApp`
+（前置路由直达 + 真实点击服务卡），**不要**再写「主屏系统宫格找服务条目」的旧语义
+（系统宫格现在只有宿主系统页卡：应用管理 / 服务管理 / 权限与授权 / 设置）。
 
 **宿主弹窗同样没有 testid**：网络出站授权（`NetworkAuthDialog.vue`）靠结构 + 语言无关的
 origin 文本（必含 `://`）定位，页脚按钮固定顺序（以后都拒绝 / 拒绝 / 允许）。套件里用
@@ -256,6 +282,8 @@ export function labelSet(key: keyof typeof zhCN): string[] {
 5. **验有效性**：故意破坏一处锚点/行为，确认**对应用例会红**（套件抓不住回归 = 白测）。
 
 > 新 app 的 `plugin.json` 的 `name` 就是主屏应用卡的显示名（`openApp()` 按它定位）。
+> 服务型 app（basic-service / internal-business）不在应用网格：`beforeEach` 改走
+> `openServiceApp(pluginId, '/路由')`（见 §5 服务入口说明）。
 
 ---
 
@@ -273,6 +301,8 @@ export function labelSet(key: keyof typeof zhCN): string[] {
 | 用例全红但功能是好的 | 宿主没加载到最新前端：确认 dev server 指向平台仓 `src/`；或 app 产物没刷新（去掉 `--skip-build`） |
 | 宿主启动即退出 / 端口占用 | 宿主是**单实例**资源（端口 + 应用数据目录）：关掉正在跑的 WasmNest |
 | 第二个 app 的用例全超时 | 同上——宿主单实例。运行器已按「逐 app 一次 wdio」编排；手工跑 wdio 时不要在一个 run 里放多个 spec 文件 |
+| `window.__TAURI__ is not available`（tauri-service 报） | 宿主 `withGlobalTauri: false`（壳层用 npm 包 `@tauri-apps/api`）：`browser.tauri.execute` 拿不到注入。要调命令面就走裸通道 `window.__TAURI_INTERNALS__.invoke`（见 `scale.spec.ts#activateReplicas`） |
+| 点服务卡不路由 + `host.internal` toast（按钮无 disabled） | **loader 会话被别处消费了**：`plugin_frontend_loader_session` 每页加载一次性签发（wasm-core `issue_loader_session`），spec 里裸调过它之后壳层自己的凭证链全断。修法 = 激活/裸调结束后 `location.reload()`（`on_page_load` 钩子重置会话，机制注释见 `frontend_channel.rs`） |
 
 ---
 
