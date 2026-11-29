@@ -1,0 +1,14 @@
+/* Latency Bench 全局样式（组件级样式已 scoped；这里只做挂载根的背景/字体兜底，
+   避免宿主主题变量缺席时不可读） */
+html,
+body {
+  margin: 0;
+  background: #141a20;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+}

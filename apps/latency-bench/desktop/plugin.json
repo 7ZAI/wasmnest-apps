@@ -1,0 +1,25 @@
+{
+  "id": "com.wasmnest.latency-bench",
+  "name": "Latency Bench",
+  "version": "0.0.1",
+  "platform": "desktop",
+  "description": "前端全环时延测量仪：测「点击 → wasm(rust) 命令执行 → 返回前端 → 前端渲染完成」的完整耗时，参数体积多档可调（0 B / 1 KB / 16 KB / 128 KB / 1 MB / 4 MB / 8 MB），回显模式 ack（下行小应答）/ full（下行同体积）。开发范例 / 测量仪器，不随宿主安装包分发。",
+  "author": "WasmNest",
+  "main": "index.js",
+  "pluginType": "full",
+  "rustLibrary": "wasmnest_plugin_latency_bench",
+  "icon": "icon.svg",
+  "permissions": [],
+  "contributes": {
+    "commands": [
+      {
+        "id": "bench.noop",
+        "title": "Bench: No-op（命令分发地板）"
+      },
+      {
+        "id": "bench.echo",
+        "title": "Bench: Echo Payload（可变体积回显）"
+      }
+    ]
+  }
+}
