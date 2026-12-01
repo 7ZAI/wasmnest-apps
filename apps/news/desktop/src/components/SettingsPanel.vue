@@ -1,17 +1,29 @@
 <template>
   <section class="news-settings" data-news-settings data-testid="news-settings">
     <header class="news-settings-head">
-      <h2>{{ t('news.settings.title') }}</h2>
       <button
+        ref="backRef"
         type="button"
-        class="news-icon-btn"
-        :aria-label="t('news.toolbar.close')"
-        data-news-settings-close
-        data-testid="news-settings-close"
+        class="news-settings-back"
+        data-news-settings-back
+        data-testid="news-settings-back"
         @click="emit('close')"
       >
-        ✕
+        <svg
+          class="news-settings-back-ic"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+        {{ t('news.toolbar.back') }}
       </button>
+      <h2>{{ t('news.settings.title') }}</h2>
     </header>
 
     <nav
@@ -700,8 +712,13 @@ type Tab = (typeof TABS)[number]
 const tab = ref<Tab>('sources')
 const now = ref(Date.now())
 const scrollEl = ref<HTMLElement | null>(null)
+const backRef = ref<HTMLButtonElement | null>(null)
 
-defineExpose({ scrollEl })
+function focusBack(): void {
+  backRef.value?.focus()
+}
+
+defineExpose({ scrollEl, focusBack })
 
 // 控制器解构到顶层：模板里的 ref 由 Vue 自动解包，避免嵌套 ref 的读写歧义
 const {
@@ -1032,7 +1049,7 @@ onMounted(async () => {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   height: 52px;
   padding: 0 24px;
   /* 与顶栏同一块面（--bg-sidebar）：设置页头与页签是同一层，不再各压一条横线 */
@@ -1044,20 +1061,29 @@ onMounted(async () => {
   font-size: var(--font-size-h2, 15px);
   font-weight: 600;
 }
-.news-settings-head .news-icon-btn {
-  margin-inline-start: auto;
-  width: 32px;
+.news-settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 32px;
-  display: inline-grid;
-  place-items: center;
+  padding: 0 8px 0 4px;
   border: 0;
   border-radius: var(--radius-button, 8px);
   background: none;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
+  font-size: var(--font-size-body, 13px);
   cursor: pointer;
 }
-.news-settings-head .news-icon-btn:hover {
+.news-settings-back:hover {
   color: var(--text-primary);
+}
+.news-settings-back:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+.news-settings-back-ic {
+  width: 16px;
+  height: 16px;
 }
 /* 竖排页签：整列可滚动，选中态用底色 + 左侧竖条，
    不靠颜色单独区分 */

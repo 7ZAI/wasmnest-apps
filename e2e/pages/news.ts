@@ -128,9 +128,9 @@ export async function openSettings(): Promise<void> {
   await waitFor('news-settings')
 }
 
-/** 关闭设置页，回到卡片流 */
+/** 从设置页返回卡片流 */
 export async function closeSettings(): Promise<void> {
-  await click('news-settings-close')
+  await click('news-settings-back')
   await waitGone('news-page-settings')
   await waitFor('news-feed')
 }

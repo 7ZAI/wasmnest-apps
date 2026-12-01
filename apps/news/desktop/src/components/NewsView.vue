@@ -6,7 +6,7 @@
     :inert="crawlOverlayShown || undefined"
     :aria-busy="crawlOverlayVisible || undefined"
   >
-    <header class="news-top">
+    <header v-if="page !== 'settings'" class="news-top">
       <div class="news-seg" role="tablist" aria-label="news">
         <button
           v-for="key in APP_VIEWS"
@@ -79,7 +79,7 @@
           :aria-label="t('news.toolbar.settings')"
           data-news-open-settings
           data-testid="news-open-settings"
-          @click="openSettings"
+          @click="openSettingsPage"
         >
           <svg
             class="news-ic"
@@ -116,7 +116,7 @@
         :quota-status="quotaStatus"
         :quota-status-error="quotaStatusError"
         :invoke-host="props.env?.invoke"
-        @close="closeSettings"
+        @close="closeSettingsPage"
         @changed="onSettingsChanged"
         @toast="showToast"
       />
@@ -245,7 +245,7 @@
             class="news-link-btn"
             data-news-banner-open
             data-testid="news-banner-open"
-            @click="openSettings"
+            @click="openSettingsPage"
           >
             {{ t('news.banner.openSettings') }}
           </button>
@@ -295,7 +295,7 @@
                 class="news-primary"
                 data-news-empty-add
                 data-testid="news-empty-add"
-                @click="openSettings"
+                @click="openSettingsPage"
               >
                 {{ t('news.feed.addSource') }}
               </button>
@@ -580,8 +580,19 @@ const backToTopTarget = computed<HTMLElement | null>(() => {
   return feedEl.value
 })
 
-/**
- * 唯一的返回分层：复制失败浮层 → 阅读态 → 摘要 → 列表 → 设置页。
+async function openSettingsPage(): Promise<void> {
+  openSettings()
+  await nextTick()
+  settingsPanelRef.value?.focusBack()
+}
+
+async function closeSettingsPage(): Promise<void> {
+  closeSettings()
+  await nextTick()
+  rootEl.value?.querySelector<HTMLButtonElement>('[data-news-open-settings]')?.focus()
+}
+
+/** 唯一的返回分层：复制失败浮层 → 阅读态 → 摘要 → 列表 → 设置页。
  *
  * Esc 与平台返回键共用同一个函数；信息流主界面返回 false，交平台回进入前的面。
  */
@@ -599,7 +610,7 @@ function popLayer(): boolean {
     return true
   }
   if (page.value === 'settings') {
-    closeSettings()
+    void closeSettingsPage()
     return true
   }
   return false
@@ -743,12 +754,12 @@ async function onAssistantFetch(): Promise<void> {
 
 function openReaderSettings(): void {
   closeDetail()
-  openSettings()
+  void openSettingsPage()
 }
 
 function openHotSettings(): void {
   closeDetail()
-  openSettings()
+  void openSettingsPage()
 }
 
 async function onSettingsChanged(): Promise<void> {

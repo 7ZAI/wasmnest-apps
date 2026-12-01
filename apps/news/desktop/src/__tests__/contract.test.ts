@@ -414,7 +414,7 @@ describe('mountApp 契约', () => {
     root.remove()
   })
 
-  it('设置入口可达，且页面可关闭', async () => {
+  it('设置入口可达，设置页为整页且可返回', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
@@ -428,15 +428,18 @@ describe('mountApp 契约', () => {
     await vi.waitFor(() => {
       expect(root.querySelector('[data-news-settings]')).not.toBeNull()
     })
-    // 设置页挂载后立即拉清单：等这批异步落地再关闭，避免半途卸载触发无效实例渲染
+    expect(root.querySelector('[data-news-view]')).toBeNull()
+    expect(root.querySelector('[data-testid="news-settings-back"]')).not.toBeNull()
+    // 设置页挂载后立即拉清单：等这批异步落地再返回，避免半途卸载触发无效实例渲染
     await vi.waitFor(() => {
       expect(env.appInvoke).toHaveBeenCalledWith('news.list-sources')
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    root.querySelector<HTMLButtonElement>('[data-news-settings-close]')!.click()
+    root.querySelector<HTMLButtonElement>('[data-news-settings-back]')!.click()
     await vi.waitFor(() => {
       expect(root.querySelector('[data-news-settings]')).toBeNull()
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
     })
 
     await handle.unmount()

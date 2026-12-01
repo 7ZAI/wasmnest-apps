@@ -176,6 +176,20 @@ describe('SettingsPanel quota section', () => {
   })
 })
 
+describe('SettingsPanel header', () => {
+  it('返回按钮以文字展示，点击发出 close', async () => {
+    const { wrapper } = await mountSourceTab([])
+    const back = wrapper.get('[data-testid="news-settings-back"]')
+    expect(back.text()).toContain('news.toolbar.back')
+    expect(wrapper.find('[data-testid="news-settings-close"]').exists()).toBe(false)
+
+    await back.trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+})
+
 describe('SettingsPanel source dialog', () => {
   it('新增源走弹窗，关闭后列表区不残留表单', async () => {
     const { wrapper } = await mountSourceTab(SOURCES)

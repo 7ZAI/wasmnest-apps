@@ -260,8 +260,9 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     }
   })
 
-  it('设置页：六个页签各自渲染对应面板，可关闭回到卡片流', async () => {
+  it('设置页：整页展示六个页签，可返回卡片流', async () => {
     await openSettings()
+    expectEqual(await exists('news-view-today'), false, '设置页不保留主视图标签')
     expectEqual(await visible('news-settings'), true, '设置根可见')
     for (const key of SETTINGS_TABS) {
       expectEqual(await exists(settingsTab(key)), true, `页签 ${key} 在场`)
@@ -269,7 +270,8 @@ describe('News（桌面端 · 宿主内挂载）', () => {
       expectEqual(await visible(settingsPane(key)), true, `面板 ${key} 可见`)
     }
     await closeSettings()
-    expectEqual(await visible('news-feed'), true, '关闭设置后回到卡片流')
+    expectEqual(await visible('news-feed'), true, '返回设置后回到卡片流')
+    expectEqual(await exists('news-view-today'), true, '主视图标签恢复')
   })
 
   it('源管理：新增 RSS 源 → 停用 → 启用 → 改权重；重复 URL 被表单拦下', async () => {
