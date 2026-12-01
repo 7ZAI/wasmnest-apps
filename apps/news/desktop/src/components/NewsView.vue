@@ -358,7 +358,11 @@
       @toast="showToast"
     />
 
-    <BackToTopButton :target="backToTopTarget" test-id="news-back-to-top" />
+    <BackToTop
+      :target="backToTopTarget"
+      :label="t('news.toolbar.backToTop')"
+      test-id="news-back-to-top"
+    />
 
     <div
       v-if="copyFallbackUrl"
@@ -417,8 +421,8 @@ import {
   type Ref,
 } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import BackToTop from '@binblink/wasmnest-plugin-sdk-desktop/ui/back-to-top'
 import NewsCard from './NewsCard.vue'
-import BackToTopButton from './BackToTopButton.vue'
 import CrawlLoadingOverlay from './CrawlLoadingOverlay.vue'
 import DetailPage from './DetailPage.vue'
 import HotBoardPanel from './HotBoardPanel.vue'
