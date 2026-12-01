@@ -32,62 +32,60 @@ const versionText = computed(() => props.version || '—')
 
 <template>
   <Teleport to="body">
-    <Transition name="ah-modal">
-      <div
-        v-if="open"
-        class="ah-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="remove-title"
-        data-testid="remove-dialog"
-        @click.self="emit('close')"
-      >
-        <div class="ah-modal-panel ah-card">
-          <div class="ah-modal-head">
-            <h2 id="remove-title" class="ah-modal-title">{{ t('hub.remove.title') }}</h2>
-            <button
-              type="button"
-              class="ah-modal-close"
-              :aria-label="t('hub.boot.close')"
-              :title="t('hub.boot.close')"
-              data-testid="remove-close"
-              @click="emit('close')"
-            >
-              ✕
-            </button>
-          </div>
+    <div
+      v-if="open"
+      class="ah-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="remove-title"
+      data-testid="remove-dialog"
+      @click.self="emit('close')"
+    >
+      <div class="ah-modal-panel ah-card">
+        <div class="ah-modal-head">
+          <h2 id="remove-title" class="ah-modal-title">{{ t('hub.remove.title') }}</h2>
+          <button
+            type="button"
+            class="ah-modal-close"
+            :aria-label="t('hub.boot.close')"
+            :title="t('hub.boot.close')"
+            data-testid="remove-close"
+            @click="emit('close')"
+          >
+            ✕
+          </button>
+        </div>
 
-          <div class="ah-modal-body">
-            <div class="ah-env-row">
-              <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
-              <span class="ah-env-value ah-mono" data-testid="remove-version">{{ versionText }}</span>
-            </div>
-            <p class="ah-inst-hint" data-testid="remove-body">{{ t('hub.remove.body') }}</p>
-            <div class="ah-cli-error" data-testid="remove-warning">{{ t('hub.remove.warning') }}</div>
-            <div v-if="error" class="ah-cli-error" data-testid="remove-error">{{ error }}</div>
+        <div class="ah-modal-body">
+          <div class="ah-env-row">
+            <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
+            <span class="ah-env-value ah-mono" data-testid="remove-version">{{ versionText }}</span>
           </div>
+          <p class="ah-inst-hint" data-testid="remove-body">{{ t('hub.remove.body') }}</p>
+          <div class="ah-cli-error" data-testid="remove-warning">{{ t('hub.remove.warning') }}</div>
+          <div v-if="error" class="ah-cli-error" data-testid="remove-error">{{ error }}</div>
+        </div>
 
-          <div class="ah-modal-foot">
-            <button
-              type="button"
-              class="ah-btn ah-btn-ghost"
-              data-testid="remove-cancel"
-              @click="emit('close')"
-            >
-              {{ t('hub.boot.close') }}
-            </button>
-            <button
-              type="button"
-              class="ah-btn ah-btn-warn"
-              :disabled="busy"
-              data-testid="remove-confirm"
-              @click="emit('confirm')"
-            >
-              {{ busy ? t('hub.remove.working') : t('hub.remove.confirm') }}
-            </button>
-          </div>
+        <div class="ah-modal-foot">
+          <button
+            type="button"
+            class="ah-btn ah-btn-ghost"
+            data-testid="remove-cancel"
+            @click="emit('close')"
+          >
+            {{ t('hub.boot.close') }}
+          </button>
+          <button
+            type="button"
+            class="ah-btn ah-btn-warn"
+            :disabled="busy"
+            data-testid="remove-confirm"
+            @click="emit('confirm')"
+          >
+            {{ busy ? t('hub.remove.working') : t('hub.remove.confirm') }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>

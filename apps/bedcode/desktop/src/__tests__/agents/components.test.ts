@@ -810,13 +810,16 @@ describe('A2 预设编辑器：Esc / 焦点进出（票 14 P3-6）', () => {
     await flushPromises()
     await w.get('[data-testid="new-preset"]').trigger('click')
     await flushPromises()
-    // 名称非空 → 保存按钮（type=submit）不被 disabled，成为面板内最后一个可聚焦元素
-    await w.get('[data-testid="preset-name"]').setValue('my-preset')
-
-    const panelEl = w.get('[data-testid="preset-editor"]').element as HTMLElement
 
     // 打开时组件自身已把焦点放进面板（表单首个字段）
-    expect(panelEl.contains(document.activeElement)).toBe(true)
+    const initialPanel = w.get('[data-testid="preset-editor"]').element as HTMLElement
+    expect(initialPanel.contains(document.activeElement)).toBe(true)
+
+    // 名称非空 → 保存按钮（type=submit）不被 disabled，成为面板内最后一个可聚焦元素
+    await w.get('[data-testid="preset-name"]').setValue('my-preset')
+    const panelEl = w.get('[data-testid="preset-editor"]').element as HTMLElement
+    const nameInput = w.get('[data-testid="preset-name"]').element as HTMLElement
+    nameInput.focus()
 
     // 焦点在首部（关闭按钮）时按 Shift+Tab → 必须被 trap 拦截（defaultPrevented），
     // 否则浏览器默认行为会把焦点甩到面板外的页面元素上
@@ -1297,7 +1300,7 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
     const clear = w.get('[data-testid="preset-key-clear"]')
     expect(clear.attributes('aria-pressed')).toBe('false')
     await clear.trigger('click')
-    expect(clear.attributes('aria-pressed')).toBe('true')
+    expect(w.get('[data-testid="preset-key-clear"]').attributes('aria-pressed')).toBe('true')
     clickSave(w)
     await flushPromises()
     expect(savePreset).toHaveBeenCalledWith(

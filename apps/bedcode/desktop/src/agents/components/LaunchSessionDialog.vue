@@ -33,103 +33,101 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <Teleport to="body">
-    <Transition name="ah-modal">
-      <div
-        v-if="launch.open.value"
-        class="ah-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="launch-title"
-        data-testid="launch-dialog"
-        @click.self="launch.close()"
-      >
-        <div class="ah-modal-panel ah-card">
-          <div class="ah-modal-head">
-            <h2 id="launch-title" class="ah-modal-title">
-              {{ t('hub.launch.title', { name: launch.agent.value?.displayName ?? '' }) }}
-            </h2>
-            <button
-              type="button"
-              class="ah-modal-close"
-              :aria-label="t('hub.launch.cancel')"
-              :title="t('hub.launch.cancel')"
-              data-testid="launch-close"
-              @click="launch.close()"
-            >
-              ✕
-            </button>
+    <div
+      v-if="launch.open.value"
+      class="ah-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="launch-title"
+      data-testid="launch-dialog"
+      @click.self="launch.close()"
+    >
+      <div class="ah-modal-panel ah-card">
+        <div class="ah-modal-head">
+          <h2 id="launch-title" class="ah-modal-title">
+            {{ t('hub.launch.title', { name: launch.agent.value?.displayName ?? '' }) }}
+          </h2>
+          <button
+            type="button"
+            class="ah-modal-close"
+            :aria-label="t('hub.launch.cancel')"
+            :title="t('hub.launch.cancel')"
+            data-testid="launch-close"
+            @click="launch.close()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="ah-modal-body">
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="launch-env">{{ t('hub.launch.env') }}</label>
+            <select id="launch-env" v-model="launch.form.environment" class="ah-input">
+              <option v-for="opt in environmentOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
           </div>
 
-          <div class="ah-modal-body">
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="launch-env">{{ t('hub.launch.env') }}</label>
-              <select id="launch-env" v-model="launch.form.environment" class="ah-input">
-                <option v-for="opt in environmentOptions" :key="opt.value" :value="opt.value">
-                  {{ opt.label }}
-                </option>
-              </select>
-            </div>
-
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="launch-dir">{{ t('hub.launch.workingDir') }}</label>
-              <div class="ah-launch-dir">
-                <input
-                  id="launch-dir"
-                  v-model="launch.form.workingDir"
-                  class="ah-input"
-                  type="text"
-                  :placeholder="t('hub.launch.workingDirPh')"
-                  data-testid="launch-working-dir"
-                />
-                <button
-                  type="button"
-                  class="ah-btn ah-btn-ghost ah-btn-sm"
-                  data-testid="launch-browse"
-                  @click="launch.browseDir()"
-                >
-                  {{ t('hub.launch.browse') }}
-                </button>
-              </div>
-            </div>
-
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="launch-cmd">{{ t('hub.launch.command') }}</label>
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="launch-dir">{{ t('hub.launch.workingDir') }}</label>
+            <div class="ah-launch-dir">
               <input
-                id="launch-cmd"
-                v-model="launch.form.command"
-                class="ah-input ah-mono"
+                id="launch-dir"
+                v-model="launch.form.workingDir"
+                class="ah-input"
                 type="text"
-                data-testid="launch-command"
+                :placeholder="t('hub.launch.workingDirPh')"
+                data-testid="launch-working-dir"
               />
-            </div>
-
-            <div v-if="launch.error.value" class="ah-cli-error" data-testid="launch-error">
-              {{ launch.error.value }}
+              <button
+                type="button"
+                class="ah-btn ah-btn-ghost ah-btn-sm"
+                data-testid="launch-browse"
+                @click="launch.browseDir()"
+              >
+                {{ t('hub.launch.browse') }}
+              </button>
             </div>
           </div>
 
-          <div class="ah-modal-foot">
-            <button
-              type="button"
-              class="ah-btn ah-btn-ghost"
-              data-testid="launch-cancel"
-              @click="launch.close()"
-            >
-              {{ t('hub.launch.cancel') }}
-            </button>
-            <button
-              type="button"
-              class="ah-btn ah-btn-primary"
-              :disabled="launch.submitting.value"
-              data-testid="launch-confirm"
-              @click="onConfirm"
-            >
-              {{ launch.submitting.value ? t('hub.launch.starting') : t('hub.launch.confirm') }}
-            </button>
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="launch-cmd">{{ t('hub.launch.command') }}</label>
+            <input
+              id="launch-cmd"
+              v-model="launch.form.command"
+              class="ah-input ah-mono"
+              type="text"
+              data-testid="launch-command"
+            />
+          </div>
+
+          <div v-if="launch.error.value" class="ah-cli-error" data-testid="launch-error">
+            {{ launch.error.value }}
           </div>
         </div>
+
+        <div class="ah-modal-foot">
+          <button
+            type="button"
+            class="ah-btn ah-btn-ghost"
+            data-testid="launch-cancel"
+            @click="launch.close()"
+          >
+            {{ t('hub.launch.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="ah-btn ah-btn-primary"
+            :disabled="launch.submitting.value"
+            data-testid="launch-confirm"
+            @click="onConfirm"
+          >
+            {{ launch.submitting.value ? t('hub.launch.starting') : t('hub.launch.confirm') }}
+          </button>
+        </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 

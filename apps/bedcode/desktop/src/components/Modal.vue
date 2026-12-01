@@ -1,56 +1,54 @@
 <template>
   <Teleport to="body">
-    <Transition name="modal">
+    <div
+      v-if="modelValue"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4"
+      @click.self="closeOnBackdrop && close()"
+    >
+      <!-- Backdrop -->
+      <div class="absolute inset-0 bg-black/50"></div>
+
+      <!-- Modal Content：浅色用小阴影，深色靠 surface step + hairline，不用大阴影 -->
       <div
-        v-if="modelValue"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4"
-        @click.self="closeOnBackdrop && close()"
+        class="relative rounded-card border bg-card border-[var(--border)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-none"
+        :class="[sizeClass]"
       >
-        <!-- Backdrop -->
-        <div class="absolute inset-0 bg-black/50"></div>
-
-        <!-- Modal Content：浅色用小阴影，深色靠 surface step + hairline，不用大阴影 -->
-        <div
-          class="relative rounded-card border bg-card border-[var(--border)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-none"
-          :class="[sizeClass]"
-        >
-          <!-- Header -->
-          <div v-if="title || $slots.header" class="px-6 py-4 border-b border-[var(--border)]">
-            <slot name="header">
-              <h3 class="text-lg font-semibold text-[var(--text-primary)]">{{ title }}</h3>
-            </slot>
-          </div>
-
-          <!-- Body -->
-          <div class="flex flex-col overflow-hidden" :class="bodyMaxHeightClass">
-            <div class="flex-1 overflow-y-auto p-6">
-              <slot></slot>
-            </div>
-          </div>
-
-          <!-- Footer -->
-          <div v-if="$slots.footer" class="px-6 py-4 border-t border-[var(--border)]">
-            <slot name="footer"></slot>
-          </div>
-
-          <!-- Close Button -->
-          <button
-            v-if="closable"
-            class="absolute top-4 right-4 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-            @click="close()"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
+        <!-- Header -->
+        <div v-if="title || $slots.header" class="px-6 py-4 border-b border-[var(--border)]">
+          <slot name="header">
+            <h3 class="text-lg font-semibold text-[var(--text-primary)]">{{ title }}</h3>
+          </slot>
         </div>
+
+        <!-- Body -->
+        <div class="flex flex-col overflow-hidden" :class="bodyMaxHeightClass">
+          <div class="flex-1 overflow-y-auto p-6">
+            <slot></slot>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div v-if="$slots.footer" class="px-6 py-4 border-t border-[var(--border)]">
+          <slot name="footer"></slot>
+        </div>
+
+        <!-- Close Button -->
+        <button
+          v-if="closable"
+          class="absolute top-4 right-4 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+          @click="close()"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M6 18L18 6M6 6l12 12"
+            />
+          </svg>
+        </button>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 
@@ -112,25 +110,3 @@ function close() {
   emit('close')
 }
 </script>
-
-<style scoped>
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 200ms var(--motion-ease, ease);
-}
-
-.modal-enter-active > div:last-child,
-.modal-leave-active > div:last-child {
-  transition: transform 200ms var(--motion-ease, ease);
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-.modal-enter-from > div:last-child,
-.modal-leave-to > div:last-child {
-  transform: scale(0.98);
-}
-</style>

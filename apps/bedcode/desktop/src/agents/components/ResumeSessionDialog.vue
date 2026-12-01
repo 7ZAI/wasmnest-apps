@@ -35,126 +35,124 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <Teleport to="body">
-    <Transition name="ah-modal">
-      <div
-        v-if="resume.open.value"
-        class="ah-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="resume-title"
-        data-testid="resume-dialog"
-        @click.self="resume.close()"
-      >
-        <div class="ah-modal-panel ah-card">
-          <div class="ah-modal-head">
-            <h2 id="resume-title" class="ah-modal-title">
-              {{ t('hub.lg.resume.title', { name: resume.agentName.value }) }}
-            </h2>
-            <button
-              type="button"
-              class="ah-modal-close"
-              :aria-label="t('hub.launch.cancel')"
-              :title="t('hub.launch.cancel')"
-              data-testid="resume-close"
-              @click="resume.close()"
-            >
-              ✕
-            </button>
+    <div
+      v-if="resume.open.value"
+      class="ah-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="resume-title"
+      data-testid="resume-dialog"
+      @click.self="resume.close()"
+    >
+      <div class="ah-modal-panel ah-card">
+        <div class="ah-modal-head">
+          <h2 id="resume-title" class="ah-modal-title">
+            {{ t('hub.lg.resume.title', { name: resume.agentName.value }) }}
+          </h2>
+          <button
+            type="button"
+            class="ah-modal-close"
+            :aria-label="t('hub.launch.cancel')"
+            :title="t('hub.launch.cancel')"
+            data-testid="resume-close"
+            @click="resume.close()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="ah-modal-body">
+          <!-- 会话概要：给用户确认「恢复的是哪一条」 -->
+          <div class="ah-env-row">
+            <span class="ah-env-label">{{ t('hub.lg.resume.session') }}</span>
+            <div class="ah-resume-session" data-testid="resume-session">
+              <AgentIcon :adapter="resume.session.value?.adapter ?? ''" :size="16" />
+              <span class="ah-resume-title">
+                {{ resume.session.value?.title || resume.session.value?.cli_session_id || '—' }}
+              </span>
+              <span class="ah-resume-id ah-mono">
+                {{ resume.session.value?.cli_session_id || '—' }}
+              </span>
+            </div>
           </div>
 
-          <div class="ah-modal-body">
-            <!-- 会话概要：给用户确认「恢复的是哪一条」 -->
-            <div class="ah-env-row">
-              <span class="ah-env-label">{{ t('hub.lg.resume.session') }}</span>
-              <div class="ah-resume-session" data-testid="resume-session">
-                <AgentIcon :adapter="resume.session.value?.adapter ?? ''" :size="16" />
-                <span class="ah-resume-title">
-                  {{ resume.session.value?.title || resume.session.value?.cli_session_id || '—' }}
-                </span>
-                <span class="ah-resume-id ah-mono">
-                  {{ resume.session.value?.cli_session_id || '—' }}
-                </span>
-              </div>
-            </div>
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="resume-env">{{ t('hub.launch.env') }}</label>
+            <select
+              id="resume-env"
+              v-model="resume.form.environment"
+              class="ah-input"
+              data-testid="resume-env"
+            >
+              <option v-for="opt in environmentOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
 
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="resume-env">{{ t('hub.launch.env') }}</label>
-              <select
-                id="resume-env"
-                v-model="resume.form.environment"
-                class="ah-input"
-                data-testid="resume-env"
-              >
-                <option v-for="opt in environmentOptions" :key="opt.value" :value="opt.value">
-                  {{ opt.label }}
-                </option>
-              </select>
-            </div>
-
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="resume-dir">{{ t('hub.launch.workingDir') }}</label>
-              <div class="ah-resume-dir">
-                <input
-                  id="resume-dir"
-                  v-model="resume.form.workingDir"
-                  class="ah-input"
-                  type="text"
-                  :placeholder="t('hub.launch.workingDirPh')"
-                  data-testid="resume-working-dir"
-                />
-                <button
-                  type="button"
-                  class="ah-btn ah-btn-ghost ah-btn-sm"
-                  data-testid="resume-browse"
-                  @click="resume.browseDir()"
-                >
-                  {{ t('hub.launch.browse') }}
-                </button>
-              </div>
-            </div>
-
-            <div class="ah-env-row">
-              <label class="ah-env-label" for="resume-cmd">{{ t('hub.launch.command') }}</label>
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="resume-dir">{{ t('hub.launch.workingDir') }}</label>
+            <div class="ah-resume-dir">
               <input
-                id="resume-cmd"
-                v-model="resume.form.command"
-                class="ah-input ah-mono"
+                id="resume-dir"
+                v-model="resume.form.workingDir"
+                class="ah-input"
                 type="text"
-                :disabled="resume.loading.value"
-                data-testid="resume-command"
+                :placeholder="t('hub.launch.workingDirPh')"
+                data-testid="resume-working-dir"
               />
-            </div>
-
-            <div v-if="resume.loading.value" class="ah-resume-hint" data-testid="resume-loading">
-              {{ t('hub.lg.resume.loading') }}
-            </div>
-            <div v-if="resume.error.value" class="ah-cli-error" data-testid="resume-error">
-              {{ resume.error.value }}
+              <button
+                type="button"
+                class="ah-btn ah-btn-ghost ah-btn-sm"
+                data-testid="resume-browse"
+                @click="resume.browseDir()"
+              >
+                {{ t('hub.launch.browse') }}
+              </button>
             </div>
           </div>
 
-          <div class="ah-modal-foot">
-            <button
-              type="button"
-              class="ah-btn ah-btn-ghost"
-              data-testid="resume-cancel"
-              @click="resume.close()"
-            >
-              {{ t('hub.launch.cancel') }}
-            </button>
-            <button
-              type="button"
-              class="ah-btn ah-btn-primary"
-              :disabled="resume.loading.value || resume.submitting.value"
-              data-testid="resume-confirm"
-              @click="onConfirm"
-            >
-              {{ resume.submitting.value ? t('hub.launch.starting') : t('hub.lg.resume.confirm') }}
-            </button>
+          <div class="ah-env-row">
+            <label class="ah-env-label" for="resume-cmd">{{ t('hub.launch.command') }}</label>
+            <input
+              id="resume-cmd"
+              v-model="resume.form.command"
+              class="ah-input ah-mono"
+              type="text"
+              :disabled="resume.loading.value"
+              data-testid="resume-command"
+            />
+          </div>
+
+          <div v-if="resume.loading.value" class="ah-resume-hint" data-testid="resume-loading">
+            {{ t('hub.lg.resume.loading') }}
+          </div>
+          <div v-if="resume.error.value" class="ah-cli-error" data-testid="resume-error">
+            {{ resume.error.value }}
           </div>
         </div>
+
+        <div class="ah-modal-foot">
+          <button
+            type="button"
+            class="ah-btn ah-btn-ghost"
+            data-testid="resume-cancel"
+            @click="resume.close()"
+          >
+            {{ t('hub.launch.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="ah-btn ah-btn-primary"
+            :disabled="resume.loading.value || resume.submitting.value"
+            data-testid="resume-confirm"
+            @click="onConfirm"
+          >
+            {{ resume.submitting.value ? t('hub.launch.starting') : t('hub.lg.resume.confirm') }}
+          </button>
+        </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 

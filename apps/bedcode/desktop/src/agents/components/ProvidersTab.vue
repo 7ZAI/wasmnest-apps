@@ -343,6 +343,8 @@ function onEditorEsc(e: KeyboardEvent) {
 watch(showEditor, async (open) => {
   if (open) {
     document.addEventListener('keydown', onEditorEsc)
+    // Teleport 面板的 ref 在第二次 flush 后稳定，避免焦点落到已替换的旧节点。
+    await nextTick()
     await nextTick()
     // 初始焦点：面板内 [data-autofocus]（表单首个字段），退化时取第一个可聚焦元素
     const target =
@@ -623,262 +625,260 @@ function sourceTag(preset: ProviderPreset): string {
       <!-- 新建/编辑表单（弹窗：Teleport 到 body；遮罩点击 / Esc / ✕ / 取消均可关闭）
            面板是 <form>：文本字段里回车 = 保存，与常规表单弹窗一致 -->
       <Teleport to="body">
-        <Transition name="ah-modal">
-          <div
-            v-if="showEditor"
-            class="ah-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pv-editor-title"
-            @click.self="showEditor = false"
+        <div
+          v-if="showEditor"
+          class="ah-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pv-editor-title"
+          @click.self="showEditor = false"
+        >
+          <form
+            ref="editorPanel"
+            class="ah-modal-panel ah-card"
+            tabindex="-1"
+            data-testid="preset-editor"
+            @submit.prevent="save"
+            @keydown="onEditorKeydown"
           >
-            <form
-              ref="editorPanel"
-              class="ah-modal-panel ah-card"
-              tabindex="-1"
-              data-testid="preset-editor"
-              @submit.prevent="save"
-              @keydown="onEditorKeydown"
-            >
-              <div class="ah-modal-head">
-                <h2 id="pv-editor-title" class="ah-modal-title">
-                  {{ editingId === null ? t('hub.pv.editor.titleNew') : t('hub.pv.editor.titleEdit') }}
-                </h2>
-                <button
-                  type="button"
-                  class="ah-modal-close"
-                  :aria-label="t('hub.pv.editor.close')"
-                  :title="t('hub.pv.editor.close')"
-                  data-testid="preset-editor-close"
-                  @click="showEditor = false"
-                >
-                  ✕
-                </button>
+            <div class="ah-modal-head">
+              <h2 id="pv-editor-title" class="ah-modal-title">
+                {{ editingId === null ? t('hub.pv.editor.titleNew') : t('hub.pv.editor.titleEdit') }}
+              </h2>
+              <button
+                type="button"
+                class="ah-modal-close"
+                :aria-label="t('hub.pv.editor.close')"
+                :title="t('hub.pv.editor.close')"
+                data-testid="preset-editor-close"
+                @click="showEditor = false"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="ah-modal-body">
+              <!-- 模板快选（仅新建态） -->
+              <div v-if="editingId === null" class="ah-pv-field">
+                <span id="pv-template-label" class="ah-pv-label">{{ t('hub.pv.editor.template') }}</span>
+                <div class="ah-pv-targets" role="group" aria-labelledby="pv-template-label">
+                  <button
+                    v-for="tpl in PROVIDER_TEMPLATES"
+                    :key="tpl.id"
+                    type="button"
+                    class="ah-cli-tag ah-pv-target"
+                    :data-testid="`preset-template-${tpl.id}`"
+                    @click="pickTemplate(tpl.id)"
+                  >
+                    {{ tpl.id === 'custom' ? t('hub.pv.style.custom') : tpl.name }}
+                  </button>
+                </div>
+                <!-- 覆盖确认：已填内容时点模板不无声抹除，先问一句 -->
+                <div v-if="pendingTemplateId" class="ah-banner ah-sk-confirm" data-testid="template-confirm">
+                  <span class="ah-banner-ic">⚠</span>
+                  <span class="ah-banner-text">{{ t('hub.pv.editor.templateOverwrite') }}</span>
+                  <button
+                    type="button"
+                    class="ah-btn ah-btn-warn ah-btn-ghost ah-btn-sm"
+                    data-testid="template-overwrite-confirm"
+                    @click="applyTemplate(pendingTemplateId)"
+                  >
+                    {{ t('hub.pv.editor.templateOverwriteConfirm') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="ah-btn ah-btn-ghost ah-btn-sm"
+                    data-testid="template-overwrite-cancel"
+                    @click="pendingTemplateId = null"
+                  >
+                    {{ t('hub.pv.editor.cancel') }}
+                  </button>
+                </div>
               </div>
 
-              <div class="ah-modal-body">
-                <!-- 模板快选（仅新建态） -->
-                <div v-if="editingId === null" class="ah-pv-field">
-                  <span id="pv-template-label" class="ah-pv-label">{{ t('hub.pv.editor.template') }}</span>
-                  <div class="ah-pv-targets" role="group" aria-labelledby="pv-template-label">
-                    <button
-                      v-for="tpl in PROVIDER_TEMPLATES"
-                      :key="tpl.id"
-                      type="button"
-                      class="ah-cli-tag ah-pv-target"
-                      :data-testid="`preset-template-${tpl.id}`"
-                      @click="pickTemplate(tpl.id)"
-                    >
-                      {{ tpl.id === 'custom' ? t('hub.pv.style.custom') : tpl.name }}
-                    </button>
-                  </div>
-                  <!-- 覆盖确认：已填内容时点模板不无声抹除，先问一句 -->
-                  <div v-if="pendingTemplateId" class="ah-banner ah-sk-confirm" data-testid="template-confirm">
-                    <span class="ah-banner-ic">⚠</span>
-                    <span class="ah-banner-text">{{ t('hub.pv.editor.templateOverwrite') }}</span>
-                    <button
-                      type="button"
-                      class="ah-btn ah-btn-warn ah-btn-ghost ah-btn-sm"
-                      data-testid="template-overwrite-confirm"
-                      @click="applyTemplate(pendingTemplateId)"
-                    >
-                      {{ t('hub.pv.editor.templateOverwriteConfirm') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ah-btn ah-btn-ghost ah-btn-sm"
-                      data-testid="template-overwrite-cancel"
-                      @click="pendingTemplateId = null"
-                    >
-                      {{ t('hub.pv.editor.cancel') }}
-                    </button>
-                  </div>
+              <!-- 名称（唯一必填项） -->
+              <div class="ah-pv-field">
+                <label class="ah-pv-label" for="pv-name">
+                  {{ t('hub.pv.editor.name') }}
+                  <span
+                    class="ah-pv-req"
+                    :aria-label="t('hub.pv.editor.required')"
+                    :title="t('hub.pv.editor.required')"
+                  >*</span>
+                </label>
+                <input
+                  id="pv-name"
+                  v-model="formName"
+                  class="ah-input ah-pv-input"
+                  type="text"
+                  spellcheck="false"
+                  data-autofocus
+                  aria-required="true"
+                  :aria-invalid="nameExists ? 'true' : undefined"
+                  :aria-describedby="nameExists ? 'pv-name-error' : undefined"
+                  data-testid="preset-name"
+                />
+                <div v-if="nameExists" id="pv-name-error" class="ah-cli-error" role="alert">
+                  {{ t('hub.pv.editor.nameExists') }}
                 </div>
+              </div>
 
-                <!-- 名称（唯一必填项） -->
-                <div class="ah-pv-field">
-                  <label class="ah-pv-label" for="pv-name">
-                    {{ t('hub.pv.editor.name') }}
-                    <span
-                      class="ah-pv-req"
-                      :aria-label="t('hub.pv.editor.required')"
-                      :title="t('hub.pv.editor.required')"
-                    >*</span>
-                  </label>
-                  <input
-                    id="pv-name"
-                    v-model="formName"
-                    class="ah-input ah-pv-input"
-                    type="text"
-                    spellcheck="false"
-                    data-autofocus
-                    aria-required="true"
-                    :aria-invalid="nameExists ? 'true' : undefined"
-                    :aria-describedby="nameExists ? 'pv-name-error' : undefined"
-                    data-testid="preset-name"
-                  />
-                  <div v-if="nameExists" id="pv-name-error" class="ah-cli-error" role="alert">
-                    {{ t('hub.pv.editor.nameExists') }}
-                  </div>
+              <div class="ah-pv-field">
+                <label class="ah-pv-label" for="pv-baseurl">{{ t('hub.pv.editor.baseUrl') }}</label>
+                <input
+                  id="pv-baseurl"
+                  v-model="formBaseUrl"
+                  class="ah-input ah-pv-input ah-mono"
+                  type="text"
+                  spellcheck="false"
+                  data-testid="preset-baseurl"
+                />
+              </div>
+
+              <div class="ah-pv-field">
+                <span id="pv-style-label" class="ah-pv-label">{{ t('hub.pv.editor.apiStyle') }}</span>
+                <div class="ah-pv-targets" role="group" aria-labelledby="pv-style-label">
+                  <button
+                    v-for="style in API_STYLES"
+                    :key="style"
+                    type="button"
+                    class="ah-cli-tag ah-pv-target"
+                    :class="{ active: formApiStyle === style }"
+                    :aria-pressed="formApiStyle === style"
+                    :data-testid="`preset-style-${style}`"
+                    @click="formApiStyle = style"
+                  >
+                    {{ styleLabel(style) }}
+                  </button>
                 </div>
+              </div>
 
-                <div class="ah-pv-field">
-                  <label class="ah-pv-label" for="pv-baseurl">{{ t('hub.pv.editor.baseUrl') }}</label>
+              <div class="ah-pv-field">
+                <label class="ah-pv-label" for="pv-models">{{ t('hub.pv.editor.models') }}</label>
+                <textarea
+                  id="pv-models"
+                  v-model="formModels"
+                  class="ah-sk-textarea ah-pv-models ah-mono"
+                  spellcheck="false"
+                  data-testid="preset-models"
+                ></textarea>
+              </div>
+
+              <!-- 模型查询 URL（可选）：查到的候选点 chip 加入上方列表；
+                   查询失败不影响手动输入（两条路径互补） -->
+              <div class="ah-pv-field">
+                <label class="ah-pv-label" for="pv-models-url">{{ t('hub.pv.editor.modelsUrl') }}</label>
+                <div class="ah-pv-keyrow">
                   <input
-                    id="pv-baseurl"
-                    v-model="formBaseUrl"
+                    id="pv-models-url"
+                    v-model="formModelsUrl"
                     class="ah-input ah-pv-input ah-mono"
                     type="text"
                     spellcheck="false"
-                    data-testid="preset-baseurl"
+                    :placeholder="defaultModelsUrl(formBaseUrl)"
+                    data-testid="preset-models-url"
                   />
+                  <button
+                    type="button"
+                    class="ah-btn ah-btn-ghost ah-btn-sm"
+                    :disabled="busy || props.providers.fetchingModels.value"
+                    data-testid="preset-models-url-derive"
+                    @click="fillDerivedModelsUrl"
+                  >
+                    {{ t('hub.pv.editor.modelsUrlDerive') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="ah-btn ah-btn-ghost ah-btn-sm"
+                    :disabled="busy || props.providers.fetchingModels.value"
+                    data-testid="preset-models-fetch"
+                    @click="queryModels"
+                  >
+                    {{ props.providers.fetchingModels.value ? t('hub.pv.editor.modelsFetching') : t('hub.pv.editor.modelsFetch') }}
+                  </button>
                 </div>
-
-                <div class="ah-pv-field">
-                  <span id="pv-style-label" class="ah-pv-label">{{ t('hub.pv.editor.apiStyle') }}</span>
-                  <div class="ah-pv-targets" role="group" aria-labelledby="pv-style-label">
-                    <button
-                      v-for="style in API_STYLES"
-                      :key="style"
-                      type="button"
-                      class="ah-cli-tag ah-pv-target"
-                      :class="{ active: formApiStyle === style }"
-                      :aria-pressed="formApiStyle === style"
-                      :data-testid="`preset-style-${style}`"
-                      @click="formApiStyle = style"
-                    >
-                      {{ styleLabel(style) }}
-                    </button>
-                  </div>
+                <div class="ah-inst-hint">{{ t('hub.pv.editor.modelsUrlHint') }}</div>
+                <div v-if="modelsQueryError" class="ah-cli-error" role="alert" data-testid="preset-models-fetch-error">
+                  {{ t('hub.pv.editor.modelsFetchFailed') }}
                 </div>
+                <div v-if="fetchedModels.length > 0" class="ah-pv-targets ah-pv-modelchips" data-testid="preset-models-candidates">
+                  <button
+                    v-for="id in fetchedModels"
+                    :key="id"
+                    type="button"
+                    class="ah-cli-tag ah-pv-target ah-mono"
+                    :class="{ active: modelInList(id) }"
+                    :aria-pressed="modelInList(id)"
+                    :data-testid="`preset-model-chip-${id}`"
+                    @click="toggleFetchedModel(id)"
+                  >
+                    {{ id }}
+                  </button>
+                  <button
+                    type="button"
+                    class="ah-btn ah-btn-ghost ah-btn-sm"
+                    data-testid="preset-models-add-all"
+                    @click="addAllFetched"
+                  >
+                    {{ t('hub.pv.editor.modelsAddAll', { n: fetchedModels.length }) }}
+                  </button>
+                </div>
+                <div v-else-if="!modelsQueryError && !props.providers.fetchingModels.value && formModels.trim() === ''" class="ah-inst-hint">
+                  {{ t('hub.pv.editor.modelsEmpty') }}
+                </div>
+              </div>
 
-                <div class="ah-pv-field">
-                  <label class="ah-pv-label" for="pv-models">{{ t('hub.pv.editor.models') }}</label>
-                  <textarea
-                    id="pv-models"
-                    v-model="formModels"
-                    class="ah-sk-textarea ah-pv-models ah-mono"
+              <!-- v2 中心凭据：新 key 输入 / 清空切换（明文仅在 save 命令在途） -->
+              <div class="ah-pv-field">
+                <label class="ah-pv-label" for="pv-key">{{ t('hub.pv.editor.key') }}</label>
+                <div class="ah-pv-keyrow">
+                  <input
+                    id="pv-key"
+                    v-model="formKey"
+                    class="ah-input ah-pv-input ah-mono"
+                    type="password"
+                    autocomplete="new-password"
                     spellcheck="false"
-                    data-testid="preset-models"
-                  ></textarea>
+                    :placeholder="editingKeyMask ? t('hub.pv.editor.keyPlaceholder', { mask: editingKeyMask }) : t('hub.pv.editor.keyNew')"
+                    data-testid="preset-key"
+                  />
+                  <button
+                    v-if="editingKeyMask"
+                    type="button"
+                    class="ah-btn ah-btn-ghost ah-btn-sm"
+                    :class="{ 'ah-btn-warn': clearKey }"
+                    :aria-pressed="clearKey"
+                    :disabled="busy"
+                    data-testid="preset-key-clear"
+                    @click="clearKey = !clearKey"
+                  >
+                    {{ clearKey ? t('hub.pv.editor.keyKeep') : t('hub.pv.editor.keyClear') }}
+                  </button>
                 </div>
-
-                <!-- 模型查询 URL（可选）：查到的候选点 chip 加入上方列表；
-                     查询失败不影响手动输入（两条路径互补） -->
-                <div class="ah-pv-field">
-                  <label class="ah-pv-label" for="pv-models-url">{{ t('hub.pv.editor.modelsUrl') }}</label>
-                  <div class="ah-pv-keyrow">
-                    <input
-                      id="pv-models-url"
-                      v-model="formModelsUrl"
-                      class="ah-input ah-pv-input ah-mono"
-                      type="text"
-                      spellcheck="false"
-                      :placeholder="defaultModelsUrl(formBaseUrl)"
-                      data-testid="preset-models-url"
-                    />
-                    <button
-                      type="button"
-                      class="ah-btn ah-btn-ghost ah-btn-sm"
-                      :disabled="busy || props.providers.fetchingModels.value"
-                      data-testid="preset-models-url-derive"
-                      @click="fillDerivedModelsUrl"
-                    >
-                      {{ t('hub.pv.editor.modelsUrlDerive') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ah-btn ah-btn-ghost ah-btn-sm"
-                      :disabled="busy || props.providers.fetchingModels.value"
-                      data-testid="preset-models-fetch"
-                      @click="queryModels"
-                    >
-                      {{ props.providers.fetchingModels.value ? t('hub.pv.editor.modelsFetching') : t('hub.pv.editor.modelsFetch') }}
-                    </button>
-                  </div>
-                  <div class="ah-inst-hint">{{ t('hub.pv.editor.modelsUrlHint') }}</div>
-                  <div v-if="modelsQueryError" class="ah-cli-error" role="alert" data-testid="preset-models-fetch-error">
-                    {{ t('hub.pv.editor.modelsFetchFailed') }}
-                  </div>
-                  <div v-if="fetchedModels.length > 0" class="ah-pv-targets ah-pv-modelchips" data-testid="preset-models-candidates">
-                    <button
-                      v-for="id in fetchedModels"
-                      :key="id"
-                      type="button"
-                      class="ah-cli-tag ah-pv-target ah-mono"
-                      :class="{ active: modelInList(id) }"
-                      :aria-pressed="modelInList(id)"
-                      :data-testid="`preset-model-chip-${id}`"
-                      @click="toggleFetchedModel(id)"
-                    >
-                      {{ id }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ah-btn ah-btn-ghost ah-btn-sm"
-                      data-testid="preset-models-add-all"
-                      @click="addAllFetched"
-                    >
-                      {{ t('hub.pv.editor.modelsAddAll', { n: fetchedModels.length }) }}
-                    </button>
-                  </div>
-                  <div v-else-if="!modelsQueryError && !props.providers.fetchingModels.value && formModels.trim() === ''" class="ah-inst-hint">
-                    {{ t('hub.pv.editor.modelsEmpty') }}
-                  </div>
-                </div>
-
-                <!-- v2 中心凭据：新 key 输入 / 清空切换（明文仅在 save 命令在途） -->
-                <div class="ah-pv-field">
-                  <label class="ah-pv-label" for="pv-key">{{ t('hub.pv.editor.key') }}</label>
-                  <div class="ah-pv-keyrow">
-                    <input
-                      id="pv-key"
-                      v-model="formKey"
-                      class="ah-input ah-pv-input ah-mono"
-                      type="password"
-                      autocomplete="new-password"
-                      spellcheck="false"
-                      :placeholder="editingKeyMask ? t('hub.pv.editor.keyPlaceholder', { mask: editingKeyMask }) : t('hub.pv.editor.keyNew')"
-                      data-testid="preset-key"
-                    />
-                    <button
-                      v-if="editingKeyMask"
-                      type="button"
-                      class="ah-btn ah-btn-ghost ah-btn-sm"
-                      :class="{ 'ah-btn-warn': clearKey }"
-                      :aria-pressed="clearKey"
-                      :disabled="busy"
-                      data-testid="preset-key-clear"
-                      @click="clearKey = !clearKey"
-                    >
-                      {{ clearKey ? t('hub.pv.editor.keyKeep') : t('hub.pv.editor.keyClear') }}
-                    </button>
-                  </div>
-                  <div class="ah-inst-hint">{{ t('hub.pv.editor.keyHint') }}</div>
-                </div>
+                <div class="ah-inst-hint">{{ t('hub.pv.editor.keyHint') }}</div>
               </div>
+            </div>
 
-              <div class="ah-modal-foot">
-                <button
-                  type="button"
-                  class="ah-btn ah-btn-ghost"
-                  data-testid="preset-cancel"
-                  @click="showEditor = false"
-                >
-                  {{ t('hub.pv.editor.cancel') }}
-                </button>
-                <button
-                  type="submit"
-                  class="ah-btn ah-btn-primary"
-                  :disabled="busy || !formName.trim()"
-                  data-testid="preset-save"
-                >
-                  {{ t('hub.pv.editor.save') }}
-                </button>
-              </div>
-            </form>
-          </div>
-        </Transition>
+            <div class="ah-modal-foot">
+              <button
+                type="button"
+                class="ah-btn ah-btn-ghost"
+                data-testid="preset-cancel"
+                @click="showEditor = false"
+              >
+                {{ t('hub.pv.editor.cancel') }}
+              </button>
+              <button
+                type="submit"
+                class="ah-btn ah-btn-primary"
+                :disabled="busy || !formName.trim()"
+                data-testid="preset-save"
+              >
+                {{ t('hub.pv.editor.save') }}
+              </button>
+            </div>
+          </form>
+        </div>
       </Teleport>
     </template>
   </div>

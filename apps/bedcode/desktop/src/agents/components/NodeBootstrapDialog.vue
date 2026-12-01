@@ -160,165 +160,163 @@ const elapsedSec = computed(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="ah-modal">
-      <div
-        v-if="open"
-        class="ah-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="boot-title"
-        data-testid="boot-dialog"
-        @click.self="emit('close')"
-      >
-        <div class="ah-modal-panel ah-card">
-          <div class="ah-modal-head">
-            <h2 id="boot-title" class="ah-modal-title">{{ t('hub.boot.confirm.title') }}</h2>
-            <button
-              type="button"
-              class="ah-modal-close"
-              :aria-label="t('hub.boot.close')"
-              :title="t('hub.boot.close')"
-              data-testid="boot-close"
-              @click="emit('close')"
-            >
-              ✕
-            </button>
-          </div>
+    <div
+      v-if="open"
+      class="ah-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="boot-title"
+      data-testid="boot-dialog"
+      @click.self="emit('close')"
+    >
+      <div class="ah-modal-panel ah-card">
+        <div class="ah-modal-head">
+          <h2 id="boot-title" class="ah-modal-title">{{ t('hub.boot.confirm.title') }}</h2>
+          <button
+            type="button"
+            class="ah-modal-close"
+            :aria-label="t('hub.boot.close')"
+            :title="t('hub.boot.close')"
+            data-testid="boot-close"
+            @click="emit('close')"
+          >
+            ✕
+          </button>
+        </div>
 
-          <div class="ah-modal-body">
-            <!-- 失败：码对应文案 + 原始输出尾部（折叠） -->
-            <template v-if="failed">
-              <div class="ah-cli-error" data-testid="boot-error">{{ failText }}</div>
-              <div v-if="detail" class="ah-env-row">
+        <div class="ah-modal-body">
+          <!-- 失败：码对应文案 + 原始输出尾部（折叠） -->
+          <template v-if="failed">
+            <div class="ah-cli-error" data-testid="boot-error">{{ failText }}</div>
+            <div v-if="detail" class="ah-env-row">
+              <button
+                type="button"
+                class="ah-btn ah-btn-ghost ah-btn-sm"
+                data-testid="boot-detail-toggle"
+                @click="detailExpanded = !detailExpanded"
+              >
+                {{ detailExpanded ? t('hub.boot.detailHide') : t('hub.boot.detail') }}
+              </button>
+            </div>
+            <pre v-if="detailExpanded" class="ah-console ah-mono" data-testid="boot-detail">{{ detail }}</pre>
+          </template>
+
+          <!-- 进行中：阶段 + 已用时（不做假百分比） -->
+          <template v-else-if="running">
+            <div class="ah-cli-tag warn" data-testid="boot-phase">
+              <span class="ah-cli-dot"></span>{{ phaseText }}
+            </div>
+            <div class="ah-env-rows">
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
+                <span class="ah-env-value ah-mono">{{ version }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.platform') }}</span>
+                <span class="ah-env-value ah-mono">{{ platform }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.source') }}</span>
+                <span class="ah-env-value ah-mono">{{ sourceHost }}</span>
+              </div>
+            </div>
+            <div class="ah-inst-hint ah-mono" data-testid="boot-elapsed">
+              {{ t('hub.boot.elapsed', { s: elapsedSec }) }}
+            </div>
+          </template>
+
+          <!-- 完成 -->
+          <template v-else-if="done">
+            <div class="ah-cli-tag ok" data-testid="boot-done">
+              <span class="ah-cli-dot"></span>{{ t('hub.boot.done') }}
+            </div>
+            <div class="ah-inst-hint">
+              {{ already ? t('hub.boot.already', { version: props.state?.detectedVersion ?? version }) : version }}
+            </div>
+          </template>
+
+          <!-- 确认：来源 / 平台 / 大小 / SHA-256 / PATH 告知 -->
+          <template v-else>
+            <p class="ah-inst-hint" data-testid="boot-body">
+              {{ t('hub.boot.confirm.body', { version, platform, host: sourceHost, size: sizeText }) }}
+            </p>
+            <div class="ah-env-rows">
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
+                <span class="ah-env-value ah-mono" data-testid="boot-version">{{ version }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.platform') }}</span>
+                <span class="ah-env-value ah-mono" data-testid="boot-platform">{{ platform }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.source') }}</span>
+                <span class="ah-env-value ah-mono" data-testid="boot-source">{{ sourceHost }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.size') }}</span>
+                <span class="ah-env-value ah-mono" data-testid="boot-size">{{ sizeText }}</span>
+              </div>
+              <div class="ah-env-row">
+                <span class="ah-env-label">{{ t('hub.boot.row.sha256') }}</span>
+                <span class="ah-env-value ah-mono" data-testid="boot-sha">{{ shaExpanded ? shaFull : shaShort }}</span>
                 <button
+                  v-if="sha256"
                   type="button"
                   class="ah-btn ah-btn-ghost ah-btn-sm"
-                  data-testid="boot-detail-toggle"
-                  @click="detailExpanded = !detailExpanded"
+                  data-testid="boot-sha-toggle"
+                  @click="shaExpanded = !shaExpanded"
                 >
-                  {{ detailExpanded ? t('hub.boot.detailHide') : t('hub.boot.detail') }}
+                  {{ shaExpanded ? t('hub.boot.sha.hide') : t('hub.boot.sha.show') }}
                 </button>
               </div>
-              <pre v-if="detailExpanded" class="ah-console ah-mono" data-testid="boot-detail">{{ detail }}</pre>
-            </template>
+            </div>
+            <div class="ah-inst-hint" data-testid="boot-path">{{ t('hub.boot.confirm.path') }}</div>
+            <!-- 链式安装：从某 CLI 的安装动作被 nodeMissing 拒绝时打开，装完自动继续 -->
+            <div v-if="chainName" class="ah-inst-hint" data-testid="boot-chain">
+              {{ t('hub.boot.chain', { cli: chainName }) }}
+            </div>
+            <div v-if="commandError" class="ah-cli-error" data-testid="boot-command-error">
+              {{ commandError }}
+            </div>
+          </template>
+        </div>
 
-            <!-- 进行中：阶段 + 已用时（不做假百分比） -->
-            <template v-else-if="running">
-              <div class="ah-cli-tag warn" data-testid="boot-phase">
-                <span class="ah-cli-dot"></span>{{ phaseText }}
-              </div>
-              <div class="ah-env-rows">
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
-                  <span class="ah-env-value ah-mono">{{ version }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.platform') }}</span>
-                  <span class="ah-env-value ah-mono">{{ platform }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.source') }}</span>
-                  <span class="ah-env-value ah-mono">{{ sourceHost }}</span>
-                </div>
-              </div>
-              <div class="ah-inst-hint ah-mono" data-testid="boot-elapsed">
-                {{ t('hub.boot.elapsed', { s: elapsedSec }) }}
-              </div>
-            </template>
-
-            <!-- 完成 -->
-            <template v-else-if="done">
-              <div class="ah-cli-tag ok" data-testid="boot-done">
-                <span class="ah-cli-dot"></span>{{ t('hub.boot.done') }}
-              </div>
-              <div class="ah-inst-hint">
-                {{ already ? t('hub.boot.already', { version: props.state?.detectedVersion ?? version }) : version }}
-              </div>
-            </template>
-
-            <!-- 确认：来源 / 平台 / 大小 / SHA-256 / PATH 告知 -->
-            <template v-else>
-              <p class="ah-inst-hint" data-testid="boot-body">
-                {{ t('hub.boot.confirm.body', { version, platform, host: sourceHost, size: sizeText }) }}
-              </p>
-              <div class="ah-env-rows">
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.version') }}</span>
-                  <span class="ah-env-value ah-mono" data-testid="boot-version">{{ version }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.platform') }}</span>
-                  <span class="ah-env-value ah-mono" data-testid="boot-platform">{{ platform }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.source') }}</span>
-                  <span class="ah-env-value ah-mono" data-testid="boot-source">{{ sourceHost }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.size') }}</span>
-                  <span class="ah-env-value ah-mono" data-testid="boot-size">{{ sizeText }}</span>
-                </div>
-                <div class="ah-env-row">
-                  <span class="ah-env-label">{{ t('hub.boot.row.sha256') }}</span>
-                  <span class="ah-env-value ah-mono" data-testid="boot-sha">{{ shaExpanded ? shaFull : shaShort }}</span>
-                  <button
-                    v-if="sha256"
-                    type="button"
-                    class="ah-btn ah-btn-ghost ah-btn-sm"
-                    data-testid="boot-sha-toggle"
-                    @click="shaExpanded = !shaExpanded"
-                  >
-                    {{ shaExpanded ? t('hub.boot.sha.hide') : t('hub.boot.sha.show') }}
-                  </button>
-                </div>
-              </div>
-              <div class="ah-inst-hint" data-testid="boot-path">{{ t('hub.boot.confirm.path') }}</div>
-              <!-- 链式安装：从某 CLI 的安装动作被 nodeMissing 拒绝时打开，装完自动继续 -->
-              <div v-if="chainName" class="ah-inst-hint" data-testid="boot-chain">
-                {{ t('hub.boot.chain', { cli: chainName }) }}
-              </div>
-              <div v-if="commandError" class="ah-cli-error" data-testid="boot-command-error">
-                {{ commandError }}
-              </div>
-            </template>
-          </div>
-
-          <div class="ah-modal-foot">
-            <button type="button" class="ah-btn ah-btn-ghost" data-testid="boot-close-foot" @click="emit('close')">
-              {{ t('hub.boot.close') }}
-            </button>
-            <button
-              v-if="running"
-              type="button"
-              class="ah-btn ah-btn-warn"
-              data-testid="boot-cancel"
-              @click="emit('cancel')"
-            >
-              {{ t('hub.boot.cancel') }}
-            </button>
-            <button
-              v-else-if="failed"
-              type="button"
-              class="ah-btn ah-btn-primary"
-              :disabled="starting"
-              data-testid="boot-retry"
-              @click="emit('start')"
-            >
-              {{ t('hub.boot.retry') }}
-            </button>
-            <button
-              v-else-if="confirm"
-              type="button"
-              class="ah-btn ah-btn-primary"
-              :disabled="starting"
-              data-testid="boot-start"
-              @click="emit('start')"
-            >
-              {{ t('hub.boot.start') }}
-            </button>
-          </div>
+        <div class="ah-modal-foot">
+          <button type="button" class="ah-btn ah-btn-ghost" data-testid="boot-close-foot" @click="emit('close')">
+            {{ t('hub.boot.close') }}
+          </button>
+          <button
+            v-if="running"
+            type="button"
+            class="ah-btn ah-btn-warn"
+            data-testid="boot-cancel"
+            @click="emit('cancel')"
+          >
+            {{ t('hub.boot.cancel') }}
+          </button>
+          <button
+            v-else-if="failed"
+            type="button"
+            class="ah-btn ah-btn-primary"
+            :disabled="starting"
+            data-testid="boot-retry"
+            @click="emit('start')"
+          >
+            {{ t('hub.boot.retry') }}
+          </button>
+          <button
+            v-else-if="confirm"
+            type="button"
+            class="ah-btn ah-btn-primary"
+            :disabled="starting"
+            data-testid="boot-start"
+            @click="emit('start')"
+          >
+            {{ t('hub.boot.start') }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>

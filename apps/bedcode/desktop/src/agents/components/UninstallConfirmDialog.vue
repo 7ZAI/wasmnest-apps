@@ -27,60 +27,58 @@ const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key,
 
 <template>
   <Teleport to="body">
-    <Transition name="ah-modal">
-      <div
-        v-if="open"
-        class="ah-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="uninstall-title"
-        data-testid="uninstall-dialog"
-        @click.self="emit('close')"
-      >
-        <div class="ah-modal-panel ah-card">
-          <div class="ah-modal-head">
-            <h2 id="uninstall-title" class="ah-modal-title" data-testid="uninstall-dialog-title">
-              {{ t('hub.card.uninstallDialogTitle', { name }) }}
-            </h2>
-            <button
-              type="button"
-              class="ah-modal-close"
-              :aria-label="t('hub.boot.close')"
-              :title="t('hub.boot.close')"
-              data-testid="uninstall-close"
-              @click="emit('close')"
-            >
-              ✕
-            </button>
-          </div>
+    <div
+      v-if="open"
+      class="ah-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="uninstall-title"
+      data-testid="uninstall-dialog"
+      @click.self="emit('close')"
+    >
+      <div class="ah-modal-panel ah-card">
+        <div class="ah-modal-head">
+          <h2 id="uninstall-title" class="ah-modal-title" data-testid="uninstall-dialog-title">
+            {{ t('hub.card.uninstallDialogTitle', { name }) }}
+          </h2>
+          <button
+            type="button"
+            class="ah-modal-close"
+            :aria-label="t('hub.boot.close')"
+            :title="t('hub.boot.close')"
+            data-testid="uninstall-close"
+            @click="emit('close')"
+          >
+            ✕
+          </button>
+        </div>
 
-          <div class="ah-modal-body">
-            <p class="ah-inst-hint" data-testid="uninstall-body">
-              {{ t('hub.card.uninstallDialogBody', { name }) }}
-            </p>
-          </div>
+        <div class="ah-modal-body">
+          <p class="ah-inst-hint" data-testid="uninstall-body">
+            {{ t('hub.card.uninstallDialogBody', { name }) }}
+          </p>
+        </div>
 
-          <div class="ah-modal-foot">
-            <button
-              type="button"
-              class="ah-btn ah-btn-ghost"
-              data-testid="uninstall-cancel"
-              @click="emit('close')"
-            >
-              {{ t('hub.boot.close') }}
-            </button>
-            <button
-              type="button"
-              class="ah-btn ah-btn-danger"
-              :disabled="busy"
-              data-testid="uninstall-confirm"
-              @click="emit('confirm')"
-            >
-              {{ busy ? t('hub.card.uninstallRunning') : t('hub.card.uninstall') }}
-            </button>
-          </div>
+        <div class="ah-modal-foot">
+          <button
+            type="button"
+            class="ah-btn ah-btn-ghost"
+            data-testid="uninstall-cancel"
+            @click="emit('close')"
+          >
+            {{ t('hub.boot.close') }}
+          </button>
+          <button
+            type="button"
+            class="ah-btn ah-btn-danger"
+            :disabled="busy"
+            data-testid="uninstall-confirm"
+            @click="emit('confirm')"
+          >
+            {{ busy ? t('hub.card.uninstallRunning') : t('hub.card.uninstall') }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
