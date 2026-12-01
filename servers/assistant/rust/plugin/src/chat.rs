@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use wasmnest_plugin_api::host::HostHttp;
 #[cfg(target_arch = "wasm32")]
+use wasmnest_plugin_api::host::HostLog;
+#[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::WasmHost;
 
 /// 流事件通道前缀（前端监听 `assistant:stream:<streamId>`）
@@ -77,8 +79,17 @@ pub fn chat_stream(args: &Value) -> Result<Value, String> {
     let host = WasmHost;
     let result = host
         .http_fetch(&request)
-        .map_err(|e| format!("chat-stream: http_fetch 失败: {e}"))?
-        .ok_or_else(|| "chat-stream: http_fetch 返回空结果".to_string())?;
+        .map_err(|e| {
+            let message = format!("chat-stream: http_fetch 失败: {e}");
+            // 触网前被宿主拒绝时前端只看到错误卡，宿主日志同样留痕便于排查
+            WasmHost.log_error(&message);
+            message
+        })?
+        .ok_or_else(|| {
+            let message = "chat-stream: http_fetch 返回空结果".to_string();
+            WasmHost.log_error(&message);
+            message
+        })?;
     Ok(result)
 }
 

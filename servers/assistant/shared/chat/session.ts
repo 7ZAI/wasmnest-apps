@@ -568,6 +568,11 @@ export class NestChatSession {
     if (this.streaming) return
     const generation = this.generation
 
+    // 供应商设置住在宿主的独立设置页，本会话持有的是自己的快照：设置页写入后
+    // 这里不刷新就会把「已配置」误报成「尚未配置」。发送前拉一次最新配置。
+    await this.refreshProviders()
+    if (generation !== this.generation || this.disposed) return
+
     // 前置：默认 provider + 其 API key
     const provider = this.defaultProvider()
     if (!provider) throw new ChatPreconditionError('尚未配置供应商：请先在设置中添加')

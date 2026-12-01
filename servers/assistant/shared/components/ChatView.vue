@@ -436,11 +436,12 @@ async function onSend(text: string): Promise<void> {
     attachments.clear()
     syncConversations()
   } catch (e) {
-    if (e instanceof ChatPreconditionError) {
-      composerError.value = e.message
-    } else {
-      composerError.value = e instanceof Error ? e.message : String(e)
-    }
+    // 宿主错误是 { code, params } 信封而非 Error；直接 String() 只会得到 [object Object]
+    composerError.value =
+      e instanceof ChatPreconditionError ? e.message : formatCommandError(e, props.t)
+  } finally {
+    // 发送前会话会重新拉取供应商快照（设置页可能刚写入），侧栏展示随之同步
+    if (session) providers.value = [...session.providers]
   }
 }
 
