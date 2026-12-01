@@ -820,6 +820,8 @@ mod tests {
             "news.search-items",
             "news.assistant-fetch",
             "news.quota-status",
+            "news.list-hot-providers",
+            "news.get-hot-board",
         ] {
             assert!(
                 declared.iter().any(|id| id == command),
@@ -925,6 +927,21 @@ mod tests {
         ] {
             let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
                 .expect_err("移动端必须拒绝阅读命令");
+            assert!(
+                err.to_string().contains("unknown command"),
+                "command {command}: {err}"
+            );
+        }
+        platform::set_for_test(None);
+    }
+
+    #[test]
+    fn hot_commands_are_rejected_before_argument_parsing_on_mobile() {
+        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
+        platform::set_for_test(Some(Platform::Mobile));
+        for command in ["news.list-hot-providers", "news.get-hot-board"] {
+            let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
+                .expect_err("移动端必须拒绝热榜命令");
             assert!(
                 err.to_string().contains("unknown command"),
                 "command {command}: {err}"

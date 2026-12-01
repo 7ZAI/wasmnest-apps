@@ -561,14 +561,21 @@ fn record_failure(
 }
 
 fn cached_view(provider: Provider, row: &store::HotBoardRow, stale: bool) -> HotBoard {
+    // 快照仍新鲜时不携带旧的失败信息：failed_at 超出失败窗口后，
+    // 界面应回到正常榜单，而不是在更新时间正常的榜单上挂错误横幅。
+    let (error_kind, error_detail) = if stale {
+        (row.error_kind.clone(), row.error_detail.clone())
+    } else {
+        (None, None)
+    };
     HotBoard {
         provider: provider.id().to_string(),
         state: HotBoardState::Ready,
         entries: row.entries.clone(),
         fetched_at: row.fetched_at,
         stale,
-        error_kind: row.error_kind.clone(),
-        error_detail: row.error_detail.clone(),
+        error_kind,
+        error_detail,
     }
 }
 
@@ -1914,6 +1921,32 @@ mod tests {
         let refreshed = board(&p, "zhihu", true, 1_000_000 + 1).expect("forced board");
         assert_eq!(refreshed.entries.len(), 2);
         assert_eq!(test.fetch.calls(), 2);
+    }
+
+    /// 失败窗口结束后快照仍新鲜：不得再把旧错误挂在正常榜单上。
+    #[test]
+    fn fresh_cache_view_does_not_carry_expired_failure() {
+        let test = TestPorts::new(1_000_000);
+        let p = test.ports();
+        crate::store::migrate(&p).expect("schema");
+        test.fetch.enqueue_ok(ok(ZHIHU));
+        board(&p, "zhihu", false, 1_000_000).expect("first board");
+
+        test.fetch.enqueue_err(PortError::with_detail(
+            error_kind::NET_DENIED,
+            "network authorization denied",
+        ));
+        let failed = board(&p, "zhihu", true, 1_000_001).expect("failed refresh");
+        assert!(failed.stale);
+        assert_eq!(failed.error_kind.as_deref(), Some(error_kind::NET_DENIED));
+
+        // 失败窗口已过，但快照仍在缓存期内：视图是新鲜的，不带错误态。
+        let fresh = board(&p, "zhihu", false, 1_000_001 + FAILURE_TTL_MS).expect("fresh cache");
+        assert!(!fresh.stale);
+        assert_eq!(fresh.state, HotBoardState::Ready);
+        assert_eq!(fresh.entries.len(), 2);
+        assert_eq!(fresh.error_kind, None);
+        assert_eq!(fresh.error_detail, None);
     }
 
     #[test]

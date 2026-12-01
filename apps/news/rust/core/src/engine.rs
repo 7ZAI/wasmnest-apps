@@ -928,6 +928,13 @@ fn store_items(
     let cache_content = store::load_settings(p)
         .map(|settings| settings.reader_enabled)
         .unwrap_or(false);
+    // 订阅流正文是否直接归档取决于条目当前收藏态：一次刷新批量读一遍收藏清单，
+    // 避免每条带正文的候选各查一次 item_state。
+    let favorites: std::collections::BTreeSet<String> = if cache_content {
+        store::load_favorite_flags(p)?.into_iter().collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
     let recent =
         store::load_source_recent(p, &source.id, now_ms - store::RETENTION_DAYS * 86_400_000)?;
     let mut same_source: Vec<ExistingItem> = Vec::with_capacity(recent.len());
@@ -1014,7 +1021,7 @@ fn store_items(
                     known_origins.insert(key);
                 }
                 if cache_content {
-                    cache_feed_content(p, &item_id, &candidate.raw, now_ms);
+                    cache_feed_content(p, &item_id, &candidate.raw, now_ms, &favorites);
                 }
                 known_ids.insert(item_id);
             }
@@ -1094,7 +1101,7 @@ fn store_items(
             candidate.raw.published_at,
         )?;
         if cache_content {
-            cache_feed_content(p, &candidate.id, &candidate.raw, now_ms);
+            cache_feed_content(p, &candidate.id, &candidate.raw, now_ms, &favorites);
         }
         inserted += 1;
     }
@@ -1108,11 +1115,17 @@ fn store_items(
 }
 
 /// 把订阅流自带的全文落成本机正文；失败只留痕，不把源标失败。
-fn cache_feed_content(p: &Ports<'_>, item_id: &str, raw: &RawItem, now_ms: i64) {
+fn cache_feed_content(
+    p: &Ports<'_>,
+    item_id: &str,
+    raw: &RawItem,
+    now_ms: i64,
+    favorites: &std::collections::BTreeSet<String>,
+) {
     let Some(html) = raw.content.as_deref() else {
         return;
     };
-    let archived = store::is_favorite(p, item_id).unwrap_or(false);
+    let archived = favorites.contains(item_id);
     if let Err(error) = reader::ingest_feed_content(p, item_id, &raw.title, html, archived, now_ms)
     {
         p.log
@@ -1907,6 +1920,29 @@ mod tests {
             .blocks
             .iter()
             .any(|block| block.text.contains("订阅流正文")));
+    }
+
+    #[test]
+    fn store_items_archives_feed_content_for_favorited_merge_target() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        seeded_source(&p, "s1", None, 1.0);
+        let source_b = seeded_source(&p, "s2", None, 1.0);
+        let shared_id = urlutil::item_id("https://example.com/shared");
+        insert_item_row(&p, &shared_id, "s1", now - 1_000);
+        store::set_favorite(&p, &shared_id, true, now - 500).expect("favorite writes");
+
+        let mut item = raw("shared");
+        item.content = Some(format!("<p>{}</p>", "订阅流正文".repeat(100)));
+        let (inserted, dropped) = store_items(&p, &source_b, &[item], now).expect("items store");
+        assert_eq!((inserted, dropped), (0, 0));
+
+        let row = store::load_content(&p, &shared_id)
+            .expect("content loads")
+            .expect("content row exists");
+        assert_eq!(row.state, crate::domain::ReaderState::Ready);
+        assert!(row.archived, "已收藏条目合并正文后应直接归档");
     }
 
     #[test]
