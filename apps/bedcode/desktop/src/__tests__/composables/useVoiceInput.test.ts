@@ -166,6 +166,102 @@ describe('useVoiceInput', () => {
     harness.scope.stop()
   })
 
+  it('草稿可编辑，确认时插入修改后的文本', async () => {
+    const harness = makeHarness()
+    await flush()
+    await harness.voice.toggle()
+    harness.emit(VOICE_STATE_EVENT, {
+      ok: true,
+      phase: 'completed',
+      sessionId: 's1',
+      text: '原始识别',
+    })
+
+    harness.voice.updateDraft('  修改后的命令  ')
+    harness.voice.confirmDraft()
+
+    expect(harness.onText).toHaveBeenCalledWith('修改后的命令', 's1')
+    expect(harness.voice.draftVisible.value).toBe(false)
+    harness.scope.stop()
+  })
+
+  it('草稿清空后确认不写入终端', async () => {
+    const harness = makeHarness()
+    await flush()
+    await harness.voice.toggle()
+    harness.emit(VOICE_STATE_EVENT, {
+      ok: true,
+      phase: 'completed',
+      sessionId: 's1',
+      text: '原始识别',
+    })
+
+    harness.voice.updateDraft('   ')
+    harness.voice.confirmDraft()
+
+    expect(harness.onText).not.toHaveBeenCalled()
+    expect(harness.voice.draftVisible.value).toBe(true)
+    harness.scope.stop()
+  })
+
+  it('自动输入开启时成功识别立即回填且重复终态事件不重复写入', async () => {
+    const harness = makeHarness({}, { autoInsert: () => true })
+    await flush()
+    await harness.voice.toggle()
+    const completed = {
+      ok: true,
+      phase: 'completed',
+      sessionId: 's1',
+      text: ' 自动输入 ',
+    }
+
+    harness.emit(VOICE_STATE_EVENT, completed)
+    harness.emit(VOICE_STATE_EVENT, completed)
+
+    expect(harness.onText).toHaveBeenCalledTimes(1)
+    expect(harness.onText).toHaveBeenCalledWith('自动输入', 's1')
+    expect(harness.voice.draftVisible.value).toBe(false)
+    harness.scope.stop()
+  })
+
+  it('自动输入开启时失败结果仍保留草稿等待用户处理', async () => {
+    const harness = makeHarness({}, { autoInsert: () => true })
+    await flush()
+    await harness.voice.toggle()
+    harness.emit(VOICE_STATE_EVENT, {
+      ok: true,
+      phase: 'failed',
+      sessionId: 's1',
+      partialText: '已识别的话',
+      code: 'voice-job-failed',
+      message: 'upstream reset',
+    })
+
+    expect(harness.onText).not.toHaveBeenCalled()
+    expect(harness.voice.draftVisible.value).toBe(true)
+    expect(harness.voice.draft.value?.text).toBe('已识别的话')
+    harness.scope.stop()
+  })
+
+  it('自动输入遇到终端输入冲突时不写入并保留可编辑草稿', async () => {
+    let revision = 0
+    const harness = makeHarness({}, { autoInsert: () => true, getDraftRevision: () => revision })
+    await flush()
+    await harness.voice.toggle()
+    revision += 1
+    harness.emit(VOICE_STATE_EVENT, {
+      ok: true,
+      phase: 'completed',
+      sessionId: 's1',
+      text: '识别文本',
+    })
+
+    expect(harness.onText).not.toHaveBeenCalled()
+    expect(harness.voice.draftConflict.value).toBe(true)
+    expect(harness.voice.draftVisible.value).toBe(true)
+    harness.scope.stop()
+  })
+
   it('丢弃草稿不写入任何文本', async () => {
     const harness = makeHarness()
     await flush()

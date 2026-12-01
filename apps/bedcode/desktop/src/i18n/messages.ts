@@ -102,6 +102,8 @@ export type MessageSchema = {
   'session.terminal.voiceDraftFailed': string
   'session.terminal.voiceDraftEmpty': string
   'session.terminal.voiceLive': string
+  'session.terminal.voiceListening': string
+  'session.terminal.voiceStop': string
 
   // ==================== 操作中遮罩 ====================
   'session.operating.starting': string
@@ -499,6 +501,10 @@ export type MessageSchema = {
   'voice.settings.title': string
   'voice.settings.enable': string
   'voice.settings.hint': string
+  'voice.settings.autoInsert': string
+  'voice.settings.autoInsertHint': string
+  'voice.settings.notRegistered': string
+  'voice.settings.notRegisteredHint': string
   'voice.settings.saveFailed': string
   'voice.error.captureFailed': string
   'voice.error.disabled': string

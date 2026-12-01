@@ -1,79 +1,110 @@
-/**
- * 终端语音输入开关（应用设置）
- *
- * 开关属于本应用的产品设置：持久化走插件私有 KV（`appStorageGet/Set`），
- * 终端状态栏按钮与设置页共享同一份模块级状态。读取失败保持默认开启，
- * 写入失败回滚并显性上抛——不出现「看着关掉了其实没存」。
- */
-
 import { computed, ref } from 'vue'
 import type { ComputedRef } from 'vue'
 import { COMMANDS } from '@/commands'
 
-/** 插件私有 KV 键 */
 export const VOICE_INPUT_SETTING_KEY = 'settings.voiceInput.enabled'
+export const VOICE_AUTO_INSERT_SETTING_KEY = 'settings.voiceInput.autoInsert'
 
 export interface VoiceInputSettingsEnv {
   appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
   appStorageSet: (key: string, value: unknown) => Promise<void>
-  /** 关闭开关时取消进行中的语音会话（后端命令通道） */
   appInvoke?: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
 }
 
-/** 模块级真源（TerminalWindowView / 设置页共享；测试经 vi.resetModules 隔离） */
 const enabled = ref(true)
-const ready = ref(false)
+const autoInsert = ref(false)
+const serviceRegistered = ref<boolean | null>(null)
+const settingsLoaded = ref(false)
 let loadPromise: Promise<void> | null = null
+let probePromise: Promise<void> | null = null
 
-/** 读数（默认开启；加载完成前 `ready=false`，按钮不渲染避免闪现） */
 export function useVoiceInputSettings(): {
   enabled: ComputedRef<boolean>
+  autoInsert: ComputedRef<boolean>
+  serviceRegistered: ComputedRef<boolean | null>
+  terminalVoiceEnabled: ComputedRef<boolean>
   ready: ComputedRef<boolean>
 } {
   return {
     enabled: computed(() => enabled.value),
-    ready: computed(() => ready.value),
+    autoInsert: computed(() => autoInsert.value),
+    serviceRegistered: computed(() => serviceRegistered.value),
+    terminalVoiceEnabled: computed(
+      () => settingsLoaded.value && serviceRegistered.value === true && enabled.value,
+    ),
+    ready: computed(() => settingsLoaded.value && serviceRegistered.value !== null),
   }
 }
 
-/**
- * 读取持久化开关（幂等；无 env 的预览 / 单测环境按默认值就绪）
- *
- * 读取失败不回滚成关闭：用户没关过语音输入，默认开启才是安全的预期。
- */
+async function readBoolean(
+  env: VoiceInputSettingsEnv,
+  key: string,
+  fallback: boolean,
+): Promise<boolean> {
+  try {
+    const stored = await env.appStorageGet<boolean>(key)
+    return typeof stored === 'boolean' ? stored : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export async function refreshVoiceInputService(env: VoiceInputSettingsEnv | null): Promise<void> {
+  const appInvoke = env?.appInvoke
+  if (!appInvoke) {
+    serviceRegistered.value = false
+    return
+  }
+  if (probePromise) return probePromise
+  probePromise = (async () => {
+    try {
+      const result = await appInvoke<{
+        ok?: boolean
+        registered?: boolean
+      }>(COMMANDS.SESSION_VOICE_PROBE)
+      serviceRegistered.value = result?.ok === true && result.registered === true
+    } catch {
+      serviceRegistered.value = false
+    } finally {
+      probePromise = null
+    }
+  })()
+  return probePromise
+}
+
 export function loadVoiceInputSettings(env: VoiceInputSettingsEnv | null): Promise<void> {
-  if (ready.value) return Promise.resolve()
+  if (settingsLoaded.value) return Promise.resolve()
+  if (loadPromise) return loadPromise
   if (!env) {
-    ready.value = true
+    settingsLoaded.value = true
+    serviceRegistered.value = false
     return Promise.resolve()
   }
-  if (!loadPromise) {
-    loadPromise = (async () => {
-      try {
-        const stored = await env.appStorageGet<boolean>(VOICE_INPUT_SETTING_KEY)
-        if (typeof stored === 'boolean') enabled.value = stored
-      } catch {
-        // 读失败保留默认开启；设置页仍可写入，下一次读取会覆盖
-      } finally {
-        ready.value = true
-        loadPromise = null
-      }
-    })()
-  }
+  loadPromise = (async () => {
+    const [storedEnabled, storedAutoInsert] = await Promise.all([
+      readBoolean(env, VOICE_INPUT_SETTING_KEY, true),
+      readBoolean(env, VOICE_AUTO_INSERT_SETTING_KEY, false),
+    ])
+    enabled.value = storedEnabled
+    autoInsert.value = storedAutoInsert
+    settingsLoaded.value = true
+    await refreshVoiceInputService(env)
+  })().finally(() => {
+    loadPromise = null
+  })
   return loadPromise
 }
 
-/**
- * 写入开关：先更新本地（按钮立刻响应），持久化失败回滚并抛出，
- * 由调用方提示「保存失败」。
- */
 export async function setVoiceInputEnabled(
   env: VoiceInputSettingsEnv | null,
   next: boolean,
 ): Promise<void> {
+  if (next && serviceRegistered.value !== true) {
+    throw new Error('voice-service-unregistered')
+  }
   const previous = enabled.value
   enabled.value = next
-  ready.value = true
+  settingsLoaded.value = true
   if (!env) return
   try {
     await env.appStorageSet(VOICE_INPUT_SETTING_KEY, next)
@@ -82,6 +113,21 @@ export async function setVoiceInputEnabled(
     }
   } catch (error) {
     enabled.value = previous
+    throw error
+  }
+}
+
+export async function setVoiceInputAutoInsert(
+  env: VoiceInputSettingsEnv | null,
+  next: boolean,
+): Promise<void> {
+  const previous = autoInsert.value
+  autoInsert.value = next
+  if (!env) return
+  try {
+    await env.appStorageSet(VOICE_AUTO_INSERT_SETTING_KEY, next)
+  } catch (error) {
+    autoInsert.value = previous
     throw error
   }
 }

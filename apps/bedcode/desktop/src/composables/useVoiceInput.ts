@@ -3,8 +3,8 @@
  *
  * 采集、录音上限、实时文本与终态判定都在插件与语音服务的流式链路；本模块只发
  * 用户动作命令、按 100ms 周期拉取实时文本、订阅后端状态事件，并把识别结果放进
- * 「草稿确认」浮层。文本只有在用户点「插入」后才交给父组件写入终端输入行，
- * 不自动发送、不自动回车。
+ * 可编辑草稿。自动输入关闭时只有用户点「插入」后才交给父组件写入终端输入行；
+ * 自动输入开启时成功识别结果直接回填，任何路径都不自动回车或发送。
  */
 
 import { onScopeDispose, ref } from 'vue'
@@ -76,6 +76,8 @@ export interface VoiceInputOptions {
   events?: VoiceEventSource
   /** 用户在草稿浮层确认「插入」后的最终文本（已 trim；空文本不会回调） */
   onText: (text: string, sessionId: string) => void
+  /** 成功识别后是否直接回填；读取模块级设置，避免每个终端实例各持一份 */
+  autoInsert?: () => boolean
   /** 稳定错误码 + 后端技术明细（调用方负责本地化） */
   onError: (code: string, message: string, errorKind?: string | null) => void
   /** 正常收尾但没有识别到语音 */
@@ -98,9 +100,11 @@ export interface VoiceInputController {
   /** 用户已手动编辑过草稿：需提示其手动处理，不自动写入 */
   draftConflict: Ref<boolean>
   toggle: () => Promise<void>
+  stop: () => Promise<void>
   cancel: () => Promise<void>
   refresh: () => Promise<void>
   retry: () => Promise<void>
+  updateDraft: (text: string) => void
   confirmDraft: () => void
   discardDraft: () => void
 }
@@ -229,6 +233,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       errorKind: next.errorKind ?? null,
     }
     draftVisible.value = true
+    if (!failed && options.autoInsert?.()) confirmDraft()
   }
 
   function apply(next: VoiceView): void {
@@ -309,7 +314,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       )
       if (disposed) return
       apply(result)
-    } catch (error) {
+    } catch {
       if (disposed) return
       clearPreviewTimer()
       await refresh()
@@ -344,7 +349,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
         await options.env.appInvoke<VoiceView>(COMMANDS.SESSION_VOICE_START, args),
       )
       apply(result)
-      if (phase.value === 'recording') startPreviewTimer()
+      if (view.value?.phase === 'recording') startPreviewTimer()
     } catch (error) {
       if (!disposed) fail(error)
     }
@@ -423,9 +428,15 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     }
   }
 
+  function updateDraft(text: string): void {
+    if (draft.value) draft.value = { ...draft.value, text }
+  }
+
   function confirmDraft(): void {
     const pending = draft.value
     if (!pending) return
+    const text = trimmed(pending.text)
+    if (!text) return
     const revision = options.getDraftRevision?.()
     if (revision !== undefined && revision !== revisionBase) {
       draftConflict.value = true
@@ -434,7 +445,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     const owner = view.value?.sessionId ?? options.sessionId ?? ''
     draftVisible.value = false
     draft.value = null
-    options.onText(pending.text, owner)
+    options.onText(text, owner)
   }
 
   function discardDraft(): void {
@@ -470,9 +481,11 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     draftVisible,
     draftConflict,
     toggle,
+    stop,
     cancel,
     refresh,
     retry,
+    updateDraft,
     confirmDraft,
     discardDraft,
   }

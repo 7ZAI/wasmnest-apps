@@ -1,7 +1,7 @@
 <template>
   <div class="voice-input">
     <button
-      v-if="ready && enabled"
+      v-if="ready && terminalVoiceEnabled"
       ref="triggerRef"
       type="button"
       class="voice-input-btn"
@@ -43,76 +43,116 @@
       </span>
     </button>
 
-    <!--
-      录音中的实时文本浮层：只展示、不写入执行面。已定稿段正常显示，未定稿尾串
-      弱化（下一次结果帧可能整体替换）。停止后由草稿确认弹窗接管。
-    -->
-    <div
-      v-if="liveTranscriptVisible"
-      class="voice-live"
-      role="status"
-      aria-live="polite"
-      data-testid="voice-live-transcript"
-    >
-      <span class="voice-live-label">{{ t('session.terminal.voiceLive') }}</span>
-      <span class="voice-live-text">
-        <span data-testid="voice-live-committed">{{ voice.committedText.value }}</span>
-        <span
-          v-if="voice.tentativeText.value"
-          class="voice-live-tentative"
-          data-testid="voice-live-tentative"
-          >{{ voice.tentativeText.value }}</span
-        >
-      </span>
-    </div>
-
     <PluginModal
-      v-model="draftModalVisible"
-      :title="t('session.terminal.voiceDraftTitle')"
+      v-model="modalVisible"
+      :title="modalTitle"
       size="md"
-      @close="onDraftClosed"
+      :closable="!captureActive"
+      :close-on-backdrop="!captureActive"
     >
       <div
+        ref="dialogRef"
+        class="voice-dialog"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="voice-draft-title"
+        :aria-label="modalTitle"
+        tabindex="-1"
         data-testid="voice-draft-dialog"
       >
-        <h1 id="voice-draft-title" class="sr-only">
-          {{ t('session.terminal.voiceDraftTitle') }}
-        </h1>
-        <p class="voice-draft-hint">
-          {{
-            voice.draft.value?.failed
-              ? t('session.terminal.voiceDraftFailed')
-              : t('session.terminal.voiceDraftHint')
-          }}
-        </p>
-        <p v-if="draftKindMessage" class="voice-draft-alert" role="alert">
-          {{ draftKindMessage }}
-        </p>
-        <p
-          v-if="voice.draftConflict.value"
-          class="voice-draft-alert"
-          role="alert"
-          data-testid="voice-draft-conflict"
-        >
-          {{ t('voice.draftConflict') }}
-        </p>
-        <div class="voice-draft-text" data-testid="voice-draft-text">
-          <span>{{ voice.draft.value?.committed }}</span>
-          <span v-if="voice.draft.value?.tentative" class="voice-draft-tentative">{{
-            voice.draft.value?.tentative
-          }}</span>
-        </div>
-        <p
-          v-if="voice.draft.value?.failed && !voice.view.value?.retryable"
-          class="voice-draft-hint"
-        >
-          {{ t('voice.replayUnavailable') }}
-        </p>
+        <template v-if="captureActive">
+          <div
+            class="voice-capture-state"
+            :class="{ 'is-recording': voice.phase.value === 'recording' }"
+            data-testid="voice-recording-state"
+          >
+            <div class="voice-capture-orb" aria-hidden="true">
+              <span v-if="voice.phase.value === 'recording'" class="voice-recording-ring"></span>
+              <span v-if="voice.phase.value === 'recording'" class="voice-recording-ring"></span>
+              <svg
+                v-if="voice.phase.value === 'recording'"
+                class="voice-capture-mic"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.7"
+                  d="M12 15a3 3 0 003-3V6a3 3 0 10-6 0v6a3 3 0 003 3zM19 11a7 7 0 01-14 0M12 18v3m-3 0h6"
+                />
+              </svg>
+              <span v-else class="voice-capture-spinner"></span>
+            </div>
+            <p class="voice-capture-title">{{ captureTitle }}</p>
+            <p v-if="voice.phase.value === 'recording'" class="voice-capture-elapsed">
+              {{ voice.elapsedSeconds.value }}s
+            </p>
+          </div>
+
+          <div
+            class="voice-live"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-testid="voice-live-transcript"
+          >
+            <span class="voice-live-label">{{ t('session.terminal.voiceLive') }}</span>
+            <p v-if="voice.partialText.value" class="voice-live-text">
+              <span data-testid="voice-live-committed">{{ voice.committedText.value }}</span>
+              <span
+                v-if="voice.tentativeText.value"
+                class="voice-live-tentative"
+                data-testid="voice-live-tentative"
+                >{{ voice.tentativeText.value }}</span
+              >
+            </p>
+            <p v-else class="voice-live-placeholder">{{ t('session.terminal.voiceListening') }}</p>
+          </div>
+        </template>
+
+        <template v-else-if="voice.draft.value">
+          <p class="voice-draft-hint">
+            {{
+              voice.draft.value.failed
+                ? t('session.terminal.voiceDraftFailed')
+                : t('session.terminal.voiceDraftHint')
+            }}
+          </p>
+          <p v-if="draftKindMessage" class="voice-draft-alert" role="alert">
+            {{ draftKindMessage }}
+          </p>
+          <p
+            v-if="voice.draftConflict.value"
+            class="voice-draft-alert"
+            role="alert"
+            data-testid="voice-draft-conflict"
+          >
+            {{ t('voice.draftConflict') }}
+          </p>
+          <label for="voice-draft-input" class="sr-only">
+            {{ t('session.terminal.voiceDraftTitle') }}
+          </label>
+          <div class="voice-draft-text" data-testid="voice-draft-text">
+            <textarea
+              id="voice-draft-input"
+              ref="draftInputRef"
+              v-model="draftText"
+              class="voice-draft-input"
+              rows="5"
+              data-testid="voice-draft-input"
+            ></textarea>
+          </div>
+          <p
+            v-if="voice.draft.value.failed && !voice.view.value?.retryable"
+            class="voice-draft-hint"
+          >
+            {{ t('voice.replayUnavailable') }}
+          </p>
+        </template>
       </div>
-      <template #footer>
+
+      <template v-if="!captureActive || voice.phase.value === 'recording'" #footer>
         <div class="voice-draft-actions">
           <button
             v-if="voice.draft.value?.failed && voice.view.value?.retryable"
@@ -127,15 +167,25 @@
             type="button"
             class="voice-draft-btn"
             data-testid="voice-draft-discard"
-            @click="voice.discardDraft"
+            @click="onCancel"
           >
             {{ t('session.terminal.voiceDraftDiscard') }}
           </button>
           <button
-            ref="insertRef"
-            v-if="!voice.draftConflict.value"
+            v-if="voice.phase.value === 'recording'"
             type="button"
             class="voice-draft-btn voice-draft-btn-primary"
+            data-testid="voice-draft-stop"
+            @click="voice.stop"
+          >
+            {{ t('session.terminal.voiceStop') }}
+          </button>
+          <button
+            v-else-if="voice.draft.value && !voice.draftConflict.value"
+            ref="insertRef"
+            type="button"
+            class="voice-draft-btn voice-draft-btn-primary"
+            :disabled="draftEmpty"
             data-testid="voice-draft-insert"
             @click="voice.confirmDraft"
           >
@@ -148,12 +198,6 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 终端状态栏语音输入按钮（桌面）
- *
- * 录音中在按钮旁展示实时文本；停止后弹出草稿确认浮层，只有用户点「插入」才把
- * 文本交给父组件写入终端输入行（不自动回车、不自动发送）。错误统一 toast。
- */
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -165,32 +209,28 @@ import type { AppMountEnv } from '@/entry'
 
 const props = withDefaults(
   defineProps<{
-    /** 当前终端会话（识别出的文本写入同一条 PTY） */
     sessionId: string
-    /** 会话没有 PTY 时禁用（已停止 / 错误态） */
     disabled?: boolean
-    /** 读取终端输入修订计数；用于检测录音期间用户是否手动编辑过草稿 */
     getDraftRevision?: () => number
   }>(),
-  { disabled: false },
+  { disabled: false, getDraftRevision: undefined },
 )
 
 const emit = defineEmits<{
-  /** 用户确认插入的文本 + 录音所属会话（切换运行后仍写回原 PTY） */
   text: [text: string, sessionId: string]
 }>()
 
 const env = inject<AppMountEnv | null>('appEnv', null)
 const context = inject<PluginContext | null>('pluginContext', null)
-// 不用 useI18n()：本组件也会在未安装 i18n 插件的宿主测试 / 预览树中出现
 const t = (key: string, params?: Record<string, unknown>) => context?.i18n.t(key, params) ?? key
 const settings = useVoiceInputSettings()
-
 const ready = settings.ready
-const enabled = settings.enabled
+const terminalVoiceEnabled = settings.terminalVoiceEnabled
 
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const insertRef = ref<HTMLButtonElement | null>(null)
+const draftInputRef = ref<HTMLTextAreaElement | null>(null)
+const dialogRef = ref<HTMLElement | null>(null)
 
 const fallbackEnv = {
   appInvoke: async (): Promise<never> => {
@@ -203,30 +243,43 @@ const voice = useVoiceInput({
   events: context?.events,
   sessionId: props.sessionId,
   getDraftRevision: props.getDraftRevision,
+  autoInsert: () => settings.autoInsert.value,
   onText: (text, sessionId) => emit('text', text, sessionId),
   onError: (code, message, errorKind) => toast.error(localizeError(code, message, errorKind)),
   onNoSpeech: () => toast.info(t('session.terminal.voiceDraftEmpty')),
 })
 
-const draftModalVisible = computed({
-  get: () => voice.draftVisible.value,
+const captureActive = computed(() =>
+  ['starting', 'recording', 'transcribing'].includes(voice.phase.value),
+)
+const modalVisible = computed({
+  get: () => captureActive.value || voice.draftVisible.value,
   set: (visible: boolean) => {
-    if (!visible) voice.discardDraft()
+    if (!visible) onCancel()
   },
 })
-
-const liveTranscriptVisible = computed(
-  () =>
-    voice.phase.value === 'recording' &&
-    Boolean(voice.partialText.value || voice.committedText.value),
+const modalTitle = computed(() =>
+  captureActive.value ? t('session.terminal.voiceInput') : t('session.terminal.voiceDraftTitle'),
 )
-
+const captureTitle = computed(() => {
+  switch (voice.phase.value) {
+    case 'recording':
+      return t('session.terminal.voiceRecording')
+    case 'transcribing':
+      return t('session.terminal.voiceTranscribing')
+    default:
+      return t('session.terminal.voicePreparing')
+  }
+})
+const draftText = computed({
+  get: () => voice.draft.value?.text ?? '',
+  set: (text: string) => voice.updateDraft(text),
+})
+const draftEmpty = computed(() => !draftText.value.trim())
 const draftKindMessage = computed(() => {
   const kind = voice.draft.value?.errorKind
-  if (!kind) return ''
-  return localizeKind(kind)
+  return kind ? localizeKind(kind) : ''
 })
-
 const buttonTitle = computed(() => {
   switch (voice.phase.value) {
     case 'recording':
@@ -265,7 +318,6 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   'replay-unavailable': 'voice.error.replayUnavailable',
 }
 
-/** 服务错误分类 → 可行动文案（FAIL-02 / OBS-03：按 kind 区分，不暴露堆栈） */
 const KIND_MESSAGE_KEYS: Record<string, string> = {
   'auth-failed': 'voice.error.kind.authFailed',
   'rate-limited': 'voice.error.kind.rateLimited',
@@ -286,28 +338,31 @@ function localizeError(code: string, message: string, errorKind?: string | null)
   const kindKey = errorKind ? KIND_MESSAGE_KEYS[errorKind] : undefined
   if (kindKey) return t(kindKey)
   const key = ERROR_MESSAGE_KEYS[code]
-  if (key) return t(key)
-  return t('voice.error.failed', { message })
+  return key ? t(key) : t('voice.error.failed', { message })
 }
 
 function onClick(): void {
   void voice.toggle()
 }
 
-/** 弹窗关闭（Esc / 遮罩 / ×）= 丢弃；焦点回到触发按钮。 */
-function onDraftClosed(): void {
-  void nextTick(() => triggerRef.value?.focus())
+function onCancel(): void {
+  if (captureActive.value) {
+    void voice.cancel()
+    return
+  }
+  voice.discardDraft()
 }
 
-// 弹窗打开后把焦点放到主操作（插入），符合键盘用户的主要逃生 / 前进路径。
-watch(
-  () => voice.draftVisible.value,
-  (visible) => {
-    if (visible) {
-      void nextTick(() => insertRef.value?.focus())
-    }
-  },
-)
+watch(modalVisible, (visible) => {
+  if (!visible) {
+    void nextTick(() => triggerRef.value?.focus())
+    return
+  }
+  void nextTick(() => {
+    if (captureActive.value) dialogRef.value?.focus()
+    else draftInputRef.value?.focus()
+  })
+})
 
 onMounted(() => {
   void loadVoiceInputSettings(env)
@@ -374,70 +429,155 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-/* 录音中实时文本：悬浮在状态栏上方，不遮挡输入行 */
-.voice-live {
+.voice-dialog:focus {
+  outline: none;
+}
+
+.voice-capture-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 8px 20px;
+  text-align: center;
+}
+
+.voice-capture-orb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.voice-capture-state.is-recording .voice-capture-orb {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--bg-card));
+}
+
+.voice-capture-mic {
+  width: 28px;
+  height: 28px;
+}
+
+.voice-recording-ring {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 30;
-  width: max-content;
-  max-width: min(360px, 60vw);
-  padding: 6px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-button, 6px);
-  background: var(--bg-card);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
-  font-size: 11px;
-  line-height: 1.5;
+  inset: 0;
+  border: 1px solid var(--color-danger);
+  border-radius: 50%;
+  animation: voice-recording-ring 1.8s ease-out infinite;
+}
+
+.voice-recording-ring:nth-child(2) {
+  animation-delay: 0.9s;
+}
+
+.voice-capture-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: voice-spin 0.8s linear infinite;
+}
+
+.voice-capture-title {
+  margin-top: 16px;
   color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.voice-capture-elapsed {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-live {
+  min-height: 108px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-input);
+  background: var(--bg-input);
 }
 
 .voice-live-label {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 8px;
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: 12px;
 }
 
-.voice-live-text {
+.voice-live-text,
+.voice-live-placeholder {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.voice-live-tentative,
-.voice-draft-tentative {
+.voice-live-placeholder {
+  color: var(--text-tertiary);
+}
+
+.voice-live-tentative {
   opacity: 0.62;
   text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
 }
 
 .voice-draft-hint {
-  margin-top: 6px;
-  font-size: 12px;
+  margin: 0 0 12px;
   color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .voice-draft-alert {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border-radius: var(--radius-button, 6px);
+  margin: 0 0 12px;
+  padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--border));
+  border-radius: var(--radius-button);
   color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 8%, var(--bg-card));
   font-size: 12px;
+  line-height: 1.5;
 }
 
 .voice-draft-text {
-  margin-top: 10px;
-  padding: 10px 12px;
-  min-height: 54px;
-  border: 1px dashed var(--border-strong, var(--border));
-  border-radius: var(--radius-button, 6px);
-  background: var(--bg-page);
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13px;
+  overflow: hidden;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-input);
+  background: var(--bg-input);
+}
+
+.voice-draft-input {
+  display: block;
+  width: 100%;
+  min-height: 132px;
+  resize: vertical;
+  padding: 12px 14px;
+  border: none;
+  outline: none;
+  background: transparent;
   color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.voice-draft-text:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-input-focus);
 }
 
 .voice-draft-actions {
@@ -447,13 +587,18 @@ onMounted(() => {
 }
 
 .voice-draft-btn {
+  min-height: var(--button-height);
   padding: 6px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-button, 6px);
+  border-radius: var(--radius-button);
   background: var(--bg-card);
   color: var(--text-primary);
   font-size: 12px;
   cursor: pointer;
+}
+
+.voice-draft-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .voice-draft-btn:focus-visible {
@@ -461,10 +606,19 @@ onMounted(() => {
   outline-offset: 1px;
 }
 
+.voice-draft-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .voice-draft-btn-primary {
   border-color: var(--color-primary);
   background: var(--color-primary);
-  color: var(--color-primary-contrast, #fff);
+  color: var(--color-primary-contrast);
+}
+
+.voice-draft-btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
 }
 
 .voice-spinner {
@@ -492,10 +646,27 @@ onMounted(() => {
   }
 }
 
+@keyframes voice-recording-ring {
+  from {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .voice-input-btn.is-recording .voice-mic-icon,
-  .voice-spinner {
-    animation-duration: 3s;
+  .voice-spinner,
+  .voice-capture-spinner {
+    animation: none;
+  }
+
+  .voice-recording-ring {
+    animation: none;
+    opacity: 0.35;
   }
 }
 </style>

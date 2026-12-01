@@ -1,48 +1,72 @@
 <template>
-  <!-- 分组正文：外层 <section> 与标题由设置页统一渲染 -->
   <div
-    class="bg-[var(--bg-card)] border border-[var(--border)] rounded-[10px] px-5 py-3.5 flex items-center justify-between gap-6"
+    class="flex flex-col gap-4 bg-[var(--bg-card)] border border-[var(--border)] rounded-[10px] px-5 py-3.5"
     data-testid="voice-settings-section"
   >
-    <div class="flex-1 min-w-0">
-      <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
-        {{ t('voice.settings.enable') }}
-      </p>
-      <p class="mt-1 text-xs text-[var(--text-tertiary)] leading-relaxed">
-        {{ t('voice.settings.hint') }}
-      </p>
+    <div class="flex items-center justify-between gap-6">
+      <div class="flex-1 min-w-0">
+        <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
+          {{ t('voice.settings.enable') }}
+        </p>
+        <p class="mt-1 text-xs text-[var(--text-tertiary)] leading-relaxed">
+          {{
+            serviceRegistered === false
+              ? t('voice.settings.notRegisteredHint')
+              : t('voice.settings.hint')
+          }}
+        </p>
+      </div>
+
+      <label class="voice-switch shrink-0" :class="{ 'is-busy': saving === 'enable' }">
+        <input
+          type="checkbox"
+          class="voice-switch-input"
+          :checked="terminalVoiceEnabled"
+          :disabled="saving !== null || serviceRegistered === null"
+          data-testid="voice-settings-toggle"
+          @change="onToggle"
+        />
+        <span class="voice-switch-track" aria-hidden="true">
+          <span class="voice-switch-thumb"></span>
+        </span>
+      </label>
     </div>
 
-    <!-- 原生 checkbox + 自绘轨道：键盘 / 屏幕阅读器语义由原生控件承担，
-         视觉样式只作用于轨道与滑块 -->
-    <label class="voice-switch shrink-0" :class="{ 'is-busy': saving }">
-      <input
-        type="checkbox"
-        class="voice-switch-input"
-        :checked="enabled"
-        :disabled="saving"
-        data-testid="voice-settings-toggle"
-        @change="onToggle"
-      />
-      <span class="voice-switch-track" aria-hidden="true">
-        <span class="voice-switch-thumb"></span>
-      </span>
-    </label>
+    <div class="flex items-center justify-between gap-6 border-t border-[var(--border)] pt-4">
+      <div class="flex-1 min-w-0">
+        <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
+          {{ t('voice.settings.autoInsert') }}
+        </p>
+        <p class="mt-1 text-xs text-[var(--text-tertiary)] leading-relaxed">
+          {{ t('voice.settings.autoInsertHint') }}
+        </p>
+      </div>
+
+      <label class="voice-switch shrink-0" :class="{ 'is-busy': saving === 'autoInsert' }">
+        <input
+          type="checkbox"
+          class="voice-switch-input"
+          :checked="autoInsert"
+          :disabled="saving !== null"
+          data-testid="voice-auto-insert-toggle"
+          @change="onAutoInsertToggle"
+        />
+        <span class="voice-switch-track" aria-hidden="true">
+          <span class="voice-switch-thumb"></span>
+        </span>
+      </label>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-/**
- * 设置页「语音输入」分组正文
- *
- * 开关持久化在插件私有 KV，与终端状态栏按钮共享模块级状态；开关关闭时
- * 按钮不显示（功能确实不可用，而不是按钮点了没反应）。
- */
 import { inject, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { useAppI18n } from '@/composables/useAppI18n'
 import {
   loadVoiceInputSettings,
+  refreshVoiceInputService,
+  setVoiceInputAutoInsert,
   setVoiceInputEnabled,
   useVoiceInputSettings,
 } from '@/composables/useVoiceInputSettings'
@@ -50,23 +74,42 @@ import type { AppMountEnv } from '@/entry'
 
 const env = inject<AppMountEnv | null>('appEnv', null)
 const t = useAppI18n()
-const { enabled } = useVoiceInputSettings()
-const saving = ref(false)
+const { autoInsert, serviceRegistered, terminalVoiceEnabled } = useVoiceInputSettings()
+const saving = ref<'enable' | 'autoInsert' | null>(null)
 
 async function onToggle(event: Event): Promise<void> {
-  const next = (event.target as HTMLInputElement).checked
-  saving.value = true
+  const input = event.target as HTMLInputElement
+  const next = input.checked
+  if (next && serviceRegistered.value !== true) {
+    input.checked = terminalVoiceEnabled.value
+    toast.info(t('voice.settings.notRegistered'))
+    return
+  }
+  saving.value = 'enable'
   try {
     await setVoiceInputEnabled(env, next)
   } catch {
     toast.error(t('voice.settings.saveFailed'))
   } finally {
-    saving.value = false
+    saving.value = null
+  }
+}
+
+async function onAutoInsertToggle(event: Event): Promise<void> {
+  const next = (event.target as HTMLInputElement).checked
+  saving.value = 'autoInsert'
+  try {
+    await setVoiceInputAutoInsert(env, next)
+  } catch {
+    toast.error(t('voice.settings.saveFailed'))
+  } finally {
+    saving.value = null
   }
 }
 
 onMounted(() => {
   void loadVoiceInputSettings(env)
+  void refreshVoiceInputService(env)
 })
 </script>
 

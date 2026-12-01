@@ -107,10 +107,26 @@ fn voice_failure(failure: &VoiceError) -> Value {
     failure.to_value()
 }
 
-/// 语音服务是否至少有一条可用通道；回复保留通道明细，移动端据此判断是否可同步终态。
+/// 服务注册状态与通道就绪状态；通道未配置不代表服务未注册。
 pub fn probe() -> Value {
-    match probe_result() {
-        Ok(view) => voice_ok(view),
+    probe_response(probe_result())
+}
+
+fn probe_response(result: Result<Value, VoiceError>) -> Value {
+    match result {
+        Ok(mut view) => {
+            if let Some(object) = view.as_object_mut() {
+                object.insert("registered".to_string(), Value::Bool(true));
+            }
+            voice_ok(view)
+        }
+        Err(failure) if failure.code == error::SERVICE_NOT_READY => json!({
+            "ok": true,
+            "registered": true,
+            "available": false,
+            "code": failure.code,
+            "message": failure.message,
+        }),
         Err(failure) => voice_failure(&failure),
     }
 }
@@ -852,6 +868,31 @@ mod tests {
         assert_eq!(failure.code, error::SERVICE_NOT_READY);
         assert!(failure.message.contains("local channel disabled"));
         assert!(failure.message.contains("missing-credentials"));
+    }
+
+    #[test]
+    fn probe_reports_registration_separately_from_channel_readiness() {
+        let ready = probe_response(Ok(json!({ "available": true, "channels": [] })));
+        assert_eq!(ready["ok"], json!(true));
+        assert_eq!(ready["registered"], json!(true));
+        assert_eq!(ready["available"], json!(true));
+
+        let not_ready = probe_response(Err(VoiceError::new(
+            error::SERVICE_NOT_READY,
+            "local channel disabled",
+        )));
+        assert_eq!(not_ready["ok"], json!(true));
+        assert_eq!(not_ready["registered"], json!(true));
+        assert_eq!(not_ready["available"], json!(false));
+        assert_eq!(not_ready["code"], json!(error::SERVICE_NOT_READY));
+
+        let unavailable = probe_response(Err(VoiceError::new(
+            error::SERVICE_UNAVAILABLE,
+            "plugin is not registered",
+        )));
+        assert_eq!(unavailable["ok"], json!(false));
+        assert_eq!(unavailable["code"], json!(error::SERVICE_UNAVAILABLE));
+        assert!(unavailable.get("registered").is_none());
     }
 
     #[test]

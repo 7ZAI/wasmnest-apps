@@ -87,7 +87,7 @@ const en: MessageSchema = {
   'session.terminal.rendererOverrideConfirm': 'Override',
   'session.terminal.rendererOverrideCancel': 'Cancel',
   'session.terminal.voiceInput': 'Voice input',
-  'session.terminal.voiceRecording': 'Recording — click to stop',
+  'session.terminal.voiceRecording': 'Recording',
   'session.terminal.voicePreparing': 'Preparing the speech service…',
   'session.terminal.voiceTranscribing': 'Transcribing voice…',
   'session.terminal.voiceInsertFailed': 'Failed to write voice text to the terminal',
@@ -95,12 +95,14 @@ const en: MessageSchema = {
   'session.terminal.voiceDraftHint':
     'Confirm to insert the text into the current terminal input line. It is never submitted or sent automatically.',
   'session.terminal.voiceDraftInsert': 'Insert',
-  'session.terminal.voiceDraftDiscard': 'Discard',
+  'session.terminal.voiceDraftDiscard': 'Cancel',
   'session.terminal.voiceDraftFailed':
     'Recognition failed. The recognized text can still be inserted.',
   'session.terminal.voiceDraftEmpty':
     'No speech detected. Move closer to the microphone and try again.',
   'session.terminal.voiceLive': 'Live transcript',
+  'session.terminal.voiceListening': 'Start speaking. Recognized text will appear here live.',
+  'session.terminal.voiceStop': 'Finish recording',
 
   // ==================== Operating overlay ====================
   'session.operating.starting': 'Starting session...',
@@ -492,7 +494,13 @@ const en: MessageSchema = {
   'voice.settings.title': 'Voice input',
   'voice.settings.enable': 'Enable terminal voice input',
   'voice.settings.hint':
-    'Shows a microphone button in the terminal status bar. Recognition runs in the Speech app — download a local model or configure a remote provider there first.',
+    'Shows a microphone button in the terminal status bar. Recognition runs in the Voice Input app — download a local model or configure a remote provider there first.',
+  'voice.settings.autoInsert': 'Insert automatically after recognition',
+  'voice.settings.autoInsertHint':
+    'Inserts successful recognition into the terminal input without submitting or sending it.',
+  'voice.settings.notRegistered': 'No speech service registration is declared.',
+  'voice.settings.notRegisteredHint':
+    'The speech service is not registered. Terminal voice input is fixed off.',
   'voice.settings.saveFailed': 'Failed to save voice input setting',
   'voice.error.captureFailed':
     'Could not open the microphone. Check the system recording permission.',
@@ -511,19 +519,19 @@ const en: MessageSchema = {
   'voice.error.truncated': 'The recording exceeded the capture buffer. Shorten it and try again.',
   'voice.error.resultTimeout': 'Recognition timed out. Try again.',
   'voice.error.emptyResult': 'No text was recognized. Try again.',
-  'voice.error.jobFailed': 'Speech recognition failed. Check the Speech app status.',
+  'voice.error.jobFailed': 'Speech recognition failed. Check the Voice Input app status.',
   'voice.error.waitUnsupported':
     'This environment cannot wait for recognition results automatically. Check the app timer permission.',
   'voice.error.runtimeUnavailable': 'Voice input is not supported in this environment.',
   'voice.error.notReady':
-    'Speech service is not ready. Download a model or configure a remote provider in the Speech app first.',
+    'Speech service is not ready. Download a model or configure a remote provider in the Voice Input app first.',
   'voice.error.serviceUnavailable':
-    'Speech service is unavailable. Open the Speech app and make sure it is running.',
+    'Speech service is unavailable. Open the Voice Input app and make sure it is running.',
   'voice.error.emptyAudio': 'No audio captured. Move closer to the microphone and try again.',
   'voice.error.tooLong': 'Recording is too long. Shorten it and try again.',
   'voice.error.failed': 'Speech recognition failed: {message}',
   'voice.error.kind.authFailed':
-    'Voice service credentials are invalid. Check APPID / APIKey in the Speech app.',
+    'Voice service credentials are invalid. Check APPID / APIKey in the Voice Input app.',
   'voice.error.kind.rateLimited':
     'The voice service is rate limited or out of quota. Try again later.',
   'voice.error.kind.network': 'The network is unstable and recognition was interrupted. Try again.',
@@ -531,7 +539,7 @@ const en: MessageSchema = {
     'The voice provider is temporarily unavailable. Try again later.',
   'voice.error.kind.protocolMismatch': 'The voice service returned an incompatible data format.',
   'voice.error.kind.notConfigured':
-    'The voice service is not configured. Configure it in the Speech app.',
+    'The voice service is not configured. Configure it in the Voice Input app.',
   'voice.error.kind.clockUnavailable':
     'The system clock is not trustworthy, so the voice request cannot be signed. Calibrate the clock.',
   'voice.error.kind.captureNotRunning': 'The voice session has ended. Start it again.',

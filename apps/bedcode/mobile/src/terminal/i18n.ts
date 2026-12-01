@@ -35,8 +35,8 @@ export const messagesZhCN = {
     "voiceFailed": "语音识别失败，请重试",
     "voicePermissionDenied": "未获得麦克风权限，请在系统设置中允许后重试",
     "voiceRecording": "正在录音，点击停止",
-    "voiceServiceNotReady": "桌面语音服务尚未就绪，请先在 Speech 应用中下载模型或配置远端供应商",
-    "voiceServiceUnavailable": "桌面语音服务不可用，请确认已连接桌面端并打开 Speech 应用",
+    "voiceServiceNotReady": "桌面语音服务尚未就绪，请先在「语音输入」中下载模型或配置远端供应商",
+    "voiceServiceUnavailable": "桌面语音服务不可用，请确认已连接桌面端并打开「语音输入」应用",
     "voiceStart": "语音输入",
     "voiceStop": "停止录音并识别",
     "voiceTooLong": "录音过长，请缩短后重试",
@@ -215,9 +215,9 @@ export const messagesEn = {
     "voicePermissionDenied": "Microphone permission denied. Allow it in system settings and retry.",
     "voiceRecording": "Recording — tap to stop",
     "voiceServiceNotReady":
-      "Desktop speech service is not ready. Download a model or configure a remote provider in the Speech app first.",
+      "Desktop speech service is not ready. Download a model or configure a remote provider in the Voice Input app first.",
     "voiceServiceUnavailable":
-      "Desktop speech service is unavailable. Check the desktop connection and open the Speech app.",
+      "Desktop speech service is unavailable. Check the desktop connection and open the Voice Input app.",
     "voiceStart": "Voice input",
     "voiceStop": "Stop recording and transcribe",
     "voiceTooLong": "Recording is too long. Shorten it and try again.",
