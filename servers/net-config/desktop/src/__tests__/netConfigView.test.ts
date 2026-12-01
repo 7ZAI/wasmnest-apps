@@ -264,7 +264,7 @@ describe('R1 当前配置展示', () => {
     expect(wrapper.get('[data-testid="net-config-state-configured"]').text()).toContain('1')
     expect(wrapper.get('[data-testid="net-config-current-peer-id"]').text()).toBe(PEER_ID)
     expect(wrapper.get('[data-testid="net-config-current-fingerprint"]').text()).toBe(FINGERPRINT)
-    expect(wrapper.get('[data-testid="net-config-current-verified"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="net-config-current-verified"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="net-config-current-access"]').text()).toBe(
       t('relay.current.accessAllowlist'),
     )
@@ -288,7 +288,7 @@ describe('R1 当前配置展示', () => {
     const wrapper = await mountView(
       makeHarness({ relay: stored({ peerIdSha256: 'a'.repeat(64) }) }),
     )
-    expect(wrapper.get('[data-testid="net-config-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="net-config-load-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="net-config-current"]').exists()).toBe(false)
   })
 })

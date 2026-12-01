@@ -17,10 +17,12 @@ import type { NetConfigStatus } from '@/types'
 const t = (key: string, params?: Record<string, unknown>) =>
   i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`, params ?? {})
 
-function makeEnv(appInvoke: AppPreviewEnv['appInvoke']): AppPreviewEnv {
+function makeEnv(
+  appInvoke: (command: string, ...args: unknown[]) => Promise<unknown>,
+): AppPreviewEnv {
   return {
     appId: 'com.wasmnest.net-config',
-    appInvoke,
+    appInvoke: appInvoke as AppPreviewEnv['appInvoke'],
     appStorageGet: async () => undefined,
     locale: 'zh-CN',
     theme: 'light',
@@ -39,7 +41,7 @@ function status(overrides: Partial<NetConfigStatus> = {}): NetConfigStatus {
   }
 }
 
-async function mountCard(appInvoke: AppPreviewEnv['appInvoke']) {
+async function mountCard(appInvoke: (command: string, ...args: unknown[]) => Promise<unknown>) {
   const wrapper = mount(PreviewCard, { props: { env: makeEnv(appInvoke) } })
   await flushPromises()
   return wrapper
