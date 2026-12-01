@@ -1,7 +1,5 @@
 /**
- * 不可逆移除确认框的焦点管理契约：
- * - 打开后初始焦点落在「取消」，Tab / Shift+Tab 在面板内循环；
- * - 焦点逃出面板后，Esc 仍能关闭确认框并把焦点还给「移除配置」触发按钮。
+ * 不可逆移除确认框的键盘契约：面板内按 Esc 关闭确认框，且不触发清除命令。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -22,7 +20,6 @@ const ADDR = `/dns4/relay.example.com/tcp/4001/p2p/${PEER_ID}`
 const CLEAR = '[data-testid="net-config-import-clear"]'
 const REMOVE_CONFIRM = '[data-testid="net-config-remove-confirm"]'
 const REMOVE_CANCEL = '[data-testid="net-config-remove-confirm-cancel"]'
-const REMOVE_OK = '[data-testid="net-config-remove-confirm-ok"]'
 
 function stored(): StoredRelaySettings {
   return {
@@ -99,46 +96,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('移除确认框焦点管理', () => {
-  it('初始焦点在「取消」，Tab 从末项回到首项，Shift+Tab 反向循环', async () => {
-    const wrapper = await mountView()
-    await openRemoveConfirm(wrapper)
-
-    const cancel = document.body.querySelector(REMOVE_CANCEL) as HTMLElement
-    const ok = document.body.querySelector(REMOVE_OK) as HTMLElement
-    expect(document.activeElement).toBe(cancel)
-
-    ok.focus()
-    keydown(ok, 'Tab')
-    expect(document.activeElement).toBe(cancel)
-
-    keydown(cancel, 'Tab', true)
-    expect(document.activeElement).toBe(ok)
-
-    wrapper.unmount()
-  })
-
-  it('焦点逃出面板后 Esc 仍关闭确认框并把焦点还给触发按钮', async () => {
-    const wrapper = await mountView()
-    await openRemoveConfirm(wrapper)
-
-    // 模拟焦点逃到遮罩后的页面：面板上的 @keydown 不在事件路径上。
-    const outside = document.createElement('button')
-    document.body.appendChild(outside)
-    outside.focus()
-    keydown(outside, 'Escape')
-    await flushPromises()
-
-    expect(document.body.querySelector(REMOVE_CONFIRM)).toBeNull()
-    // 触发按钮在组件挂载树里（Teleport 弹层才挂 body），焦点须回到它身上。
-    const trigger = wrapper.get(CLEAR).element
-    await vi.waitFor(() => {
-      expect(document.activeElement).toBe(trigger)
-    })
-
-    wrapper.unmount()
-  })
-
+describe('移除确认框键盘处理', () => {
   it('面板内 Esc 照常关闭，不调用清除命令', async () => {
     const wrapper = await mountView()
     await openRemoveConfirm(wrapper)

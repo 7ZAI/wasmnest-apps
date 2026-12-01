@@ -14,7 +14,7 @@
  * - 导入非法 / 保存失败 → 明确原因，不显示「已保存」假象；
  * - 连通性探测在宿主未装配时按钮禁用 + 服务器侧自检出路，不伪造可用。
  */
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onScopeDispose, ref } from 'vue'
 import type { NetConfigContext } from '@/appContext'
 import { useRelayConfig } from '@/composables/useRelayConfig'
 import { useRelayProbe } from '@/composables/useRelayProbe'
@@ -177,8 +177,6 @@ async function removeConfig(): Promise<void> {
 const confirmRemoveOpen = ref(false)
 const removeTrigger = ref<HTMLButtonElement | null>(null)
 const removeCancelBtn = ref<HTMLButtonElement | null>(null)
-const removeDialogEl = ref<HTMLElement | null>(null)
-const clearOrphansDialogEl = ref<HTMLElement | null>(null)
 
 function openRemoveConfirm(): void {
   if (relay.busy.value) return
@@ -197,65 +195,11 @@ async function confirmRemove(): Promise<void> {
   await removeConfig()
 }
 
-/** 面板内可聚焦控件（禁用项跳过） */
-function dialogFocusables(panel: HTMLElement | null): HTMLElement[] {
-  if (!panel) return []
-  return Array.from(
-    panel.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  )
-}
-
-/** Tab / Shift+Tab 在面板首尾之间循环，焦点不逃到遮罩后的页面 */
-function trapDialogTab(panel: HTMLElement | null, event: KeyboardEvent): void {
-  if (event.key !== 'Tab') return
-  const items = dialogFocusables(panel)
-  if (items.length === 0) return
-  const first = items[0]
-  const last = items[items.length - 1]
-  const active = document.activeElement
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  } else if (event.shiftKey && active === first) {
-    event.preventDefault()
-    last.focus()
-  }
-}
-
 function onRemoveDialogKeydown(event: KeyboardEvent): void {
-  trapDialogTab(removeDialogEl.value, event)
-}
-
-/**
- * 焦点一旦逃出面板，面板上的 @keydown 收不到事件、Esc 随之失效。
- * 确认框打开期间挂 document 级监听兜底（捕获阶段，先于面板内处理器）。
- */
-function onConfirmDialogEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
-  if (clearOrphansOpen.value) {
-    event.stopPropagation()
-    closeClearOrphans()
-    return
-  }
-  if (confirmRemoveOpen.value) {
-    event.stopPropagation()
-    closeRemoveConfirm()
-  }
+  event.stopPropagation()
+  closeRemoveConfirm()
 }
-
-watch([confirmRemoveOpen, clearOrphansOpen], ([removeOpen, orphansOpen]) => {
-  if (removeOpen || orphansOpen) {
-    document.addEventListener('keydown', onConfirmDialogEscape, true)
-  } else {
-    document.removeEventListener('keydown', onConfirmDialogEscape, true)
-  }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onConfirmDialogEscape, true)
-})
 
 // 平台返回键：不可逆移除确认框先关（与 Escape 同一动作）；配置主界面交平台回主屏
 onScopeDispose(
@@ -309,7 +253,9 @@ async function confirmClearOrphans(): Promise<void> {
 }
 
 function onClearOrphansDialogKeydown(event: KeyboardEvent): void {
-  trapDialogTab(clearOrphansDialogEl.value, event)
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  closeClearOrphans()
 }
 
 const allowedWanCount = computed(
@@ -774,7 +720,6 @@ onMounted(async () => {
         @keydown="onRemoveDialogKeydown"
       >
         <div
-          ref="removeDialogEl"
           class="nc-confirm-sheet"
           role="dialog"
           aria-modal="true"
@@ -812,7 +757,6 @@ onMounted(async () => {
         @keydown="onClearOrphansDialogKeydown"
       >
         <div
-          ref="clearOrphansDialogEl"
           class="nc-confirm-sheet"
           role="dialog"
           aria-modal="true"
