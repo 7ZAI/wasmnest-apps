@@ -100,6 +100,14 @@ pub fn content_aad(scope: &str, id: &str) -> Vec<u8> {
     format!("assistant:{scope}:{id}").into_bytes()
 }
 
+/// 解密后的明文转 UTF-8 字符串。
+///
+/// 密钥槽 / 消息 / 记忆都以 UTF-8 文本存储，读取路径必须还原原文；
+/// 若把明文再 hex 编码，前端拿到的就是一串十六进制，内容不可直接使用。
+pub fn plaintext_string(bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|e| format!("明文不是合法 UTF-8: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +162,16 @@ mod tests {
     fn nonce_length_enforced() {
         let key = parse_key(TEST_KEY_HEX).unwrap();
         assert!(encrypt(&key, "short", b"x", b"aad").is_err());
+    }
+
+    #[test]
+    fn plaintext_string_preserves_text_instead_of_hex() {
+        let text = "sk-test-密钥";
+        let restored = plaintext_string(text.as_bytes().to_vec()).expect("合法 UTF-8 须还原原文");
+        assert_eq!(restored, text, "读取路径不得把明文再 hex 编码");
+        assert!(
+            plaintext_string(vec![0xff, 0xfe]).is_err(),
+            "非法 UTF-8 须显性报错"
+        );
     }
 }

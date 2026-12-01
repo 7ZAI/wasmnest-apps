@@ -351,7 +351,7 @@ fn cmd_vault_get_secret(args: &Value) -> Result<Value, String> {
         .get_secret(&name)?
         .ok_or_else(|| format!("密钥槽不存在: {name}"))?;
     let aad = secret_aad(&name);
-    let value = hex::encode(crypto::decrypt(&key, &sec.value_enc, &aad)?);
+    let value = crypto::plaintext_string(crypto::decrypt(&key, &sec.value_enc, &aad)?)?;
     Ok(json!({ "key": name, "value": value }))
 }
 
@@ -376,7 +376,7 @@ fn cmd_memory_list(args: &Value) -> Result<Value, String> {
         .iter()
         .map(|f| {
             let aad = crypto::content_aad("memory", &f.id);
-            let value = hex::encode(crypto::decrypt(&key, &f.value_enc, &aad)?);
+            let value = crypto::plaintext_string(crypto::decrypt(&key, &f.value_enc, &aad)?)?;
             Ok(json!({
                 "id": f.id,
                 "scope": f.scope,
@@ -656,7 +656,7 @@ fn cmd_messages_list(args: &Value) -> Result<Value, String> {
         .iter()
         .map(|m| {
             let aad = crypto::content_aad("message", &format!("{}:{}", m.conversation_id, m.seq));
-            let content = hex::encode(crypto::decrypt(&key, &m.content_enc, &aad)?);
+            let content = crypto::plaintext_string(crypto::decrypt(&key, &m.content_enc, &aad)?)?;
             Ok(json!({
                 "id": m.id,
                 "conversationId": m.conversation_id,

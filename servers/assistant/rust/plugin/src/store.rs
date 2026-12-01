@@ -141,7 +141,10 @@ fn migrations() -> Vec<&'static [&'static str]> {
 // ==================== 模型 ====================
 
 /// 会话（`kind = companion | task`）
+///
+/// 命令面把该结构直接序列化给前端，前端按 camelCase 消费，故导出键名统一 camelCase。
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Conversation {
     pub id: String,
     pub title: String,
@@ -164,7 +167,10 @@ pub struct Message {
 }
 
 /// 记忆事实（`value_enc` 为 AEAD 密文 hex；`status = pending | confirmed | rejected`）
+///
+/// 导出时该结构直接序列化，键名同样按 camelCase 对齐前端 / 导出格式。
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MemoryFact {
     pub id: String,
     pub scope: String,
@@ -179,7 +185,11 @@ pub struct MemoryFact {
 }
 
 /// 模型供应商（**不存密钥**；密钥在密钥槽，读取时按需解密）
+///
+/// 命令面把该结构直接序列化给前端，前端按 `apiStyle` / `baseUrl` / `isDefault` 消费，
+/// 故导出键名统一 camelCase；SQL 列名仍是 snake_case（行映射不受此属性影响）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Provider {
     pub id: String,
     pub name: String,
@@ -192,6 +202,7 @@ pub struct Provider {
 
 /// 审计条目（不存参数 / 结果原文，只存摘要）
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AuditEntry {
     pub id: String,
     pub ts: String,
@@ -1058,5 +1069,69 @@ mod tests {
             row_to_conversation
         )
         .is_err());
+    }
+
+    /// 命令面直接序列化这些结构给前端：键名必须是 camelCase，
+    /// 否则前端读 `apiStyle` 得到 undefined（如对话流方言分派失败）。
+    #[test]
+    fn serialized_structures_use_camel_case_keys() {
+        let provider = Provider {
+            id: "p1".into(),
+            name: "n".into(),
+            api_style: "openai-compatible".into(),
+            base_url: "https://x".into(),
+            model: "m".into(),
+            extra_json: "{}".into(),
+            is_default: true,
+        };
+        let v = serde_json::to_value(&provider).unwrap();
+        assert_eq!(v["apiStyle"], "openai-compatible");
+        assert_eq!(v["baseUrl"], "https://x");
+        assert_eq!(v["isDefault"], true);
+        assert!(v.get("api_style").is_none(), "snake_case 键不得漏给前端: {v}");
+
+        let conversation = Conversation {
+            id: "c1".into(),
+            title: "t".into(),
+            kind: "companion".into(),
+            created_at: "a".into(),
+            updated_at: "b".into(),
+            archived: false,
+        };
+        let v = serde_json::to_value(&conversation).unwrap();
+        assert_eq!(v["createdAt"], "a");
+        assert_eq!(v["updatedAt"], "b");
+
+        let audit = AuditEntry {
+            id: "a1".into(),
+            ts: "t".into(),
+            tool_id: "memory.remember".into(),
+            app_id: None,
+            command: "x".into(),
+            risk: "write".into(),
+            decision: "allowed".into(),
+            args_digest: None,
+            result_digest: None,
+            user_visible: true,
+        };
+        let v = serde_json::to_value(&audit).unwrap();
+        assert_eq!(v["toolId"], "memory.remember");
+        assert_eq!(v["userVisible"], true);
+
+        let fact = MemoryFact {
+            id: "f1".into(),
+            scope: "global".into(),
+            scope_ref: None,
+            key: "k".into(),
+            value_enc: "hex".into(),
+            source_conversation_id: Some("c1".into()),
+            source_message_id: None,
+            status: "confirmed".into(),
+            created_at: "a".into(),
+            updated_at: "b".into(),
+        };
+        let v = serde_json::to_value(&fact).unwrap();
+        assert_eq!(v["sourceConversationId"], "c1");
+        assert_eq!(v["updatedAt"], "b");
     }
 }
