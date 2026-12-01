@@ -253,7 +253,7 @@
 
 **自动化与本轮实测记录（2026-11-20）**
 
-- 桌面 E2E（真实 debug 宿主 + 真 wasm，`--isolate --host-mode cargo`）：**18/18 通过**。阅读覆盖：01 默认开启有入口且不自动进入阅读态；02 显式关闭无入口、v1 操作保留；03 重开后可进入阅读态；04 拒绝授权失败态含重试 / 复制 / 去设置；05 返回摘要；06 清除缓存有显性反馈。成功正文渲染（S-16-04）仍走人工。
+- 桌面 E2E（真实 debug 宿主 + 真 wasm，`--isolate --host-mode cargo`）：**18/18 通过**。阅读覆盖：01 默认开启：RSS 条目自动进入正文、非 RSS 保留阅读入口；02 显式关闭无入口、v1 操作保留；03 重新开启：RSS 自动进入正文、非 RSS 点击入口进入；04 拒绝授权失败态含重试 / 复制 / 去设置；05 返回摘要；06 清除缓存有显性反馈。成功正文渲染（S-16-04）仍走人工。
 - 宿主实际加载产物核验：`target/debug/resources/plugins/e2e/com.wasmnest.news/plugin.json` 为 **33 命令 / 5 权限**，含 `news.read-item` / `news.archive-item-content` / `news.reader-stats` / `news.clear-reader-cache`；桌面 `.build` 产物同为 33 / 5。
 - 移动：清单 **28 命令 / 4 权限**、无阅读命令；共享 wasm 1,357,184 B。移动 E2E **未跑**：设备已有包与新 debug APK 签名不匹配（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），未擅自卸载设备旧包。S-16-09 / S-16-32 需在重装 debug APK 后补验。
 - **2026-11-21 修复**：`item_content` 的 upsert 以 `CASE … END` 结尾时，被宿主「裸事务控制词」闸门误判为 `END` 并整条拒绝（`bare transaction control statements are rejected at execute level`），导致正文成功 / 失败都写不进库。已把 `CASE … END` 移到语句中间、末尾保留普通赋值，并加 core 单测钉住首 / 末 token。RSS 全文入库与按需正文阅读共用该修复。
@@ -305,7 +305,7 @@
 
 **自动化与本轮实测记录（2026-11-21）**
 
-- 桌面 E2E（真实宿主 + 真 wasm，`--skip-build --isolate`，指向含 `/news` 路由的 packed 宿主）：**21/21 通过**。新增热榜用例覆盖：五分段在场；八个平台芯片在场；拒绝授权时显性失败并给出重试。
+- 桌面 E2E（真实宿主 + 真 wasm，`--skip-build --isolate`，指向含 `/news` 路由的 packed 宿主）：**21/21 通过**。新增热榜用例覆盖：五分段在场；14 个平台芯片在场（8 公共 + 6 登录态）；拒绝授权时显性失败并给出重试。
 - 真实网络人工验证（临时用例，不入仓）：允许授权后逐个平台取数，八个平台均返回非空榜单；知乎与少数派条目带简介与热度 / 点赞指标，B站为热搜词，V2EX 为话题列表。缓存与 stale 分支由 core native 单测覆盖。
 - 热榜命令仅在桌面清单声明；移动端调用按未知命令拒绝，移动四段不变。
 - 登录态平台（微博 / 抖音 / 小红书 / X / Instagram / YouTube）已实现请求构造、凭据绑定与解析，但本轮**没有真实账号 Cookie**，只验证了「未配置凭据 → auth.required 不发请求」与公开榜真实网络；登录态成功路径需按 S-18-10 / S-18-11 人工验收。微博 / 抖音 / 小红书接口为网页私有面，结构变化或风控会直接显性失败。
