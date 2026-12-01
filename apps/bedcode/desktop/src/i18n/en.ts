@@ -1064,6 +1064,12 @@ const en: MessageSchema = {
   'hub.skill.search.notGitHubSource':
     'Cannot install: source is not a GitHub repository (owner/repo).',
 
+  // ==================== Skills · pagination ====================
+  'hub.skill.pager.range': 'Items {from}–{to} of {total}',
+  'hub.skill.pager.prev': 'Previous',
+  'hub.skill.pager.next': 'Next',
+  'hub.skill.pager.label': 'Skills pagination',
+
   // ==================== Skills · local import (ticket 04) ====================
   'hub.skill.import.action': 'Import local directory',
   'hub.skill.import.exists': '"{name}" already exists. Overwrite?',
@@ -1071,6 +1077,14 @@ const en: MessageSchema = {
   'hub.skill.import.authDenied': 'Directory authorization declined; cannot import.',
   'hub.skill.import.done': 'Imported {name} ({n} files)',
   'hub.skill.import.failed': 'Import failed, please try again',
+
+  // ==================== Skills · read-only preview ====================
+  'hub.skill.preview.title': 'View skill',
+  'hub.skill.preview.back': 'Back to list',
+  'hub.skill.preview.loadFailed': 'Failed to read SKILL.md; retry (details in app logs)',
+  'hub.skill.preview.retry': 'Retry',
+  'hub.skill.preview.backToTop': 'Back to top',
+  'hub.skill.backToTop': 'Back to top',
 
   // ==================== Skills · editor (ticket 04) ====================
   'hub.skill.editor.title': 'Edit skill',

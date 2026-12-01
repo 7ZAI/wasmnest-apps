@@ -702,6 +702,7 @@ export function templateClasses(agentHubDir = AGENT_HUB): { used: Set<string>; p
     'src/agents/components/SessionLogsTab.vue',
     'src/agents/components/SessionTranscript.vue',
     'src/agents/components/SkillEditor.vue',
+    'src/agents/components/SkillPreview.vue',
     'src/agents/components/SkillsTab.vue',
     'src/agents/components/StatsBars.vue',
     'src/agents/components/StatsDonut.vue',

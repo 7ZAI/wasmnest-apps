@@ -29,7 +29,12 @@ import ProviderApply from '../../agents/components/ProviderApply.vue'
 import ProvidersTab from '../../agents/components/ProvidersTab.vue'
 import StatsTab from '../../agents/components/StatsTab.vue'
 import SessionLogsTab from '../../agents/components/SessionLogsTab.vue'
-import { COLLAPSE_THRESHOLD_CHARS, COLLAPSE_THRESHOLD_TOOL_CHARS, GUEST_TEXT_CAPS, RAW_LINE_COLLAPSE_CHARS } from '../../agents/utils/format'
+import {
+  COLLAPSE_THRESHOLD_CHARS,
+  COLLAPSE_THRESHOLD_TOOL_CHARS,
+  GUEST_TEXT_CAPS,
+  RAW_LINE_COLLAPSE_CHARS,
+} from '../../agents/utils/format'
 import SkillsTab from '../../agents/components/SkillsTab.vue'
 import InstallTab from '../../agents/components/InstallTab.vue'
 import OverviewTab from '../../agents/components/OverviewTab.vue'
@@ -38,11 +43,21 @@ import AgentHubView from '../../agents/components/AgentHubView.vue'
 import NodeBootstrapDialog from '../../agents/components/NodeBootstrapDialog.vue'
 import NodeRemoveDialog from '../../agents/components/NodeRemoveDialog.vue'
 import { CODE_NODE_MISSING } from '../../agents/composables/useInstall'
-import type { AdapterErrorCode, ProviderPreset, ProvidersDomainState, SkillEntry, SkillSearchHit, UsageSessionDetail, UsageSessionRow, UsageSource } from '../../agents/types'
+import type {
+  AdapterErrorCode,
+  ProviderPreset,
+  ProvidersDomainState,
+  SkillEntry,
+  SkillSearchHit,
+  UsageSessionDetail,
+  UsageSessionRow,
+  UsageSource,
+} from '../../agents/types'
 import type { UseProvidersReturn } from '../../agents/composables/useProviders'
 import type { CliSessionState, StatsDays, UseUsageReturn } from '../../agents/composables/useUsage'
 import { AGENT_HUB } from './helpers/contrast'
 import type { UseSkillsReturn } from '../../agents/composables/useSkills'
+import { requestAppBack } from '../../backRequest'
 
 // 第三方控件内部实现不进契约
 vi.mock('@vuepic/vue-datepicker', () => ({
@@ -80,7 +95,11 @@ vi.mock('@binblink/wasmnest-plugin-sdk-desktop/ui', () => ({
         [
           this.placeholder ? h('option', { value: '' }, this.placeholder) : null,
           ...(this.options ?? []).map((o: any) =>
-            h('option', { value: String(o.value), selected: String(o.value) === String(this.modelValue) }, o.label),
+            h(
+              'option',
+              { value: String(o.value), selected: String(o.value) === String(this.modelValue) },
+              o.label,
+            ),
           ),
         ],
       )
@@ -89,7 +108,10 @@ vi.mock('@binblink/wasmnest-plugin-sdk-desktop/ui', () => ({
 }))
 
 const execute = vi.fn(
-  async (_command: string, _args?: Record<string, unknown>): Promise<Record<string, unknown> | null> => null,
+  async (
+    _command: string,
+    _args?: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | null> => null,
 )
 
 function makeContext(): PluginContext {
@@ -101,7 +123,9 @@ function makeContext(): PluginContext {
     i18n: {
       t: (k: string, params?: Record<string, unknown>) =>
         params && Object.keys(params).length > 0
-          ? `${k}(${Object.entries(params).map(([pk, pv]) => `${pk}=${String(pv)}`).join(',')})`
+          ? `${k}(${Object.entries(params)
+              .map(([pk, pv]) => `${pk}=${String(pv)}`)
+              .join(',')})`
           : k,
       getI18n: () => ({
         global: {
@@ -124,11 +148,14 @@ function makeContext(): PluginContext {
 }
 
 function mountComponent(component: unknown, props: Record<string, unknown> = {}, attach = false) {
-  return mount(component as never, {
-    props,
-    attachTo: attach ? document.body : undefined,
-    global: { provide: { pluginContext: makeContext() }, stubs: { teleport: true } },
-  } as never)
+  return mount(
+    component as never,
+    {
+      props,
+      attachTo: attach ? document.body : undefined,
+      global: { provide: { pluginContext: makeContext() }, stubs: { teleport: true } },
+    } as never,
+  )
 }
 
 const callsTo = (id: string) => execute.mock.calls.filter((c) => c[0] === id)
@@ -156,7 +183,7 @@ function preset(over: Partial<ProviderPreset> = {}): ProviderPreset {
 }
 
 /** 命令结果判别联合的构造助手（与 useProviders.CommandResult 同形） */
-const ok = <T,>(data: T) => ({ status: 'ok' as const, data })
+const ok = <T>(data: T) => ({ status: 'ok' as const, data })
 const busy = () => ({ status: 'busy' as const })
 const cmdErr = (e: unknown) => ({ status: 'error' as const, error: e })
 
@@ -184,13 +211,25 @@ function providersStub(over: Partial<UseProvidersReturn> = {}): UseProvidersRetu
 
 describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确认', () => {
   it('默认（无 stored key、无 source 标注）选中 inline，提交 inline key', async () => {
-    const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [], files: ['auth.json'] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const applyProvider = vi
+      .fn()
+      .mockResolvedValue(ok({ applied: true, results: [], files: ['auth.json'] }))
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-key-input"]').setValue('sk-123')
     await w.get('[data-testid="apply-write"]').trigger('click')
     await flushPromises()
-    expect(applyProvider).toHaveBeenCalledWith(1, ['pi'], 'sensenova', { kind: 'inline', value: 'sk-123' }, false, '')
+    expect(applyProvider).toHaveBeenCalledWith(
+      1,
+      ['pi'],
+      'sensenova',
+      { kind: 'inline', value: 'sk-123' },
+      false,
+      '',
+    )
     w.unmount()
   })
 
@@ -203,7 +242,14 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
     await flushPromises()
     await w.get('[data-testid="apply-write"]').trigger('click')
     await flushPromises()
-    expect(applyProvider).toHaveBeenCalledWith(1, ['pi'], 'sensenova', { kind: 'stored' }, false, '')
+    expect(applyProvider).toHaveBeenCalledWith(
+      1,
+      ['pi'],
+      'sensenova',
+      { kind: 'stored' },
+      false,
+      '',
+    )
     w.unmount()
   })
 
@@ -216,13 +262,23 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
     await flushPromises()
     await w.get('[data-testid="apply-write"]').trigger('click')
     await flushPromises()
-    expect(applyProvider).toHaveBeenCalledWith(1, ['pi'], 'sensenova', { kind: 'source', cli: 'pi', provider: 'sensenova' }, false, '')
+    expect(applyProvider).toHaveBeenCalledWith(
+      1,
+      ['pi'],
+      'sensenova',
+      { kind: 'source', cli: 'pi', provider: 'sensenova' },
+      false,
+      '',
+    )
     w.unmount()
   })
 
   it('切到 none 提交 { kind:"none" }；inline 未填值时写入按钮禁用', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, files: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
 
     const write = w.get('[data-testid="apply-write"]')
@@ -250,19 +306,38 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
 
     await w.get('[data-testid="apply-write"]').trigger('click')
     await flushPromises()
-    expect(applyProvider).toHaveBeenNthCalledWith(1, 1, ['pi'], 'sensenova', { kind: 'stored' }, false, '')
+    expect(applyProvider).toHaveBeenNthCalledWith(
+      1,
+      1,
+      ['pi'],
+      'sensenova',
+      { kind: 'stored' },
+      false,
+      '',
+    )
     expect(w.find('[data-testid="apply-conflict"]').exists()).toBe(true)
 
     await w.get('[data-testid="apply-conflict-confirm"]').trigger('click')
     await flushPromises()
-    expect(applyProvider).toHaveBeenNthCalledWith(2, 1, ['pi'], 'sensenova', { kind: 'stored' }, true, '')
+    expect(applyProvider).toHaveBeenNthCalledWith(
+      2,
+      1,
+      ['pi'],
+      'sensenova',
+      { kind: 'stored' },
+      true,
+      '',
+    )
     expect(w.find('[data-testid="apply-conflict"]').exists()).toBe(false)
     w.unmount()
   })
 
   it('目标 CLI 可多选：再点 claude 后一次提交两个目标（默认已含 pi）', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [], files: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-key-input"]').setValue('sk-1')
     await w.get('[data-testid="target-claude"]').trigger('click')
@@ -274,7 +349,10 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
 
   it('目标 chip 可取消：取消到零个目标时写入按钮禁用（不发空请求）', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [], files: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-key-input"]').setValue('sk-1')
     await w.get('[data-testid="target-pi"]').trigger('click')
@@ -337,7 +415,12 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
           ],
         }),
       )
-      .mockResolvedValueOnce(ok({ applied: true, results: [{ target: 'opencode', ok: true, files: ['config.json'], reason: null }] }))
+      .mockResolvedValueOnce(
+        ok({
+          applied: true,
+          results: [{ target: 'opencode', ok: true, files: ['config.json'], reason: null }],
+        }),
+      )
     const w = mountComponent(ProviderApply, {
       providers: providersStub({ applyProvider }),
       preset: preset({ keyMask: 'sk-1***' }),
@@ -432,7 +515,10 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
 
   it('apply 命令报错时显性失败：面板报错 + error toast，不呈现成功也不呈现冲突', async () => {
     const applyProvider = vi.fn().mockResolvedValue(cmdErr(new Error('host command failed')))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     // 默认方言 inline 且写入按钮要求已填 key（未填时 disabled）
     await w.get('[data-testid="apply-key-input"]').setValue('sk-1')
@@ -481,7 +567,10 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
         results: [{ target: 'pi', ok: true, files: ['auth.json'], reason: null }],
       }),
     )
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-key-input"]').setValue('sk-1')
     await w.get('[data-testid="apply-write"]').trigger('click')
@@ -505,7 +594,10 @@ describe('A1 ProviderApply：key 四选一 + 多目标 + 桥接冲突两击确�
 describe('A1-c ProviderApply：二级页导航 / 预设速览 / 动作条回显', () => {
   it('N1 点「返回供应商列表」发出 close，且不触发任何写入', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [], files: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-close"]').trigger('click')
     expect(w.emitted('close')).toHaveLength(1)
@@ -514,12 +606,17 @@ describe('A1-c ProviderApply：二级页导航 / 预设速览 / 动作条回显'
   })
 
   it('N1-b 返回入口在写入已完成后仍在（面板保留供读重启提示，不能把出口一起收走）', async () => {
-    const applyProvider = vi
-      .fn()
-      .mockResolvedValue(
-        ok({ applied: true, files: ['auth.json'], results: [{ target: 'pi', ok: true, files: ['auth.json'], reason: null }] }),
-      )
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const applyProvider = vi.fn().mockResolvedValue(
+      ok({
+        applied: true,
+        files: ['auth.json'],
+        results: [{ target: 'pi', ok: true, files: ['auth.json'], reason: null }],
+      }),
+    )
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="apply-key-input"]').setValue('sk-1')
     await w.get('[data-testid="apply-write"]').trigger('click')
@@ -555,9 +652,7 @@ describe('A1-c ProviderApply：二级页导航 / 预设速览 / 动作条回显'
   it('N3 默认单目标（pi）回显一条写入计划', async () => {
     const w = mountComponent(ProviderApply, { providers: providersStub(), preset: preset() })
     await flushPromises()
-    expect(w.get('[data-testid="apply-note"]').text()).toBe(
-      'hub.pv.apply.note(n=1,targets=pi)',
-    )
+    expect(w.get('[data-testid="apply-note"]').text()).toBe('hub.pv.apply.note(n=1,targets=pi)')
     w.unmount()
   })
 
@@ -574,7 +669,10 @@ describe('A1-c ProviderApply：二级页导航 / 预设速览 / 动作条回显'
 
   it('N3-c 反例：零目标时点名「尚未选择」且写入按钮禁用（不留白也不发空请求）', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [], files: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     await w.get('[data-testid="target-pi"]').trigger('click')
     await flushPromises()
@@ -592,9 +690,12 @@ describe('A1-c ProviderApply：二级页导航 / 预设速览 / 动作条回显'
 
 describe('A1-b ProviderApply：codex 目标', () => {
   it('codex 可选；纯 codex 应用不要求填 key，提交派生的 env 变量名', async () => {
-    const applyProvider = vi
-      .fn()
-      .mockResolvedValue(ok({ applied: true, results: [{ target: 'codex', ok: true, files: ['config.toml'], reason: null }] }))
+    const applyProvider = vi.fn().mockResolvedValue(
+      ok({
+        applied: true,
+        results: [{ target: 'codex', ok: true, files: ['config.toml'], reason: null }],
+      }),
+    )
     const w = mountComponent(ProviderApply, {
       providers: providersStub({ applyProvider }),
       preset: preset({ name: 'InkStone', keyMask: 'sk-1***' }),
@@ -624,7 +725,10 @@ describe('A1-b ProviderApply：codex 目标', () => {
 
   it('env 变量名可改（供应商文档给了别的名字时）', async () => {
     const applyProvider = vi.fn().mockResolvedValue(ok({ applied: true, results: [] }))
-    const w = mountComponent(ProviderApply, { providers: providersStub({ applyProvider }), preset: preset() })
+    const w = mountComponent(ProviderApply, {
+      providers: providersStub({ applyProvider }),
+      preset: preset(),
+    })
     await flushPromises()
     // 默认已含 pi → 混合目标（key 四选一仍在）
     await w.get('[data-testid="target-codex"]').trigger('click')
@@ -642,7 +746,11 @@ describe('A1-b ProviderApply：codex 目标', () => {
     const providers = providersStub({
       state: ref({
         claude: { env: {}, bridge: {} },
-        codex: { model: 'deepseek-v4-pro-0813', modelProvider: 'tokenplan', providers: ['tokenplan'] },
+        codex: {
+          model: 'deepseek-v4-pro-0813',
+          modelProvider: 'tokenplan',
+          providers: ['tokenplan'],
+        },
         presets: [],
         import: { last: null },
       } as unknown as ProvidersDomainState),
@@ -696,7 +804,13 @@ describe('A1-b ProviderApply：codex 目标', () => {
       ok({
         applied: false,
         results: [
-          { target: 'codex', ok: false, files: [], reason: 'unsupportedDialect', error: 'apiStyle anthropic has no codex wire form' },
+          {
+            target: 'codex',
+            ok: false,
+            files: [],
+            reason: 'unsupportedDialect',
+            error: 'apiStyle anthropic has no codex wire form',
+          },
         ],
       }),
     )
@@ -728,10 +842,14 @@ describe('A2 预设编辑器：Esc / 焦点进出（票 14 P3-6）', () => {
   }
 
   it('打开后焦点进入面板；Esc 在任意焦点位置都能关闭；关闭后焦点回到触发按钮', async () => {
-    const w = mountComponent(ProvidersTab, {
-      detection: tabWithPresets(),
-      providers: providersStub(),
-    }, true)
+    const w = mountComponent(
+      ProvidersTab,
+      {
+        detection: tabWithPresets(),
+        providers: providersStub(),
+      },
+      true,
+    )
     await flushPromises()
 
     const trigger = w.get('[data-testid="new-preset"]')
@@ -759,10 +877,14 @@ describe('A2 预设编辑器：Esc / 焦点进出（票 14 P3-6）', () => {
   // （输入框无法输入）。契约：只有 Escape 关闭；字符键 / Enter / IME 组合中的
   // Escape 都不关。断言强到能杀死「删掉 key 过滤」这一变异。
   it('输入普通按键（字符 / Enter）不关闭弹窗：焦点与已输入内容都保持', async () => {
-    const w = mountComponent(ProvidersTab, {
-      detection: tabWithPresets(),
-      providers: providersStub(),
-    }, true)
+    const w = mountComponent(
+      ProvidersTab,
+      {
+        detection: tabWithPresets(),
+        providers: providersStub(),
+      },
+      true,
+    )
     await flushPromises()
     await w.get('[data-testid="new-preset"]').trigger('click')
     await flushPromises()
@@ -787,26 +909,36 @@ describe('A2 预设编辑器：Esc / 焦点进出（票 14 P3-6）', () => {
   })
 
   it('IME 组合输入中的 Escape 只取消候选词，不关闭弹窗', async () => {
-    const w = mountComponent(ProvidersTab, {
-      detection: tabWithPresets(),
-      providers: providersStub(),
-    }, true)
+    const w = mountComponent(
+      ProvidersTab,
+      {
+        detection: tabWithPresets(),
+        providers: providersStub(),
+      },
+      true,
+    )
     await flushPromises()
     await w.get('[data-testid="new-preset"]').trigger('click')
     await flushPromises()
 
     const name = w.get('[data-testid="preset-name"]').element as HTMLInputElement
-    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
+    name.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }),
+    )
     await flushPromises()
     expect(w.find('[data-testid="preset-editor"]').exists()).toBe(true)
     w.unmount()
   })
 
   it('Tab 焦点不会逃出面板（focus trap）：首尾两个边界拦截、中间放行', async () => {
-    const w = mountComponent(ProvidersTab, {
-      detection: tabWithPresets(),
-      providers: providersStub(),
-    }, true)
+    const w = mountComponent(
+      ProvidersTab,
+      {
+        detection: tabWithPresets(),
+        providers: providersStub(),
+      },
+      true,
+    )
     await flushPromises()
     await w.get('[data-testid="new-preset"]').trigger('click')
     await flushPromises()
@@ -881,11 +1013,7 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
 
   async function openEditor(over: Partial<UseProvidersReturn> = {}, attach = true) {
     const providers = providersStub(over)
-    const w = mountComponent(
-      ProvidersTab,
-      { detection: tabWithPresets(), providers },
-      attach,
-    )
+    const w = mountComponent(ProvidersTab, { detection: tabWithPresets(), providers }, attach)
     await flushPromises()
     await w.get('[data-testid="new-preset"]').trigger('click')
     await flushPromises()
@@ -1080,7 +1208,11 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
   })
 
   it('迁移桥：点击「从 agent-hub 导入」→ 走 agent.import-presets，成功弹 success toast', async () => {
-    const w = mountComponent(ProvidersTab, { detection: tabWithPresets(), providers: providersStub() }, true)
+    const w = mountComponent(
+      ProvidersTab,
+      { detection: tabWithPresets(), providers: providersStub() },
+      true,
+    )
     await flushPromises()
     await w.get('[data-testid="import-hub-presets"]').trigger('click')
     await flushPromises()
@@ -1112,7 +1244,9 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
 
     expect(w.find('[data-testid="template-confirm"]').exists()).toBe(true)
     // 关键：用户刚输入的内容一条都不能丢
-    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).toBe('my-custom')
+    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).toBe(
+      'my-custom',
+    )
     expect((w.get('[data-testid="preset-baseurl"]').element as HTMLInputElement).value).toBe(
       'https://my.api.dev/v1',
     )
@@ -1129,7 +1263,9 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
     await w.get('[data-testid="template-overwrite-cancel"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="template-confirm"]').exists()).toBe(false)
-    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).toBe('my-custom')
+    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).toBe(
+      'my-custom',
+    )
 
     // 再确认路径
     await w.get('[data-testid="preset-template-deepseek"]').trigger('click')
@@ -1137,7 +1273,9 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
     await w.get('[data-testid="template-overwrite-confirm"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="template-confirm"]').exists()).toBe(false)
-    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).not.toBe('my-custom')
+    expect((w.get('[data-testid="preset-name"]').element as HTMLInputElement).value).not.toBe(
+      'my-custom',
+    )
 
     // 覆盖后基准重置：再点其它模板不应再要确认（不会二次打扰）
     await w.get('[data-testid="preset-template-deepseek"]').trigger('click')
@@ -1284,11 +1422,7 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
         import: { last: null },
       } as unknown as ProvidersDomainState),
     })
-    const w = mountComponent(
-      ProvidersTab,
-      { detection: tabWithPresets(), providers },
-      true,
-    )
+    const w = mountComponent(ProvidersTab, { detection: tabWithPresets(), providers }, true)
     await flushPromises()
     await w.get('[data-testid="edit-kimi"]').trigger('click')
     await flushPromises()
@@ -1340,7 +1474,9 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
 
     await w.get('[data-testid="preset-models-add-all"]').trigger('click')
     await flushPromises()
-    expect((w.get('[data-testid="preset-models"]').element as HTMLTextAreaElement).value).toBe('m1\nm2')
+    expect((w.get('[data-testid="preset-models"]').element as HTMLTextAreaElement).value).toBe(
+      'm1\nm2',
+    )
     w.unmount()
   })
 
@@ -1442,10 +1578,10 @@ describe('A7 预设编辑器弹窗：标签关联 / 必填标记 / 错误落位 
         import: { last: null },
       } as unknown as ProvidersDomainState),
     })
-    const w = mountComponent(
-      ProvidersTab,
-      { detection: { authGranted: true, clis: {}, env: {}, envStatus: 'ok' }, providers },
-    )
+    const w = mountComponent(ProvidersTab, {
+      detection: { authGranted: true, clis: {}, env: {}, envStatus: 'ok' },
+      providers,
+    })
     await flushPromises()
     await w.get('[data-testid="edit-kimi"]').trigger('click')
     await flushPromises()
@@ -1621,7 +1757,11 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
       ]),
       statsDays: ref(30 as StatsDays),
       statsLoading: ref(false),
-      logSessions: ref([1, 2, 3].map((i) => ({ id: i, adapter: 'claude', title: `t${i}` }) as unknown as UsageSessionRow)),
+      logSessions: ref(
+        [1, 2, 3].map(
+          (i) => ({ id: i, adapter: 'claude', title: `t${i}` }) as unknown as UsageSessionRow,
+        ),
+      ),
       logTotal: ref(45),
       logPage: ref(1),
       logTotalPages: ref(3),
@@ -1710,7 +1850,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
       eventsTruncated: false,
       rawTruncated: false,
     })
-    const w = mountComponent(SessionLogsTab, { usage: usageStub({ openSession, openedSession: openedSession as never }) })
+    const w = mountComponent(SessionLogsTab, {
+      usage: usageStub({ openSession, openedSession: openedSession as never }),
+    })
     await flushPromises()
     // 打开后进入二级详情
     const usage = w.props('usage') as UseUsageReturn
@@ -1823,9 +1965,7 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const ts = 'x'.repeat(COLLAPSE_THRESHOLD_CHARS + 1)
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
-        openedSession: ref(
-          openedWithMessages([{ role: 'assistant', text: ts, ts: 1 }]),
-        ) as never,
+        openedSession: ref(openedWithMessages([{ role: 'assistant', text: ts, ts: 1 }])) as never,
       }),
     })
     await flushPromises()
@@ -1845,9 +1985,7 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const ts = 'x'.repeat(COLLAPSE_THRESHOLD_CHARS + 1)
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
-        openedSession: ref(
-          openedWithMessages([{ role: 'assistant', text: ts, ts: 1 }]),
-        ) as never,
+        openedSession: ref(openedWithMessages([{ role: 'assistant', text: ts, ts: 1 }])) as never,
       }),
     })
     await flushPromises()
@@ -1905,8 +2043,7 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     await scroll.trigger('scroll')
     // happy-dom 的 getComputedStyle 不反映 v-show（isVisible 恒 true），
     // 直接断言 v-show 写入的 display 内联样式
-    const hidden = (sel: string) =>
-      (w.get(sel).attributes('style') ?? '').includes('display: none')
+    const hidden = (sel: string) => (w.get(sel).attributes('style') ?? '').includes('display: none')
     expect(hidden('[data-testid="lg-chat-to-top"]')).toBe(false)
     expect(hidden('[data-testid="lg-chat-to-bottom"]')).toBe(false)
 
@@ -1953,7 +2090,11 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
         openedSession: ref(
           openedWithMessages([
             { role: 'user', text: '# 不是标题\n\n**也不是加粗**', ts: 1 },
-            { role: 'assistant', text: '## 小节\n\n看 `code` 与 **加粗**\n\n```bash\nls -l\n```', ts: 2 },
+            {
+              role: 'assistant',
+              text: '## 小节\n\n看 `code` 与 **加粗**\n\n```bash\nls -l\n```',
+              ts: 2,
+            },
           ]),
         ) as never,
       }),
@@ -1974,7 +2115,13 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
         openedSession: ref(
-          openedWithMessages([{ role: 'assistant', text: '<img src=x onerror=alert(1)><script>alert(2)</script>', ts: 1 }]),
+          openedWithMessages([
+            {
+              role: 'assistant',
+              text: '<img src=x onerror=alert(1)><script>alert(2)</script>',
+              ts: 1,
+            },
+          ]),
         ) as never,
       }),
     })
@@ -1994,7 +2141,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     expect(payload.length).toBeGreaterThan(COLLAPSE_THRESHOLD_CHARS)
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
-        openedSession: ref(openedWithMessages([{ role: 'assistant', text: payload, ts: 1 }])) as never,
+        openedSession: ref(
+          openedWithMessages([{ role: 'assistant', text: payload, ts: 1 }]),
+        ) as never,
       }),
     })
     await flushPromises()
@@ -2012,7 +2161,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     expect(payload.length).toBeGreaterThan(COLLAPSE_THRESHOLD_CHARS)
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
-        openedSession: ref(openedWithMessages([{ role: 'assistant', text: payload, ts: 1 }])) as never,
+        openedSession: ref(
+          openedWithMessages([{ role: 'assistant', text: payload, ts: 1 }]),
+        ) as never,
       }),
     })
     await flushPromises()
@@ -2073,7 +2224,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
         openedSession: ref(
-          openedWithMessages([{ role: 'tool', text: 'tool_use · Bash · {"command":"ls -l"}', ts: 1 }]),
+          openedWithMessages([
+            { role: 'tool', text: 'tool_use · Bash · {"command":"ls -l"}', ts: 1 },
+          ]),
         ) as never,
       }),
     })
@@ -2129,7 +2282,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
         openedSession: ref(
-          openedWithMessages([{ role: 'tool', text: 'tool_result · Read · [non-text:image]', ts: 1 }]),
+          openedWithMessages([
+            { role: 'tool', text: 'tool_result · Read · [non-text:image]', ts: 1 },
+          ]),
         ) as never,
       }),
     })
@@ -2265,7 +2420,13 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
             { role: 'user', text: '问题', ts: 1 },
             { role: 'assistant', text: '', model: 'deepseek-v4-flash', tokens: zero, ts: 2 },
             { role: 'assistant', text: '   ', model: 'deepseek-v4-flash', tokens: zero, ts: 3 },
-            { role: 'assistant', text: '真实回复', model: 'deepseek-v4-flash', tokens: { ...zero, output: 12 }, ts: 4 },
+            {
+              role: 'assistant',
+              text: '真实回复',
+              model: 'deepseek-v4-flash',
+              tokens: { ...zero, output: 12 },
+              ts: 4,
+            },
           ]),
         ) as never,
       }),
@@ -2284,7 +2445,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
     const w = mountComponent(SessionLogsTab, {
       usage: usageStub({
         openedSession: ref(
-          openedWithMessages([{ role: 'assistant', text: '有正文但零 token', tokens: zero, ts: 1 }]),
+          openedWithMessages([
+            { role: 'assistant', text: '有正文但零 token', tokens: zero, ts: 1 },
+          ]),
         ) as never,
       }),
     })
@@ -2393,7 +2556,10 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
 
   it('无匹配时给出空态（授权缺失时显示授权横幅文案）', async () => {
     const w = mountComponent(SessionLogsTab, {
-      usage: usageStub({ logSessions: ref([]), state: ref({ status: 'auth-required', home: '' }) as never }),
+      usage: usageStub({
+        logSessions: ref([]),
+        state: ref({ status: 'auth-required', home: '' }) as never,
+      }),
     })
     await flushPromises()
     expect(w.text()).toContain('hub.auth.banner')
@@ -2408,7 +2574,9 @@ describe('A4 SessionLogsTab：查询 / 重置 / 翻页 / 详情 / 原始页签',
       openedWithMessages([{ role: 'user', text: 'hi', ts: 1 }]),
     )
     ;(opened.value as UsageSessionDetail).raw = raw
-    const w = mountComponent(SessionLogsTab, { usage: usageStub({ openedSession: opened as never }) })
+    const w = mountComponent(SessionLogsTab, {
+      usage: usageStub({ openedSession: opened as never }),
+    })
     await flushPromises()
     await w.findAll('.ah-lg-tab').at(-1)!.trigger('click')
     await flushPromises()
@@ -2513,7 +2681,10 @@ describe('A5 SkillsTab：GitHub / 本地导入 覆盖确认', () => {
       .fn()
       .mockResolvedValueOnce({ exists: ['code-review'] })
       .mockResolvedValueOnce({ installed: ['code-review'], skippedFiles: 0 })
-    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: skillsStub({ installGithub }) })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub({ installGithub }),
+    })
     await flushPromises()
     await w.get('[data-testid="open-github"]').trigger('click')
     await flushPromises()
@@ -2531,7 +2702,10 @@ describe('A5 SkillsTab：GitHub / 本地导入 覆盖确认', () => {
 
   it('反例守门：不存在同名时不出现确认条，直接安装并收起表单', async () => {
     const installGithub = vi.fn().mockResolvedValue({ installed: ['new-skill'], skippedFiles: 0 })
-    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: skillsStub({ installGithub }) })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub({ installGithub }),
+    })
     await flushPromises()
     await w.get('[data-testid="open-github"]').trigger('click')
     await flushPromises()
@@ -2546,9 +2720,17 @@ describe('A5 SkillsTab：GitHub / 本地导入 覆盖确认', () => {
   it('本地导入同名覆盖：第一次返回 exists → 确认条；点覆盖后重入携 force', async () => {
     const importLocal = vi
       .fn()
-      .mockResolvedValueOnce({ picked: true, exists: true, path: '/tmp/code-review', name: 'code-review' })
+      .mockResolvedValueOnce({
+        picked: true,
+        exists: true,
+        path: '/tmp/code-review',
+        name: 'code-review',
+      })
       .mockResolvedValueOnce({ picked: true, ok: true, name: 'code-review', fileCount: 2 })
-    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: skillsStub({ importLocal }) })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub({ importLocal }),
+    })
     await flushPromises()
     await w.get('[data-testid="import-local"]').trigger('click')
     await flushPromises()
@@ -2565,7 +2747,10 @@ describe('A5 SkillsTab：GitHub / 本地导入 覆盖确认', () => {
 
   it('导入授权被拒时给专门提示（auth=false 分支）', async () => {
     const importLocal = vi.fn().mockResolvedValue({ picked: true, auth: false })
-    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: skillsStub({ importLocal }) })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub({ importLocal }),
+    })
     await flushPromises()
     await w.get('[data-testid="import-local"]').trigger('click')
     await flushPromises()
@@ -2629,7 +2814,9 @@ describe('A5b SkillsTab：删除 / 卸载（先确认再发命令）', () => {
     expect(deleteSkill).not.toHaveBeenCalled()
 
     const confirm = w.get('[data-testid="delete-confirm"]')
-    expect(confirm.text()).toContain('hub.skill.deleteConfirm(name=code-review,targets=Pi · Claude Code)')
+    expect(confirm.text()).toContain(
+      'hub.skill.deleteConfirm(name=code-review,targets=Pi · Claude Code)',
+    )
 
     await w.get('[data-testid="delete-confirm-go"]').trigger('click')
     await flushPromises()
@@ -2670,7 +2857,9 @@ describe('A5b SkillsTab：删除 / 卸载（先确认再发命令）', () => {
   })
 
   it('命令被拒（started=false）→ 行内错误条透出原因，不静默', async () => {
-    const deleteSkill = vi.fn().mockResolvedValue({ started: false, error: 'unknown skill code-review' })
+    const deleteSkill = vi
+      .fn()
+      .mockResolvedValue({ started: false, error: 'unknown skill code-review' })
     const w = mountComponent(SkillsTab, {
       detection: { authGranted: true },
       skills: skillsStub([skillEntry()], { deleteSkill }),
@@ -2680,7 +2869,9 @@ describe('A5b SkillsTab：删除 / 卸载（先确认再发命令）', () => {
     await flushPromises()
     await w.get('[data-testid="delete-confirm-go"]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-testid="skill-delete-error"]').text()).toContain('unknown skill code-review')
+    expect(w.get('[data-testid="skill-delete-error"]').text()).toContain(
+      'unknown skill code-review',
+    )
     w.unmount()
   })
 
@@ -2797,7 +2988,10 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
   ]
 
   it('本地模式：输入即按多词 AND 过滤，计数与无命中空态同步', async () => {
-    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: skillsStub(library) })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub(library),
+    })
     await flushPromises()
     expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(2)
     expect(w.text()).toContain('hub.skill.search.localHint(n=2,total=2)')
@@ -2836,7 +3030,9 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
       fallback: false,
       error: null,
     })
-    const installGithub = vi.fn().mockResolvedValue({ installed: ['react-best-practices'], skippedFiles: 0 })
+    const installGithub = vi
+      .fn()
+      .mockResolvedValue({ installed: ['react-best-practices'], skippedFiles: 0 })
     const w = mountComponent(SkillsTab, {
       detection: { authGranted: true },
       skills: skillsStub(library, { searchRemote, installGithub }),
@@ -2848,16 +3044,24 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
     await flushPromises()
 
     expect(searchRemote).toHaveBeenCalledWith('react')
-    const row = w.get('[data-testid="search-result-vercel-labs/agent-skills/vercel-react-best-practices"]')
-    expect(row.text()).toContain('npx skills add vercel-labs/agent-skills@vercel-react-best-practices')
-    expect(row.text()).toContain('https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices')
+    const row = w.get(
+      '[data-testid="search-result-vercel-labs/agent-skills/vercel-react-best-practices"]',
+    )
+    expect(row.text()).toContain(
+      'npx skills add vercel-labs/agent-skills@vercel-react-best-practices',
+    )
+    expect(row.text()).toContain(
+      'https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices',
+    )
     expect(row.text()).toContain('hub.skill.search.installs(n=893k)')
     expect(row.text()).toContain('hub.skill.search.trustHigh')
     expect(row.text()).toContain('hub.skill.search.official')
     // 精确命中时不给「近似结果」标签
     expect(w.find('[data-testid="search-fallback"]').exists()).toBe(false)
 
-    await w.get('[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]').trigger('click')
+    await w
+      .get('[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]')
+      .trigger('click')
     await flushPromises()
     expect(installGithub).toHaveBeenCalledWith(
       'https://github.com/vercel-labs/agent-skills',
@@ -2889,7 +3093,9 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
     await w.get('[data-testid="search-remote-go"]').trigger('click')
     await flushPromises()
 
-    await w.get('[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]').trigger('click')
+    await w
+      .get('[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]')
+      .trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="registry-confirm"]').exists()).toBe(true)
 
@@ -2914,14 +3120,12 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
       error: null,
     })
     let resolveInstall!: (v: { installed: string[]; skippedFiles: number }) => void
-    const installGithub = vi
-      .fn()
-      .mockImplementation(
-        () =>
-          new Promise<{ installed: string[]; skippedFiles: number }>((resolve) => {
-            resolveInstall = resolve
-          }),
-      )
+    const installGithub = vi.fn().mockImplementation(
+      () =>
+        new Promise<{ installed: string[]; skippedFiles: number }>((resolve) => {
+          resolveInstall = resolve
+        }),
+    )
     const w = mountComponent(SkillsTab, {
       detection: { authGranted: true },
       skills: skillsStub(library, { searchRemote, installGithub }),
@@ -2941,9 +3145,7 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
     // 命令未返回期间：横幅提示 + 按钮转「安装中」+ 置灰（同步命令多次往返，
     // 必须有可见反馈，否则页面看似卡死）
     expect(w.find('[data-testid="registry-installing"]').exists()).toBe(true)
-    expect(w.text()).toContain(
-      'hub.skill.search.installingHint(name=vercel-react-best-practices)',
-    )
+    expect(w.text()).toContain('hub.skill.search.installingHint(name=vercel-react-best-practices)')
     expect(installBtn.text()).toContain('hub.skill.github.installing')
     expect(installBtn.attributes('disabled')).toBeDefined()
 
@@ -3060,8 +3262,188 @@ describe('A7 SkillsTab：本地过滤与 skills.sh 联网搜索', () => {
     await w.get('[data-testid="search-remote-go"]').trigger('click')
     await flushPromises()
 
-    const btn = w.get('[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]')
+    const btn = w.get(
+      '[data-testid="search-install-vercel-labs/agent-skills/vercel-react-best-practices"]',
+    )
     expect(btn.attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+})
+
+// ==================== A8 SkillsTab：本地库与联网结果分页 ====================
+
+describe('A8 SkillsTab：本地库与联网结果分页', () => {
+  function skillEntry(over: Partial<SkillEntry> = {}): SkillEntry {
+    return {
+      dir: 'code-review',
+      path: '/home/u/.agents/skills/code-review',
+      name: 'code-review',
+      description: 'Review a diff against repo standards',
+      allowedTools: null,
+      files: [],
+      hash: 'h',
+      error: null,
+      distribution: {},
+      ...over,
+    }
+  }
+
+  function searchHit(over: Partial<SkillSearchHit> = {}): SkillSearchHit {
+    return {
+      id: 'vercel-labs/agent-skills/vercel-react-best-practices',
+      name: 'vercel-react-best-practices',
+      source: 'vercel-labs/agent-skills',
+      skillId: 'vercel-react-best-practices',
+      installs: 893_012,
+      installable: true,
+      install: 'vercel-labs/agent-skills@vercel-react-best-practices',
+      url: 'https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices',
+      ...over,
+    }
+  }
+
+  function skillsStub(skills: SkillEntry[], over: Partial<UseSkillsReturn> = {}): UseSkillsReturn {
+    return {
+      state: ref({
+        status: 'ready',
+        libraryRoot: '/home/u/.agents/skills',
+        skills,
+        import: { last: null },
+        github: { last: null },
+      }),
+      scanning: ref(false),
+      importing: ref(false),
+      busy: ref(false),
+      githubBusy: ref(false),
+      distributing: ref(null),
+      scan: vi.fn(),
+      importLocal: vi.fn(),
+      installGithub: vi.fn(),
+      searchRemote: vi.fn(),
+      distribute: vi.fn(),
+      ...over,
+    } as unknown as UseSkillsReturn
+  }
+
+  /** 24 条规范库条目：目录 / 名称按序号生成，便于断言每页切片 */
+  const library = Array.from({ length: 24 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0')
+    return skillEntry({ dir: `skill-${n}`, name: `skill-${n}`, description: `skill number ${n}` })
+  })
+
+  it('本地库：首屏 10 行，末页只剩余数并禁用下一页', async () => {
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub(library),
+    })
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(10)
+    expect(w.get('[data-testid="skills-pager"]').text()).toContain(
+      'hub.skill.pager.range(from=1,to=10,total=24)',
+    )
+    expect(w.get('[data-testid="skills-pager-page"]').text()).toBe('1 / 3')
+    expect(w.get('[data-testid="skills-pager-prev"]').attributes('disabled')).toBeDefined()
+
+    await w.get('[data-testid="skills-pager-next"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(10)
+    expect(w.get('[data-testid="skills-pager"]').text()).toContain(
+      'hub.skill.pager.range(from=11,to=20,total=24)',
+    )
+    expect(w.get('[data-testid="skills-pager-page"]').text()).toBe('2 / 3')
+
+    await w.get('[data-testid="skills-pager-next"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(4)
+    expect(w.get('[data-testid="skills-pager"]').text()).toContain(
+      'hub.skill.pager.range(from=21,to=24,total=24)',
+    )
+    expect(w.get('[data-testid="skills-pager-next"]').attributes('disabled')).toBeDefined()
+
+    await w.get('[data-testid="skills-pager-prev"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="skills-pager-page"]').text()).toBe('2 / 3')
+    w.unmount()
+  })
+
+  it('过滤后回到第 1 页；只剩单页时不渲染分页器', async () => {
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub(library),
+    })
+    await flushPromises()
+    await w.get('[data-testid="skills-pager-next"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="skills-pager-page"]').text()).toBe('2 / 3')
+
+    await w.get('[data-testid="skill-search-input"]').setValue('skill-24')
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(1)
+    expect(w.find('[data-testid="skills-pager"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('条目减少后页码钳回最后一页，恢复后从第 1 页重新开始', async () => {
+    const stub = skillsStub(library)
+    const w = mountComponent(SkillsTab, { detection: { authGranted: true }, skills: stub })
+    await flushPromises()
+    await w.get('[data-testid="skills-pager-next"]').trigger('click')
+    await w.get('[data-testid="skills-pager-next"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(4)
+
+    ;(stub.state.value as unknown as { skills: SkillEntry[] }).skills = library.slice(0, 10)
+    await flushPromises()
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(10)
+    expect(w.find('[data-testid="skills-pager"]').exists()).toBe(false)
+
+    ;(stub.state.value as unknown as { skills: SkillEntry[] }).skills = library
+    await flushPromises()
+    expect(w.get('[data-testid="skills-pager-page"]').text()).toBe('1 / 3')
+    expect(w.findAll('[data-testid^="skill-row-"]')).toHaveLength(10)
+    w.unmount()
+  })
+
+  it('联网搜索结果同样按页切片，翻页不改变结果总数', async () => {
+    const results = Array.from({ length: 12 }, (_, i) => {
+      const n = i + 1
+      return searchHit({
+        id: `owner/repo/skill-${n}`,
+        name: `skill-${n}`,
+        skillId: `skill-${n}`,
+        install: `owner/repo@skill-${n}`,
+        url: `https://skills.sh/owner/repo/skill-${n}`,
+      })
+    })
+    const searchRemote = vi.fn().mockResolvedValue({
+      query: 'skill',
+      results,
+      exactCount: 12,
+      fallback: false,
+      error: null,
+    })
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: skillsStub(library, { searchRemote }),
+    })
+    await flushPromises()
+    await w.get('[data-testid="search-mode-remote"]').trigger('click')
+    await w.get('[data-testid="skill-search-input"]').setValue('skill')
+    await w.get('[data-testid="search-remote-go"]').trigger('click')
+    await flushPromises()
+
+    expect(w.findAll('[data-testid^="search-result-"]')).toHaveLength(10)
+    expect(w.get('[data-testid="search-pager"]').text()).toContain(
+      'hub.skill.pager.range(from=1,to=10,total=12)',
+    )
+    expect(w.get('[data-testid="search-pager-page"]').text()).toBe('1 / 2')
+    expect(w.text()).toContain('hub.skill.search.count(n=12,q=skill)')
+
+    await w.get('[data-testid="search-pager-next"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-testid^="search-result-"]')).toHaveLength(2)
+    expect(w.get('[data-testid="search-pager-page"]').text()).toBe('2 / 2')
+    expect(w.text()).toContain('hub.skill.search.count(n=12,q=skill)')
     w.unmount()
   })
 })
@@ -3096,7 +3478,8 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('node 缺失：仍给安装按钮（走 nodeMissing 链式引导），并并列展示白名单命令', async () => {
     execute.mockImplementation(async (cmd: string) => {
-      if (cmd === COMMANDS.AGENT_DESCRIBE_INSTALL) return { command: 'npm i -g @anthropic-ai/claude-code' }
+      if (cmd === COMMANDS.AGENT_DESCRIBE_INSTALL)
+        return { command: 'npm i -g @anthropic-ai/claude-code' }
       return null
     })
     const w = mountInstall({
@@ -3134,8 +3517,16 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('已装且非落后 → 「已是最新」徽章（无动作按钮）', async () => {
     const w = mountInstall({
-      detection: { ...detectionBase, clis: { claude: { status: 'ok', version: '1.0', method: 'npm' } } },
-      state: { active: null, last: null, mirror: null, updates: { claude: { latest: '1.0', outdated: false } } },
+      detection: {
+        ...detectionBase,
+        clis: { claude: { status: 'ok', version: '1.0', method: 'npm' } },
+      },
+      state: {
+        active: null,
+        last: null,
+        mirror: null,
+        updates: { claude: { latest: '1.0', outdated: false } },
+      },
     })
     await flushPromises()
     expect(w.text()).toContain('hub.inst.latest')
@@ -3144,8 +3535,16 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('已装且落后 → 「更新」按钮', async () => {
     const w = mountInstall({
-      detection: { ...detectionBase, clis: { claude: { status: 'ok', version: '1.0', method: 'npm' } } },
-      state: { active: null, last: null, mirror: null, updates: { claude: { latest: '2.0', outdated: true } } },
+      detection: {
+        ...detectionBase,
+        clis: { claude: { status: 'ok', version: '1.0', method: 'npm' } },
+      },
+      state: {
+        active: null,
+        last: null,
+        mirror: null,
+        updates: { claude: { latest: '2.0', outdated: true } },
+      },
     })
     await flushPromises()
     const btn = w.findAll('.ah-inst-row .ah-btn-ghost').at(0)!
@@ -3156,8 +3555,16 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('opencode standalone 已装且落后 → 「更新」按钮（官方 opencode upgrade 自更新）', async () => {
     const w = mountInstall({
-      detection: { ...detectionBase, clis: { opencode: { status: 'ok', version: '0.1', method: 'standalone' } } },
-      state: { active: null, last: null, mirror: null, updates: { opencode: { latest: '0.2', outdated: true } } },
+      detection: {
+        ...detectionBase,
+        clis: { opencode: { status: 'ok', version: '0.1', method: 'standalone' } },
+      },
+      state: {
+        active: null,
+        last: null,
+        mirror: null,
+        updates: { opencode: { latest: '0.2', outdated: true } },
+      },
     })
     await flushPromises()
     const btn = w.findAll('.ah-inst-row .ah-btn-ghost').at(0)!
@@ -3205,8 +3612,16 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('opencode standalone 已装且非落后 → 「已是最新」徽章（无动作按钮）', async () => {
     const w = mountInstall({
-      detection: { ...detectionBase, clis: { opencode: { status: 'ok', version: '1.19.1', method: 'standalone' } } },
-      state: { active: null, last: null, mirror: null, updates: { opencode: { latest: '1.19.1', outdated: false } } },
+      detection: {
+        ...detectionBase,
+        clis: { opencode: { status: 'ok', version: '1.19.1', method: 'standalone' } },
+      },
+      state: {
+        active: null,
+        last: null,
+        mirror: null,
+        updates: { opencode: { latest: '1.19.1', outdated: false } },
+      },
     })
     await flushPromises()
     expect(w.text()).toContain('hub.inst.latest')
@@ -3220,7 +3635,12 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
         env: { node: null, registry: '' },
         clis: { opencode: { status: 'ok', version: '0.1', method: 'standalone' } },
       },
-      state: { active: null, last: null, mirror: null, updates: { opencode: { latest: '0.2', outdated: true } } },
+      state: {
+        active: null,
+        last: null,
+        mirror: null,
+        updates: { opencode: { latest: '0.2', outdated: true } },
+      },
     })
     await flushPromises()
     expect(w.text()).not.toContain('hub.inst.nodeGuide')
@@ -3231,7 +3651,10 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
 
   it('探测无结论（unavailable）→ 行内友好 i18n 提示（原文只进日志，不给安装动作）', async () => {
     const w = mountInstall({
-      detection: { ...detectionBase, clis: { claude: { status: 'unavailable', error: 'boom secret' } } },
+      detection: {
+        ...detectionBase,
+        clis: { claude: { status: 'unavailable', error: 'boom secret' } },
+      },
     })
     await flushPromises()
     expect(w.text()).toContain('hub.card.unavailable')
@@ -3248,7 +3671,13 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
         last: null,
         mirror: {
           status: 'ok',
-          speed: { status: 'ok', recommend: 'npmmirror', sources: [{ id: 'npmmirror', url: 'https://registry.npmmirror.com', ms: 12, reachable: true }] },
+          speed: {
+            status: 'ok',
+            recommend: 'npmmirror',
+            sources: [
+              { id: 'npmmirror', url: 'https://registry.npmmirror.com', ms: 12, reachable: true },
+            ],
+          },
           customSources: [],
         },
         updates: {},
@@ -3393,7 +3822,15 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
  *  - A7-4 日志来源口径：SQLite 源按会话计数（不写「文件」），目录源按文件
  */
 describe('A7-1 CliCard：已装 · 未初始化（第六态）', () => {
-  const info = { installed: true, version: '1.0', method: 'npm-global', paths: [], dual: false, status: 'ok', error: null }
+  const info = {
+    installed: true,
+    version: '1.0',
+    method: 'npm-global',
+    paths: [],
+    dual: false,
+    status: 'ok',
+    error: null,
+  }
   const dualInfo = { ...info, dual: true, paths: ['/a/opencode', '/b/opencode'] }
 
   /** 徽章文案（精确到徽章元素：i18n 桩直返 key，而 installedNoSessions
@@ -3484,7 +3921,10 @@ describe('CliCard：并存安装归属与清理命令（guest external 标注）
   })
 
   it('反例：无 dual 时不渲染并存安装块', async () => {
-    const w = mountComponent(CliCard, { cliId: 'pi', info: { ...info, dual: false, paths: [paths[0]] } })
+    const w = mountComponent(CliCard, {
+      cliId: 'pi',
+      info: { ...info, dual: false, paths: [paths[0]] },
+    })
     await flushPromises()
     expect(w.find('.ah-cli-dual').exists()).toBe(false)
     w.unmount()
@@ -3865,7 +4305,9 @@ describe('A7-4 SessionLogsTab：来源形态与扫描计数口径', () => {
     // 选择目录 → 回显 → 确认
     await w.get('.ah-lg-source-path-add .ah-lg-sources-pick .ah-btn').trigger('click')
     await flushPromises()
-    expect(w.get('.ah-lg-source-path-add .ah-lg-sources-pickpath').text()).toContain('/home/u/extra')
+    expect(w.get('.ah-lg-source-path-add .ah-lg-sources-pickpath').text()).toContain(
+      '/home/u/extra',
+    )
     await w.get('.ah-lg-source-path-add .ah-btn-primary').trigger('click')
     await flushPromises()
     expect(addSourcePath).toHaveBeenCalledWith('pi', '/home/u/extra')
@@ -4208,7 +4650,17 @@ describe('A13 探测三态渲染（票 P0）', () => {
       state: {
         authGranted: true,
         envStatus: 'ok',
-        env: { node: 'v22', npm: '10', pnpm: null, registry: '', python: null, arch: 'x86_64', osVersion: '', shell: '/bin/bash', os: 'linux' },
+        env: {
+          node: 'v22',
+          npm: '10',
+          pnpm: null,
+          registry: '',
+          python: null,
+          arch: 'x86_64',
+          osVersion: '',
+          shell: '/bin/bash',
+          os: 'linux',
+        },
         clis: {},
       },
       detecting: false,
@@ -4239,7 +4691,17 @@ describe('A13 探测三态渲染（票 P0）', () => {
       state: {
         authGranted: true,
         envStatus: 'ok',
-        env: { node: null, npm: null, pnpm: null, registry: '', python: null, arch: 'x86_64', osVersion: '', shell: '/bin/bash', os: 'linux' },
+        env: {
+          node: null,
+          npm: null,
+          pnpm: null,
+          registry: '',
+          python: null,
+          arch: 'x86_64',
+          osVersion: '',
+          shell: '/bin/bash',
+          os: 'linux',
+        },
         clis: {},
       },
     })
@@ -4422,7 +4884,11 @@ describe('A12 SessionLogsTab：来源名下拉（已有来源）+ 目录重复�
     return {
       state: ref({ status: 'ok', home: '/home/u' }),
       stats: ref(null),
-      sources: ref([src('pi', [PI]), src('claude', [CLAUDE]), src('opencode', [DB], { kind: 'sqlite' })]),
+      sources: ref([
+        src('pi', [PI]),
+        src('claude', [CLAUDE]),
+        src('opencode', [DB], { kind: 'sqlite' }),
+      ]),
       statsDays: ref(30 as StatsDays),
       statsLoading: ref(false),
       logSessions: ref([]),
@@ -4485,7 +4951,9 @@ describe('A12 SessionLogsTab：来源名下拉（已有来源）+ 目录重复�
     const w = mountComponent(SessionLogsTab, { usage: usageStub() })
     await flushPromises()
     await openAddForm(w)
-    const labels = nameSelect(w).findAll('option').map((o) => o.text())
+    const labels = nameSelect(w)
+      .findAll('option')
+      .map((o) => o.text())
     expect(labels).toContain('pi')
     expect(labels).toContain('claude')
     expect(labels).toContain('hub.lg.sources.nameCustom')
@@ -4805,7 +5273,11 @@ describe('A14 NodeBootstrapDialog：确认 / 进行 / 失败 / 完成', () => {
         phase: 'failed',
         active: false,
         version: 'v24.22.1',
-        error: { phase: 'verifying', code: 'verify-failed', detail: 'sha256 mismatch: got deadbeef' },
+        error: {
+          phase: 'verifying',
+          code: 'verify-failed',
+          detail: 'sha256 mismatch: got deadbeef',
+        },
       },
     })
     await flushPromises()
@@ -5091,6 +5563,147 @@ describe('A16 链式安装：nodeMissing → 引导 → 自动重入安装', () 
     expect(installs[1]).toEqual({ cli: 'claude', mirror: true })
     // 引导完成后收起弹窗（回到安装控制台看进度）
     expect(w.find('[data-testid="boot-dialog"]').exists()).toBe(false)
+    w.unmount()
+  })
+})
+// ==================== A5c SkillsTab 只读预览 ====================
+
+describe('A5c SkillsTab：点击条目进入只读预览（非编辑）', () => {
+  const entry: SkillEntry = {
+    dir: 'demo',
+    path: '/home/u/.agents/skills/demo',
+    name: 'demo',
+    description: 'demo desc',
+    allowedTools: 'Read',
+    files: [{ path: 'SKILL.md', hash: 'aa' }],
+    hash: 'aa',
+    error: null,
+    distribution: {},
+  }
+
+  const detail = {
+    dir: 'demo',
+    name: 'demo',
+    description: 'demo desc',
+    allowedTools: 'Read',
+    content:
+      '---\nname: demo\ndescription: demo desc\nallowed-tools: Read\n---\n\n# Demo Skill\n\nBody **bold**\n',
+  }
+
+  function previewStub(over: Partial<UseSkillsReturn> = {}): UseSkillsReturn {
+    return {
+      state: ref({
+        status: 'ready',
+        libraryRoot: '/home/u/.agents/skills',
+        skills: [entry],
+        import: { last: null },
+        github: { last: null },
+      }),
+      scanning: ref(false),
+      githubBusy: ref(false),
+      distributing: ref(null),
+      scan: vi.fn(),
+      importLocal: vi.fn(),
+      installGithub: vi.fn(),
+      distribute: vi.fn(),
+      readSkill: vi.fn().mockResolvedValue(detail),
+      ...over,
+    } as unknown as UseSkillsReturn
+  }
+
+  it('点行 → 渲染整篇 SKILL.md（剥离 frontmatter）、无编辑框；关闭回列表', async () => {
+    const readSkill = vi.fn().mockResolvedValue(detail)
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: previewStub({ readSkill }),
+    })
+    await flushPromises()
+
+    await w.get('[data-testid="skill-row-demo"]').trigger('click')
+    await flushPromises()
+
+    expect(readSkill).toHaveBeenCalledWith('demo')
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(true)
+    const body = w.get('[data-testid="skill-preview-body"]')
+    expect(body.html()).toContain('<h1>Demo Skill</h1>')
+    expect(body.html()).toContain('<strong>bold</strong>')
+    // frontmatter 只作为元信息展示，不进正文
+    expect(body.text()).not.toContain('name: demo')
+    // 预览必须不是编辑模式：没有编辑框
+    expect(w.find('[data-testid="skill-preview"] textarea').exists()).toBe(false)
+
+    await w.get('[data-testid="skill-preview-close"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(false)
+    expect(w.find('[data-testid="skill-row-demo"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('键盘 Enter 打开；Esc 关闭；行内动作不触发预览', async () => {
+    const readSkill = vi.fn().mockResolvedValue(detail)
+    const distribute = vi.fn()
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: previewStub({ readSkill, distribute }),
+    })
+    await flushPromises()
+
+    // 行内「分发」按钮：click.stop，不进入预览
+    await w.get('[data-testid="distribute-demo"]').trigger('click')
+    await flushPromises()
+    expect(distribute).toHaveBeenCalledWith('demo')
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(false)
+
+    // Enter 打开
+    await w.get('[data-testid="skill-row-demo"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(true)
+
+    // Esc 关闭（document 级监听）
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('系统返回键先关预览（应用内消费），关闭后才交平台', async () => {
+    const readSkill = vi.fn().mockResolvedValue(detail)
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: previewStub({ readSkill }),
+    })
+    await flushPromises()
+
+    await w.get('[data-testid="skill-row-demo"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(true)
+
+    // 平台返回键 → 应用内分发：第一下只关预览（回列表），不退应用面
+    expect(requestAppBack(), '预览打开时应用应消费返回').toBe(true)
+    await flushPromises()
+    expect(w.find('[data-testid="skill-preview"]').exists()).toBe(false)
+    expect(w.find('[data-testid="skill-row-demo"]').exists()).toBe(true)
+
+    // 预览关闭后注销处理器：下一次返回交回入口 / 平台兜底
+    expect(requestAppBack(), '预览已关，应用内不再消费').toBe(false)
+    w.unmount()
+  })
+
+  it('列表与预览各挂共享回到顶部组件（锚点区分）', async () => {
+    const readSkill = vi.fn().mockResolvedValue(detail)
+    const w = mountComponent(SkillsTab, {
+      detection: { authGranted: true },
+      skills: previewStub({ readSkill }),
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="skills-back-to-top"]').exists()).toBe(true)
+    expect(w.find('[data-testid="skill-back-to-top"]').exists()).toBe(false)
+
+    await w.get('[data-testid="skill-row-demo"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="skill-back-to-top"]').exists()).toBe(true)
+    expect(w.find('[data-testid="skills-back-to-top"]').exists()).toBe(false)
     w.unmount()
   })
 })

@@ -160,6 +160,23 @@ export function renderInline(src: string): string {
 
 // ==================== 块级渲染 ====================
 
+/**
+ * 剥离 SKILL.md 顶部 YAML frontmatter（`---` 围栏），返回正文
+ *
+ * 只读预览用：name / description / allowed-tools 已由 read-skill 解析成结构化
+ * 字段单独展示，正文再渲染一遍原始 YAML 既重复也不可读。围栏未闭合时原样
+ * 返回——宁可多显示一段原文，也不静默吞掉用户文件的后半部分。
+ */
+export function stripFrontmatter(src: string): string {
+  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  if (lines[0]?.trim() !== '---') return src
+  const end = lines.findIndex(
+    (line, i) => i > 0 && (line.trim() === '---' || line.trim() === '...'),
+  )
+  if (end === -1) return src
+  return lines.slice(end + 1).join('\n')
+}
+
 /** 渲染整篇（空输入返回空串，调用方据此决定是否挂 markdown 类） */
 export function renderMarkdown(src: string): string {
   if (!src.trim()) return ''

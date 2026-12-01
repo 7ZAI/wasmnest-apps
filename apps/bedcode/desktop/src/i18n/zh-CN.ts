@@ -1000,6 +1000,12 @@ const zhCN: MessageSchema = {
   'hub.skill.search.notGitHub': '非 GitHub 来源',
   'hub.skill.search.notGitHubSource': '无法安装：该来源不是 GitHub 仓库（owner/repo）。',
 
+  // ==================== Skills · 分页 ====================
+  'hub.skill.pager.range': '第 {from}–{to} 条 / 共 {total} 条',
+  'hub.skill.pager.prev': '上一页',
+  'hub.skill.pager.next': '下一页',
+  'hub.skill.pager.label': '技能列表分页',
+
   // ==================== Skills · 本地导入（票据 04） ====================
   'hub.skill.import.action': '导入本地目录',
   'hub.skill.import.exists': '「{name}」已存在，确认覆盖导入？',
@@ -1007,6 +1013,14 @@ const zhCN: MessageSchema = {
   'hub.skill.import.authDenied': '目录授权被拒绝，无法导入。',
   'hub.skill.import.done': '已导入 {name}（{n} 个文件）',
   'hub.skill.import.failed': '导入失败，请稍后重试',
+
+  // ==================== Skills · 只读预览 ====================
+  'hub.skill.preview.title': '查看 skill',
+  'hub.skill.preview.back': '返回列表',
+  'hub.skill.preview.loadFailed': '读取 SKILL.md 失败，请重试（详情见应用日志）',
+  'hub.skill.preview.retry': '重试',
+  'hub.skill.preview.backToTop': '回到顶部',
+  'hub.skill.backToTop': '回到顶部',
 
   // ==================== Skills · 编辑器（票据 04） ====================
   'hub.skill.editor.title': '编辑 skill',

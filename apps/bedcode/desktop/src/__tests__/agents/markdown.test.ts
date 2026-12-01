@@ -21,7 +21,7 @@
  * | C-M14 | markdownPlainPreview | 剥标记留正文（**不做字符级截断**），链接保留 URL |
  */
 import { describe, expect, it } from 'vitest'
-import { escapeHtml, markdownPlainPreview, renderMarkdown } from '../../agents/utils/markdown'
+import { escapeHtml, markdownPlainPreview, renderMarkdown, stripFrontmatter } from '../../agents/utils/markdown'
 
 describe('renderMarkdown：块级（C-M01 / C-M03–C-M08）', () => {
   it('C-M01 空串与纯空白返回空串（不产出空壳标签）', () => {
@@ -229,3 +229,20 @@ describe('escapeHtml', () => {
 function renderInlineText(text: string): string {
   return renderMarkdown(text)
 }
+describe('stripFrontmatter（只读预览的正文入口）', () => {
+  it('剥离完整 frontmatter，只留正文', () => {
+    const src = '---\nname: demo\ndescription: d\n---\n\n# Title\n\nBody'
+    expect(stripFrontmatter(src)).toBe('\n# Title\n\nBody')
+  })
+
+  it('CRLF 与 `...` 结尾同样识别', () => {
+    expect(stripFrontmatter('---\r\nname: x\r\n...\r\nBody')).toBe('Body')
+  })
+
+  it('无 frontmatter / 围栏未闭合时原样返回（不吞正文）', () => {
+    const plain = '# Title\n\nBody'
+    expect(stripFrontmatter(plain)).toBe(plain)
+    const unclosed = '---\nname: x\n# Body'
+    expect(stripFrontmatter(unclosed)).toBe(unclosed)
+  })
+})

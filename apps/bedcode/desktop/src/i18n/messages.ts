@@ -963,6 +963,13 @@ export type MessageSchema = {
   'hub.skill.search.notGitHub': string
   'hub.skill.search.notGitHubSource': string
 
+  // ==================== Skills · 分页 ====================
+  // 参数：from（当前页首条序号）/ to（当前页末条序号）/ total（总条数）
+  'hub.skill.pager.range': string
+  'hub.skill.pager.prev': string
+  'hub.skill.pager.next': string
+  'hub.skill.pager.label': string
+
   // ==================== Skills · 本地导入（票据 04） ====================
   'hub.skill.import.action': string
   'hub.skill.import.exists': string
@@ -970,6 +977,14 @@ export type MessageSchema = {
   'hub.skill.import.authDenied': string
   'hub.skill.import.done': string
   'hub.skill.import.failed': string
+
+  // ==================== Skills · 只读预览 ====================
+  'hub.skill.preview.title': string
+  'hub.skill.preview.back': string
+  'hub.skill.preview.loadFailed': string
+  'hub.skill.preview.retry': string
+  'hub.skill.preview.backToTop': string
+  'hub.skill.backToTop': string
 
   // ==================== Skills · 编辑器（票据 04） ====================
   'hub.skill.editor.title': string

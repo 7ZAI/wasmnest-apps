@@ -986,16 +986,33 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* 列表 / 编辑 / 预览态都撑满分区；列表内滚动交给 .ah-sk-scroll，
+     回到顶部浮层才能相对本容器固定，不随内容滚走 */
+  height: 100%;
+  min-height: 0;
+  position: relative;
 }
 
-/* 编辑态撑满：仅编辑 SKILL.md 时压缩到视口剩余高度（列表态不拉伸，内容流高度回归原行为）。
+/* 列表滚动区：技能表可能很长，自身滚动（scrollbar-gutter 常驻，避免滚动条出现时整列横移） */
+.ah-sk-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 编辑/预览态撑满：压缩到视口剩余高度（列表态不拉伸，内容流高度回归原行为）。
    高度锚点必须是 `height: 100%` 而不是 `flex: 1`：父级是分区过渡容器 `.page-swap`
    （宿主全局类，普通块盒，不是 flex 容器），`flex: 1` 在这里空转——`.ah-sk` 退回内容高后，
    下游 `.ah-sk-editor-body { flex: 1 1 0; min-height: 0 }` 的 flex-basis 0 拿不到可分配
    高度，编辑器主体被压成 0 高（实机：点「编辑」后只剩标题栏与保存按钮，SKILL.md 内容
    不可见）。父级高度由 `.ah-view > .page-swap { flex: 1 }` 确定，`height: 100%` 才对得上
    （与 `.ah-lg` 同一条修法）。护栏：styleGuards.test.ts S15。 */
-.ah-sk--editing {
+.ah-sk--editing,
+.ah-sk--preview {
   height: 100%;
   min-height: 0;
 }
@@ -1097,6 +1114,14 @@
   margin-bottom: 0;
 }
 
+/* 删除确认条吸附在滚动区顶部：用户可能在列表中部 / 底部点删除，
+   确认条若留在文档流原位置会滚出视口，表现为「点了删除没反应」 */
+.ah-sk-confirm--sticky {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+}
+
 /* 导入 / GitHub 安装结果行（guest 状态回流） */
 .ah-sk-result {
   padding: 8px 12px;
@@ -1143,6 +1168,21 @@
 
 .ah-sk-row + .ah-sk-row {
   border-top: 1px solid var(--border);
+}
+
+/* 整行可点 = 进入只读预览；行内按钮各自 stopPropagation，不触发预览 */
+.ah-sk-row--clickable {
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.ah-sk-row--clickable:hover {
+  background: var(--bg-hover);
+}
+
+.ah-sk-row--clickable:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .ah-sk-row-main {
@@ -1236,6 +1276,8 @@
   /* 编辑态：占满面板剩余高度（列表态无此元素，不受影响） */
   flex: 1;
   min-height: 0;
+  /* 回到顶部按钮 absolute 相对编辑器定位；滚动的是内部 body，按钮保持可见 */
+  position: relative;
 }
 
 /* 编辑区外层：把剩余高度交给 MarkdownEditor（其根 .mde 为 height:100% 的 flex 列）。
@@ -1259,6 +1301,25 @@
   display: flex;
   gap: 6px 24px;
   flex-wrap: wrap;
+}
+
+/* 只读预览：正文占满剩余高度并独立滚动；排版复用 `.ah-md` 的元素级样式 */
+.ah-sk-preview-desc {
+  margin-top: -6px;
+}
+
+.ah-sk-preview-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .ah-sk-textarea {
