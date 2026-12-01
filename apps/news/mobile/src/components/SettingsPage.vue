@@ -499,6 +499,8 @@
         <AppUpdateSection :current-version="APP_VERSION" />
       </div>
     </section>
+
+    <BackToTopButton mode="page" auto-detect test-id="mobile-news-settings-back-to-top" />
   </div>
 </template>
 
@@ -519,6 +521,7 @@ import pkg from '../../package.json'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
 import { errorKindText, parseError } from '../utils/errors'
 import SourceForm from './SourceForm.vue'
+import BackToTopButton from './BackToTopButton.vue'
 import CircleForm from './CircleForm.vue'
 import CredentialForm from './CredentialForm.vue'
 
@@ -796,8 +799,8 @@ onMounted(async () => {
 
 <style scoped>
 .news-ms-page {
-  /* 与运行面同一内容列：窄屏固定边距，宽屏内容居中 */
-  padding: var(--news-space-4) var(--news-inline-pad) calc(40px + env(safe-area-inset-bottom, 0px));
+  /* 与运行面同一内容列：窄屏固定边距，宽屏内容居中；底部留出回到顶部的圆球 */
+  padding: var(--news-space-4) var(--news-inline-pad) calc(96px + env(safe-area-inset-bottom, 0px));
 }
 .news-ms-toast {
   position: sticky;

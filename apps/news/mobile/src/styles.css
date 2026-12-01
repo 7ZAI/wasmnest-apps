@@ -17,7 +17,8 @@
  * 不挂在运行面 DOM 里，只写在 .news-mobile-app 上会让设置页全部 var() 失配。
  */
 .news-mobile-app,
-.news-ms-page {
+.news-ms-page,
+.news-mobile-crawl-layer {
   /* 中性阶：暖墨（深）/ 暖纸（浅），背景、卡片、描边、文字同出一阶 */
   --news-bg-page: #141310;
   --news-bg-card: #1c1a16;
@@ -83,7 +84,8 @@
 }
 
 html:not(.dark) .news-mobile-app,
-html:not(.dark) .news-ms-page {
+html:not(.dark) .news-ms-page,
+html:not(.dark) .news-mobile-crawl-layer {
   --news-bg-page: #f3f1ea;
   --news-bg-card: #fbfaf6;
   --news-bg-hover: #e9e5db;
@@ -169,8 +171,8 @@ html:not(.dark) .news-ms-page {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  /* 底部留出两枚圆球的竖向空间，最后一条卡片能滚到它们上方 */
-  padding: 0 var(--news-inline-pad) calc(132px + env(safe-area-inset-bottom, 0px));
+  /* 底部留出右下角圆球列的竖向空间，最后一条卡片能滚到它们上方 */
+  padding: 0 var(--news-inline-pad) calc(220px + env(safe-area-inset-bottom, 0px));
   scroll-padding-top: var(--news-space-4);
 }
 /* 视图说明居中：一行短提示 + 数据截止时间，两端语义都不抢版面 */
@@ -330,7 +332,7 @@ html:not(.dark) .news-ms-page {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 20px var(--news-inline-pad) calc(40px + env(safe-area-inset-bottom, 0px));
+  padding: 20px var(--news-inline-pad) calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ==================== toast ==================== */

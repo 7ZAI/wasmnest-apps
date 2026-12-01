@@ -1,5 +1,11 @@
 <template>
-  <div ref="rootEl" class="news-app" data-testid="news-view">
+  <div
+    ref="rootEl"
+    class="news-app"
+    data-testid="news-view"
+    :inert="crawlOverlayShown || undefined"
+    :aria-busy="crawlOverlayVisible || undefined"
+  >
     <header class="news-top">
       <div class="news-seg" role="tablist" aria-label="news">
         <button
@@ -103,6 +109,7 @@
       :aria-hidden="detail.entry ? 'true' : undefined"
     >
       <SettingsPanel
+        ref="settingsPanelRef"
         :version="props.version"
         :reader-enabled="readerEnabled"
         :reader-settings-warning="readerSettingsWarning?.code ?? null"
@@ -334,6 +341,7 @@
 
     <DetailPage
       v-if="detail.entry"
+      ref="detailPageRef"
       :entry="detail.entry"
       :mode="detail.mode"
       :reader-enabled="readerEntryEnabled"
@@ -349,6 +357,8 @@
       @open-settings="openReaderSettings"
       @toast="showToast"
     />
+
+    <BackToTopButton :target="backToTopTarget" test-id="news-back-to-top" />
 
     <div
       v-if="copyFallbackUrl"
@@ -372,6 +382,13 @@
     <div v-if="toastText" class="news-toast" role="status" data-news-toast data-testid="news-toast">
       {{ toastText }}
     </div>
+
+    <CrawlLoadingOverlay
+      v-if="crawlOverlayVisible"
+      :label="t('news.crawling.title')"
+      :hint="t('news.crawling.hint')"
+      @shown="crawlOverlayShown = $event"
+    />
   </div>
 </template>
 
@@ -388,9 +405,20 @@
  * 数据经 `useNewsFeed` 走插件命令面；空态给「去添加源」，失败给 banner 与源状态，
  * 复制失败给可选中文本——三条都是「不静默」的落点。
  */
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onScopeDispose, ref } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  ref,
+  type Ref,
+} from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsCard from './NewsCard.vue'
+import BackToTopButton from './BackToTopButton.vue'
+import CrawlLoadingOverlay from './CrawlLoadingOverlay.vue'
 import DetailPage from './DetailPage.vue'
 import HotBoardPanel from './HotBoardPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
@@ -489,6 +517,12 @@ const hotProviderName = computed(() => {
 })
 const busyRefreshing = computed(() => refreshing.value || (isHot.value && hotLoading.value))
 
+const surfaceActive = inject<Ref<boolean>>(Symbol.for('wasmnest.shell.surface-active'), ref(true))
+const pageVisible = ref(document.visibilityState === 'visible')
+const appVisible = computed(() => surfaceActive.value && pageVisible.value)
+const crawlOverlayVisible = computed(() => appVisible.value && busyRefreshing.value)
+const crawlOverlayShown = ref(false)
+
 const readerEntryEnabled = computed(() => readerSettingsReady.value && readerEnabled.value)
 
 const HINT_KEYS: Record<FeedView, string> = {
@@ -528,6 +562,16 @@ const toastText = ref('')
 const rootEl = ref<HTMLElement | null>(null)
 const feedEl = ref<HTMLElement | null>(null)
 const hotEl = ref<HTMLElement | null>(null)
+const settingsPanelRef = ref<InstanceType<typeof SettingsPanel> | null>(null)
+const detailPageRef = ref<InstanceType<typeof DetailPage> | null>(null)
+
+/** 回到顶部跟随当前展示的滚动页：详情 / 设置 / 热榜 / 信息流。 */
+const backToTopTarget = computed<HTMLElement | null>(() => {
+  if (detail.value.entry) return detailPageRef.value?.scrollEl ?? null
+  if (page.value === 'settings') return settingsPanelRef.value?.scrollEl ?? null
+  if (isHot.value) return hotEl.value
+  return feedEl.value
+})
 
 /**
  * 唯一的返回分层：复制失败浮层 → 阅读态 → 摘要 → 列表 → 设置页。
@@ -710,7 +754,8 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function onVisibility(): void {
-  if (document.visibilityState !== 'visible') {
+  pageVisible.value = document.visibilityState === 'visible'
+  if (!pageVisible.value) {
     // 切后台只停本地时钟与补抓，不置失活：回到前台仍可继续使用同一实例。
     if (clockTimer) {
       clearInterval(clockTimer)

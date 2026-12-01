@@ -74,6 +74,7 @@ describe('News 移动运行面新布局', () => {
     expect(wrapper.find('[data-testid="mobile-news-fabs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-settings"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-mark-all-read"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-news-back-to-top"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-crawl"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-status"]').exists()).toBe(false)
   })
@@ -149,6 +150,7 @@ describe('News 移动原文链接', () => {
 
     await wrapper.get('[data-testid="mobile-news-item-i1"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-testid="mobile-news-detail-back-to-top"]').exists()).toBe(true)
     await wrapper.get('[data-testid="mobile-news-open-browser"]').trigger('click')
     await flushPromises()
 
@@ -166,6 +168,8 @@ describe('News 移动设置页', () => {
   it('关于页含版本更新卡片，横向滑动切换页签', async () => {
     wrapper = mount(SettingsPage, { global: { provide: { pluginContext: ctx() } } })
     await flushPromises()
+
+    expect(wrapper.find('[data-testid="mobile-news-settings-back-to-top"]').exists()).toBe(true)
 
     const tabs = wrapper.get('[data-testid="mobile-news-settings-tabs"]').element
     touch(tabs, 'touchstart', 200, 20)

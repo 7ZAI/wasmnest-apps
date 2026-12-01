@@ -162,6 +162,8 @@ const root = ref<HTMLElement | null>(null)
 const headingRef = ref<HTMLElement | null>(null)
 const backRef = ref<HTMLButtonElement | null>(null)
 
+defineExpose({ scrollEl: root })
+
 /** 条目标识稳定，不用对象引用：详情数据补齐后不重复抢焦点。 */
 const entryKey = computed(() =>
   props.entry.kind === 'item'

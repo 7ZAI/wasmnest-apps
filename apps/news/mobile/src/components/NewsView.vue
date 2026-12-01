@@ -3,6 +3,8 @@
     class="news-mobile-app"
     data-mobile-news-app
     data-testid="mobile-news-root"
+    :inert="crawlOverlayShown || undefined"
+    :aria-busy="crawlOverlayVisible || undefined"
     @touchstart="onTouchStart"
     @touchmove="onTouchMove"
     @touchend="onTouchEnd"
@@ -195,7 +197,7 @@
         </button>
         <b class="news-mobile-detail-title">{{ t('news.detail.title') }}</b>
       </div>
-      <div class="news-mobile-detail-body">
+      <div ref="detailScrollEl" class="news-mobile-detail-body">
         <p class="news-d-kicker">
           <span>{{ selected.sourceName }}</span>
           <span aria-hidden="true">·</span>
@@ -291,6 +293,11 @@
           </ul>
         </section>
       </div>
+      <BackToTopButton
+        mode="detail"
+        :target="detailScrollEl"
+        test-id="mobile-news-detail-back-to-top"
+      />
     </div>
 
     <!-- 右下角圆球操作：顶栏只留分段，全部已读与设置收进拇指区 -->
@@ -301,6 +308,7 @@
       data-mobile-news-fabs
       data-testid="mobile-news-fabs"
     >
+      <BackToTopButton :target="scrollEl" test-id="mobile-news-back-to-top" />
       <button
         type="button"
         class="news-mobile-fab"
@@ -385,6 +393,13 @@
     >
       {{ toastText }}
     </div>
+
+    <CrawlLoadingOverlay
+      v-if="crawlOverlayVisible"
+      :label="t('news.crawling.title')"
+      :hint="t('news.crawling.hint')"
+      @shown="crawlOverlayShown = $event"
+    />
   </div>
 </template>
 
@@ -398,9 +413,11 @@
  * 返回键：详情浮层由 `onBackPressed` 消费；设置是宿主二级页，由宿主逐级返回。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import NewsCard from './NewsCard.vue'
+import BackToTopButton from './BackToTopButton.vue'
+import CrawlLoadingOverlay from './CrawlLoadingOverlay.vue'
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
@@ -465,6 +482,13 @@ const emptyKeys = computed(() => EMPTY_KEYS[view.value])
 const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
 
 const scrollEl = ref<HTMLElement | null>(null)
+const detailScrollEl = ref<HTMLElement | null>(null)
+const surfaceActive = inject<Ref<boolean>>(Symbol.for('wasmnest.shell.surface-active'), ref(true))
+const pageVisible = ref(document.visibilityState === 'visible')
+const crawlOverlayVisible = computed(
+  () => surfaceActive.value && pageVisible.value && refreshing.value,
+)
+const crawlOverlayShown = ref(false)
 const pullDistance = ref(0)
 const pullActive = computed(() => pullDistance.value > 4 || refreshing.value)
 const swipe = createSwipeTracker()
@@ -619,7 +643,8 @@ async function onAssistantFetch(): Promise<void> {
 }
 
 function onVisibility(): void {
-  if (document.visibilityState !== 'visible') {
+  pageVisible.value = document.visibilityState === 'visible'
+  if (!pageVisible.value) {
     // 切后台只停本地时钟与补抓，不置失活：回到前台仍可继续使用同一实例。
     if (clockTimer) {
       clearInterval(clockTimer)

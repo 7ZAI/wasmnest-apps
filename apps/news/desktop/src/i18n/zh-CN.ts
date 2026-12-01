@@ -22,6 +22,10 @@ const zhCN = {
   'news.toolbar.markAllRead': '全部已读',
   'news.toolbar.back': '返回',
   'news.toolbar.search': '搜索',
+  'news.toolbar.backToTop': '回到顶部',
+
+  'news.crawling.title': '正在爬取数据网站',
+  'news.crawling.hint': '请稍候，抓取完成后会自动更新',
 
   // ==================== 列表头 ====================
   'news.feed.todayHint': '过去 24 小时，按热度排序',

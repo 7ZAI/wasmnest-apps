@@ -5,7 +5,7 @@
  * 挂载本 app 独立界面（AppRoot：卡片流 + 四段切换 + 条目详情二级页）。本包自带全部
  * 依赖（不写 `window.__WASMNEST_SHARED__`）。
  */
-import { createApp, type App as VueApp } from 'vue'
+import { createApp, ref, type App as VueApp } from 'vue'
 import AppRoot from './AppRoot.vue'
 import PreviewCard from './preview/PreviewCard.vue'
 import i18n from './i18n'
@@ -48,6 +48,7 @@ export interface AppMountEnv {
 export interface AppMountHandle {
   unmount(): Promise<void>
   setRoute?(route: string): void
+  setActive?(active: boolean): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
   /**
@@ -88,10 +89,12 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
     i18n.global.locale.value = env.locale
   }
 
+  const surfaceActive = ref(true)
   const app = createApp(AppRoot)
   app.use(i18n)
   const appCtx = createAppContext(env)
   app.provide('pluginContext', appCtx)
+  app.provide(Symbol.for('wasmnest.shell.surface-active'), surfaceActive)
   // 设置页要读宿主面只读清单（自启状态）——挂载环境本身也提供给组件树
   app.provide('appMountEnv', env)
   app.mount(root)
@@ -105,6 +108,9 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
       }
     },
     back: () => requestAppBack(),
+    setActive(active: boolean) {
+      surfaceActive.value = active
+    },
     setLocale(locale: string) {
       if (locale === 'en' || locale === 'zh-CN') i18n.global.locale.value = locale
     },

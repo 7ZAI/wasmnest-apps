@@ -632,6 +632,79 @@ describe('详情二级页行为', () => {
   })
 })
 
+describe('回到顶部', () => {
+  it('信息流滚动后浮出，点击平滑回到顶部', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(root, detailEnv([ITEM, { ...ITEM, id: 'i2' }]))
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-news-item="i1"]')).not.toBeNull()
+    })
+    const feed = root.querySelector<HTMLElement>('[data-testid="news-feed"]')!
+    const button = root.querySelector<HTMLButtonElement>('[data-testid="news-back-to-top"]')!
+    expect(button.classList.contains('is-visible')).toBe(false)
+
+    feed.scrollTop = 300
+    feed.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => {
+      expect(button.classList.contains('is-visible')).toBe(true)
+    })
+
+    button.click()
+    await vi.waitFor(() => {
+      expect(feed.scrollTop).toBe(0)
+    })
+    await vi.waitFor(() => {
+      expect(button.classList.contains('is-visible')).toBe(false)
+    })
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('详情与设置页跟随各自的滚动容器', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(root, detailEnv([ITEM]))
+    const button = root.querySelector<HTMLButtonElement>('[data-testid="news-back-to-top"]')!
+
+    await openFirstItem(root)
+    const detail = root.querySelector<HTMLElement>('[data-testid="news-detail"]')!
+    detail.scrollTop = 400
+    detail.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => {
+      expect(button.classList.contains('is-visible')).toBe(true)
+    })
+    button.click()
+    await vi.waitFor(() => {
+      expect(detail.scrollTop).toBe(0)
+    })
+
+    root.querySelector<HTMLButtonElement>('[data-testid="news-detail-back"]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="news-detail"]')).toBeNull()
+    })
+    root.querySelector<HTMLButtonElement>('[data-news-open-settings]')!.click()
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-news-settings]')).not.toBeNull()
+    })
+    const settingsBody = root.querySelector<HTMLElement>('.news-settings-body')!
+    settingsBody.scrollTop = 500
+    settingsBody.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => {
+      expect(button.classList.contains('is-visible')).toBe(true)
+    })
+    button.click()
+    await vi.waitFor(() => {
+      expect(settingsBody.scrollTop).toBe(0)
+    })
+
+    await handle.unmount()
+    root.remove()
+  })
+})
+
 describe('mountPreview 契约', () => {
   it('渲染只读预览且不含可聚焦控件', async () => {
     const root = document.createElement('div')

@@ -19,6 +19,10 @@ const en: MessageTable = {
   'news.toolbar.markAllRead': 'Mark all read',
   'news.toolbar.back': 'Back',
   'news.toolbar.search': 'Search',
+  'news.toolbar.backToTop': 'Back to top',
+
+  'news.crawling.title': 'Crawling websites for data',
+  'news.crawling.hint': 'Please wait. The feed will update when fetching is complete.',
 
   'news.feed.todayHint': 'Last 24 hours, ranked by heat',
   'news.feed.circlesHint': 'Filtered by circle, ranked by heat',

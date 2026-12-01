@@ -35,7 +35,7 @@
       </button>
     </nav>
 
-    <div class="news-settings-body">
+    <div ref="scrollEl" class="news-settings-body">
       <p v-if="error" class="news-error" role="alert" data-news-settings-error>{{ error }}</p>
 
       <!-- ==================== 源 ==================== -->
@@ -699,6 +699,9 @@ const TABS = ['sources', 'circles', 'ai', 'log', 'data', 'about'] as const
 type Tab = (typeof TABS)[number]
 const tab = ref<Tab>('sources')
 const now = ref(Date.now())
+const scrollEl = ref<HTMLElement | null>(null)
+
+defineExpose({ scrollEl })
 
 // 控制器解构到顶层：模板里的 ref 由 Vue 自动解包，避免嵌套 ref 的读写歧义
 const {
@@ -1018,6 +1021,7 @@ onMounted(async () => {
 /* 页头通栏，页签在左列、内容在右列：网格直接铺在外层，
    不需要再包一层布局容器 */
 .news-settings {
+  position: relative;
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
