@@ -482,7 +482,11 @@ fn stop_inner(token: Option<&str>) -> Result<Value, String> {
         verify_token(state, token)?;
         guard.take().expect("capture state checked above")
     };
-    match state.kind.clone() {
+    // state 已离开全局槽：排空失败时 abort() 再也找不到它。先留下会话与
+    // 重放缓存坐标，失败路径据此统一释放宿主 / 讯飞会话，避免连接泄漏。
+    let cache_token = state.token.clone();
+    let kind = state.kind.clone();
+    let result = match state.kind.clone() {
         CaptureKind::Local {
             session_id,
             model_id,
@@ -492,7 +496,20 @@ fn stop_inner(token: Option<&str>) -> Result<Value, String> {
             session_id,
             language,
         } => stop_remote(state, session_id, language),
+    };
+    if result.is_err() {
+        match &kind {
+            CaptureKind::Local { session_id, .. } => {
+                let _ = host::abort_session(session_id);
+            }
+            CaptureKind::Remote { session_id, .. } => {
+                xfyun::abort_capture(*session_id);
+            }
+        }
+        let _ = replay_cache::clear_one(&cache_token);
+        WasmHost.log_warn("speech capture stop failed; session resources released");
     }
+    result
 }
 
 fn stop_local(

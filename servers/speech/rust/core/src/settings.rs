@@ -299,6 +299,10 @@ impl SettingsPatch {
                 }
             }
         }
+        // 旧 blob 可能留着未归一的语言值（如 " ZH " 或空串）。合并后统一写回
+        // 规范形态再校验，避免非规范值原样持久化、到握手阶段才失败。
+        next.local.language = normalize_language(&next.local.language)?;
+        next.remote.xfyun.language = normalize_xfyun_language(&next.remote.xfyun.language)?;
         validate(&next)?;
         Ok(next)
     }
@@ -440,6 +444,19 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(patch.apply(&base).unwrap_err().kind(), "invalid-settings");
+    }
+
+    #[test]
+    fn apply_normalizes_inherited_language_values() {
+        // 旧 blob 里的非规范值（大小写 / 空白 / 空串）在合并时写回规范形态，
+        // 不把 " ZH " / 空串原样持久化到下一次握手。
+        let mut base = SpeechSettings::default();
+        base.local.language = " ZH ".to_string();
+        base.remote.xfyun.language = String::new();
+        let patch = SettingsPatch::default();
+        let next = patch.apply(&base).expect("legacy blob normalizes");
+        assert_eq!(next.local.language, "zh");
+        assert_eq!(next.remote.xfyun.language, "auto");
     }
 
     #[test]

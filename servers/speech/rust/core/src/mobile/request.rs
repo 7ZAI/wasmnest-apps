@@ -102,7 +102,9 @@ fn default_container() -> String {
 
 /// 解析并校验调用方入参
 pub fn parse_transcribe_request(value: &Value) -> Result<MobileTranscribeInput> {
-    let raw: RawRequest = serde_json::from_value(value.clone())
+    // 直接借用入参反序列化：音频以 base64 整串到达，clone 整份 Value 会
+    // 在尺寸校验前多占一份等量内存（最坏情况是两倍 8 MiB 上限的峰值）。
+    let raw: RawRequest = RawRequest::deserialize(value)
         .map_err(|err| SpeechError::AudioInvalid(format!("invalid request: {err}")))?;
     let audio = prepare_audio(&raw.audio)?;
     let language = match raw.language {
