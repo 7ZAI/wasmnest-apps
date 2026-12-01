@@ -9,8 +9,7 @@
 //! `lib.rs` 的 hub 转发之前截获——池是业务实体，不是 CLI 安装台的一部分。
 //!
 //! 存储：插件私有库 `agent_profiles` 一张表；native 单测走内存实现。
-//! 删除池成员不做引用阻断：已批准计划 / 运行中的节点持有派发快照，不会因池子
-//! 变动而漂移；未批准的旧计划会在下一次校验时显性报 `unknown-agent`。
+//! 删除池成员前必须确认没有非终态编排引用它；已终态编排保留历史派发快照。
 
 pub(crate) mod model;
 pub(crate) mod ops;
@@ -21,6 +20,7 @@ pub(crate) const LIST_COMMAND: &str = "agent.profile.list";
 pub(crate) const CREATE_COMMAND: &str = "agent.profile.create";
 pub(crate) const UPDATE_COMMAND: &str = "agent.profile.update";
 pub(crate) const DELETE_COMMAND: &str = "agent.profile.delete";
+pub(crate) const USAGE_COMMAND: &str = "agent.profile.usage";
 pub(crate) const OPTIONS_COMMAND: &str = "agent.profile.options";
 
 /// 池命令错误 → 信封：`profile-*` 业务码前缀映射到已注册 i18n key；
@@ -46,6 +46,7 @@ mod wasm_commands {
     use super::store::AgentPoolStore;
     use super::{
         ops, CREATE_COMMAND, DELETE_COMMAND, LIST_COMMAND, OPTIONS_COMMAND, UPDATE_COMMAND,
+        USAGE_COMMAND,
     };
 
     fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -86,6 +87,20 @@ mod wasm_commands {
     fn view(profile: AgentProfile) -> Result<AgentProfileView, String> {
         let mut views = readiness(vec![profile])?;
         Ok(views.remove(0))
+    }
+
+    fn active_orchestrations(id: &str) -> Result<Value, String> {
+        let usages = crate::orchestration::service::active_orchestrations_for_agent(&WasmHost, id)?;
+        Ok(json!({
+            "orchestrations": usages
+                .into_iter()
+                .map(|usage| json!({
+                    "id": usage.id,
+                    "title": usage.title,
+                    "status": usage.status.as_str(),
+                }))
+                .collect::<Vec<_>>(),
+        }))
     }
 
     pub(crate) fn ensure_schema() -> Result<(), String> {
@@ -143,8 +158,20 @@ mod wasm_commands {
             }
             DELETE_COMMAND => {
                 let id = require_str(&args, "id", DELETE_COMMAND)?;
+                let usages =
+                    crate::orchestration::service::active_orchestrations_for_agent(&WasmHost, &id)?;
+                if !usages.is_empty() {
+                    return Err(format!(
+                        "profile-in-use: agent is referenced by {} active orchestration(s)",
+                        usages.len()
+                    ));
+                }
                 let deleted = ops::delete(&WasmHost, &id)?;
                 Ok(json!({ "deleted": deleted }))
+            }
+            USAGE_COMMAND => {
+                let id = require_str(&args, "id", USAGE_COMMAND)?;
+                active_orchestrations(&id)
             }
             OPTIONS_COMMAND => crate::run::agent_control::catalog_via_host(&args),
             other => Err(format!("unknown agent profile command: {other}")),
@@ -190,6 +217,19 @@ mod tests {
             ),
         );
         assert!(!mapped.contains("duplicate"), "{mapped}");
+    }
+
+    #[test]
+    fn profile_command_error_maps_active_orchestration_guard_to_registered_i18n_key() {
+        let mapped =
+            super::profile_command_error("profile-in-use: 2 active orchestrations".to_string());
+        assert_eq!(
+            mapped,
+            crate::orchestration::business_error_string(
+                "com.wasmnest.bedcode.orchestration.pool.error.profile-in-use"
+            ),
+        );
+        assert!(!mapped.contains("2 active"), "{mapped}");
     }
 
     #[test]

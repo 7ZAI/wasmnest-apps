@@ -82,7 +82,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：159 条声明面 + 4 条内部命令。
+/// 全部命令：160 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -252,6 +252,7 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(agent::AGENT_PROFILE_CREATE, Domain::Agent),
     declared(agent::AGENT_PROFILE_UPDATE, Domain::Agent),
     declared(agent::AGENT_PROFILE_DELETE, Domain::Agent),
+    declared(agent::AGENT_PROFILE_USAGE, Domain::Agent),
     declared(agent::AGENT_PROFILE_OPTIONS, Domain::Agent),
     // orchestration
     declared(orchestration::ORCHESTRATION_META, Domain::Orchestration),
@@ -268,6 +269,7 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(orchestration::ORCHESTRATION_PAUSE, Domain::Orchestration),
     declared(orchestration::ORCHESTRATION_RESUME, Domain::Orchestration),
     declared(orchestration::ORCHESTRATION_CANCEL, Domain::Orchestration),
+    declared(orchestration::ORCHESTRATION_DELETE, Domain::Orchestration),
     declared(
         orchestration::ORCHESTRATION_RETRY_NODE,
         Domain::Orchestration,

@@ -32,7 +32,11 @@ const CLI_OPTIONS: AgentOption[] = [
 
 const POOL_ERROR_PREFIX = 'com.wasmnest.bedcode.orchestration.pool.error.'
 /** mock 的「已注册」池错误码白名单；白名单外的 key 原样返回（= 未注册） */
-const REGISTERED_POOL_ERRORS = new Set(['profile-name-taken', 'profile-not-found'])
+const REGISTERED_POOL_ERRORS = new Set([
+  'profile-name-taken',
+  'profile-not-found',
+  'profile-in-use',
+])
 
 function makeContext(): PluginContext {
   const translate = (key: string, params?: Record<string, unknown>) => {
@@ -60,6 +64,8 @@ function mountPool(profiles: AgentProfileView[], clis: AgentOption[] = CLI_OPTIO
     switch (command) {
       case COMMANDS.AGENT_PROFILE_LIST:
         return { profiles }
+      case COMMANDS.AGENT_PROFILE_USAGE:
+        return { orchestrations: [] }
       case COMMANDS.AGENT_PROFILE_OPTIONS:
         return {
           cli: 'pi',
@@ -128,6 +134,48 @@ describe('AgentPoolArea', () => {
     await noCli.find('[data-testid="orchestration-pool-refresh-cli"]').trigger('click')
     expect(noCli.emitted('refresh')).toHaveLength(1)
     noCli.unmount()
+  })
+
+  it('仅 Pi 已安装时，新建 Agent 的 CLI 下拉只包含 Pi', async () => {
+    const wrapper = mountPool([])
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+
+    const cliField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-cli')
+    const options = cliField?.props('options') as { value: string; label: string }[]
+    expect(options.map((option) => option.value)).toEqual(['pi'])
+    expect(cliField?.props('modelValue')).toBe('pi')
+    wrapper.unmount()
+  })
+
+  it('多个 CLI 已安装时，新建 Agent 下拉使用 Agent Hub 的已安装清单', async () => {
+    const wrapper = mountPool(
+      [],
+      [
+        { id: 'pi', displayName: 'Pi', ready: true, orchestratable: true },
+        { id: 'opencode', displayName: 'OpenCode', ready: true, orchestratable: true },
+        { id: 'codex', displayName: 'Codex CLI', ready: false, orchestratable: true },
+        { id: 'claude', displayName: 'Claude Code', ready: true, orchestratable: false },
+      ],
+    )
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+
+    const cliField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-cli')
+    const options = cliField?.props('options') as { value: string; label: string }[]
+    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode', 'claude'])
+    expect(options.find((option) => option.value === 'claude')?.label).toContain(
+      'orchestration.pool.cliNoBridge',
+    )
+    wrapper.unmount()
   })
 
   it('创建：提交归一后的输入，成功后重新拉取列表', async () => {
@@ -236,6 +284,7 @@ describe('AgentPoolArea', () => {
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
       if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_USAGE) return { orchestrations: [] }
       if (command === COMMANDS.AGENT_PROFILE_DELETE) return { deleted: true }
       if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
         return { cli: 'pi', installed: true, bridgeCapable: true, models: [], thinkingLevels: [] }
@@ -244,6 +293,8 @@ describe('AgentPoolArea', () => {
     })
 
     await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_USAGE, { id: PROFILE.id })
     expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_DELETE, expect.anything())
     await wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').trigger('click')
     await flushPromises()
@@ -380,7 +431,8 @@ describe('AgentPoolArea', () => {
           thinkingLevels: ['high'],
         }
       }
-      if (command === COMMANDS.AGENT_PROFILE_CREATE) return { profile: { ...PROFILE, cli: 'claude' } }
+      if (command === COMMANDS.AGENT_PROFILE_CREATE)
+        return { profile: { ...PROFILE, cli: 'claude' } }
       throw new Error(`unexpected command: ${command}`)
     })
 
@@ -414,12 +466,91 @@ describe('AgentPoolArea', () => {
   })
 
   it('卡片给无桥接成员标「不可编排」', async () => {
-    const wrapper = mountPool([
-      { ...PROFILE, cli: 'claude', orchestratable: false },
-    ])
+    const wrapper = mountPool([{ ...PROFILE, cli: 'claude', orchestratable: false }])
     await flushPromises()
 
     expect(wrapper.find('[data-testid="orchestration-pool-no-bridge"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('存在未完成编排时阻止删除并列出可跳转的任务', async () => {
+    const wrapper = mountPool([PROFILE])
+    await flushPromises()
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_USAGE) {
+        return {
+          orchestrations: [
+            { id: 'o-running', title: '运行中的编排', status: 'running' },
+            { id: 'o-draft', title: '待执行编排', status: 'draft' },
+          ],
+        }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+
+    await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
+    await flushPromises()
+
+    const blocked = wrapper.find('[data-testid="orchestration-pool-blocked-tasks"]')
+    expect(blocked.exists()).toBe(true)
+    expect(blocked.text()).toContain('运行中的编排')
+    expect(blocked.text()).toContain('待执行编排')
+    expect(blocked.text()).toContain('orchestration.status.running')
+    expect(wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').exists()).toBe(false)
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_DELETE, expect.anything())
+
+    await wrapper.find('[data-testid="orchestration-pool-blocked-task"]').trigger('click')
+    expect(wrapper.emitted('open-orchestration')).toEqual([['o-running']])
+    wrapper.unmount()
+  })
+
+  it('Usage 检查失败时不允许删除', async () => {
+    const wrapper = mountPool([PROFILE])
+    await flushPromises()
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_USAGE) throw new Error('usage unavailable')
+      throw new Error(`unexpected command: ${command}`)
+    })
+
+    await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="orchestration-pool-delete-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').exists()).toBe(false)
+    expect(execute).not.toHaveBeenCalledWith(COMMANDS.AGENT_PROFILE_DELETE, expect.anything())
+    wrapper.unmount()
+  })
+
+  it('删除时并发新增编排会刷新阻塞列表并阻止删除', async () => {
+    const wrapper = mountPool([PROFILE])
+    await flushPromises()
+    let usageCalls = 0
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_USAGE) {
+        usageCalls += 1
+        return {
+          orchestrations:
+            usageCalls === 1 ? [] : [{ id: 'o-race', title: '并发新增编排', status: 'planning' }],
+        }
+      }
+      if (command === COMMANDS.AGENT_PROFILE_DELETE) {
+        throw { code: 'com.wasmnest.bedcode.orchestration.pool.error.profile-in-use' }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+
+    await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="orchestration-pool-blocked-tasks"]').text()).toContain(
+      '并发新增编排',
+    )
+    expect(wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -428,6 +559,7 @@ describe('AgentPoolArea', () => {
     await flushPromises()
     execute.mockImplementation(async (command: string) => {
       if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [PROFILE] }
+      if (command === COMMANDS.AGENT_PROFILE_USAGE) return { orchestrations: [] }
       if (command === COMMANDS.AGENT_PROFILE_DELETE) {
         throw { code: 'com.wasmnest.bedcode.orchestration.pool.error.profile-not-found' }
       }
@@ -435,6 +567,7 @@ describe('AgentPoolArea', () => {
     })
 
     await wrapper.find('[data-testid="orchestration-pool-delete"]').trigger('click')
+    await flushPromises()
     await wrapper.find('[data-testid="orchestration-pool-delete-confirm"]').trigger('click')
     await flushPromises()
 

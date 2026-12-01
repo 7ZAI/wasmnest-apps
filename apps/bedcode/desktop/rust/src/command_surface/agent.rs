@@ -53,4 +53,5 @@ pub(crate) const AGENT_PROFILE_LIST: &str = "agent.profile.list";
 pub(crate) const AGENT_PROFILE_CREATE: &str = "agent.profile.create";
 pub(crate) const AGENT_PROFILE_UPDATE: &str = "agent.profile.update";
 pub(crate) const AGENT_PROFILE_DELETE: &str = "agent.profile.delete";
+pub(crate) const AGENT_PROFILE_USAGE: &str = "agent.profile.usage";
 pub(crate) const AGENT_PROFILE_OPTIONS: &str = "agent.profile.options";

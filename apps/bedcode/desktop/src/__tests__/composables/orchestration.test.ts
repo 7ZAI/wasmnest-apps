@@ -48,6 +48,7 @@ describe('useOrchestrations（命令映射）', () => {
     await api.pause('o1')
     await api.resume('o1')
     await api.cancel('o1')
+    await api.remove('o1')
     await api.retryNode('o1', 'n1')
     await api.skipNode('o1', 'n1')
     await api.events('o1', 3)
@@ -64,14 +65,16 @@ describe('useOrchestrations（命令映射）', () => {
       COMMANDS.ORCHESTRATION_PAUSE,
       COMMANDS.ORCHESTRATION_RESUME,
       COMMANDS.ORCHESTRATION_CANCEL,
+      COMMANDS.ORCHESTRATION_DELETE,
       COMMANDS.ORCHESTRATION_RETRY_NODE,
       COMMANDS.ORCHESTRATION_SKIP_NODE,
       COMMANDS.ORCHESTRATION_EVENTS,
     ])
     expect(execute.mock.calls[1][1]).toEqual({})
     expect(execute.mock.calls[2][1]).toEqual({ projectId: 'p1' })
-    expect(execute.mock.calls[11][1]).toEqual({ id: 'o1', nodeKey: 'n1' })
-    expect(execute.mock.calls[13][1]).toEqual({ id: 'o1', afterSeq: 3 })
+    expect(execute.mock.calls[11][1]).toEqual({ id: 'o1' })
+    expect(execute.mock.calls[12][1]).toEqual({ id: 'o1', nodeKey: 'n1' })
+    expect(execute.mock.calls[14][1]).toEqual({ id: 'o1', afterSeq: 3 })
   })
 
   it('词表 key 遵守 app 域命名约定', () => {

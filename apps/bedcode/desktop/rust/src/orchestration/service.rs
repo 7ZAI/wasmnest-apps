@@ -1220,6 +1220,50 @@ fn project_name(ports: &impl RuntimePort, project_id: &str) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentOrchestrationUsage {
+    pub id: String,
+    pub title: String,
+    pub status: OrchestrationStatus,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn active_orchestrations_for_agent(
+    store: &impl OrchStore,
+    agent_id: &str,
+) -> Result<Vec<AgentOrchestrationUsage>, String> {
+    let mut records = store.list(None)?;
+    records.retain(|record| !is_terminal(record.status));
+    records.sort_by(|left, right| {
+        right
+            .updated_at
+            .cmp(&left.updated_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    let mut usages = Vec::new();
+    for record in records {
+        let references_agent = record.orchestrator_agent_id.as_deref() == Some(agent_id)
+            || record
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.nodes.iter().any(|node| node.agent_ref == agent_id))
+            || store
+                .nodes(&record.id)?
+                .iter()
+                .any(|node| node.agent_ref == agent_id);
+        if references_agent {
+            usages.push(AgentOrchestrationUsage {
+                id: record.id,
+                title: record.title,
+                status: record.status,
+            });
+        }
+    }
+    Ok(usages)
+}
+
 pub(crate) fn list(
     store: &impl OrchStore,
     ports: &impl RuntimePort,
@@ -1285,12 +1329,69 @@ pub(crate) fn list(
             "gateOpen": store.open_gates(&record.id)?.len(),
             "priority": record.priority,
             "weight": record.weight,
+            "deletable": record.status.deletable(),
             "updatedAt": record.updated_at,
             "startedAt": record.started_at,
             "endedAt": record.ended_at,
         }));
     }
     Ok(json!({ "orchestrations": items }))
+}
+
+/// 整体删除编排：先清理节点工作树与分支，再删库内全部派生行。
+///
+/// 只允许删除未开始执行或已结束的编排；在途编排必须先取消（取消会收敛 run
+/// 与节点），否则派发记录会失去归属。工作树按删除语义强制移除（其中的未提交
+/// 改动随编排一起丢弃）；移除失败不阻塞删除，但作为 `warnings` 原样返回，由
+/// 调用方显性提示——不能把漏删的目录伪装成清理成功。
+pub(crate) fn delete(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    id: &str,
+) -> Result<Value, String> {
+    let Some(record) = store.get(id)? else {
+        // 重复删除（双击 / 断线重试）按幂等成功返回，不把「已经没了」报成失败。
+        return Ok(json!({ "id": id, "deleted": false, "warnings": [] }));
+    };
+    if !record.status.deletable() {
+        return Err(fail(
+            ReasonCode::DeleteNotAllowed,
+            format!(
+                "orchestration `{id}` is `{}`; cancel it before deleting",
+                record.status.as_str()
+            ),
+        ));
+    }
+    let nodes = store.nodes(id)?;
+    let mut warnings = Vec::new();
+    if nodes.iter().any(|node| node.worktree_path.is_some()) {
+        match ports.project(&record.project_id)? {
+            Some(project) => {
+                for node in &nodes {
+                    let Some(path) = node.worktree_path.as_deref() else {
+                        continue;
+                    };
+                    let absolute = worktree::join_project(&project.working_dir, path);
+                    if let Err(detail) = ports.remove(&absolute, true) {
+                        warnings.push(format!("{}: {detail}", node.key));
+                    }
+                    if let Some(branch) = node.worktree_branch.as_deref() {
+                        // 分支删除同为尽力而为：失败只留下一条 `bedcode/orch/` 分支，
+                        // 不影响「编排已删除」的结论。
+                        let _ = ports.delete_branch(&project.working_dir, branch);
+                    }
+                }
+            }
+            None => warnings.push("project-missing: worktrees not removed".to_string()),
+        }
+    }
+    store.delete(id)?;
+    Ok(json!({
+        "id": id,
+        "deleted": true,
+        "title": record.title,
+        "warnings": warnings,
+    }))
 }
 
 fn node_view(node: &NodeRecord) -> Value {

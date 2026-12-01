@@ -38,6 +38,13 @@ export interface OrchestrationReceipt {
   planError?: PlanError[] | null
 }
 
+export interface OrchestrationDeleteReceipt {
+  id: string
+  deleted: boolean
+  title?: string
+  warnings: string[]
+}
+
 export function useOrchestrations(context: PluginContext) {
   const execute = <T>(command: BedcodeCommandId, args: unknown): Promise<T> =>
     invokeCommand<T>(context, command, args)
@@ -76,6 +83,9 @@ export function useOrchestrations(context: PluginContext) {
     resume: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RESUME, { id }),
 
     cancel: (id: string) => execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_CANCEL, { id }),
+
+    remove: (id: string) =>
+      execute<OrchestrationDeleteReceipt>(COMMANDS.ORCHESTRATION_DELETE, { id }),
 
     retryNode: (id: string, nodeKey: string, options?: { force?: boolean; acknowledge?: string }) =>
       execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_RETRY_NODE, {

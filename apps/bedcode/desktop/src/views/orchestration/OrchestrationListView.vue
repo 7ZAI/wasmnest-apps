@@ -41,7 +41,7 @@ const router = useRouter()
 const api = useOrchestrations(context)
 
 const meta = ref<MetaView | null>(null)
-/** 编排域内的两个区域：编排列表 / Agent 池 */
+/** 编排域内的两个区域：编排列表 / Agent 智能体 */
 const activeTab = ref<'list' | 'pool'>('list')
 let poolPollTimer: ReturnType<typeof setInterval> | null = null
 const projects = ref<ProjectOption[]>([])
@@ -102,9 +102,7 @@ const stream = useOrchestrationStream({
   isActive: () => activeTab.value === 'list',
   poll: async () => {
     const rollup = await api.rollup()
-    const key = rollup
-      .map((entry) => `${entry.id}:${entry.seq}:${entry.updatedAt}`)
-      .join('|')
+    const key = rollup.map((entry) => `${entry.id}:${entry.seq}:${entry.updatedAt}`).join('|')
     if (key === lastRollupKey) return
     lastRollupKey = key
     const order = new Map(rollup.map((entry, index) => [entry.id, index]))
@@ -177,7 +175,7 @@ function startPoolPoll() {
 }
 
 /**
- * Agent 池的 CLI 事实来自 hub 探测（`orchestration.meta.agents.ready`）。
+ * Agent 智能体的 CLI 事实来自 hub 探测（`orchestration.meta.agents.ready`）。
  * 探测是异步进程：进入池区域且尚无就绪 CLI 时显式触发一次，并轮询 meta
  * 直到探测收敛（45s 上限）；不把「未探测」误呈现成「没安装」。
  */
@@ -196,6 +194,8 @@ async function refreshPoolAgents() {
 function openPoolTab() {
   activeTab.value = 'pool'
   stopPoolPoll()
+  // 新建 Agent 的 CLI 选项以 Agent Hub 最新探测结果为准，进入分区时静默刷新。
+  void load({ quiet: true })
   // 不在读页面时隐式起探测进程：CLI 事实缺失时由池区域显式「刷新 CLI 状态」
 }
 
@@ -274,6 +274,58 @@ async function submitCreate() {
 
 function open(item: ListItemView) {
   void router.push(`/orchestrations/${item.id}`)
+}
+
+function openOrchestration(id: string) {
+  void router.push(`/orchestrations/${id}`)
+}
+
+/** 行内删除入口只在 `deletable` 为真时渲染（在途编排必须先取消） */
+const pendingDelete = ref<ListItemView | null>(null)
+const deleting = ref(false)
+const showDelete = computed({
+  get: () => pendingDelete.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingDelete.value = null
+  },
+})
+
+function confirmDelete(item: ListItemView) {
+  pendingDelete.value = item
+}
+
+async function submitDelete() {
+  const target = pendingDelete.value
+  if (!target) return
+  deleting.value = true
+  try {
+    const receipt = await api.remove(target.id)
+    pendingDelete.value = null
+    toast.success(t('orchestration.delete.success'))
+    const warnings = receipt.warnings ?? []
+    if (warnings.length) {
+      // 删除已完成但资源没清干净：必须让人看见，不能当作成功静默吞掉。
+      console.warn('[orchestration] delete left resources behind', warnings)
+      toast.warning(t('orchestration.delete.worktreeWarnings', { n: warnings.length }))
+    }
+    await load({ quiet: true })
+  } catch (error) {
+    console.error('[orchestration] delete failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.delete.failed'))
+  } finally {
+    deleting.value = false
+  }
+}
+
+/**
+ * 行是 `role="button"`（行内还有删除按钮，不能用嵌套 `<button>`）。
+ * 键盘事件从子控件冒泡上来时直接忽略，否则按删除键会连带打开详情。
+ */
+function onRowKeydown(event: KeyboardEvent, item: ListItemView) {
+  if (event.target !== event.currentTarget) return
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  open(item)
 }
 
 function clearFilters() {
@@ -564,15 +616,17 @@ onActivated(() => {
         </div>
 
         <div v-else class="space-y-2">
-          <button
+          <div
             v-for="item in filtered"
             :key="item.id"
-            type="button"
-            class="group w-full rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            role="button"
+            tabindex="0"
+            class="group w-full cursor-pointer rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             data-testid="orchestration-row"
             :data-id="item.id"
             :data-status="item.status"
             @click="open(item)"
+            @keydown="onRowKeydown($event, item)"
           >
             <div class="flex items-start gap-3">
               <div class="min-w-0 flex-1">
@@ -622,7 +676,7 @@ onActivated(() => {
                   >
                 </div>
               </div>
-              <div class="flex shrink-0 flex-col items-end gap-2">
+              <div class="flex shrink-0 items-center gap-2">
                 <span
                   v-if="item.agents.length"
                   class="flex items-center -space-x-1"
@@ -636,6 +690,24 @@ onActivated(() => {
                     :size="15"
                   />
                 </span>
+                <button
+                  v-if="item.deletable"
+                  type="button"
+                  class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  :aria-label="t('orchestration.list.delete')"
+                  :title="t('orchestration.list.delete')"
+                  data-testid="orchestration-row-delete"
+                  @click.stop="confirmDelete(item)"
+                >
+                  <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="1.75"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </button>
                 <svg
                   class="h-3.5 w-3.5 text-[var(--text-tertiary)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--text-secondary)]"
                   fill="none"
@@ -676,7 +748,7 @@ onActivated(() => {
                 >{{ progressPct(item) }}%</span
               >
             </div>
-          </button>
+          </div>
         </div>
       </div>
     </div>
@@ -686,8 +758,30 @@ onActivated(() => {
         :agents="poolAgents"
         @refresh="refreshPoolAgents"
         @changed="() => load({ quiet: true })"
+        @open-orchestration="openOrchestration"
       />
     </div>
+
+    <PluginModal v-model="showDelete" :title="t('orchestration.delete.title')" size="sm">
+      <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
+        {{ t('orchestration.delete.message', { title: pendingDelete?.title ?? '' }) }}
+      </p>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button class="wb-btn-ghost" @click="pendingDelete = null">
+            {{ t('orchestration.delete.cancel') }}
+          </button>
+          <button
+            class="wb-btn-primary bg-[var(--color-danger)]"
+            :disabled="deleting"
+            data-testid="orchestration-delete-confirm"
+            @click="submitDelete"
+          >
+            {{ t('orchestration.delete.confirm') }}
+          </button>
+        </div>
+      </template>
+    </PluginModal>
 
     <PluginModal v-model="showCreate" :title="t('orchestration.create.title')" size="md">
       <div class="space-y-4">
@@ -726,13 +820,20 @@ onActivated(() => {
             required
             testid="orchestration-create-orchestrator"
           />
-          <p
+          <div
             v-else
-            class="text-xs text-[var(--color-warning-ink)]"
+            class="flex flex-col items-start gap-2"
             data-testid="orchestration-create-no-orchestrator"
           >
-            {{ t('orchestration.create.noOrchestrator') }}
-          </p>
+            <p class="text-xs text-[var(--color-warning-ink)]">
+              {{ t('orchestration.create.noOrchestrator') }}
+            </p>
+            <!-- 池成员已存在但 CLI 还没探测过时，先给出触发探测的入口，
+                 而不是让人误以为「没有可用 Agent」 -->
+            <button type="button" class="wb-btn-ghost" @click="refreshPoolAgents">
+              {{ t('orchestration.pool.refreshCli') }}
+            </button>
+          </div>
           <div class="flex flex-col gap-1.5">
             <Toggle
               v-model="createForm.requireApproval"

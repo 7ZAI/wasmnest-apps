@@ -14,6 +14,7 @@ import NodeCard from '@/components/orchestration/NodeCard.vue'
 import OrchestrationTimeline from '@/components/orchestration/OrchestrationTimeline.vue'
 import PlanEditor from '@/components/orchestration/PlanEditor.vue'
 import StatusBadge from '@/components/orchestration/StatusBadge.vue'
+import PluginModal from '@/components/PluginModal.vue'
 import WorkflowGraph from '@/components/orchestration/WorkflowGraph.vue'
 import {
   reasonKey,
@@ -66,6 +67,8 @@ const selectedAgent = ref('')
 const editingPlan = ref(false)
 const savingPlan = ref(false)
 const forceRetry = ref<{ nodeKey: string; reason: string } | null>(null)
+const deleteConfirm = ref(false)
+const deleting = ref(false)
 const gateBusy = ref(false)
 const gatePolicyConfirm = ref(false)
 const pendingGatePolicy = ref<'off' | 'readonly' | 'all' | null>(null)
@@ -113,6 +116,11 @@ const primaryAction = computed(() =>
 )
 const primaryHint = computed(() => {
   const action = primaryAction.value
+  return action && !action.enabled && action.reason ? t(reasonKey(action.reason)) : ''
+})
+/** 删除按钮禁用时把原因写在按钮外：禁用态按钮的 title 在 WebKit 下不弹提示 */
+const deleteHint = computed(() => {
+  const action = actionOf('delete')
   return action && !action.enabled && action.reason ? t(reasonKey(action.reason)) : ''
 })
 const budgetText = computed(() =>
@@ -222,7 +230,7 @@ function modeLabel(mode: string): string {
  * `!` 前缀用于覆盖宿主 `.wb-btn-ghost` 的边框与文字色（同在单类选择器权重）。
  */
 function actionClass(action: ActionView): string {
-  if (action.kind === 'cancel') {
+  if (action.kind === 'cancel' || action.kind === 'delete') {
     return 'wb-btn-ghost !border-[color-mix(in_srgb,var(--color-danger)_40%,transparent)] !text-[var(--color-danger-ink)] hover:!bg-[var(--color-danger-light)]'
   }
   if (['approve', 'start', 'resume'].includes(action.kind)) return 'wb-btn-primary'
@@ -252,6 +260,10 @@ async function runAction(kind: string) {
       case 'cancel':
         await api.cancel(id.value)
         break
+      case 'delete':
+        // 破坏性动作：二次确认后才发命令，确认框里写清会一并清理工作树。
+        deleteConfirm.value = true
+        return
       case 'replan':
         await api.plan(id.value, detail.value.orchestratorAgentId ?? undefined)
         break
@@ -264,6 +276,30 @@ async function runAction(kind: string) {
     toast.error(resolvePluginErrorText(context, error, 'orchestration.detail.actionFailed'))
   } finally {
     actionBusy.value = false
+  }
+}
+
+async function submitDelete() {
+  if (deleting.value) return
+  deleting.value = true
+  try {
+    const receipt = await api.remove(id.value)
+    deleteConfirm.value = false
+    toast.success(t('orchestration.delete.success'))
+    const warnings = receipt.warnings ?? []
+    if (warnings.length) {
+      // 记录已删但工作树 / 分支没清干净：显性提示，避免磁盘残留无人知晓。
+      console.warn('[orchestration] delete left resources behind', warnings)
+      toast.warning(t('orchestration.delete.worktreeWarnings', { n: warnings.length }))
+    }
+    polling.stop()
+    gateInbox.stop()
+    await router.push('/orchestrations')
+  } catch (error) {
+    console.error('[orchestration] delete failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.delete.failed'))
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -691,6 +727,13 @@ onUnmounted(() => {
             {{ primaryHint }}
           </p>
           <p
+            v-if="deleteHint"
+            class="mt-2 text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+            data-testid="orchestration-delete-hint"
+          >
+            {{ deleteHint }}
+          </p>
+          <p
             v-if="detail.failureReason"
             class="mt-3 flex items-start gap-2 rounded-btn border border-[color-mix(in_srgb,var(--color-danger)_35%,transparent)] bg-[var(--color-danger-light)] p-2.5 text-[calc(11px*var(--ui-scale))] text-[var(--color-danger-ink)]"
           >
@@ -1023,5 +1066,26 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <PluginModal v-model="deleteConfirm" :title="t('orchestration.delete.title')" size="sm">
+      <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
+        {{ t('orchestration.delete.message', { title: detail?.title ?? '' }) }}
+      </p>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button class="wb-btn-ghost" @click="deleteConfirm = false">
+            {{ t('orchestration.delete.cancel') }}
+          </button>
+          <button
+            class="wb-btn-primary bg-[var(--color-danger)]"
+            :disabled="deleting"
+            data-testid="orchestration-detail-delete-confirm"
+            @click="submitDelete"
+          >
+            {{ t('orchestration.delete.confirm') }}
+          </button>
+        </div>
+      </template>
+    </PluginModal>
   </div>
 </template>

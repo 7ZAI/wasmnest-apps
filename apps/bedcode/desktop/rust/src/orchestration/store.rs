@@ -538,6 +538,10 @@ pub(crate) trait OrchStore {
     fn list(&self, project_id: Option<&str>) -> Result<Vec<OrchestrationRecord>, String>;
     fn get(&self, id: &str) -> Result<Option<OrchestrationRecord>, String>;
     fn put(&self, record: &OrchestrationRecord) -> Result<(), String>;
+    /// 删除编排及其全部派生行（节点 / 事件 / 证据 / 门控 / 审计 / 租约 / 到期）。
+    ///
+    /// 事件表是审计真源，删除即放弃该编排的审计轨迹；状态门禁由 service 负责。
+    fn delete(&self, orchestration_id: &str) -> Result<(), String>;
     fn nodes(&self, orchestration_id: &str) -> Result<Vec<NodeRecord>, String>;
     fn get_node(
         &self,
@@ -716,6 +720,37 @@ impl OrchStore for MemoryStore {
             state
                 .orchestrations
                 .insert(record.id.clone(), record.clone());
+            Ok(())
+        })
+    }
+
+    fn delete(&self, orchestration_id: &str) -> Result<(), String> {
+        self.with_state(|state| {
+            state.orchestrations.remove(orchestration_id);
+            state.nodes.remove(orchestration_id);
+            state.events.remove(orchestration_id);
+            state
+                .evidence
+                .retain(|row| row.orchestration_id != orchestration_id);
+            state.due.remove(orchestration_id);
+            state
+                .receipts
+                .retain(|_, row| row.orchestration_id != orchestration_id);
+            state
+                .gates
+                .retain(|row| row.orchestration_id != orchestration_id);
+            state
+                .gate_audit
+                .retain(|row| row.orchestration_id != orchestration_id);
+            state
+                .decisions
+                .retain(|row| row.orchestration_id != orchestration_id);
+            state
+                .limits_audit
+                .retain(|row| row.orchestration_id != orchestration_id);
+            state
+                .leases
+                .retain(|_, row| row.orchestration_id != orchestration_id);
             Ok(())
         })
     }
@@ -2109,6 +2144,36 @@ mod wasm_impl {
                 .first()
                 .map(row_to_orchestration)
                 .transpose()
+        }
+
+        fn delete(&self, orchestration_id: &str) -> Result<(), String> {
+            // 派生表都以 orchestration_id 归属；逐表删除（宿主 DB 端口是单语句版）。
+            // 删编排主行放最后：中途失败时编排仍在，可重试删除而不是留下孤儿节点。
+            const DERIVED_TABLES: &[&str] = &[
+                "orchestration_leases",
+                "orchestration_limits_audit",
+                "orchestration_decision_log",
+                "orchestration_gate_audit",
+                "orchestration_gates",
+                "orchestration_command_receipts",
+                "orchestration_due",
+                "orchestration_evidence",
+                "orchestration_events",
+                "orchestration_nodes",
+            ];
+            for table in DERIVED_TABLES {
+                self.plugin_db_execute_params(
+                    &format!("DELETE FROM {table} WHERE orchestration_id = ?1"),
+                    &sql_params![orchestration_id],
+                )
+                .map_err(|e| format!("delete {table} failed: {}", e.message))?;
+            }
+            self.plugin_db_execute_params(
+                "DELETE FROM orchestrations WHERE id = ?1",
+                &sql_params![orchestration_id],
+            )
+            .map_err(|e| format!("delete orchestration failed: {}", e.message))?;
+            Ok(())
         }
 
         fn put(&self, record: &OrchestrationRecord) -> Result<(), String> {

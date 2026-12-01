@@ -42,6 +42,7 @@ export type ActionKind =
   | 'skip-node'
   | 'replan'
   | 'edit-plan'
+  | 'delete'
 
 export interface ActionView {
   kind: ActionKind
@@ -122,6 +123,8 @@ export interface ListItemView {
   gateOpen?: number
   priority?: number
   weight?: number
+  /** 未开始执行或已结束：列表可直接删除（在途编排必须先取消） */
+  deletable: boolean
   updatedAt: string
   startedAt: string | null
   endedAt: string | null
@@ -360,6 +363,12 @@ export interface AgentProfileView extends AgentProfile {
   ready: boolean
   /** CLI 有桥接；false = 配置可保存，但编排节点不会列它 */
   orchestratable: boolean
+}
+
+export interface AgentOrchestrationUsage {
+  id: string
+  title: string
+  status: OrchestrationStatus
 }
 
 /** 创建 / 更新输入（id 与时间戳由后端持有） */

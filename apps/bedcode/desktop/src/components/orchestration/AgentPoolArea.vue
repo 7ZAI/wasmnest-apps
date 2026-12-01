@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * Agent 池：编排的「人」这一侧。
+ * Agent 智能体：编排的「人」这一侧。
  *
  * 成员 = 已安装 CLI + 模型 / 思考等级 + 标签 / 擅长 / 职责描述。编排 Agent 从
  * 这里选人，自动计划按职责描述匹配。创建源 = Agent 管理域已安装的 CLI
  *（`AgentDescriptor.bridge` 由后端给出），不在前端另造 CLI 白名单。
  *
- * 池子收全部已安装 CLI；无桥接的 claude / codex 也能建配置，但卡片与下拉
+ * 成员收全部已安装 CLI；无桥接的 claude / codex 也能建配置，但卡片与下拉
  * 显式标「不可编排」，计划编辑器不会把它们列为候选（编排派发仍只走桥接）。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
@@ -20,17 +20,24 @@ import {
   resolveAgentProfileError,
   useAgentProfiles,
 } from '@/composables/orchestration/useAgentProfiles'
+import { statusKey } from '@/composables/orchestration/useOrchestrations'
 import type {
   AgentOption,
+  AgentOrchestrationUsage,
   AgentProfileOptions,
   AgentProfileView,
 } from '@/composables/orchestration/types'
+import { parsePluginError } from '@/utils/pluginError'
 
 const props = defineProps<{
   /** `orchestration.meta.agents`：全量已适配 CLI；ready = 已安装，orchestratable = 有桥接 */
   agents: AgentOption[]
 }>()
-const emit = defineEmits<{ refresh: []; changed: [] }>()
+const emit = defineEmits<{
+  refresh: []
+  changed: []
+  'open-orchestration': [id: string]
+}>()
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
@@ -49,6 +56,9 @@ const optionsError = ref<string | null>(null)
 
 const deleteTarget = ref<AgentProfileView | null>(null)
 const deleting = ref(false)
+const checkingDelete = ref(false)
+const deleteCheckFailed = ref(false)
+const blockedOrchestrations = ref<AgentOrchestrationUsage[]>([])
 const deleteError = ref<string | null>(null)
 
 /** 程序化回填表单时挂起 CLI watcher：只在用户手动切 CLI 时清空 model / thinkingLevel。 */
@@ -305,15 +315,47 @@ async function toggleEnabled(profile: AgentProfileView) {
   }
 }
 
+const PROFILE_IN_USE_CODE = 'com.wasmnest.bedcode.orchestration.pool.error.profile-in-use'
+
 /** 打开删除确认：清掉上一次的弹窗内错误，再挂目标 */
-function requestDelete(profile: AgentProfileView) {
+async function requestDelete(profile: AgentProfileView) {
+  if (checkingDelete.value) return
+  checkingDelete.value = true
   deleteError.value = null
-  deleteTarget.value = profile
+  deleteCheckFailed.value = false
+  blockedOrchestrations.value = []
+  try {
+    blockedOrchestrations.value = await api.usage(profile.id)
+    deleteTarget.value = profile
+  } catch (error) {
+    console.error('[orchestration-pool] usage check failed', error)
+    deleteCheckFailed.value = true
+    deleteError.value = resolveAgentProfileError(
+      context,
+      error,
+      'orchestration.pool.deleteCheckFailed',
+    )
+    deleteTarget.value = profile
+  } finally {
+    checkingDelete.value = false
+  }
+}
+
+function openBlockedOrchestration(id: string) {
+  deleteTarget.value = null
+  emit('open-orchestration', id)
 }
 
 async function confirmDelete() {
   const target = deleteTarget.value
-  if (!target || deleting.value) return
+  if (
+    !target ||
+    deleting.value ||
+    blockedOrchestrations.value.length > 0 ||
+    deleteCheckFailed.value
+  ) {
+    return
+  }
   deleteError.value = null
   deleting.value = true
   try {
@@ -324,8 +366,21 @@ async function confirmDelete() {
     emit('changed')
   } catch (error) {
     console.error('[orchestration-pool] delete failed', error)
-    // 失败提示必须留在弹窗内：写进页面级 loadError 会被 Teleport 的 Modal 遮住（M27）
-    deleteError.value = resolveAgentProfileError(context, error, 'orchestration.pool.deleteFailed')
+    if (parsePluginError(error)?.code === PROFILE_IN_USE_CODE) {
+      try {
+        blockedOrchestrations.value = await api.usage(target.id)
+      } catch (usageError) {
+        console.error('[orchestration-pool] usage refresh failed', usageError)
+      }
+    }
+    if (blockedOrchestrations.value.length === 0) {
+      // 失败提示必须留在弹窗内：写进页面级 loadError 会被 Teleport 的 Modal 遮住（M27）
+      deleteError.value = resolveAgentProfileError(
+        context,
+        error,
+        'orchestration.pool.deleteFailed',
+      )
+    }
   } finally {
     deleting.value = false
   }
@@ -503,10 +558,15 @@ onMounted(load)
           <button
             type="button"
             class="wb-btn-ghost orch-pool-btn-sm orch-pool-danger"
+            :disabled="checkingDelete"
             data-testid="orchestration-pool-delete"
             @click="requestDelete(profile)"
           >
-            {{ t('orchestration.pool.delete') }}
+            {{
+              checkingDelete
+                ? t('orchestration.pool.deleteChecking')
+                : t('orchestration.pool.delete')
+            }}
           </button>
         </div>
       </article>
@@ -630,11 +690,48 @@ onMounted(load)
 
     <PluginModal
       :model-value="!!deleteTarget"
-      :title="t('orchestration.pool.deleteTitle')"
+      :title="
+        blockedOrchestrations.length > 0
+          ? t('orchestration.pool.deleteBlockedTitle')
+          : t('orchestration.pool.deleteTitle')
+      "
       size="sm"
       @update:model-value="(open: boolean) => !open && (deleteTarget = null)"
     >
-      <p class="orch-pool-delete-copy">
+      <template v-if="blockedOrchestrations.length > 0">
+        <p class="orch-pool-delete-copy">
+          {{
+            t('orchestration.pool.deleteBlocked', {
+              name: deleteTarget?.name ?? '',
+              count: blockedOrchestrations.length,
+            })
+          }}
+        </p>
+        <ul
+          class="orch-pool-blocked-list"
+          role="list"
+          data-testid="orchestration-pool-blocked-tasks"
+        >
+          <li
+            v-for="orchestration in blockedOrchestrations"
+            :key="orchestration.id"
+            class="orch-pool-blocked-item"
+          >
+            <button
+              type="button"
+              class="orch-pool-blocked-link"
+              data-testid="orchestration-pool-blocked-task"
+              @click="openBlockedOrchestration(orchestration.id)"
+            >
+              {{ orchestration.title }}
+            </button>
+            <span class="orch-pool-blocked-status">
+              {{ t(statusKey(orchestration.status)) }}
+            </span>
+          </li>
+        </ul>
+      </template>
+      <p v-else-if="!deleteCheckFailed" class="orch-pool-delete-copy">
         {{ t('orchestration.pool.deleteConfirm', { name: deleteTarget?.name ?? '' }) }}
       </p>
       <p
@@ -647,18 +744,28 @@ onMounted(load)
       </p>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button type="button" class="wb-btn-ghost" @click="deleteTarget = null">
-            {{ t('orchestration.pool.cancel') }}
-          </button>
           <button
+            v-if="blockedOrchestrations.length > 0 || deleteCheckFailed"
             type="button"
-            class="orch-pool-btn-danger"
-            :disabled="deleting"
-            data-testid="orchestration-pool-delete-confirm"
-            @click="confirmDelete"
+            class="wb-btn-ghost"
+            @click="deleteTarget = null"
           >
-            {{ t('orchestration.pool.delete') }}
+            {{ t('orchestration.pool.close') }}
           </button>
+          <template v-else>
+            <button type="button" class="wb-btn-ghost" @click="deleteTarget = null">
+              {{ t('orchestration.pool.cancel') }}
+            </button>
+            <button
+              type="button"
+              class="orch-pool-btn-danger"
+              :disabled="deleting"
+              data-testid="orchestration-pool-delete-confirm"
+              @click="confirmDelete"
+            >
+              {{ t('orchestration.pool.delete') }}
+            </button>
+          </template>
         </div>
       </template>
     </PluginModal>
@@ -857,6 +964,43 @@ onMounted(load)
   font-size: var(--font-size-base);
   color: var(--text-secondary);
   line-height: 1.6;
+}
+
+.orch-pool-blocked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.orch-pool-blocked-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg-hover);
+}
+
+.orch-pool-blocked-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orch-pool-blocked-status {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-tag);
 }
 
 .orch-pool-surface {

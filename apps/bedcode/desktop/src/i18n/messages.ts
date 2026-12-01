@@ -1567,6 +1567,7 @@ export type MessageSchema = {
   'orchestration.list.updatedAt': string
   'orchestration.list.loadFailed': string
   'orchestration.list.openFailed': string
+  'orchestration.list.delete': string
   'orchestration.create.title': string
   'orchestration.create.project': string
   'orchestration.create.name': string
@@ -1579,6 +1580,13 @@ export type MessageSchema = {
   'orchestration.create.cancel': string
   'orchestration.create.failed': string
   'orchestration.create.projectRequired': string
+  'orchestration.delete.title': string
+  'orchestration.delete.message': string
+  'orchestration.delete.confirm': string
+  'orchestration.delete.cancel': string
+  'orchestration.delete.success': string
+  'orchestration.delete.failed': string
+  'orchestration.delete.worktreeWarnings': string
   'orchestration.detail.back': string
   'orchestration.detail.approve': string
   'orchestration.detail.start': string
@@ -1742,6 +1750,7 @@ export type MessageSchema = {
   'orchestration.reason.checkpoint-missing': string
   'orchestration.reason.limits-invalid': string
   'orchestration.reason.scheduling-invalid': string
+  'orchestration.reason.delete-not-allowed': string
   'orchestration.planError.unsupported-version': string
   'orchestration.planError.invalid-node-count': string
   'orchestration.planError.invalid-max-parallel': string
@@ -1826,8 +1835,9 @@ export type MessageSchema = {
   'orchestration.action.skip-node': string
   'orchestration.action.replan': string
   'orchestration.action.edit-plan': string
+  'orchestration.action.delete': string
 
-  // ==================== Agent 池 / 编排 v2 ====================
+  // ==================== Agent 智能体 / 编排 v2 ====================
   'orchestration.pool.title': string
   'orchestration.pool.subtitle': string
   'orchestration.pool.create': string
@@ -1863,8 +1873,13 @@ export type MessageSchema = {
   'orchestration.pool.save': string
   'orchestration.pool.saving': string
   'orchestration.pool.cancel': string
+  'orchestration.pool.close': string
+  'orchestration.pool.deleteChecking': string
   'orchestration.pool.deleteTitle': string
   'orchestration.pool.deleteConfirm': string
+  'orchestration.pool.deleteBlockedTitle': string
+  'orchestration.pool.deleteBlocked': string
+  'orchestration.pool.deleteCheckFailed': string
   'orchestration.pool.emptyTitle': string
   'orchestration.pool.emptyHint': string
   'orchestration.pool.noCli': string
@@ -1889,6 +1904,7 @@ export type MessageSchema = {
   'orchestration.pool.error.profile-description-invalid': string
   'orchestration.pool.error.profile-capacity': string
   'orchestration.pool.error.profile-not-found': string
+  'orchestration.pool.error.profile-in-use': string
   'orchestration.pool.error.profile-invalid': string
   'orchestration.create.orchestrator': string
   'orchestration.create.orchestratorHint': string

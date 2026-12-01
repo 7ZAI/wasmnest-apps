@@ -13,6 +13,7 @@ pub(crate) const ORCHESTRATION_START: &str = "orchestration.start";
 pub(crate) const ORCHESTRATION_PAUSE: &str = "orchestration.pause";
 pub(crate) const ORCHESTRATION_RESUME: &str = "orchestration.resume";
 pub(crate) const ORCHESTRATION_CANCEL: &str = "orchestration.cancel";
+pub(crate) const ORCHESTRATION_DELETE: &str = "orchestration.delete";
 pub(crate) const ORCHESTRATION_RETRY_NODE: &str = "orchestration.retry-node";
 pub(crate) const ORCHESTRATION_SKIP_NODE: &str = "orchestration.skip-node";
 pub(crate) const ORCHESTRATION_EVENTS: &str = "orchestration.events";

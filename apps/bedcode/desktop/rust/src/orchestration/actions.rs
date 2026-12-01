@@ -105,6 +105,19 @@ pub(crate) fn allowed(facts: &ActionFacts) -> OfferedActions {
         _ => {}
     }
 
+    // 删除对任意状态都可见：可用性由状态门禁决定，不可用时给出原因而不是隐藏，
+    // 否则用户看不出「这条编排怎么才能删」。放在最后，保持推进类动作在前。
+    let deletable = facts.status.deletable();
+    orchestration.push(action(
+        ActionKind::Delete,
+        deletable,
+        if deletable {
+            None
+        } else {
+            Some(ReasonCode::DeleteNotAllowed)
+        },
+    ));
+
     let mut nodes = Vec::new();
     for node in &facts.nodes {
         let mut actions = Vec::new();

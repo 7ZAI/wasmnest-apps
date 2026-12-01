@@ -188,6 +188,7 @@ function view(status: string) {
         { kind: 'approve', enabled: true, reason: null },
         { kind: 'start', enabled: false, reason: 'approval-required' },
         { kind: 'edit-plan', enabled: true, reason: null },
+        { kind: 'delete', enabled: true, reason: null },
       ],
       nodes: [],
     },
@@ -250,6 +251,7 @@ beforeEach(() => {
               failedCount: 0,
               runningCount: 0,
               agents: ['pi', 'opencode'],
+              deletable: true,
               updatedAt: '2026-11-05T00:00:00Z',
               startedAt: null,
               endedAt: null,
@@ -287,6 +289,8 @@ beforeEach(() => {
       case COMMANDS.ORCHESTRATION_APPROVE:
       case COMMANDS.ORCHESTRATION_UPDATE_PLAN:
         return { id: 'o-1', status: 'awaiting-approval' }
+      case COMMANDS.ORCHESTRATION_DELETE:
+        return { id: 'o-1', deleted: true, warnings: [] }
       default:
         throw new Error(`unexpected command: ${command}`)
     }
@@ -334,6 +338,87 @@ describe('OrchestrationListView', () => {
       mode: 'manual',
     })
     expect(pushMock).toHaveBeenCalledWith('/orchestrations/o-2')
+    wrapper.unmount()
+  })
+})
+
+describe('删除编排', () => {
+  it('列表行删除入口只在可删行出现，确认后才发命令', async () => {
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+    const deleteButton = wrapper.find('[data-testid="orchestration-row-delete"]')
+    expect(deleteButton.exists()).toBe(true)
+
+    await deleteButton.trigger('click')
+    await flushPromises()
+    expect(pushMock).not.toHaveBeenCalledWith('/orchestrations/o-1')
+    expect(
+      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
+    ).toBe(false)
+
+    await wrapper.find('[data-testid="orchestration-delete-confirm"]').trigger('click')
+    await flushPromises()
+    const calls = execute.mock.calls.filter(
+      ([command]) => command === COMMANDS.ORCHESTRATION_DELETE,
+    )
+    expect(calls).toHaveLength(1)
+    expect(calls[0][1]).toEqual({ id: 'o-1' })
+    wrapper.unmount()
+  })
+
+  it('在途编排不给列表删除入口（必须先取消）', async () => {
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) {
+        return {
+          orchestrations: [
+            {
+              id: 'o-run',
+              projectId: 'p1',
+              projectName: '项目',
+              title: '执行中编排',
+              mode: 'manual',
+              status: 'running',
+              approved: true,
+              nodeCount: 1,
+              succeededCount: 0,
+              failedCount: 0,
+              runningCount: 1,
+              agents: [],
+              deletable: false,
+              updatedAt: '2026-11-05T00:00:00Z',
+              startedAt: '2026-11-05T00:00:00Z',
+              endedAt: null,
+            },
+          ],
+        }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="orchestration-row"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="orchestration-row-delete"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('详情页删除走二次确认，成功后返回列表', async () => {
+    const wrapper = mountView(OrchestrationDetailView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-delete"]').trigger('click')
+    await flushPromises()
+    expect(
+      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
+    ).toBe(false)
+
+    await wrapper.find('[data-testid="orchestration-detail-delete-confirm"]').trigger('click')
+    await flushPromises()
+    expect(
+      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
+    ).toBe(true)
+    expect(pushMock).toHaveBeenCalledWith('/orchestrations')
     wrapper.unmount()
   })
 })
@@ -387,6 +472,29 @@ describe('OrchestrationListView（池轮询生命周期）', () => {
     await wrapper.find('[data-testid="orchestration-pool-refresh-cli"]').trigger('click')
     await vi.advanceTimersByTimeAsync(0)
   }
+
+  it('进入 Agent 分区时重新拉取 meta，使用 Agent Hub 最新已安装 CLI', async () => {
+    let metaCalls = 0
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return metaCalls++ === 0 ? noReadyMeta : meta
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountCachedList()
+    await vi.advanceTimersByTimeAsync(0)
+    const before = metaCount()
+
+    await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(metaCount()).toBe(before + 1)
+    expect(
+      wrapper.find('[data-testid="orchestration-pool-create"]').attributes('disabled'),
+    ).toBeUndefined()
+    wrapper.unmount()
+  })
 
   it('探测期间被 KeepAlive 切走：回来后不再起轮询', async () => {
     let resolveDetect: (() => void) | null = null
@@ -708,6 +816,7 @@ describe('批准后的徽章同步（列表 + 详情）', () => {
               failedCount: 0,
               runningCount: 0,
               agents: ['pi'],
+              deletable: true,
               updatedAt: '2026-11-05T00:00:00Z',
               startedAt: null,
               endedAt: null,

@@ -314,6 +314,13 @@ mod wasm_commands {
                     service::cancel(&WasmHost, &WasmHost, id, &now)
                 })
             }
+            crate::command_surface::orchestration::ORCHESTRATION_DELETE => {
+                let id = arg_str(&args, "id")
+                    .ok_or_else(|| "orchestration.delete: id required".to_string())?;
+                // 删除自带幂等语义（记录不存在即 `deleted:false`），不落命令回执：
+                // 回执行本身随编排一起被删除，重放时缓存必然缺失。
+                service::delete(&WasmHost, &WasmHost, id)
+            }
             crate::command_surface::orchestration::ORCHESTRATION_RETRY_NODE => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.retry-node: id required".to_string())?;
@@ -551,11 +558,14 @@ mod wasm_commands {
             .map_err(|e| e.to_string())?;
         let state = crate::hub::invoke_command("agent.get-state", Value::Null)
             .map_err(|e| e.to_string())?;
+        // 探测事实缺失（首次打开应用、从未进过 Agent 管理页）不是错误：
+        // 该机器上还没有任何探测结论，CLI 一律按未就绪展示，池区域的
+        // 「刷新 CLI 状态」会触发探测并把真实就绪态带回来。这里若直接失败，
+        // 整个编排页（词表 / 项目筛选 / 新建表单）都会一起不可用。
         let clis = state
             .get("state")
             .and_then(|state| state.get("clis"))
-            .and_then(Value::as_object)
-            .ok_or_else(|| format!("agent.get-state returned no clis object: {state}"))?;
+            .and_then(Value::as_object);
         let described_agents = described
             .get("agents")
             .and_then(Value::as_array)
@@ -572,8 +582,10 @@ mod wasm_commands {
                 .ok_or_else(|| {
                     format!("agent.list-agents entry {index} has no displayName: {agent}")
                 })?;
-            let ready =
-                clis.get(id).and_then(|cli| cli.get("installed")) == Some(&Value::Bool(true));
+            let ready = clis
+                .and_then(|clis| clis.get(id))
+                .and_then(|cli| cli.get("installed"))
+                == Some(&Value::Bool(true));
             agents.push(model::AgentOption {
                 id: id.to_string(),
                 display_name: display_name.to_string(),

@@ -77,6 +77,7 @@ const REASON_CODES = [
   'checkpoint-missing',
   'limits-invalid',
   'scheduling-invalid',
+  'delete-not-allowed',
 ]
 const PLAN_ERROR_CODES = [
   'unsupported-version',
@@ -169,6 +170,7 @@ const ACTION_KINDS = [
   'skip-node',
   'replan',
   'edit-plan',
+  'delete',
 ]
 
 function assertKeys(prefix: string, values: string[]) {

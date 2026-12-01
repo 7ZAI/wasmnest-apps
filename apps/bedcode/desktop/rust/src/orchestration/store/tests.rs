@@ -147,6 +147,50 @@ fn orchestration_and_nodes_roundtrip_through_the_store() {
 }
 
 #[test]
+fn active_agent_usage_covers_all_reference_paths_and_skips_terminal_orchestrations() {
+    let store = MemoryStore::default();
+
+    let mut orchestrator = orchestration("o-orchestrator");
+    orchestrator.orchestrator_agent_id = Some("ap-frontend".to_string());
+    orchestrator.status = OrchestrationStatus::Running;
+    orchestrator.updated_at = "2026-11-05T00:00:03Z".to_string();
+    store.put(&orchestrator).unwrap();
+
+    let mut planned = orchestration("o-planned");
+    planned.status = OrchestrationStatus::Draft;
+    planned.updated_at = "2026-11-05T00:00:02Z".to_string();
+    planned.plan.as_mut().unwrap().nodes[0].agent_ref = "ap-frontend".to_string();
+    store.put(&planned).unwrap();
+
+    let mut assigned = orchestration("o-assigned");
+    assigned.status = OrchestrationStatus::Paused;
+    assigned.updated_at = "2026-11-05T00:00:01Z".to_string();
+    store.put(&assigned).unwrap();
+    store.put_node(&node("o-assigned", "n1")).unwrap();
+
+    let mut terminal = orchestration("o-terminal");
+    terminal.orchestrator_agent_id = Some("ap-frontend".to_string());
+    terminal.status = OrchestrationStatus::Completed;
+    store.put(&terminal).unwrap();
+
+    let usages =
+        crate::orchestration::service::active_orchestrations_for_agent(&store, "ap-frontend")
+            .unwrap();
+    assert_eq!(
+        usages
+            .iter()
+            .map(|usage| usage.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["o-orchestrator", "o-planned", "o-assigned"]
+    );
+    assert!(
+        crate::orchestration::service::active_orchestrations_for_agent(&store, "ap-other")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn approval_is_invalidated_by_a_new_plan_revision() {
     let store = MemoryStore::default();
     let mut record = orchestration("o1");
@@ -401,6 +445,135 @@ fn due_queue_roundtrips_and_orders_by_wake_time() {
 
     store.delete_due("o2").unwrap();
     assert!(store.get_due("o2").unwrap().is_none());
+}
+
+#[test]
+fn delete_removes_every_derived_row_and_leaves_other_orchestrations_alone() {
+    let store = MemoryStore::default();
+    for id in ["o1", "o2"] {
+        store.put(&orchestration(id)).unwrap();
+        store.put_node(&node(id, "n1")).unwrap();
+        store
+            .append_event(
+                id,
+                EventDraft {
+                    kind: EventKind::Created,
+                    node_key: None,
+                    attempt: None,
+                    payload: serde_json::json!({}),
+                    at: "2026-11-05T00:00:00Z".to_string(),
+                },
+            )
+            .unwrap();
+        store
+            .append_evidence(&EvidenceRecord {
+                id: format!("{id}:n1:1:diff"),
+                orchestration_id: id.to_string(),
+                node_key: "n1".to_string(),
+                attempt: 1,
+                kind: EvidenceKind::Diff,
+                payload: serde_json::json!({"files": []}),
+                at: "2026-11-05T00:00:02Z".to_string(),
+            })
+            .unwrap();
+        store
+            .upsert_due(&DueRecord::new(id, 1_000, vec!["wall".to_string()], "t1"))
+            .unwrap();
+        store
+            .insert_receipt(&CommandReceipt {
+                command_id: format!("c-{id}"),
+                orchestration_id: id.to_string(),
+                kind: "start".to_string(),
+                request_digest: "d".to_string(),
+                status: "accepted".to_string(),
+                result: None,
+                error_code: None,
+                at: "t1".to_string(),
+                finished_at: None,
+            })
+            .unwrap();
+        assert!(store
+            .open_gate(&gate(&format!("g-{id}"), id, "n1", 1, 100))
+            .unwrap());
+        store
+            .insert_gate_audit(&GateAuditRecord {
+                id: format!("a-{id}"),
+                gate_id: format!("g-{id}"),
+                orchestration_id: id.to_string(),
+                node_key: "n1".to_string(),
+                attempt: 1,
+                kind: "permission".to_string(),
+                tool_name: None,
+                request_digest: None,
+                decision: "allow".to_string(),
+                policy: "off".to_string(),
+                at: "t1".to_string(),
+            })
+            .unwrap();
+        store
+            .append_decision(&DecisionLogRecord {
+                id: 0,
+                orchestration_id: id.to_string(),
+                at: "t1".to_string(),
+                trigger: "tick".to_string(),
+                input_digest: "d".to_string(),
+                action: "dispatch:n1".to_string(),
+                reason: "ok".to_string(),
+                node_key: None,
+            })
+            .unwrap();
+        store
+            .append_limits_audit(&LimitsAuditRecord {
+                id: 0,
+                orchestration_id: id.to_string(),
+                at: "t1".to_string(),
+                dimension: "wall".to_string(),
+                scope: "orchestration".to_string(),
+                node_key: None,
+                old_value: None,
+                new_value: "3600".to_string(),
+                source: "user".to_string(),
+            })
+            .unwrap();
+        store
+            .upsert_lease(&LeaseRecord {
+                id: format!("{id}:n1"),
+                orchestration_id: id.to_string(),
+                node_key: "n1".to_string(),
+                scopes: vec!["src".to_string()],
+                holder_run_id: "r1".to_string(),
+                acquired_at: 1,
+                heartbeat_at: 1,
+                stale_at: 2,
+            })
+            .unwrap();
+    }
+
+    store.delete("o1").unwrap();
+
+    assert!(store.get("o1").unwrap().is_none());
+    assert!(store.nodes("o1").unwrap().is_empty());
+    assert!(store.events("o1", 0, 10).unwrap().is_empty());
+    assert!(store.evidence("o1").unwrap().is_empty());
+    assert!(store.get_due("o1").unwrap().is_none());
+    assert!(store.get_receipt("c-o1").unwrap().is_none());
+    assert!(store.open_gates("o1").unwrap().is_empty());
+    assert!(store.gate_audit("o1").unwrap().is_empty());
+    assert!(store.decision_log("o1", 10).unwrap().is_empty());
+    assert!(store.limits_audit("o1").unwrap().is_empty());
+    assert!(store.get_lease("o1:n1").unwrap().is_none());
+
+    assert!(store.get("o2").unwrap().is_some(), "别的编排不受影响");
+    assert_eq!(store.nodes("o2").unwrap().len(), 1);
+    assert_eq!(store.events("o2", 0, 10).unwrap().len(), 1);
+    assert_eq!(store.evidence("o2").unwrap().len(), 1);
+    assert!(store.get_due("o2").unwrap().is_some());
+    assert!(store.get_receipt("c-o2").unwrap().is_some());
+    assert_eq!(store.open_gates("o2").unwrap().len(), 1);
+    assert_eq!(store.gate_audit("o2").unwrap().len(), 1);
+    assert_eq!(store.decision_log("o2", 10).unwrap().len(), 1);
+    assert_eq!(store.limits_audit("o2").unwrap().len(), 1);
+    assert!(store.get_lease("o2:n1").unwrap().is_some());
 }
 
 #[test]

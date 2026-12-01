@@ -40,9 +40,7 @@
     "ui:sidebar",
     "ws:server"
   ],
-  "dependencies": [
-    "host-pty"
-  ],
+  "dependencies": ["host-pty"],
   "ptyQuota": 8,
   "api": [
     "com.wasmnest.bedcode.pairing-code-generate",
@@ -672,23 +670,27 @@
       },
       {
         "id": "agent.profile.list",
-        "title": "Agent Pool: List"
+        "title": "Agent: List"
       },
       {
         "id": "agent.profile.create",
-        "title": "Agent Pool: Create"
+        "title": "Agent: Create"
       },
       {
         "id": "agent.profile.update",
-        "title": "Agent Pool: Update"
+        "title": "Agent: Update"
       },
       {
         "id": "agent.profile.delete",
-        "title": "Agent Pool: Delete"
+        "title": "Agent: Delete"
+      },
+      {
+        "id": "agent.profile.usage",
+        "title": "Agent: Active Orchestrations"
       },
       {
         "id": "agent.profile.options",
-        "title": "Agent Pool: CLI Models & Thinking Levels"
+        "title": "Agent: CLI Models & Thinking Levels"
       },
       {
         "id": "orchestration.meta",
@@ -733,6 +735,10 @@
       {
         "id": "orchestration.cancel",
         "title": "Orchestration: Cancel"
+      },
+      {
+        "id": "orchestration.delete",
+        "title": "Orchestration: Delete"
       },
       {
         "id": "orchestration.retry-node",

@@ -113,6 +113,7 @@ fn meta_lists_the_complete_wire_vocabulary() {
             "checkpoint-missing",
             "limits-invalid",
             "scheduling-invalid",
+            "delete-not-allowed",
         ]
     );
 

@@ -1,5 +1,5 @@
 /**
- * Agent 池命令面（`agent.profile.*`）
+ * Agent 智能体命令面（`agent.profile.*`）
  *
  * 红线与其余域一致：只经 `context.commands.execute`，不直连网络 / 文件 / 导航。
  * 后端已把 `profile-*` 业务码映射为注册后的完整 i18n key 信封，前端统一走
@@ -9,7 +9,12 @@ import { COMMANDS, type BedcodeCommandId } from '@/commands'
 import { invokeCommand } from '@/commands/invoke'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { resolvePluginErrorText } from '@/utils/pluginError'
-import type { AgentProfileInput, AgentProfileOptions, AgentProfileView } from './types'
+import type {
+  AgentOrchestrationUsage,
+  AgentProfileInput,
+  AgentProfileOptions,
+  AgentProfileView,
+} from './types'
 
 export function useAgentProfiles(context: PluginContext) {
   const execute = <T>(command: BedcodeCommandId, args: unknown): Promise<T> =>
@@ -32,6 +37,13 @@ export function useAgentProfiles(context: PluginContext) {
       return raw.profile
     },
     remove: (id: string) => execute<{ deleted: boolean }>(COMMANDS.AGENT_PROFILE_DELETE, { id }),
+    usage: async (id: string): Promise<AgentOrchestrationUsage[]> => {
+      const raw = await execute<{ orchestrations: AgentOrchestrationUsage[] }>(
+        COMMANDS.AGENT_PROFILE_USAGE,
+        { id },
+      )
+      return raw.orchestrations ?? []
+    },
     options: (cli: string) => execute<AgentProfileOptions>(COMMANDS.AGENT_PROFILE_OPTIONS, { cli }),
   }
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{
-    answer_gate, approve, cancel, command_status, create, explain, get, inbox, list, pause,
+    answer_gate, approve, cancel, command_status, create, delete, explain, get, inbox, list, pause,
     rebuild_projection_if_needed, recover_all, request_digest, resume, retry_node, rollup,
     set_gate_policy, skip_node, start, start_planning, tick, tick_due, tick_with_clock, update_plan,
     with_receipt, CreateInput, ProjectInfo, RuntimePort,
@@ -783,6 +783,68 @@ fn list_returns_progress_and_participants() {
     approve(&store, "o1", &t(1)).unwrap();
     let listed = list(&store, &ports, Some("p1")).unwrap();
     assert_eq!(listed["orchestrations"][0]["approved"], true);
+}
+
+#[test]
+fn delete_removes_a_never_started_orchestration_with_all_derived_rows() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", golden_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    // 未开始执行 = 列表上的删除入口可见。
+    let listed = list(&store, &ports, None).unwrap();
+    assert_eq!(listed["orchestrations"][0]["deletable"], true);
+
+    let deleted = delete(&store, &ports, "o1").unwrap();
+    assert_eq!(deleted["deleted"], true);
+    assert_eq!(deleted["warnings"], serde_json::json!([]));
+    assert!(store.get("o1").unwrap().is_none());
+    assert!(store.nodes("o1").unwrap().is_empty());
+    assert!(store.events("o1", 0, 100).unwrap().is_empty());
+    assert!(store.evidence("o1").unwrap().is_empty());
+    assert!(list(&store, &ports, None).unwrap()["orchestrations"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // 重复删除（双击 / 断线重试）是幂等成功，不报「找不到编排」。
+    let again = delete(&store, &ports, "o1").unwrap();
+    assert_eq!(again["deleted"], false);
+}
+
+#[test]
+fn delete_rejects_an_orchestration_that_is_still_running() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("o1", golden_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    approve(&store, "o1", &t(1)).unwrap();
+    start(&store, &ports, "o1", &t(2)).unwrap();
+
+    let error = delete(&store, &ports, "o1").unwrap_err();
+    assert!(error.starts_with("delete-not-allowed:"), "{error}");
+    let record = store.get("o1").unwrap().expect("orchestration survives");
+    assert_eq!(record.status, OrchestrationStatus::Running);
+    assert_eq!(store.nodes("o1").unwrap().len(), 2, "拒绝时不得半删");
+    // 在途编排的动作投影里删除是可见但禁用的。
+    let view = get(&store, &ports, "o1").unwrap();
+    let actions = view["actions"]["orchestration"].as_array().unwrap();
+    let delete_action = actions
+        .iter()
+        .find(|action| action["kind"] == "delete")
+        .expect("delete action is always projected");
+    assert_eq!(delete_action["enabled"], false);
+    assert_eq!(delete_action["reason"], "delete-not-allowed");
 }
 
 #[test]

@@ -701,9 +701,9 @@ const en: MessageSchema = {
   'hub.tab.logs': 'Session Logs',
 
   'orchestration.tabs.list': 'Orchestration',
-  'orchestration.tabs.pool': 'Agent Pool',
+  'orchestration.tabs.pool': 'Agents',
   'orchestration.pool.refreshCli': 'Refresh CLI status',
-  'orchestration.pool.title': 'Agent Pool',
+  'orchestration.pool.title': 'Agents',
   'orchestration.pool.subtitle':
     'Reusable personas derived from installed agent CLIs: model, thinking level, tags, specialties and responsibility. The orchestrator matches tasks against them.',
   'orchestration.pool.create': 'New agent',
@@ -745,16 +745,22 @@ const en: MessageSchema = {
   'orchestration.pool.save': 'Save',
   'orchestration.pool.saving': 'Saving…',
   'orchestration.pool.cancel': 'Cancel',
+  'orchestration.pool.close': 'Close',
+  'orchestration.pool.deleteChecking': 'Checking…',
   'orchestration.pool.deleteTitle': 'Delete agent',
   'orchestration.pool.deleteConfirm':
-    'Delete “{name}”? Approved plans keep their dispatch snapshot; unapproved plans will fail visibly.',
+    'Delete “{name}”? Completed or cancelled orchestrations keep their historical snapshots.',
+  'orchestration.pool.deleteBlockedTitle': 'Agent cannot be deleted',
+  'orchestration.pool.deleteBlocked':
+    '“{name}” is still used by {count} unfinished orchestration(s). Complete or cancel them before deleting.',
+  'orchestration.pool.deleteCheckFailed': 'Could not check orchestration status. Try again later.',
   'orchestration.pool.emptyTitle': 'No agents yet',
   'orchestration.pool.emptyHint':
     'Create an agent first so orchestration can pick by responsibility.',
   'orchestration.pool.noCli':
     'No installed agent CLI yet. Install any agent under Install & Update first.',
-  'orchestration.pool.loading': 'Loading agent pool…',
-  'orchestration.pool.loadFailed': 'Failed to load the agent pool',
+  'orchestration.pool.loading': 'Loading agents…',
+  'orchestration.pool.loadFailed': 'Failed to load agents',
   'orchestration.pool.saveFailed': 'Failed to save the agent',
   'orchestration.pool.requiredMissing': 'Name, CLI and description are required',
   'orchestration.pool.deleteFailed': 'Failed to delete the agent',
@@ -777,8 +783,10 @@ const en: MessageSchema = {
   'orchestration.pool.error.profile-description-required': 'Responsibility is required',
   'orchestration.pool.error.profile-description-invalid':
     'Responsibility is too long (max 1000 chars)',
-  'orchestration.pool.error.profile-capacity': 'The agent pool is full (max 50)',
+  'orchestration.pool.error.profile-capacity': 'The agent limit is full (max 50)',
   'orchestration.pool.error.profile-not-found': 'Agent not found',
+  'orchestration.pool.error.profile-in-use':
+    'This agent is still used by unfinished orchestrations and cannot be deleted',
   'orchestration.pool.error.profile-invalid': 'Invalid agent configuration',
 
   'hub.env.title': 'Environment',
@@ -1682,6 +1690,7 @@ const en: MessageSchema = {
   'orchestration.list.updatedAt': 'Updated',
   'orchestration.list.loadFailed': 'Failed to load orchestrations',
   'orchestration.list.openFailed': 'Failed to open orchestration',
+  'orchestration.list.delete': 'Delete orchestration',
   'orchestration.create.title': 'New orchestration',
   'orchestration.create.project': 'Project',
   'orchestration.create.name': 'Title',
@@ -1699,13 +1708,22 @@ const en: MessageSchema = {
   'orchestration.create.orchestratorRequired':
     'AI planning needs an enabled agent with an installed CLI',
   'orchestration.create.noOrchestrator':
-    'No enabled agent with an installed CLI yet. Create one under Agent management → Agent Pool.',
+    'No enabled agent with an installed CLI yet. Create one under Agent management → Agents.',
   'orchestration.create.requireApproval': 'Require manual approval before execution',
   'orchestration.create.requireApprovalHint':
     'When off, a valid auto plan starts immediately; manual plans still require an explicit start.',
   'orchestration.create.cancel': 'Cancel',
   'orchestration.create.failed': 'Failed to create orchestration',
   'orchestration.create.projectRequired': 'Select a project',
+  'orchestration.delete.title': 'Delete orchestration',
+  'orchestration.delete.message':
+    'Delete “{title}” together with its plan, events, evidence and node worktrees. This cannot be undone.',
+  'orchestration.delete.confirm': 'Delete',
+  'orchestration.delete.cancel': 'Cancel',
+  'orchestration.delete.success': 'Orchestration deleted',
+  'orchestration.delete.failed': 'Failed to delete orchestration',
+  'orchestration.delete.worktreeWarnings':
+    '{n} worktree(s) could not be removed; clean them up in the project directory',
   'orchestration.detail.back': 'Back to list',
   'orchestration.detail.approve': 'Approve plan',
   'orchestration.detail.start': 'Start',
@@ -1856,7 +1874,8 @@ const en: MessageSchema = {
   'orchestration.reason.working-tree-dirty': 'Working tree is dirty',
   'orchestration.reason.project-trust-required': 'Project trust required',
   'orchestration.reason.worktree-project-dirty': 'Project tracks the .bedcode directory',
-  'orchestration.reason.worktree-base-unsupported': 'Git version does not support multi-upstream merge',
+  'orchestration.reason.worktree-base-unsupported':
+    'Git version does not support multi-upstream merge',
   'orchestration.reason.upstream-conflict': 'Upstream changes conflict',
   'orchestration.reason.bridge-offline': 'Bridge offline',
   'orchestration.reason.run-start-failed': 'Run failed to start',
@@ -1890,6 +1909,8 @@ const en: MessageSchema = {
   'orchestration.reason.checkpoint-missing': 'Checkpoint missing',
   'orchestration.reason.limits-invalid': 'Invalid run limits',
   'orchestration.reason.scheduling-invalid': 'Invalid scheduling parameters',
+  'orchestration.reason.delete-not-allowed':
+    'The orchestration has not finished; cancel it before deleting',
   'orchestration.planError.unsupported-version': 'Unsupported plan version',
   'orchestration.planError.invalid-node-count': 'Invalid node count',
   'orchestration.planError.invalid-max-parallel': 'Invalid max parallel',
@@ -1913,7 +1934,8 @@ const en: MessageSchema = {
   'orchestration.planError.invalid-context-mode': 'Invalid context mode',
   'orchestration.planError.invalid-limits': 'Invalid run limits',
   'orchestration.planError.invalid-scheduling': 'Invalid scheduling parameters',
-  'orchestration.planError.workflow-unsupported': 'Workflow scripts are not supported; submit a compiled plan',
+  'orchestration.planError.workflow-unsupported':
+    'Workflow scripts are not supported; submit a compiled plan',
   'orchestration.event.created': 'Created',
   'orchestration.event.plan_saved': 'Plan saved',
   'orchestration.event.plan_invalid': 'Plan invalid',
@@ -1976,6 +1998,7 @@ const en: MessageSchema = {
   'orchestration.action.skip-node': 'Skip node',
   'orchestration.action.replan': 'Replan',
   'orchestration.action.edit-plan': 'Edit plan',
+  'orchestration.action.delete': 'Delete',
   'orchestration.gate.inbox': 'Pending interactions',
   'orchestration.gate.empty': 'No pending interactions',
   'orchestration.gate.kind.permission': 'Permission request',
@@ -1992,8 +2015,10 @@ const en: MessageSchema = {
   'orchestration.gate.customAnswer': 'Custom answer',
   'orchestration.gate.submit': 'Submit answer',
   'orchestration.gate.policy': 'Gate policy',
-  'orchestration.gate.policyHint': 'Readonly allowlist only auto-approves read operations; all requires confirmation.',
-  'orchestration.gate.policyConfirm': 'All interactions will auto-select the default option, including permission requests. Enable?',
+  'orchestration.gate.policyHint':
+    'Readonly allowlist only auto-approves read operations; all requires confirmation.',
+  'orchestration.gate.policyConfirm':
+    'All interactions will auto-select the default option, including permission requests. Enable?',
   'orchestration.gate.confirmYes': 'Enable',
   'orchestration.gate.confirmCancel': 'Cancel',
   'orchestration.gate.policyValue.off': 'Off',
@@ -2003,7 +2028,8 @@ const en: MessageSchema = {
   'orchestration.checkpoint.empty': 'No checkpoints yet',
   'orchestration.checkpoint.diff': 'View diff',
   'orchestration.checkpoint.rollback': 'Roll back',
-  'orchestration.checkpoint.rollbackConfirm': 'Roll back node {node} attempt {attempt}? This only touches the node worktree.',
+  'orchestration.checkpoint.rollbackConfirm':
+    'Roll back node {node} attempt {attempt}? This only touches the node worktree.',
   'orchestration.checkpoint.confirmYes': 'Confirm rollback',
   'orchestration.checkpoint.confirmCancel': 'Cancel',
   'orchestration.budget.title': 'Run limits',

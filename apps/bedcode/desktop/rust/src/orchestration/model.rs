@@ -399,6 +399,24 @@ vocabulary!(OrchestrationStatus;
     BudgetExhausted => "budget-exhausted",
 );
 
+/// 删除门禁：未开始执行（草稿 / 待批准）或已结束的编排可整体删除。
+///
+/// 在途编排（规划中 / 执行中 / 暂停 / 取消中）必须先取消：取消会收敛节点与
+/// 运行中的 run，直接删除会留下无人回收的派发记录与工作树。
+impl OrchestrationStatus {
+    pub(crate) fn deletable(self) -> bool {
+        matches!(
+            self,
+            Self::Draft
+                | Self::AwaitingApproval
+                | Self::Cancelled
+                | Self::Completed
+                | Self::Failed
+                | Self::BudgetExhausted
+        )
+    }
+}
+
 /// 任务域回合状态（只读观察面，不归编排所有）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskStatus {
@@ -487,6 +505,7 @@ pub(crate) enum ReasonCode {
     CheckpointMissing,
     LimitsInvalid,
     SchedulingInvalid,
+    DeleteNotAllowed,
 }
 
 vocabulary!(ReasonCode;
@@ -534,6 +553,7 @@ vocabulary!(ReasonCode;
     CheckpointMissing => "checkpoint-missing",
     LimitsInvalid => "limits-invalid",
     SchedulingInvalid => "scheduling-invalid",
+    DeleteNotAllowed => "delete-not-allowed",
 );
 
 impl ReasonCode {
@@ -583,7 +603,8 @@ impl ReasonCode {
             | ReasonCode::CheckpointDisabled
             | ReasonCode::CheckpointMissing
             | ReasonCode::LimitsInvalid
-            | ReasonCode::SchedulingInvalid => RetryClass::Never,
+            | ReasonCode::SchedulingInvalid
+            | ReasonCode::DeleteNotAllowed => RetryClass::Never,
         }
     }
 }
@@ -772,6 +793,7 @@ pub(crate) enum ActionKind {
     SkipNode,
     Replan,
     EditPlan,
+    Delete,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
