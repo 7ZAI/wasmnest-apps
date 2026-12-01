@@ -25,8 +25,8 @@ import {
 import { expectEqual } from '../harness/expect'
 import { goHome, openApp } from '../harness/shell'
 
-/** 应用显示名（= file-transfer 的 plugin.json `name`） */
-const APP_NAME = 'File Transfer'
+/** 应用显示名（默认中文 E2E 取 plugin.json `nameI18n.zh-CN`） */
+const APP_NAME = ['文件传输', 'File Transfer'] as const
 
 describe('File Transfer（桌面端 · 宿主内挂载）', () => {
   beforeEach(async () => {

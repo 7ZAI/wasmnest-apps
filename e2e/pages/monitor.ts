@@ -6,7 +6,7 @@
  */
 
 /** 应用显示名（= monitor/desktop/plugin.json `name`） */
-export const APP_NAME = 'Monitor'
+export const APP_NAME = '监控'
 
 /** 插件 id（= 产物目录名 / 快照 plugins 键） */
 export const MONITOR_PLUGIN_ID = 'com.wasmnest.monitor'

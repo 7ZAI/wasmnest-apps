@@ -1,6 +1,10 @@
 {
   "id": "com.wasmnest.speech",
-  "name": "Speech",
+  "name": "语音输入",
+  "nameI18n": {
+    "zh-CN": "语音输入",
+    "en": "Voice Input"
+  },
   "version": "0.0.1",
   "platform": "mobile",
   "update": {

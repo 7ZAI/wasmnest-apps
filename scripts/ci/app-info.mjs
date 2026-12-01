@@ -8,6 +8,7 @@
  *
  * 一致性判据（发布前必须成立，CI 失败即中止）：
  *  - 同一 app 的所有端，`plugin.json.version` 必须相同（= 该 app 的发布版本）；
+ *  - 同一 app 的所有端，`name` / `nameI18n` 必须一致，声明本地化名时须覆盖 zh-CN 与 en；
  *  - 每端 `package.json.version` 若存在，也必须等于该版本；
  *  - 不一致时**列全**所有端与版本，并给出修法（set-app-version），不猜哪个是对的。
  *
@@ -91,7 +92,7 @@ export function appInfo(spec) {
 
     const rel = `${group}/${slug}/${end}`
     const manifest = readJson(manifestPath, `插件清单 ${rel}/plugin.json`)
-    for (const key of ['id', 'version']) {
+    for (const key of ['id', 'name', 'version']) {
       if (typeof manifest[key] !== 'string' || !manifest[key]) {
         throw new Error(`[ci] ${rel}/plugin.json 缺少字符串字段 ${key}`)
       }
@@ -107,6 +108,7 @@ export function appInfo(spec) {
       id: manifest.id,
       version: manifest.version,
       name: manifest.name ?? manifest.id,
+      nameI18n: manifest.nameI18n,
       pluginType: manifest.pluginType ?? null,
       rustLibrary: manifest.rustLibrary ?? null,
       packageName: pkg?.name ?? null,
@@ -119,6 +121,8 @@ export function appInfo(spec) {
       `[ci] ${group}/${slug} 没有任何端含 plugin.json（期望 ${ENDS.join(' / ')} 之一）`,
     )
   }
+
+  assertDisplayNameParity(ends)
 
   // 版本一致性：发布语义要求双端同一版本（CI 用它决定 tag / 产物名）
   const observed = new Map()
@@ -142,6 +146,37 @@ export function appInfo(spec) {
     version: ends[0].version,
     dir: relFromRoot(projectBase),
     ends,
+  }
+}
+
+/** 校验双端展示名一致；声明了本地化名时必须覆盖 zh-CN 与 en */
+export function assertDisplayNameParity(ends) {
+  const names = new Set(ends.map((entry) => entry.name))
+  if (names.size > 1) {
+    throw new Error(`[ci] 双端展示名 name 不一致：${[...names].join(' / ')}`)
+  }
+
+  const localized = ends.map((entry) =>
+    JSON.stringify(
+      entry.nameI18n
+        ? Object.entries(entry.nameI18n).sort(([left], [right]) => left.localeCompare(right))
+        : null,
+    ),
+  )
+  if (new Set(localized).size > 1) {
+    throw new Error('[ci] 双端本地化展示名 nameI18n 不一致')
+  }
+
+  for (const entry of ends) {
+    if (entry.nameI18n === undefined) continue
+    if (!entry.nameI18n || typeof entry.nameI18n !== 'object' || Array.isArray(entry.nameI18n)) {
+      throw new Error(`[ci] ${entry.end}/plugin.json 的 nameI18n 必须是对象`)
+    }
+    for (const locale of ['zh-CN', 'en']) {
+      if (typeof entry.nameI18n[locale] !== 'string' || !entry.nameI18n[locale].trim()) {
+        throw new Error(`[ci] ${entry.end}/plugin.json 的 nameI18n 缺少非空 ${locale}`)
+      }
+    }
   }
 }
 

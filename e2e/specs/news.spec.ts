@@ -38,6 +38,7 @@ import { expectEqual } from '../harness/expect'
 import { goHome } from '../harness/shell'
 import {
   APP_NAME,
+  APP_NAME_ALIASES,
   addCircle,
   addRssSource,
   circleChip,
@@ -885,7 +886,11 @@ describe('News（桌面端 · 宿主内挂载）', () => {
         return (el.querySelector('.nm')?.textContent || label.split('，')[0] || '').trim()
       })
     })
-    expectEqual((cards as string[]).includes(APP_NAME), true, `主屏有应用卡「${APP_NAME}」`)
+    expectEqual(
+      (cards as string[]).some((name) => (APP_NAME_ALIASES as readonly string[]).includes(name)),
+      true,
+      `主屏有应用卡「${APP_NAME}」`,
+    )
     await openNews()
     await waitFor('news-view')
   })

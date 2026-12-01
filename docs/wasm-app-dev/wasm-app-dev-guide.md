@@ -152,7 +152,11 @@ apps/my-app/desktop/
 {
   // ==================== 必填字段 ====================
   "id": "com.example.my-plugin",       // 反向域名格式，全局唯一
-  "name": "My Plugin",                 // 显示名称
+  "name": "My Plugin",                 // 显示名称（缺省展示名 / 本地化回退值）
+  "nameI18n": {                        // 本地化展示名（只影响宿主壳展示，不参与寻址）
+    "zh-CN": "我的插件",
+    "en": "My Plugin"
+  },
   "version": "1.0.0",                  // 语义化版本号
   "platform": "desktop",               // 适配平台：desktop | mobile | both（按工程所在端；见下）
 
@@ -196,6 +200,16 @@ apps/my-app/desktop/
 `sandbox` 已从 manifest 退役（审计票 06 裁决 2：前端不做隔离，插件代码始终在宿主进程内运行）。
 Rust 端 `PluginManifest` 不声明该字段，反序列化会直接丢弃——写进清单无任何效果，请从工程里删掉。
 校验器 `manifest-validate.js` 仅为兼容旧产物仍接受 `inline` / `isolated` 两个取值。
+
+### nameI18n 字段（本地化展示名）
+
+只影响宿主壳里的展示名（主屏卡片 / 服务管理 / 应用管理 / 多任务与通知标题）：key 是 BCP-47
+语言标签（`zh-CN` / `en` / `zh`…），值是该语言的展示名。宿主按「精确 locale → 主语言 →
+宿主缺省语言 → `name`」选择，语言标签大小写与 `-` / `_` 不敏感，空白值视同未声明。
+
+`id` / `rustLibrary` / 命令 id / 路由 / 产物文件名等寻址面一律不读本字段——本地化只是展示层
+覆盖；不声明时行为与只有 `name` 完全一致（旧 manifest 零迁移）。宿主壳在切换语言时即时重算
+展示名，不需要重启或重新安装应用。
 
 ### platform 字段（必填）
 

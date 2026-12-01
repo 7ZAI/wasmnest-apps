@@ -12,7 +12,7 @@ export const GROUP_SERVICES = 'sys-apps-group-services'
 export const GROUP_APPS = 'sys-apps-group-apps'
 
 /** 服务卡片显示名（= monitor/desktop/plugin.json `name`） */
-export const SERVICE_APP_NAME = 'Monitor'
+export const SERVICE_APP_NAME = '监控'
 
 /** 卸载按钮文案（宿主 i18n 中英）——系统服务不得出现任一形态 */
 export const UNINSTALL_TEXTS = ['卸载', 'Uninstall']

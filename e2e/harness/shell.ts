@@ -22,9 +22,11 @@
 import { browser } from '@wdio/globals'
 import { DEFAULT_TIMEOUT } from './driver'
 
+export type AppDisplayName = string | readonly string[]
+
 /** 主屏上的一个应用卡（显示名 + 状态文案） */
 export interface HomeAppCard {
-  /** 应用显示名（= plugin.json 的 name） */
+  /** 应用显示名（当前语言下的 `nameI18n` / 回退 `name`） */
   name: string
   /** 状态文案（未启动 / 运行中 / 待授权 …，宿主 i18n） */
   status: string
@@ -92,43 +94,48 @@ export async function goHome(timeout = DEFAULT_TIMEOUT): Promise<void> {
  * 首次激活可能弹「文件访问授权」（挡住路由切换），需要调用方自己 `allowFsAuthPrompts`
  * 再 `waitForAppRoute`；一般的 app 直接用 `openApp` 省事。
  *
- * @param displayName 应用显示名（= plugin.json 的 name，如 `BedCode`）
+ * @param displayName 应用显示名或候选名（当前语言下的 `nameI18n` / 回退 `name`）
  * @throws 找不到卡片时抛错（fail-visible：静默跳过会把「应用没装上」伪装成「用例通过」）
  */
-export async function clickAppCard(displayName: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
+export async function clickAppCard(
+  displayName: AppDisplayName,
+  timeout = DEFAULT_TIMEOUT,
+): Promise<void> {
+  const names = typeof displayName === 'string' ? [displayName] : [...displayName]
   try {
     await browser.waitUntil(
       async () =>
-        await browser.execute((name: string) => {
+        await browser.execute((candidates: string[]) => {
           const grid = document.querySelector('[role="list"]')
           if (!grid) return false
           const items = Array.from(grid.querySelectorAll('[role="listitem"]'))
           const hit = items.find((el) => {
             const label = el.getAttribute('aria-label') || ''
             const nm = (el.querySelector('.nm')?.textContent || label.split('，')[0] || '').trim()
-            return nm === name || label.startsWith(name + '，')
+            return candidates.some((name) => nm === name || label.startsWith(name + '，'))
           }) as HTMLElement | undefined
           if (!hit) return false
           hit.click()
           return true
-        }, displayName),
+        }, names),
       {
         timeout,
         interval: 150,
-        timeoutMsg: `主屏找不到可点击的应用卡「${displayName}」`,
+        timeoutMsg: `主屏找不到可点击的应用卡「${names.join(' / ')}」`,
       },
     )
   } catch {
     const cards = await homeAppCards()
-    throw new Error(`主屏找不到应用卡「${displayName}」。当前主屏卡片：${JSON.stringify(cards)}`)
+    throw new Error(`主屏找不到应用卡「${names.join(' / ')}」。当前主屏卡片：${JSON.stringify(cards)}`)
   }
 }
 
 /** 等壳路由离开主屏（应用装载成功的判据） */
 export async function waitForAppRoute(
-  displayName: string,
+  displayName: AppDisplayName,
   timeout = DEFAULT_TIMEOUT,
 ): Promise<void> {
+  const label = typeof displayName === 'string' ? displayName : displayName.join(' / ')
   await browser.waitUntil(
     async () => {
       const href = await browser.execute(() => window.location.pathname)
@@ -137,13 +144,13 @@ export async function waitForAppRoute(
     {
       timeout,
       interval: 150,
-      timeoutMsg: `点开「${displayName}」后壳路由未离开主屏（应用可能装载失败）`,
+      timeoutMsg: `点开「${label}」后壳路由未离开主屏（应用可能装载失败）`,
     },
   )
 }
 
 /** 点主屏应用卡，打开该 app */
-export async function openApp(displayName: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
+export async function openApp(displayName: AppDisplayName, timeout = DEFAULT_TIMEOUT): Promise<void> {
   await clickAppCard(displayName, timeout)
   await waitForAppRoute(displayName, timeout)
 }

@@ -391,11 +391,15 @@ export class MobileApp {
   }
 
   /** 等待带有指定 aria-label 前缀的元素出现（壳层应用卡） */
-  async waitForAriaLabelPrefix(prefix: string, timeout = MOBILE_TIMEOUT): Promise<void> {
+  async waitForAriaLabelPrefix(
+    prefix: string | readonly string[],
+    timeout = MOBILE_TIMEOUT,
+  ): Promise<void> {
+    const prefixes = typeof prefix === 'string' ? [prefix] : [...prefix]
     const deadline = Date.now() + timeout
     while (Date.now() < deadline) {
       const found = await this.eval<boolean>(
-        `Array.from(document.querySelectorAll('[aria-label]')).some((el) => (el.getAttribute('aria-label') || '').startsWith(${JSON.stringify(prefix)}))`,
+        `Array.from(document.querySelectorAll('[aria-label]')).some((el) => (${JSON.stringify(prefixes)}).some((prefix) => (el.getAttribute('aria-label') || '').startsWith(prefix)))`,
       )
       if (found) return
       await sleep(200)
@@ -404,20 +408,21 @@ export class MobileApp {
       `Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') || '').slice(0, 40)`,
     )
     throw new Error(
-      `移动端等待 aria-label 以「${prefix}」开头的元素超时（${timeout}ms）；现有标签=${JSON.stringify(labels)}`,
+      `移动端等待 aria-label 以「${prefixes.join(' / ')}」开头的元素超时（${timeout}ms）；现有标签=${JSON.stringify(labels)}`,
     )
   }
 
   /**
    * 通过 aria-label 前缀点击（宿主壳应用卡：`aria-label` = 应用名 [+ 状态]）
    *
-   * 壳没有 `data-testid`（平台仓未加，与桌面壳同口径），应用名来自 `plugin.json`，
-   * 与界面语言无关，是壳层最稳的锚点。
+   * 壳没有 `data-testid`（平台仓未加，与桌面壳同口径），应用名来自
+   * `plugin.json` 的 `nameI18n` / 回退 `name`，调用方应传当前语言与回退名的候选集。
    */
-  async tapByAriaLabelPrefix(prefix: string): Promise<void> {
+  async tapByAriaLabelPrefix(prefix: string | readonly string[]): Promise<void> {
+    const prefixes = typeof prefix === 'string' ? [prefix] : [...prefix]
     const rect = await this.eval<Rect | null>(`(() => {
       const els = Array.from(document.querySelectorAll('[aria-label]'))
-      const hit = els.find((el) => (el.getAttribute('aria-label') || '').startsWith(${JSON.stringify(prefix)}))
+      const hit = els.find((el) => (${JSON.stringify(prefixes)}).some((prefix) => (el.getAttribute('aria-label') || '').startsWith(prefix)))
       if (!hit) return null
       const r = hit.getBoundingClientRect()
       return { x: r.x, y: r.y, width: r.width, height: r.height }
@@ -427,7 +432,7 @@ export class MobileApp {
         `Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') || '').slice(0, 40)`,
       )
       throw new Error(
-        `移动端找不到 aria-label 以「${prefix}」开头的元素；现有标签=${JSON.stringify(labels)}`,
+        `移动端找不到 aria-label 以「${prefixes.join(' / ')}」开头的元素；现有标签=${JSON.stringify(labels)}`,
       )
     }
     await this.touch(rect.x + rect.width / 2, rect.y + rect.height / 2)

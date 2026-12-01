@@ -281,7 +281,8 @@ export function labelSet(key: keyof typeof zhCN): string[] {
 4. **跑**：`node scripts/e2e.mjs --app <slug>`。
 5. **验有效性**：故意破坏一处锚点/行为，确认**对应用例会红**（套件抓不住回归 = 白测）。
 
-> 新 app 的 `plugin.json` 的 `name` 就是主屏应用卡的显示名（`openApp()` 按它定位）。
+> 新 app 的 `plugin.json` 的 `name` 是缺省展示名；声明 `nameI18n` 时，主屏应用卡按
+> 当前宿主语言取本地化名（`openApp()` 定位需使用当前语言下的显示名）。
 > 服务型 app（basic-service / internal-business）不在应用网格：`beforeEach` 改走
 > `openServiceApp(pluginId, '/路由')`（见 §5 服务入口说明）。
 
@@ -294,7 +295,7 @@ export function labelSet(key: keyof typeof zhCN): string[] {
 | `Tauri plugin not available` | **页面没加载**：宿主前端 dev server 没起（debug 二进制走 `devUrl`）。`scripts/e2e.mjs` 会自动起；手工跑 wdio 时先 `cd <平台仓>/wasmnest-desktop && pnpm run dev` |
 | `宿主 debug 二进制不存在` | 构建：`<平台仓>/wasmnest-desktop && cargo build --manifest-path src-tauri/Cargo.toml`（release 产物**不能**跑 E2E） |
 | `未找到 tauri-driver / WebKitWebDriver` | `cargo install tauri-driver` / `apt install webkit2gtk-driver` |
-| `主屏找不到应用卡「X」` | app 产物没落进隔离目录（看运行器日志「产物已就位」）；或应用显示名 ≠ `plugin.json` 的 `name` |
+| `主屏找不到应用卡「X」` | app 产物没落进隔离目录（看运行器日志「产物已就位」）；或当前语言下的显示名与 `nameI18n` / 回退 `name` 不一致 |
 | 点应用卡后壳路由不动 | 宿主前端没注册该 app 的路由（`useShellApps` 映射 + 路由表）：用的是别的平台工作树构建的宿主。换含该路由的宿主（`--host`）或用 `--host-mode cargo` + `WASMNEST_PLATFORM_ROOT` |
 | 卡在激活 / 首屏空白后弹授权窗 | 应用在 `activate` 里发起了出网请求：宿主网络授权窗最长等 30s，而激活完成前界面还没挂载，用户无法作答。应用侧应把首轮抓取推迟到界面挂载后的 `refresh-stale`，激活期只做建表 / 播种 |
 | `app 构建失败：WASM file not found` | 共享 wasm target（`<appsRoot>/target/wasm-apps`）被 `cargo clean` 清掉了。**仅前端构建**（E2E 默认）会复用上一份产物（`--frontend-only` 的语义 =「只改前端，wasm 保持现状」）；要重建 wasm 用 `--build-full` |

@@ -10,6 +10,9 @@ import { describe, expect, it, vi } from 'vitest'
 import AuthCenterView from '../components/AuthCenterView.vue'
 import PreviewCard from '../preview/PreviewCard.vue'
 import i18n, { MESSAGE_NAMESPACE } from '../i18n'
+import en from '../i18n/en'
+import zhCN from '../i18n/zh-CN'
+import manifest from '../../plugin.json'
 import type { AppPreviewEnv } from '../entry'
 import type { CenterStatus } from '../types'
 
@@ -94,6 +97,15 @@ async function mountWith(
   await flushPromises()
   return wrapper
 }
+
+describe('清单与页面展示名', () => {
+  it('默认显示认证中心，并随宿主语言切换为 Auth Center', () => {
+    expect(manifest.name).toBe('认证中心')
+    expect(manifest.nameI18n).toEqual({ 'zh-CN': zhCN.title, en: en.title })
+    expect(zhCN.title).toBe('认证中心')
+    expect(en.title).toBe('Auth Center')
+  })
+})
 
 describe('AuthCenterView 就位三态', () => {
   it('registered：显示「已就位」并把属主与可用方式上屏', async () => {

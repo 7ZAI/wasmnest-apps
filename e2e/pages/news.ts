@@ -24,8 +24,9 @@ import { clickAppCard, goHome, waitForAppRoute } from '../harness/shell'
 import zhCN from '../../apps/news/desktop/src/i18n/zh-CN'
 import en from '../../apps/news/desktop/src/i18n/en'
 
-/** 应用显示名（= desktop/plugin.json `name`；主屏应用卡的定位依据） */
-export const APP_NAME = 'News'
+/** 应用显示名（默认中文 E2E 取 plugin.json `nameI18n.zh-CN`） */
+export const APP_NAME = '新闻'
+export const APP_NAME_ALIASES = ['新闻', 'News'] as const
 
 /** 插件 id（产物目录名 / 宿主诊断里的 id） */
 export const PLUGIN_ID = 'com.wasmnest.news'
@@ -111,8 +112,8 @@ export async function ensureFeedView(): Promise<void> {
 /** 打开 News：主屏 → 应用卡 → 归位卡片流 → 清掉首屏补抓引起的授权询问 */
 export async function openNews(): Promise<void> {
   await goHome()
-  await clickAppCard(APP_NAME)
-  await waitForAppRoute(APP_NAME)
+  await clickAppCard(APP_NAME_ALIASES)
+  await waitForAppRoute(APP_NAME_ALIASES)
   await waitFor('news-view')
   await ensureFeedView()
   await drainNetworkPrompts()

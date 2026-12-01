@@ -14,8 +14,8 @@
 import { expectEqual } from '../harness/expect-node'
 import { MobileApp } from '../harness/mobile'
 
-/** 应用显示名（= news 双端 plugin.json 的 name；壳应用卡的 aria-label 前缀） */
-const APP_NAME = 'News'
+/** 应用显示名（默认中文 E2E 取 plugin.json `nameI18n.zh-CN`） */
+const APP_NAME = ['新闻', 'News'] as const
 
 /** 失败现场目录（编排器传入；缺省落 e2e/artifacts） */
 const ARTIFACTS = process.env.WASMNEST_E2E_ARTIFACTS

@@ -1,6 +1,10 @@
 {
   "id": "com.wasmnest.news",
   "name": "News",
+  "nameI18n": {
+    "zh-CN": "新闻",
+    "en": "News"
+  },
   "version": "0.0.1",
   "platform": "both",
   "update": {

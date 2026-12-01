@@ -6,8 +6,8 @@
  * 展示就位三态、认证方式、接入应用与密钥代次。
  */
 
-/** 应用显示名（= plugin.json `name`） */
-export const APP_NAME = 'Auth Center'
+/** 应用显示名（zh-CN 下取 plugin.json `nameI18n`，缺省回退 `name`） */
+export const APP_NAME = '认证中心'
 
 /** 插件 id（= 产物目录名 / 服务卡 testid 键；导航封装见 harness/shell.ts#openServiceApp） */
 export const PLUGIN_ID = 'com.wasmnest.auth-center'

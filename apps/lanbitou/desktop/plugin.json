@@ -1,6 +1,10 @@
 {
   "id": "com.wasmnest.lanbitou",
   "name": "烂笔头",
+  "nameI18n": {
+    "zh-CN": "烂笔头",
+    "en": "Lanbitou"
+  },
   "version": "0.0.1",
   "platform": "desktop",
   "update": {

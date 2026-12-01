@@ -27,6 +27,7 @@ import { expectEqual } from '../harness/expect'
 import { clickAppCard, goHome, waitForAppRoute } from '../harness/shell'
 import {
   APP_NAME,
+  APP_NAME_ALIASES,
   ARCHIVED_TEXTS,
   COPIED_TEXTS,
   ARCHIVE_BANNER,
@@ -77,9 +78,9 @@ describe('Lanbitou（桌面端 · 宿主内挂载）', () => {
     // 首次打开会弹「文件访问授权」（挡住路由切换）：先点卡 → 点允许 → 再等路由。
     // 本 app 的数据根按 HOME 隔离（scripts/e2e.mjs 的 HOME_SCOPED_APPS），
     // 每次运行都是全新路径，所以每次首开都会弹一次。
-    await clickAppCard(APP_NAME)
+    await clickAppCard(APP_NAME_ALIASES)
     await allowFsAuthPrompts()
-    await waitForAppRoute(APP_NAME)
+    await waitForAppRoute(APP_NAME_ALIASES)
     await waitFor('lanbitou-root')
     // 视图模式是**持久化的工作偏好**：上一个用例切到「预览」后，本次打开就没有编辑器。
     // 用例之间不能靠隐式顺序耦合，统一显式回到分屏。
