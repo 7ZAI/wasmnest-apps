@@ -9,7 +9,7 @@ use super::listing::{
     combined_hash, distribution_status, group_skills, hash_of, parse_frontmatter, parse_listing,
     relativize,
 };
-use super::{emit_and_return, read_state, target_roots, write_state};
+use super::{emit_and_return, heal_stale_scan, read_state, target_roots, write_state};
 use super::{LIBRARY_SEG, RUN_SEQ, SCAN_TIMEOUT_MS};
 use crate::hub::install::now_ms;
 use crate::hub::util::{is_windows, sh_quote, shell_invocation};
@@ -59,6 +59,9 @@ pub(crate) fn scan(h: &WasmHost) -> anyhow::Result<Value> {
         .get()
         .ok_or_else(|| anyhow::anyhow!("skills: home unavailable"))?;
     let mut state = read_state(h);
+    // 失活扫描先治愈再谈重入：否则上一轮卡在 scanning（回调丢失 / 插件重载 /
+    // 应用重启）会把重入闸门永久关上，用户点多少次「重新扫描」都是原样返回
+    heal_stale_scan(h, &mut state);
     if state["status"] == json!("scanning") {
         return emit_and_return(h, &state);
     }
@@ -100,6 +103,8 @@ pub(crate) fn scan(h: &WasmHost) -> anyhow::Result<Value> {
 
     state["status"] = json!("scanning");
     state["error"] = json!(null);
+    // 在途心跳起点：回灌每处理一个 skill 刷新一次，失活守卫据此区分「慢」与「卡死」
+    state["scanStartedAt"] = json!(now_ms(h).unwrap_or(0));
     write_state(h, &state);
     h.log_info("skills scan started");
     emit_and_return(h, &state)
@@ -107,22 +112,59 @@ pub(crate) fn scan(h: &WasmHost) -> anyhow::Result<Value> {
 
 /// 扫描进程回灌：读列举输出 → 按 skill 归组 → 读 SKILL.md/frontmatter +
 /// 逐文件 hash → 分发状态比对 → 持久化推送
+///
+/// **失败一律落终态**：内部任何 `?` 提前返回都不允许把 `status` 留在
+/// `scanning`——那是不可撤销的假状态，重入闸门会让重试永远无效。异常详情只
+/// 进插件日志，状态只留机器可读 code。
 pub(super) fn handle_scan_done(event: &ProcessDoneEvent, output_path: &str) -> anyhow::Result<()> {
+    match scan_done_inner(event, output_path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let h = host();
+            let mut state = read_state(&h);
+            if state["status"] == json!("scanning") {
+                state["status"] = json!("error");
+                state["error"] = json!("scan-failed");
+                state["scanStartedAt"] = json!(null);
+                write_state(&h, &state);
+                h.log_warn(&format!("skills: scan failed: {e}"));
+                let _ = emit_and_return(&h, &state);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn scan_done_inner(event: &ProcessDoneEvent, output_path: &str) -> anyhow::Result<()> {
     let h = host();
     let mut state = read_state(&h);
 
     if event.timed_out {
         state["status"] = json!("error");
-        state["error"] = json!("scan timed out");
+        state["error"] = json!("scan-timeout");
+        state["scanStartedAt"] = json!(null);
         write_state(&h, &state);
         h.log_warn("skills scan timed out");
         return emit_and_return(&h, &state).map(|_| ());
     }
 
-    let output = h
-        .fs_read(output_path)
-        .map_err(|e| anyhow::anyhow!("skills: read scan output failed: {e}"))?
-        .unwrap_or_default();
+    // 输出不可读（授权异常 / 文件名非 UTF-8 等）≠ 扫描结果为空：报错态推进
+    let output = match h.fs_read(output_path) {
+        Ok(Some(text)) => Some(text),
+        Ok(None) => None,
+        Err(e) => {
+            h.log_warn(&format!("skills: read scan output failed: {e}"));
+            None
+        }
+    };
+    let Some(output) = output else {
+        state["status"] = json!("error");
+        state["error"] = json!("scan-output-unreadable");
+        state["scanStartedAt"] = json!(null);
+        write_state(&h, &state);
+        h.log_warn("skills scan output unreadable");
+        return emit_and_return(&h, &state).map(|_| ());
+    };
     let _ = h.fs_delete(output_path);
 
     let listing = parse_listing(&output);
@@ -152,6 +194,9 @@ pub(super) fn handle_scan_done(event: &ProcessDoneEvent, output_path: &str) -> a
     }
     let mut skills: Vec<Value> = Vec::new();
     for dir in group_skills(&lib_rels) {
+        // 回灌每处理一个 skill 刷新一次心跳（回灌慢不等于卡死）
+        state["scanStartedAt"] = json!(now_ms(&h).unwrap_or(0));
+        write_state(&h, &state);
         let rels: Vec<&String> = lib_rels
             .iter()
             .filter(|r| r.starts_with(&format!("{dir}/")))
@@ -193,6 +238,7 @@ pub(super) fn handle_scan_done(event: &ProcessDoneEvent, output_path: &str) -> a
     state["status"] = json!("ready");
     state["error"] = json!(null);
     state["scannedAt"] = json!(now_ms(&h).unwrap_or(0));
+    state["scanStartedAt"] = json!(null);
     state["skills"] = json!(skills);
     write_state(&h, &state);
     h.log_info(&format!(

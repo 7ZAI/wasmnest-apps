@@ -26,6 +26,24 @@ import type {
 
 export type UseSkillsReturn = ReturnType<typeof useSkills>
 
+/**
+ * 扫描在途对账间隔
+ *
+ * 进程完成回调由宿主尽力投递：事件丢失或插件重载时，状态会停在
+ * `scanning`——按钮既显示「扫描中…」又禁用，用户看不到失败也点不动重试。
+ * 真源仍在 guest；本看门狗只做**对账**：在途期间定期回拉状态，guest 侧的
+ * 失活守卫（无进展超 2 分钟落 error）把回拉到的真实终态带回来。
+ */
+export const SCAN_WATCHDOG_INTERVAL_MS = 15_000
+/**
+ * 对账次数上限（12 × 15s ≈ 3 分钟）
+ *
+ * 必须长于 guest 侧失活窗口（`skills::SCAN_STALE_MS` = 2 分钟）：停表早了，
+ * guest 就算已把失活扫描落 error，前端也收不到那一帧，界面又变回永不退出
+ * 的「扫描中」。停表只防面板长开时的无限轮询。
+ */
+export const SCAN_WATCHDOG_MAX_TICKS = 12
+
 export function useSkills(context: PluginContext) {
   const state = ref<SkillsDomainState | null>(null)
   /** GitHub 安装进行中（同步命令，本地瞬态） */
@@ -34,6 +52,39 @@ export function useSkills(context: PluginContext) {
   const distributing = ref<string | null>(null)
   /** 自动扫描已触发过（避免事件风暴下重复发起） */
   let autoScanDone = false
+
+  // ==================== 扫描在途对账（watchdog） ====================
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null
+  let watchdogTicks = 0
+
+  function stopScanWatchdog() {
+    if (watchdogTimer !== null) {
+      clearTimeout(watchdogTimer)
+      watchdogTimer = null
+    }
+    watchdogTicks = 0
+  }
+
+  /** 在途则排下一次对账（幂等：已排则不重排）；否则停表归零 */
+  function ensureScanWatchdog() {
+    if (state.value?.status !== 'scanning') {
+      stopScanWatchdog()
+      return
+    }
+    if (watchdogTimer !== null) return
+    watchdogTimer = setTimeout(() => {
+      watchdogTimer = null
+      watchdogTicks += 1
+      if (state.value?.status !== 'scanning') {
+        watchdogTicks = 0
+        return
+      }
+      void refresh().finally(() => {
+        if (watchdogTicks < SCAN_WATCHDOG_MAX_TICKS) ensureScanWatchdog()
+        else watchdogTicks = 0
+      })
+    }, SCAN_WATCHDOG_INTERVAL_MS)
+  }
 
   async function refresh() {
     try {
@@ -46,7 +97,13 @@ export function useSkills(context: PluginContext) {
 
   function applyState(next: SkillsDomainState | null) {
     state.value = next
-    if (next?.status === 'idle' && !autoScanDone) {
+    // 在途开表、终态停表：让「扫描中…」不可能成为永不退出的假状态
+    ensureScanWatchdog()
+    if (!next) return
+    // 从未扫描，或上一轮扫描被失活守卫判为中断（旧版本落库的卡死现场）——
+    // 自动发起一次；autoScanDone 保证本页面生命周期只自动发起一次
+    const autoResume = next.status === 'idle' || next.error === 'scan-interrupted'
+    if (autoResume && !autoScanDone) {
       autoScanDone = true
       void scan()
     }
@@ -54,9 +111,15 @@ export function useSkills(context: PluginContext) {
 
   /** 触发规范库扫描（枚举 + hash + 分发比对，结果经事件回流） */
   async function scan() {
+    // 手动/重试扫描允许再次自动触发：autoScanDone 只锁「已成功发起的自动扫描」
+    autoScanDone = true
     try {
-      await invokeCommand(context, COMMANDS.AGENT_SCAN_SKILLS, {})
+      const data = await invokeCommand(context, COMMANDS.AGENT_SCAN_SKILLS, {})
+      // 命令返回与事件同形；直接落地可少一次「事件丢失 → 界面停在旧态」
+      if (data?.state) applyState(data.state as SkillsDomainState)
     } catch (e) {
+      // 发起失败 → 释放自动扫描锁，下次状态回流可重试
+      autoScanDone = false
       console.error('[Agent Hub] scan-skills failed', e)
     }
   }
@@ -197,6 +260,7 @@ export function useSkills(context: PluginContext) {
 
   onUnmounted(() => {
     subscription.dispose()
+    stopScanWatchdog()
   })
 
   return {

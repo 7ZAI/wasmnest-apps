@@ -338,6 +338,8 @@ export interface SkillsDomainState {
   status: 'idle' | 'scanning' | 'ready' | 'error'
   error: string | null
   scannedAt: number | null
+  /** 扫描启动 / 回灌心跳时间（epoch ms）；失活判定与前端对账共用 */
+  scanStartedAt?: number | null
   libraryRoot: string
   importing: boolean
   /** 正在删除的 skill 目录名（异步命令，完成后回灌 null） */

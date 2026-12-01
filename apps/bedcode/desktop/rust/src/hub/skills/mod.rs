@@ -39,6 +39,13 @@ pub(super) fn targets() -> Vec<(&'static str, &'static str)> {
 pub(super) const LIBRARY_SEG: &str = ".agents/skills";
 /// 扫描/导入枚举超时：目录列举为纯文件系统遍历，30s 上限
 pub(super) const SCAN_TIMEOUT_MS: u64 = 30_000;
+/// 扫描在途无进展的判定窗口：枚举超时的 4 倍
+///
+/// 进程完成回调由宿主尽力投递：插件重载、应用退出或回调丢失时，`scanning`
+/// 会随 host-storage 持久化下来，重入闸门（`scan`）又拒绝再次发起，重启也
+/// 解不开。回灌阶段按 skill 刷新心跳，正常扫描不会触碰这条线；超过窗口即
+/// 判失活，落 `error` 让用户能重试。
+pub(super) const SCAN_STALE_MS: u64 = SCAN_TIMEOUT_MS * 4;
 /// GitHub raw 跳过名单回显上限（全部计数在 skippedFiles）
 pub(super) const SKIPPED_SAMPLE_CAP: usize = 20;
 
@@ -62,6 +69,7 @@ fn default_state(home: &str) -> Value {
         "status": "idle",
         "error": null,
         "scannedAt": null,
+        "scanStartedAt": null,
         "libraryRoot": format!("{home}/{LIBRARY_SEG}"),
         "importing": false,
         "deleting": null,
@@ -99,6 +107,40 @@ pub(super) fn library_root() -> anyhow::Result<String> {
         .map(|home| format!("{home}/{LIBRARY_SEG}"))
         .ok_or_else(|| anyhow::anyhow!("skills: home unavailable"))
 }
+
+// ==================== 扫描失活守卫 ====================
+
+/// 扫描是否已失活（纯函数，可测）：`status == scanning` 且距上次心跳超窗。
+///
+/// 无心跳时间戳的 scanning 一律判失活：新代码每次进入 scanning 都会写
+/// `scanStartedAt`，因此「已 scanning 却无心跳」只可能来自旧版本落库或写盘前
+/// 崩溃，正是永久卡死现场的形态，放它继续卡着没有意义。
+pub(super) fn scan_is_stale(state: &Value, now_ms: u64) -> bool {
+    if state["status"] != json!("scanning") {
+        return false;
+    }
+    match state.get("scanStartedAt").and_then(|v| v.as_u64()) {
+        None => true,
+        Some(started) => now_ms.saturating_sub(started) > SCAN_STALE_MS,
+    }
+}
+
+/// 失活扫描落 `error` 并推前端（返回是否发生了治愈）。
+///
+/// fail-visible：状态不允许无限期停在 `scanning`——那会让「扫描中…」成为
+/// 不可撤销的假状态（用户既看不到失败也点不动重试）。
+pub(super) fn heal_stale_scan(h: &WasmHost, state: &mut Value) -> bool {
+    if !scan_is_stale(state, now_ms(h).unwrap_or(0)) {
+        return false;
+    }
+    state["status"] = json!("error");
+    state["error"] = json!("scan-interrupted");
+    state["scanStartedAt"] = json!(null);
+    write_state(h, state);
+    h.log_warn("skills: scan abandoned (no progress), state reset to error");
+    let _ = emit_and_return(h, state);
+    true
+}
 mod delete;
 mod editor;
 mod github;
@@ -117,6 +159,7 @@ pub(crate) use scan::scan;
 pub(crate) use search::search;
 
 use super::{host, pending, HOME};
+use crate::hub::install::now_ms;
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicU32;
 use wasmnest_plugin_api::events::ProcessDoneEvent;
@@ -130,8 +173,13 @@ use self::scan::handle_scan_done;
 // ==================== 命令入口 ====================
 
 /// 读取 Skills 域状态（前端挂载时拉取）
+///
+/// 失活扫描在**读侧**治愈：这是「重新打开面板即可重试」的那条路，也是
+/// 升级后把旧版本落库的 `scanning` 卡死现场拉回可用状态的第一入口。
 pub(crate) fn get_state(h: &WasmHost) -> anyhow::Result<Value> {
-    emit_and_return(h, &read_state(h))
+    let mut state = read_state(h);
+    heal_stale_scan(h, &mut state);
+    emit_and_return(h, &state)
 }
 
 /// 进程完成统一分派（lib.rs 按前缀路由）：先按 run_id 移除 pending 归属，
@@ -158,5 +206,53 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent, kind: &str) -> anyho
             host().log_warn(&format!("skills: unknown process kind {other}"));
             Ok(())
         }
+    }
+}
+// ==================== Tests（纯函数单测） ====================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 扫描失活判定：只有「scanning + 心跳超窗 / 无心跳」才判失活；
+    /// 心跳在窗内是慢回灌而非卡死，非在途状态永不误伤。
+    #[test]
+    fn scan_is_stale_only_for_abandoned_runs() {
+        let now = 1_000_000_000u64;
+
+        let stuck = json!({ "status": "scanning", "scanStartedAt": now - SCAN_STALE_MS - 1 });
+        assert!(scan_is_stale(&stuck, now));
+
+        let live = json!({ "status": "scanning", "scanStartedAt": now - 5_000 });
+        assert!(!scan_is_stale(&live, now));
+
+        // 边界：恰好等于窗口不算失活（严格大于才判定）
+        let edge = json!({ "status": "scanning", "scanStartedAt": now - SCAN_STALE_MS });
+        assert!(!scan_is_stale(&edge, now));
+
+        // 旧版本落库 / 写盘前崩溃的现场：scanning 却没有心跳
+        assert!(scan_is_stale(&json!({ "status": "scanning" }), now));
+        assert!(scan_is_stale(
+            &json!({ "status": "scanning", "scanStartedAt": null }),
+            now
+        ));
+
+        for status in ["idle", "ready", "error"] {
+            let s = json!({ "status": status, "scanStartedAt": 0 });
+            assert!(!scan_is_stale(&s, now), "{status} 不该被判失活");
+        }
+
+        // 时钟回拨不得下溢成「超窗」
+        let future = json!({ "status": "scanning", "scanStartedAt": now + 10_000 });
+        assert!(!scan_is_stale(&future, now));
+    }
+
+    /// 默认状态带心跳槽位：进入 scanning 时写入，终态清空
+    #[test]
+    fn default_state_has_scan_heartbeat_slot() {
+        let state = default_state("/home/u");
+        assert_eq!(state["status"], json!("idle"));
+        assert!(state.get("scanStartedAt").is_some());
+        assert!(state["scanStartedAt"].is_null());
     }
 }
