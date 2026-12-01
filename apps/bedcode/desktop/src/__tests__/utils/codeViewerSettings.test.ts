@@ -10,8 +10,9 @@ import {
 describe('sanitizeCodeViewerSettings', () => {
   it('合法值原样保留', () => {
     const result = sanitizeCodeViewerSettings({
-      schemaVersion: 1,
+      schemaVersion: 2,
       themeId: 'github',
+      fontFamily: 'ligatures',
       fontSize: 16,
       tabSize: 8,
       wordWrap: true,
@@ -19,8 +20,9 @@ describe('sanitizeCodeViewerSettings', () => {
       highlight: false,
     })
     expect(result.settings).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       themeId: 'github',
+      fontFamily: 'ligatures',
       fontSize: 16,
       tabSize: 8,
       wordWrap: true,
@@ -39,6 +41,7 @@ describe('sanitizeCodeViewerSettings', () => {
   it('非法类型与越界值收敛，并记录字段名', () => {
     const result = sanitizeCodeViewerSettings({
       themeId: 'unknown',
+      fontFamily: 'mono',
       fontSize: 999,
       tabSize: 3,
       wordWrap: 'yes',
@@ -48,6 +51,7 @@ describe('sanitizeCodeViewerSettings', () => {
     expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
     expect(result.repaired).toEqual([
       'themeId',
+      'fontFamily',
       'fontSize',
       'tabSize',
       'wordWrap',
@@ -59,6 +63,14 @@ describe('sanitizeCodeViewerSettings', () => {
   it('字号允许边界 10 与 20', () => {
     expect(sanitizeCodeViewerSettings({ fontSize: 10 }).settings.fontSize).toBe(10)
     expect(sanitizeCodeViewerSettings({ fontSize: 20 }).settings.fontSize).toBe(20)
+  })
+
+  it('字体族只接受三个预设值', () => {
+    expect(sanitizeCodeViewerSettings({ fontFamily: 'vscode' }).settings.fontFamily).toBe('vscode')
+    expect(sanitizeCodeViewerSettings({ fontFamily: 'system' }).settings.fontFamily).toBe('system')
+    expect(sanitizeCodeViewerSettings({ fontFamily: 'ligatures' }).settings.fontFamily).toBe(
+      'ligatures',
+    )
   })
 
   it('非对象 / null / 解析失败的字符串返回全默认', () => {
@@ -89,7 +101,8 @@ describe('sanitizeCodeViewerSettings', () => {
   it('默认设置被冻结，不会被调用方改写', () => {
     expect(Object.isFrozen(DEFAULT_CODE_VIEWER_SETTINGS)).toBe(true)
     expect(DEFAULT_CODE_VIEWER_SETTINGS.themeId).toBe('auto')
-    expect(DEFAULT_CODE_VIEWER_SETTINGS.fontSize).toBe(12)
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.fontFamily).toBe('vscode')
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.fontSize).toBe(13)
     expect(DEFAULT_CODE_VIEWER_SETTINGS.tabSize).toBe(4)
   })
 })

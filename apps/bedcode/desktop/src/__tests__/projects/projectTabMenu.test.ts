@@ -111,7 +111,7 @@ afterEach(() => {
 })
 
 describe('标签栏与右键菜单', () => {
-  it('打开文件按 VS Code 形态渲染标签：图标 + 文件名 + 常显关闭按钮', async () => {
+  it('打开文件按 VS Code 形态渲染标签：图标 + 文件名 + 可聚焦关闭按钮', async () => {
     const w = mountWorkspace()
     await flushPromises()
     await openFile(w, 'a.ts')

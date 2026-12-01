@@ -1,10 +1,11 @@
 <template>
-  <div class="flex flex-col h-full min-h-0" data-testid="project-files">
+  <div class="wb-file-tree flex flex-col h-full min-h-0" data-testid="project-files">
     <!-- 动作区：树上方不显示工作目录路径，目录信息收进代码显示设置 -->
     <div
-      class="h-8 px-2 shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
+      class="wb-tree-toolbar shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
       data-testid="project-files-toolbar"
     >
+      <span class="wb-tree-title">{{ t('project.files.explorerTitle') }}</span>
       <span class="flex-1"></span>
       <button
         class="wb-tree-action"
@@ -115,7 +116,7 @@
 
     <div
       v-else
-      class="flex-1 min-h-0 overflow-y-auto px-1 py-1"
+      class="flex-1 min-h-0 overflow-y-auto px-0 py-1"
       role="tree"
       :aria-label="t('project.files.ariaLabel')"
       data-testid="project-file-tree"
@@ -125,6 +126,7 @@
         :key="node.path || node.name"
         :node="node"
         :depth="0"
+        :active-path="activePath"
         :context-target-path="menuTargetPath"
         @toggle="onToggle"
         @open="(name, path) => emit('open', name, path)"
@@ -156,6 +158,8 @@ const props = defineProps<{
   workingDir: string
   /** 当前页签是否可见：不可见不取数 */
   active: boolean
+  /** 当前打开文件的路径（资源管理器选中态） */
+  activePath?: string
   /** 代码显示设置浮层是否展开（驱动齿轮的 aria-expanded） */
   settingsOpen?: boolean
 }>()
@@ -262,6 +266,24 @@ async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {
 </script>
 
 <style scoped>
+.wb-file-tree {
+  --tree-indent-guide: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+.wb-tree-toolbar {
+  height: calc(35px * var(--ui-scale));
+  padding: 0 calc(8px * var(--ui-scale));
+}
+
+.wb-tree-title {
+  padding-left: 2px;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .wb-tree-action {
   width: 1.5rem;
   height: 1.5rem;

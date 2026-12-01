@@ -49,7 +49,8 @@ describe('useCodeViewerSettings', () => {
     await ensureLoaded()
     expect(storageGet).toHaveBeenCalledWith(CODE_SETTINGS_KEY)
     expect(settings.value.themeId).toBe('github')
-    expect(settings.value.fontSize).toBe(12)
+    expect(settings.value.fontFamily).toBe('vscode')
+    expect(settings.value.fontSize).toBe(13)
     expect(settings.value.tabSize).toBe(4)
   })
 
@@ -68,7 +69,7 @@ describe('useCodeViewerSettings', () => {
     expect(storageSet).toHaveBeenCalledTimes(1)
     expect(storageSet).toHaveBeenCalledWith(
       CODE_SETTINGS_KEY,
-      expect.objectContaining({ fontSize: 18, wordWrap: true, schemaVersion: 1 }),
+      expect.objectContaining({ fontSize: 18, wordWrap: true, schemaVersion: 2 }),
     )
   })
 
@@ -92,11 +93,12 @@ describe('useCodeViewerSettings', () => {
     const { settings, ensureLoaded, patch, resetToDefaults } = useCodeViewerSettings(makeContext())
     await ensureLoaded()
 
-    patch({ themeId: 'monokai', fontSize: 20, lineNumbers: false })
+    patch({ themeId: 'monokai', fontFamily: 'ligatures', fontSize: 20, lineNumbers: false })
     resetToDefaults()
     expect(settings.value).toMatchObject({
       themeId: 'auto',
-      fontSize: 12,
+      fontFamily: 'vscode',
+      fontSize: 13,
       tabSize: 4,
       wordWrap: false,
       lineNumbers: true,

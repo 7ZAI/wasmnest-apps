@@ -32,13 +32,37 @@
               role="radio"
               :aria-checked="settings.themeId === option.id"
               :tabindex="settings.themeId === option.id ? 0 : -1"
+              :data-theme-id="option.id"
               @click="emit('patch', { themeId: option.id })"
             >
               <span class="wb-theme-swatch" aria-hidden="true">
-                <span :style="{ background: option.preview.light }"></span>
-                <span :style="{ background: option.preview.dark }"></span>
+                <span :style="{ background: option.colors.light.background }"></span>
+                <span :style="{ background: option.colors.dark.background }"></span>
               </span>
               <span class="wb-theme-name">{{ t(option.labelKey) }}</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="wb-settings-section">
+          <div class="wb-settings-label">{{ t('project.codeSettings.fontFamily') }}</div>
+          <div
+            class="wb-segmented"
+            role="radiogroup"
+            :aria-label="t('project.codeSettings.fontFamily')"
+          >
+            <button
+              v-for="family in FONT_FAMILY_CHOICES"
+              :key="family"
+              type="button"
+              class="wb-segmented-item"
+              :class="{ 'wb-segmented-item--active': settings.fontFamily === family }"
+              role="radio"
+              :aria-checked="settings.fontFamily === family"
+              :data-testid="`code-settings-font-${family}`"
+              @click="emit('patch', { fontFamily: family })"
+            >
+              {{ t(FONT_FAMILY_LABEL_KEYS[family]) }}
             </button>
           </div>
         </section>
@@ -135,7 +159,12 @@ import AppNumberField from '@/components/ui/AppNumberField.vue'
 import Toggle from '@/components/Toggle.vue'
 import { useDismissablePopover } from '@/composables/useDismissablePopover'
 import { CODE_THEME_OPTIONS, type CodeThemeId } from '@/utils/projects/codeThemes'
-import { TAB_SIZE_CHOICES, type CodeViewerSettings } from '@/utils/projects/codeViewerSettings'
+import {
+  FONT_FAMILY_CHOICES,
+  TAB_SIZE_CHOICES,
+  type CodeFontFamily,
+  type CodeViewerSettings,
+} from '@/utils/projects/codeViewerSettings'
 
 const props = defineProps<{
   open: boolean
@@ -155,6 +184,11 @@ const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
 const themeOptions = CODE_THEME_OPTIONS
+const FONT_FAMILY_LABEL_KEYS: Record<CodeFontFamily, string> = {
+  vscode: 'project.codeSettings.fontFamilyVscode',
+  system: 'project.codeSettings.fontFamilySystem',
+  ligatures: 'project.codeSettings.fontFamilyLigatures',
+}
 const panelEl = ref<HTMLElement | null>(null)
 const position = ref({ left: 8, top: 8 })
 

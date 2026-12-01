@@ -3,23 +3,27 @@
     <div
       ref="rowEl"
       class="wb-tree-row"
-      :class="{ 'wb-tree-row--context': isContextTarget }"
-      :style="{ paddingLeft: `${depth * 14 + 6}px` }"
+      :class="{
+        'wb-tree-row--context': isContextTarget,
+        'wb-tree-row--active': isActive,
+      }"
+      :style="rowStyle"
       role="treeitem"
       :aria-level="depth + 1"
+      :aria-selected="isActive"
       :aria-expanded="node.type === 'folder' ? !!node.expanded : undefined"
       :title="node.path || node.name"
       tabindex="0"
       data-testid="file-tree-item"
       :data-node-type="node.type"
       :data-path="node.path"
+      :data-active="isActive ? 'true' : undefined"
       :data-context-target="isContextTarget ? 'true' : undefined"
       @click="activate"
       @keydown="onKeydown"
       @contextmenu.prevent="openMenu"
     >
-      <!-- 展开箭头（文件夹）/ 占位（文件）：保证同层名称左对齐 -->
-      <span class="w-3 h-3 shrink-0 flex items-center justify-center text-[var(--text-tertiary)]">
+      <span class="wb-tree-chevron">
         <svg v-if="node.loading" class="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
           <circle
             class="opacity-25"
@@ -37,7 +41,7 @@
         </svg>
         <svg
           v-else-if="node.type === 'folder'"
-          class="w-3 h-3 transition-transform duration-150"
+          class="w-3.5 h-3.5 transition-transform duration-150"
           :class="node.expanded && 'rotate-90'"
           viewBox="0 0 16 16"
           fill="currentColor"
@@ -46,37 +50,31 @@
         </svg>
       </span>
 
-      <!-- 类型图标：文件夹开合两态，文件用文档轮廓 -->
+      <!-- 文件夹使用 VSCode 资源管理器的实心开合图标 -->
       <svg
         v-if="node.type === 'folder'"
-        class="w-3.5 h-3.5 shrink-0 text-[var(--color-primary)]"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
+        class="wb-tree-folder-icon"
+        viewBox="0 0 16 16"
+        fill="currentColor"
+        aria-hidden="true"
       >
         <path
           v-if="node.expanded"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="1.5"
-          d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.688-6.75l-.75-1.5a2.25 2.25 0 00-2.013-1.25H6.75A2.25 2.25 0 004.5 5.25v4.5m17.25 3v6.75a2.25 2.25 0 01-2.25 2.25H4.5a2.25 2.25 0 01-2.25-2.25v-6.75"
+          d="M1.4 4.1c0-.7.57-1.26 1.26-1.26h2.9c.34 0 .66.14.9.38l.96.96h5.62c.7 0 1.26.57 1.26 1.26v.74H1.4V4.1z"
+          opacity="0.72"
+        />
+        <path
+          v-if="node.expanded"
+          d="M1.4 6.18h13.2l-1.22 6.55c-.1.57-.6.98-1.18.98H3.2c-.7 0-1.26-.57-1.26-1.26V6.18h-.54z"
         />
         <path
           v-else
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="1.5"
-          d="M2.25 6.75A2.25 2.25 0 014.5 4.5h4.19c.6 0 1.17.24 1.59.66l1.06 1.06c.42.42.99.66 1.59.66h4.57a2.25 2.25 0 012.25 2.25v7.5a2.25 2.25 0 01-2.25 2.25H4.5a2.25 2.25 0 01-2.25-2.25V6.75z"
+          d="M1.4 4.1c0-.7.57-1.26 1.26-1.26h2.9c.34 0 .66.14.9.38l.96.96h5.62c.7 0 1.26.57 1.26 1.26v6.46c0 .7-.57 1.26-1.26 1.26H2.66c-.7 0-1.26-.57-1.26-1.26V4.1z"
         />
       </svg>
       <FileTypeIcon v-else :name="node.name" />
 
-      <span
-        class="min-w-0 flex-1 truncate text-[calc(12px*var(--ui-scale))]"
-        :class="
-          node.type === 'folder' ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
-        "
-      >
+      <span class="wb-tree-label" :class="node.type === 'folder' && 'wb-tree-label--folder'">
         {{ node.name }}
       </span>
     </div>
@@ -88,6 +86,7 @@
         :key="child.path || child.name"
         :node="child"
         :depth="depth + 1"
+        :active-path="activePath"
         :context-target-path="contextTargetPath"
         @toggle="(target) => emit('toggle', target)"
         @open="(name, path) => emit('open', name, path)"
@@ -103,11 +102,13 @@
  *
  * 只负责展示与交互：展开/加载/读文件全部由父级 `ProjectFileTree` 的 composable
  * 承担。行是 `role="treeitem"` + `tabindex=0`，Enter / Space 与点击同义——
- * 文件树要能全程键盘走完（ui-ux-pro-max「Keyboard Navigation」：焦点可见、
- * 顺序与视觉一致）。
+ * 文件树要能全程键盘走完，焦点可见、顺序与视觉一致。
+ *
+ * 视觉按 VSCode 资源管理器收口：22px 行高、每级 10px 缩进、行内缩进参考线、
+ * 当前打开文件的行选中态。选中态只做视觉标记，不改变树的数据与展开状态。
  */
 import FileTypeIcon from './FileTypeIcon.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, type CSSProperties } from 'vue'
 import type { ProjectFileNode } from '@/composables/useProjectFiles'
 
 defineOptions({ name: 'ProjectFileTreeNode' })
@@ -115,6 +116,8 @@ defineOptions({ name: 'ProjectFileTreeNode' })
 const props = defineProps<{
   node: ProjectFileNode
   depth: number
+  /** 当前激活文件的路径（用于资源管理器选中态） */
+  activePath?: string
   /** 当前右键目标路径（整棵树共享，用于高亮操作对象） */
   contextTargetPath?: string
 }>()
@@ -126,17 +129,23 @@ const emit = defineEmits<{
 }>()
 
 const rowEl = ref<HTMLElement | null>(null)
+const nodePath = computed(() => props.node.path || props.node.name)
+const isActive = computed(() => !!props.activePath && props.activePath === nodePath.value)
 const isContextTarget = computed(
-  () =>
-    !!props.contextTargetPath && props.contextTargetPath === (props.node.path || props.node.name),
+  () => !!props.contextTargetPath && props.contextTargetPath === nodePath.value,
 )
+
+const rowStyle = computed<CSSProperties>(() => ({
+  paddingLeft: `${props.depth * 10 + 4}px`,
+  '--tree-depth': String(props.depth),
+}))
 
 function activate(): void {
   if (props.node.type === 'folder') {
     emit('toggle', props.node)
     return
   }
-  emit('open', props.node.name, props.node.path || props.node.name)
+  emit('open', props.node.name, nodePath.value)
 }
 
 function openMenu(event: MouseEvent): void {
@@ -172,26 +181,74 @@ function onKeydown(event: KeyboardEvent): void {
 .wb-tree-row {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
-  height: 24px;
-  padding-right: 0.5rem;
+  gap: 6px;
+  height: calc(22px * var(--ui-scale));
+  padding-right: 8px;
+  color: var(--text-primary);
   cursor: pointer;
   user-select: none;
-  border-radius: 4px;
-  transition: background-color 120ms ease;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--tree-indent-guide) 0 1px,
+    transparent 1px 10px
+  );
+  background-position: 4px 0;
+  background-size: calc(var(--tree-depth, 0) * 10px) 100%;
+  background-repeat: no-repeat;
 }
 
 .wb-tree-row:hover {
-  background: var(--bg-hover);
+  background-color: var(--bg-hover);
+}
+
+.wb-tree-row--active {
+  background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.wb-tree-row--active:hover {
+  background-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
 }
 
 .wb-tree-row--context {
-  background: var(--bg-hover);
+  background-color: var(--bg-hover);
   box-shadow: inset 2px 0 0 var(--color-primary);
 }
 
 .wb-tree-row:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+}
+
+.wb-tree-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+}
+
+.wb-tree-folder-icon {
+  width: calc(16px * var(--ui-scale));
+  height: calc(16px * var(--ui-scale));
+  flex-shrink: 0;
+  color: #519aba;
+}
+
+.wb-tree-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(13px * var(--ui-scale));
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.wb-tree-label--folder {
+  font-weight: 500;
 }
 </style>

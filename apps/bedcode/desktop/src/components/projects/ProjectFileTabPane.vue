@@ -14,20 +14,20 @@
         :show-line-numbers="settings.lineNumbers"
         :word-wrap="settings.wordWrap"
         :font-size="settings.fontSize"
+        :font-family="settings.fontFamily"
         :tab-size="settings.tabSize"
+        :theme-id="settings.themeId"
         :highlight-state="highlightState"
         :highlight-notice="highlightNotice"
         @retry="load"
       />
     </div>
-    <div
-      class="h-6 shrink-0 flex items-center gap-2 px-2 border-t border-[var(--border)] bg-[var(--bg-card)]"
-    >
-      <span
-        class="min-w-0 flex-1 truncate wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
-        :title="path"
-      >
-        {{ path }}
+    <div class="wb-file-statusbar shrink-0 flex items-center gap-2" :title="path">
+      <span class="wb-file-breadcrumb min-w-0 flex-1">
+        <template v-for="(segment, index) in pathSegments" :key="index">
+          <span v-if="index > 0" class="wb-file-breadcrumb-sep" aria-hidden="true">›</span>
+          <span class="wb-file-breadcrumb-segment">{{ segment }}</span>
+        </template>
       </span>
       <span
         v-if="!isLoading && !error && lineCount > 0"
@@ -69,6 +69,7 @@ onMounted(() => {
 })
 
 const pathRef = computed(() => props.path)
+const pathSegments = computed(() => props.path.split('/').filter(Boolean))
 const {
   isLoading,
   error,
@@ -111,3 +112,36 @@ watch(isLoading, (loading) => {
   if (!loading) emit('ready')
 })
 </script>
+<style scoped>
+.wb-file-statusbar {
+  height: calc(22px * var(--ui-scale));
+  padding: 0 calc(10px * var(--ui-scale));
+  border-top: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+.wb-file-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: calc(11px * var(--ui-scale));
+  color: var(--text-tertiary);
+}
+
+.wb-file-breadcrumb-segment {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-file-breadcrumb-segment:last-child {
+  color: var(--text-secondary);
+}
+
+.wb-file-breadcrumb-sep {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+</style>
