@@ -454,6 +454,6 @@ onBeforeUnmount(() => {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--color-primary);
+  background: var(--ft-progress-gradient);
 }
 </style>

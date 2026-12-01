@@ -51,15 +51,15 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(0 0 0 / 0.45);
+  background: var(--ft-overlay);
 }
 
 .ft-confirm-sheet {
   width: min(440px, calc(100vw - 48px));
   border-radius: 12px;
-  background: var(--bg-elevated, var(--bg-card, #1c1a16));
+  background: var(--bg-elevated, var(--bg-card));
   padding: 20px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  box-shadow: var(--ft-dialog-shadow);
 }
 
 .ft-confirm-body {
@@ -72,7 +72,7 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
 .ft-confirm-danger {
   background: var(--color-danger);
   border-color: var(--color-danger);
-  color: #fff;
+  color: var(--color-danger-contrast);
 }
 
 .ft-confirm-danger:hover {

@@ -1,12 +1,107 @@
 /**
  * File Transfer 插件样式
  *
- * 宿主 Vite 构建只扫描 src/（tailwind content），不会为插件 SFC 里的
- * Tailwind 类生成样式，且插件 lib 构建产出的独立 CSS 文件不被宿主加载
- * （build.js 仅拷贝 index.js）。因此本文件经 `?inline` 内联并在插件
- * activate 时注入 style 标签，全部引用宿主 CSS 变量（bg / text / color
- * 三组 token），跟随宿主明暗主题，不写死颜色。类名统一 `ft-` 前缀避免与宿主冲突。
+ * 视觉真源 = icon.svg 的蓝白渐变：浅色模式使用白色卡片与蓝色操作，
+ * 深色模式使用深海军蓝卡片与亮蓝强调；语义状态色只用于成功/警告/错误。
+ * 所有 token 都限定在文件传输自己的挂载面、预览面和 Teleport 弹层内，
+ * 不污染宿主或其他应用。类名统一 `ft-` 前缀避免与宿主冲突。
  */
+
+.ft-app-root,
+.ft-preview,
+.ft-consent-overlay,
+.ft-confirm-overlay,
+.ft-batch-overlay,
+.ft-toasts {
+  --bg-page: #f4f8ff;
+  --bg-card: #ffffff;
+  --bg-sidebar: #eef5ff;
+  --bg-hover: #e8f1ff;
+  --bg-input: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-primary: #f4f8ff;
+  --bg-subtle: #eef5ff;
+  --text-primary: #102a4c;
+  --text-secondary: #47648a;
+  --text-tertiary: #5b718f;
+  --border: #d9e6f7;
+  --border-strong: #b8cfef;
+  --border-input: #b8cfef;
+  --border-subtle: #d9e6f7;
+  --border-color: #b8cfef;
+  --surface-secondary: #f4f8ff;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-light: #e8f1ff;
+  --color-primary-contrast: #ffffff;
+  --color-secondary: #0ea5e9;
+  --color-secondary-light: #e0f2fe;
+  --color-success: #15803d;
+  --color-success-light: #e9f8ef;
+  --color-warning: #b45309;
+  --color-warning-light: #fff4df;
+  --color-danger: #dc2626;
+  --color-danger-light: #fff0f0;
+  --color-danger-contrast: #ffffff;
+  --warning: #b45309;
+  --shadow-card: 0 10px 30px rgba(37, 99, 235, 0.1);
+  --shadow-card-hover: 0 14px 34px rgba(37, 99, 235, 0.16);
+  --shadow-input-focus: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  --radius-btn: var(--radius-button, 8px);
+  --ft-primary-action: #2563eb;
+  --ft-primary-action-hover: #1d4ed8;
+  --ft-primary-action-contrast: #ffffff;
+  --ft-brand-gradient: linear-gradient(135deg, #0ea5e9, #3b82f6);
+  --ft-progress-gradient: linear-gradient(90deg, #0ea5e9, #3b82f6);
+  --ft-overlay: rgba(15, 39, 71, 0.38);
+  --ft-dialog-shadow: 0 18px 48px rgba(15, 39, 71, 0.24);
+  color-scheme: light;
+}
+
+.dark .ft-app-root,
+.dark .ft-preview,
+.dark .ft-consent-overlay,
+.dark .ft-confirm-overlay,
+.dark .ft-batch-overlay,
+.dark .ft-toasts {
+  --bg-page: #0a1730;
+  --bg-card: #102342;
+  --bg-sidebar: #0d1e3a;
+  --bg-hover: #17345c;
+  --bg-input: #102342;
+  --bg-elevated: #122a4d;
+  --bg-primary: #0a1730;
+  --bg-subtle: #17345c;
+  --text-primary: #f4f8ff;
+  --text-secondary: #b8ccec;
+  --text-tertiary: #93add4;
+  --border: #24466f;
+  --border-strong: #356596;
+  --border-input: #356596;
+  --border-subtle: #24466f;
+  --border-color: #356596;
+  --surface-secondary: #17345c;
+  --color-primary: #93c5fd;
+  --color-primary-hover: #bfdbfe;
+  --color-primary-light: rgba(147, 197, 253, 0.14);
+  --color-primary-contrast: #0a1730;
+  --color-secondary: #38bdf8;
+  --color-secondary-light: rgba(56, 189, 248, 0.14);
+  --color-success: #4ade80;
+  --color-success-light: rgba(74, 222, 128, 0.14);
+  --color-warning: #fbbf24;
+  --color-warning-light: rgba(251, 191, 36, 0.14);
+  --color-danger: #f87171;
+  --color-danger-light: rgba(248, 113, 113, 0.14);
+  --color-danger-contrast: #450a0a;
+  --warning: #fbbf24;
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.24);
+  --shadow-card-hover: 0 16px 38px rgba(0, 0, 0, 0.3);
+  --shadow-input-focus: 0 0 0 3px rgba(147, 197, 253, 0.2);
+  --ft-overlay: rgba(3, 10, 24, 0.62);
+  --ft-dialog-shadow: 0 20px 52px rgba(0, 0, 0, 0.42);
+  color-scheme: dark;
+}
 
 /* 系统减弱动态效果时默认降级为瞬时（优先级最低：位于文件顶部且无 !important，
    文件后续定义的显式过渡类会覆盖它，保证面板滑出/收回等状态过渡动画始终保留） */
@@ -42,7 +137,7 @@
   height: 46px;
   flex-shrink: 0;
   background: var(--bg-card);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 18%, var(--border));
 }
 
 .ft-peer-pill {
@@ -50,8 +145,8 @@
   align-items: center;
   gap: 7px;
   padding: 4px 12px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
+  background: var(--color-primary-light);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, var(--border));
   border-radius: var(--radius-tag);
   font-size: var(--font-size-label);
   color: var(--text-primary);
@@ -465,21 +560,21 @@
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  background: var(--bg-hover);
+  background: var(--bg-card);
   color: var(--text-primary);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, var(--border));
   border-radius: var(--radius-button);
   font-size: var(--font-size-label);
   cursor: pointer;
   transition: border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
 }
 
-.ft-btn:hover {
+.ft-btn:hover:not(:disabled) {
   border-color: var(--color-primary);
-  background: var(--bg-card);
+  background: var(--color-primary-light);
 }
 
-/* 禁用态：次级灰而非半透明，避免“看起来可点但点不动” */
+/* 禁用态：次级蓝灰而非半透明，避免“看起来可点但点不动” */
 .ft-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -488,14 +583,14 @@
 }
 
 .ft-btn--primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-primary-contrast);
+  background: var(--ft-primary-action);
+  border-color: var(--ft-primary-action);
+  color: var(--ft-primary-action-contrast);
 }
 
-.ft-btn--primary:hover {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
+.ft-btn--primary:hover:not(:disabled) {
+  background: var(--ft-primary-action-hover);
+  border-color: var(--ft-primary-action-hover);
 }
 
 .ft-btn-text {
@@ -636,12 +731,12 @@
   top: 0;
   z-index: 10;
   text-align: left;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-weight: 500;
   font-size: var(--font-size-tag);
   padding: 8px 12px;
-  background: var(--bg-card);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--color-primary) 4%, var(--bg-card));
+  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 16%, var(--border));
 }
 
 .ft-table td {
@@ -792,11 +887,11 @@
   align-items: center;
   justify-content: center;
   border-radius: 18px;
-  background: var(--color-primary-light);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
+  background: var(--ft-brand-gradient);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--border));
+  color: var(--ft-primary-action-contrast);
   /* 内阴影微强化存在感（远观不“飘”） */
-  box-shadow: inset 0 1px 2px rgba(38, 35, 27, 0.05);
+  box-shadow: inset 0 1px 2px rgba(38, 35, 27, 0.05), 0 10px 24px rgba(37, 99, 235, 0.18);
 }
 
 .ft-empty-ico svg {
@@ -881,12 +976,12 @@
 
 /* 四色体系（spec §9.3）：传输中/已暂停/失败/同名被拒 + 排队灰 */
 .ft-chip--active {
-  background: color-mix(in srgb, var(--color-success) 15%, transparent);
-  color: var(--color-success);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
 }
 
 .ft-chip--queued {
-  background: color-mix(in srgb, var(--text-secondary) 15%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
   color: var(--text-secondary);
 }
 
@@ -919,7 +1014,7 @@
 
 .ft-summary-speed {
   font-size: var(--font-size-tag);
-  color: var(--color-success);
+  color: var(--color-primary);
   flex-shrink: 0;
 }
 
@@ -934,8 +1029,8 @@
 }
 
 .ft-task {
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
+  background: var(--bg-card);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 12%, var(--border));
   border-radius: var(--radius-card);
   padding: 10px 12px;
 }
@@ -955,8 +1050,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  background: var(--color-success-light);
-  color: var(--color-success);
+  background: var(--color-secondary-light);
+  color: var(--color-secondary);
 }
 
 .ft-task-dir svg {
@@ -1019,14 +1114,14 @@
 .ft-pbar {
   height: 5px;
   border-radius: 3px;
-  background: var(--bg-card);
+  background: var(--bg-hover);
   overflow: hidden;
 }
 
 .ft-pbar-fill {
   display: block;
   height: 100%;
-  background: var(--color-primary);
+  background: var(--ft-progress-gradient);
   border-radius: 3px;
   transition: width 0.4s ease;
 }
@@ -1140,7 +1235,7 @@
   inset: 0;
   z-index: 20;
   display: flex;
-  background: color-mix(in srgb, var(--bg-page) 70%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   backdrop-filter: blur(2px);
 }
 
@@ -1307,14 +1402,14 @@
   white-space: nowrap;
 }
 
-.ft-tab:hover {
+.ft-tab:hover:not(.ft-tab--active) {
   color: var(--text-primary);
 }
 
 .ft-tab--active {
-  background: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-card);
+  background: var(--ft-primary-action);
+  color: var(--ft-primary-action-contrast);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
 }
 
 /* ==================== v2 传输历史 ==================== */
@@ -1415,15 +1510,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(0 0 0 / 0.42);
+  background: var(--ft-overlay);
 }
 
 .ft-remote-sheet {
   width: min(520px, calc(100vw - 48px));
   border-radius: 12px;
-  background: var(--bg-elevated, var(--bg-card, #1c1a16));
+  background: var(--bg-elevated, var(--bg-card));
   padding: 20px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  box-shadow: var(--ft-dialog-shadow);
 }
 
 /* T20 连接串来源提示：说明「这份链接由对方设备生成」 */
@@ -1474,17 +1569,18 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  background: var(--ft-brand-gradient);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.2);
 }
 
 .ft-consent-icon svg {
   width: 26px;
   height: 26px;
-  color: var(--color-primary);
+  color: var(--ft-primary-action-contrast);
 }
 
 .ft-consent-body {
@@ -1645,14 +1741,14 @@
   white-space: nowrap;
 }
 
-.ft-segmented-item:hover {
+.ft-segmented-item:hover:not(.ft-segmented-item--active) {
   color: var(--text-primary);
 }
 
 .ft-segmented-item--active {
-  background: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-card);
+  background: var(--ft-primary-action);
+  color: var(--ft-primary-action-contrast);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
 }
 
 /* 只读档位（如固定加密）：外观同选中项，但不可点 */
@@ -1661,7 +1757,7 @@
 }
 
 .ft-segmented-item--static:hover {
-  color: var(--text-primary);
+  color: var(--ft-primary-action-contrast);
 }
 
 .ft-settings-timeout {
@@ -1704,9 +1800,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-hover);
+  background: var(--bg-card);
   color: var(--text-primary);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--border));
   border-radius: var(--radius-btn);
   font-size: var(--font-size-xl);
   line-height: 1;
@@ -1826,7 +1922,7 @@
 .ft-btn--danger {
   background: var(--color-danger);
   border-color: var(--color-danger);
-  color: #fff;
+  color: var(--color-danger-contrast);
 }
 
 .ft-btn--danger:hover:not(:disabled) {

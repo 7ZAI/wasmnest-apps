@@ -371,20 +371,20 @@ function dotClass(row: DeviceRow): string {
   margin: 8px 0 10px;
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-color, #3a3f47);
-  background: var(--surface-secondary, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--border-color);
+  background: var(--surface-secondary);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .ft-relay-card--progress {
-  border-color: rgba(120, 170, 255, 0.45);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--border));
 }
 .ft-relay-card--warn {
-  border-color: rgba(255, 190, 90, 0.5);
+  border-color: color-mix(in srgb, var(--color-warning) 50%, var(--border));
 }
 .ft-relay-card--ok {
-  border-color: rgba(90, 200, 140, 0.5);
+  border-color: color-mix(in srgb, var(--color-success) 50%, var(--border));
 }
 .ft-relay-card-head {
   display: flex;
@@ -406,7 +406,8 @@ function dotClass(row: DeviceRow): string {
   font-size: 0.78rem;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(90, 200, 140, 0.18);
+  background: var(--color-success-light);
+  color: var(--color-success);
 }
 .ft-relay-card-body,
 .ft-relay-card-stale,
@@ -415,10 +416,10 @@ function dotClass(row: DeviceRow): string {
   font-size: 0.8rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
-  color: var(--text-secondary, #a4a9b3);
+  color: var(--text-secondary);
 }
 .ft-relay-card-stale {
-  color: var(--warning, #e5b567);
+  color: var(--color-warning);
 }
 .ft-relay-card-actions {
   display: flex;
