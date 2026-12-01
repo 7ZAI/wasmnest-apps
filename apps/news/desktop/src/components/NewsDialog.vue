@@ -49,6 +49,7 @@
  */
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import { consumeOpenSelect, resetSelectOpenState } from '../composables/selectOpenState'
 
 const props = defineProps<{
   open: boolean
@@ -98,14 +99,18 @@ function onPanelKeydown(event: KeyboardEvent): void {
 /**
  * document 级 Esc：焦点在输入框里也要能关。
  *
- * 宿主共享 Select 的触发器自带 Esc 收起下拉，但它不拦冒泡；焦点在它上面时
- * 让这次 Esc 只归下拉所有，否则用户收起下拉会连带丢掉整份表单。
+ * 宿主共享 Select 的触发器自带 Esc 收起下拉，但它不拦冒泡；下拉**展开**时
+ * 这次 Esc 只归下拉所有，否则用户收起下拉会连带丢掉整份表单。触发器收起时
+ * Esc 同样冒泡到这里，此时按「关弹窗」处理——是否展开由 Select 的 open 事件
+ * 记录（见 selectOpenState），不靠 class / DOM 结构猜测。
  * isComposing 同样放过：组合输入中的 Esc 是取消候选词。
  */
 function onDocumentKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || !props.open) return
   const target = event.target
-  if (target instanceof HTMLElement && target.closest('.form-group')) return
+  if (target instanceof HTMLElement && target.closest('.form-group') && consumeOpenSelect()) {
+    return
+  }
   event.stopPropagation()
   emit('cancel')
 }
@@ -121,13 +126,18 @@ watch(
   async (isOpen) => {
     if (isOpen) {
       restoreTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      resetSelectOpenState()
       document.addEventListener('keydown', onDocumentKeydown)
+      document.addEventListener('mousedown', resetSelectOpenState, true)
+      window.addEventListener('resize', resetSelectOpenState)
       await nextTick()
       const target =
         panel.value?.querySelector<HTMLElement>('[data-autofocus]') ?? focusableItems()[0]
       target?.focus()
     } else {
       document.removeEventListener('keydown', onDocumentKeydown)
+      document.removeEventListener('mousedown', resetSelectOpenState, true)
+      window.removeEventListener('resize', resetSelectOpenState)
       await nextTick()
       restoreTarget?.focus()
       restoreTarget = null
@@ -138,6 +148,8 @@ watch(
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onDocumentKeydown)
+  document.removeEventListener('mousedown', resetSelectOpenState, true)
+  window.removeEventListener('resize', resetSelectOpenState)
   restoreTarget?.focus()
 })
 </script>

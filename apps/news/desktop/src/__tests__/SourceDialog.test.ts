@@ -107,15 +107,34 @@ describe('SourceDialog', () => {
     wrapper.unmount()
   })
 
-  it('Esc 关闭弹窗，但焦点在宿主 Select 上时把 Esc 留给下拉', async () => {
-    const wrapper = mountDialog(DRAFT_A)
+  it('Esc 关闭弹窗；下拉展开时只收下拉，收起后再按才关弹窗', async () => {
+    // 「种类」在编辑态禁用，用新建草稿才能展开下拉。
+    const wrapper = mountDialog({ ...DRAFT_A, id: null })
     await flushPromises()
 
-    const kindTrigger = byTestId('news-source-kind')
-    expect(kindTrigger).not.toBeNull()
-    kindTrigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    const kindField = byTestId('news-source-kind')
+    expect(kindField).not.toBeNull()
+    const kindButton = kindField!.querySelector('button')
+    expect(kindButton).not.toBeNull()
+
+    // 展开「种类」下拉：Esc 先归下拉，弹窗保留
+    kindButton!.click()
+    await flushPromises()
+    kindButton!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
     expect(wrapper.emitted('cancel')).toBeUndefined()
+
+    // 下拉已收起：再次 Esc 关闭弹窗
+    kindButton!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.emitted('cancel')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('焦点在普通输入框时 Esc 直接关闭弹窗', async () => {
+    const wrapper = mountDialog(DRAFT_A)
+    await flushPromises()
 
     const nameInput = byTestId('news-source-name')!
     nameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

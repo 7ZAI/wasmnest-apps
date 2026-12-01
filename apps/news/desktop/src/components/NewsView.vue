@@ -413,6 +413,7 @@ import {
   onMounted,
   onScopeDispose,
   ref,
+  watch,
   type Ref,
 } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -499,6 +500,12 @@ const {
 const APP_VIEWS: readonly AppView[] = ['today', 'circles', 'realtime', 'saved', 'hot']
 const activeView = ref<AppView>('today')
 const isHot = computed(() => activeView.value === 'hot')
+
+// feed 视图是分段高亮的真源：圈子 chip 等路径只切 `view`，
+// 这里单向同步，避免顶部分段高亮与实际内容漂移。
+watch(view, (next) => {
+  if (next !== activeView.value) activeView.value = next
+})
 
 const {
   providers: hotProviders,

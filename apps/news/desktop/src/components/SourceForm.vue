@@ -28,6 +28,7 @@
           size="md"
           data-news-source-kind
           data-testid="news-source-kind"
+          @open="noteSelectOpened"
         />
       </div>
 
@@ -69,6 +70,7 @@
           size="md"
           data-news-source-circle
           data-testid="news-source-circle"
+          @open="noteSelectOpened"
         />
       </div>
 
@@ -81,6 +83,7 @@
           size="md"
           data-news-source-credential
           data-testid="news-source-credential"
+          @open="noteSelectOpened"
         />
       </div>
     </div>
@@ -137,6 +140,7 @@ import { EXPERIMENTAL_KINDS, SELECTABLE_KINDS } from '../types'
 import type { SourceDraft } from '../composables/useSettings'
 import { clampWeight } from '../utils/format'
 import { parseError } from '../utils/errors'
+import { noteSelectOpened } from '../composables/selectOpenState'
 import WeightField from './WeightField.vue'
 
 const props = defineProps<{
