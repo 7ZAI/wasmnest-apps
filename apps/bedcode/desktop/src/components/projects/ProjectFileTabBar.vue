@@ -269,7 +269,7 @@ function openMenuAt(
 
 <style scoped>
 .wb-file-tabbar {
-  height: calc(34px * var(--ui-scale));
+  height: calc(35px * var(--ui-scale));
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
@@ -292,9 +292,9 @@ function openMenuAt(
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: calc(84px * var(--ui-scale));
-  max-width: calc(200px * var(--ui-scale));
+  gap: 7px;
+  min-width: calc(90px * var(--ui-scale));
+  max-width: calc(240px * var(--ui-scale));
   padding: 0 calc(8px * var(--ui-scale)) 0 calc(10px * var(--ui-scale));
   color: var(--text-secondary);
   background: transparent;
@@ -308,18 +308,18 @@ function openMenuAt(
 }
 
 .wb-file-tab--active {
-  background: var(--bg-page);
+  background: var(--code-bg, var(--bg-page));
   color: var(--text-primary);
   box-shadow: none;
 }
 
-.wb-file-tab--active::after {
+.wb-file-tab--active::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 2px;
+  top: 0;
+  height: 1px;
   background: var(--color-primary);
 }
 
@@ -334,7 +334,7 @@ function openMenuAt(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(12px * var(--ui-scale));
+  font-size: calc(13px * var(--ui-scale));
 }
 
 .wb-file-tab-close {
@@ -348,6 +348,17 @@ function openMenuAt(
   border-radius: 3px;
   background: transparent;
   color: var(--text-tertiary);
+  opacity: 0;
+  transition:
+    opacity 100ms ease,
+    background-color 100ms ease,
+    color 100ms ease;
+}
+
+.wb-file-tab:hover .wb-file-tab-close,
+.wb-file-tab--active .wb-file-tab-close,
+.wb-file-tab-close:focus-visible {
+  opacity: 1;
 }
 
 .wb-file-tab-close:hover,

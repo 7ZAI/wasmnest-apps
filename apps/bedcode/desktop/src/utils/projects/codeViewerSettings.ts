@@ -9,16 +9,19 @@
 import { isCodeThemeId, type CodeThemeId } from './codeThemes'
 
 export const CODE_SETTINGS_KEY = 'project.codeViewer.settings'
-export const CODE_SETTINGS_SCHEMA_VERSION = 1
+export const CODE_SETTINGS_SCHEMA_VERSION = 2
 export const FONT_SIZE_MIN = 10
 export const FONT_SIZE_MAX = 20
 export const TAB_SIZE_CHOICES = [2, 4, 8] as const
+export const FONT_FAMILY_CHOICES = ['vscode', 'system', 'ligatures'] as const
 
 export type TabSize = (typeof TAB_SIZE_CHOICES)[number]
+export type CodeFontFamily = (typeof FONT_FAMILY_CHOICES)[number]
 
 export interface CodeViewerSettings {
   schemaVersion: typeof CODE_SETTINGS_SCHEMA_VERSION
   themeId: CodeThemeId
+  fontFamily: CodeFontFamily
   fontSize: number
   tabSize: TabSize
   wordWrap: boolean
@@ -29,7 +32,8 @@ export interface CodeViewerSettings {
 export const DEFAULT_CODE_VIEWER_SETTINGS: CodeViewerSettings = Object.freeze({
   schemaVersion: CODE_SETTINGS_SCHEMA_VERSION,
   themeId: 'auto',
-  fontSize: 12,
+  fontFamily: 'vscode',
+  fontSize: 13,
   tabSize: 4,
   wordWrap: false,
   lineNumbers: true,
@@ -58,6 +62,10 @@ function parseRaw(raw: unknown): Record<string, unknown> | null {
   return isPlainObject(candidate) ? candidate : null
 }
 
+function isCodeFontFamily(value: unknown): value is CodeFontFamily {
+  return typeof value === 'string' && (FONT_FAMILY_CHOICES as readonly string[]).includes(value)
+}
+
 /** 清洗任意来源的设置值；非对象 / 解析失败返回全默认 */
 export function sanitizeCodeViewerSettings(raw: unknown): SanitizeResult {
   const record = parseRaw(raw)
@@ -77,6 +85,12 @@ export function sanitizeCodeViewerSettings(raw: unknown): SanitizeResult {
     settings.themeId = record.themeId
   } else if (record.themeId !== undefined) {
     repaired.push('themeId')
+  }
+
+  if (isCodeFontFamily(record.fontFamily)) {
+    settings.fontFamily = record.fontFamily
+  } else if (record.fontFamily !== undefined) {
+    repaired.push('fontFamily')
   }
 
   const fontSize = record.fontSize

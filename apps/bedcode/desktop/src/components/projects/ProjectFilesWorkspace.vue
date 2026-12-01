@@ -1,5 +1,9 @@
 <template>
-  <div class="h-full min-h-0 flex" data-testid="project-files-workspace">
+  <div
+    class="wb-files-root h-full min-h-0 flex"
+    :style="codeThemeVars"
+    data-testid="project-files-workspace"
+  >
     <div
       class="wb-files-tree shrink-0 min-h-0 flex flex-col border-r border-[var(--border)]"
       data-testid="workspace-file-tree"
@@ -8,6 +12,7 @@
         :project-id="projectId"
         :working-dir="workingDir"
         :active="active"
+        :active-path="treeActivePath"
         :settings-open="settingsOpen"
         @open="onTreeOpen"
         @settings-toggle="toggleSettings"
@@ -119,6 +124,7 @@ import { useCodeViewerSettings } from '@/composables/useCodeViewerSettings'
 import { useFileContentCache } from '@/composables/useFileContentCache'
 import { useFileTabPanes } from '@/composables/useFileTabPanes'
 import { joinAbsolutePath } from '@/utils/projects/absolutePath'
+import { resolveThemeColors } from '@/utils/projects/codeThemes'
 import ProjectFileTree from './ProjectFileTree.vue'
 import ProjectFilePane from './ProjectFilePane.vue'
 
@@ -161,6 +167,24 @@ const menu = useContextMenu()
 const codeSettings = useCodeViewerSettings(context)
 const settingsOpen = ref(false)
 const settingsAnchor = ref<DOMRect | null>(null)
+
+/** 资源管理器选中态：跟随当前活动代码区正在查看的文件 */
+const treeActivePath = computed(() =>
+  state.value.split && state.value.activePane === 'right'
+    ? state.value.right.activePath
+    : state.value.left.activePath,
+)
+
+/** 代码区底色 / 行号色随高亮主题走，标签栏与代码容器共用同一组变量 */
+const codeThemeVars = computed(() => {
+  const colors = resolveThemeColors(codeSettings.settings.value.themeId)
+  return {
+    '--code-bg-light': colors.light.background,
+    '--code-bg-dark': colors.dark.background,
+    '--code-fg-light': colors.light.foreground,
+    '--code-fg-dark': colors.dark.foreground,
+  }
+})
 
 function toggleSettings(): void {
   if (!settingsOpen.value) {
@@ -237,8 +261,18 @@ watch(
 </script>
 
 <style scoped>
+.wb-files-root {
+  --code-bg: var(--code-bg-light, var(--bg-page));
+  --tree-indent-guide: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+html.dark .wb-files-root {
+  --code-bg: var(--code-bg-dark, var(--code-bg-light, var(--bg-page)));
+}
+
 .wb-files-tree {
-  width: clamp(160px, 26%, 280px);
+  width: clamp(180px, 26%, 320px);
+  background: var(--bg-sidebar);
 }
 
 .wb-split-narrow {

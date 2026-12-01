@@ -62,12 +62,20 @@ describe('CodeSettingsPanel', () => {
     mountPanel()
     await flushPromises()
 
-    const radios = document.querySelectorAll('[data-testid="code-settings-theme"] [role="radio"]')
-    ;(radios[2] as HTMLElement).click()
+    const github = document.querySelector('[data-theme-id="github"]') as HTMLElement
+    github.click()
     expect(wrapper!.emitted('patch')?.[0]).toEqual([{ themeId: 'github' }])
 
     ;(document.querySelector('[data-testid="code-settings-tab-8"]') as HTMLElement).click()
     expect(wrapper!.emitted('patch')?.[1]).toEqual([{ tabSize: 8 }])
+  })
+
+  it('字体族三段按钮发出 patch', async () => {
+    mountPanel()
+    await flushPromises()
+
+    ;(document.querySelector('[data-testid="code-settings-font-ligatures"]') as HTMLElement).click()
+    expect(wrapper!.emitted('patch')?.[0]).toEqual([{ fontFamily: 'ligatures' }])
   })
 
   it('字号与三个开关发出 patch', async () => {
@@ -126,6 +134,6 @@ describe('CodeSettingsPanel', () => {
     const group = document.querySelector('[data-testid="code-settings-theme"]') as HTMLElement
     group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     await nextTick()
-    expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ themeId: 'vitesse' }])
+    expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ themeId: 'vscode' }])
   })
 })

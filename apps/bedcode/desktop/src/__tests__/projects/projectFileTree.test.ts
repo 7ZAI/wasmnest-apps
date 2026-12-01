@@ -145,6 +145,20 @@ describe('ProjectFileTree', () => {
       'project.files.ariaLabel',
     )
   })
+
+  it('当前打开文件在资源管理器中显示选中态', async () => {
+    const wrapper = mountTree({ activePath: 'src/main.ts' })
+    await flushPromises()
+
+    const rowOf = (path: string) =>
+      wrapper.findAll('[data-testid="file-tree-item"]').find(
+        (item) => item.attributes('data-path') === path,
+      )!
+
+    expect(rowOf('src/main.ts').attributes('data-active')).toBe('true')
+    expect(rowOf('src/main.ts').attributes('aria-selected')).toBe('true')
+    expect(rowOf('main.rs').attributes('data-active')).toBeUndefined()
+  })
 })
 describe('文件树右键菜单', () => {
   function menuState() {

@@ -6,7 +6,7 @@
  * 的主题不参与 tokenize。
  *
  * 三个概念分开：`light` / `dark` 是主题模块（注册用），`names` 是注册名
- * （`codeToHtml` 引用），`preview` 是设置面板的纯展示色块。
+ * （`codeToHtml` 引用），`colors` 是编辑器背景 / 前景（代码区底色与行号列取色）。
  */
 
 import themeVitesseLight from '@shikijs/themes/vitesse-light'
@@ -19,10 +19,18 @@ import themeSolarizedLight from '@shikijs/themes/solarized-light'
 import themeSolarizedDark from '@shikijs/themes/solarized-dark'
 import themeMonokai from '@shikijs/themes/monokai'
 import themeNord from '@shikijs/themes/nord'
+import themeLightPlus from '@shikijs/themes/light-plus'
+import themeDarkPlus from '@shikijs/themes/dark-plus'
 
 type ThemeModule = typeof themeVitesseLight
 
-export type CodeThemeId = 'auto' | 'vitesse' | 'github' | 'one' | 'solarized' | 'monokai' | 'nord'
+export type CodeThemeId =
+  'auto' | 'vscode' | 'vitesse' | 'github' | 'one' | 'solarized' | 'monokai' | 'nord'
+
+export interface CodeThemeColors {
+  background: string
+  foreground: string
+}
 
 export interface CodeThemeOption {
   id: CodeThemeId
@@ -30,20 +38,58 @@ export interface CodeThemeOption {
   light: ThemeModule
   dark: ThemeModule
   names: { light: string; dark: string }
-  /** 预览色块：取主题背景色近似值，仅用于设置面板 */
-  preview: { light: string; dark: string }
+  colors: { light: CodeThemeColors; dark: CodeThemeColors }
 }
 
+const VSCODE_NAMES = { light: 'light-plus', dark: 'dark-plus' }
 const VITESSE_NAMES = { light: 'vitesse-light', dark: 'vitesse-dark' }
+
+function editorColors(theme: ThemeModule, fallback: CodeThemeColors): CodeThemeColors {
+  const colors = (theme as { colors?: Record<string, string | undefined> }).colors
+  return {
+    background: colors?.['editor.background'] ?? fallback.background,
+    foreground: colors?.['editor.foreground'] ?? fallback.foreground,
+  }
+}
+
+function themeColors(
+  light: ThemeModule,
+  dark: ThemeModule,
+  lightFallback: CodeThemeColors,
+  darkFallback: CodeThemeColors,
+): { light: CodeThemeColors; dark: CodeThemeColors } {
+  return {
+    light: editorColors(light, lightFallback),
+    dark: editorColors(dark, darkFallback),
+  }
+}
 
 export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
   {
     id: 'auto',
     labelKey: 'project.codeSettings.themeAuto',
-    light: themeVitesseLight,
-    dark: themeVitesseDark,
-    names: VITESSE_NAMES,
-    preview: { light: '#ffffff', dark: '#121212' },
+    light: themeLightPlus,
+    dark: themeDarkPlus,
+    names: VSCODE_NAMES,
+    colors: themeColors(
+      themeLightPlus,
+      themeDarkPlus,
+      { background: '#ffffff', foreground: '#000000' },
+      { background: '#1e1e1e', foreground: '#d4d4d4' },
+    ),
+  },
+  {
+    id: 'vscode',
+    labelKey: 'project.codeSettings.themeVscode',
+    light: themeLightPlus,
+    dark: themeDarkPlus,
+    names: VSCODE_NAMES,
+    colors: themeColors(
+      themeLightPlus,
+      themeDarkPlus,
+      { background: '#ffffff', foreground: '#000000' },
+      { background: '#1e1e1e', foreground: '#d4d4d4' },
+    ),
   },
   {
     id: 'vitesse',
@@ -51,7 +97,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeVitesseLight,
     dark: themeVitesseDark,
     names: VITESSE_NAMES,
-    preview: { light: '#ffffff', dark: '#121212' },
+    colors: themeColors(
+      themeVitesseLight,
+      themeVitesseDark,
+      { background: '#ffffff', foreground: '#393a34' },
+      { background: '#121212', foreground: '#dbd7ca' },
+    ),
   },
   {
     id: 'github',
@@ -59,7 +110,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeGithubLight,
     dark: themeGithubDark,
     names: { light: 'github-light', dark: 'github-dark' },
-    preview: { light: '#ffffff', dark: '#0d1117' },
+    colors: themeColors(
+      themeGithubLight,
+      themeGithubDark,
+      { background: '#ffffff', foreground: '#24292e' },
+      { background: '#0d1117', foreground: '#e1e4e8' },
+    ),
   },
   {
     id: 'one',
@@ -67,7 +123,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeOneLight,
     dark: themeOneDark,
     names: { light: 'one-light', dark: 'one-dark-pro' },
-    preview: { light: '#fafafa', dark: '#282c34' },
+    colors: themeColors(
+      themeOneLight,
+      themeOneDark,
+      { background: '#fafafa', foreground: '#383a42' },
+      { background: '#282c34', foreground: '#abb2bf' },
+    ),
   },
   {
     id: 'solarized',
@@ -75,7 +136,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeSolarizedLight,
     dark: themeSolarizedDark,
     names: { light: 'solarized-light', dark: 'solarized-dark' },
-    preview: { light: '#fdf6e3', dark: '#002b36' },
+    colors: themeColors(
+      themeSolarizedLight,
+      themeSolarizedDark,
+      { background: '#fdf6e3', foreground: '#657b83' },
+      { background: '#002b36', foreground: '#839496' },
+    ),
   },
   {
     id: 'monokai',
@@ -83,7 +149,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeMonokai,
     dark: themeMonokai,
     names: { light: 'monokai', dark: 'monokai' },
-    preview: { light: '#272822', dark: '#272822' },
+    colors: themeColors(
+      themeMonokai,
+      themeMonokai,
+      { background: '#272822', foreground: '#f8f8f2' },
+      { background: '#272822', foreground: '#f8f8f2' },
+    ),
   },
   {
     id: 'nord',
@@ -91,7 +162,12 @@ export const CODE_THEME_OPTIONS: readonly CodeThemeOption[] = [
     light: themeNord,
     dark: themeNord,
     names: { light: 'nord', dark: 'nord' },
-    preview: { light: '#2e3440', dark: '#2e3440' },
+    colors: themeColors(
+      themeNord,
+      themeNord,
+      { background: '#2e3440', foreground: '#d8dee9' },
+      { background: '#2e3440', foreground: '#d8dee9' },
+    ),
   },
 ]
 
@@ -115,4 +191,13 @@ export function resolveThemeModules(id: CodeThemeId): {
   const option = CODE_THEME_OPTIONS.find((item) => item.id === id)
   const resolved = option ?? CODE_THEME_OPTIONS[0]
   return { light: resolved.light, dark: resolved.dark }
+}
+
+/** 主题 id → 编辑器背景 / 前景；未知 id 回退 auto */
+export function resolveThemeColors(id: CodeThemeId): {
+  light: CodeThemeColors
+  dark: CodeThemeColors
+} {
+  const option = CODE_THEME_OPTIONS.find((item) => item.id === id)
+  return (option ?? CODE_THEME_OPTIONS[0]).colors
 }

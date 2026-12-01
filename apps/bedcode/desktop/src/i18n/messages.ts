@@ -1507,6 +1507,7 @@ export type MessageSchema = {
   'project.git.noSubject': string
 
   'project.files.title': string
+  'project.files.explorerTitle': string
   'project.files.refresh': string
   'project.files.collapseAll': string
   'project.files.loading': string
@@ -1553,12 +1554,17 @@ export type MessageSchema = {
   'project.codeSettings.title': string
   'project.codeSettings.theme': string
   'project.codeSettings.themeAuto': string
+  'project.codeSettings.themeVscode': string
   'project.codeSettings.themeVitesse': string
   'project.codeSettings.themeGithub': string
   'project.codeSettings.themeOne': string
   'project.codeSettings.themeSolarized': string
   'project.codeSettings.themeMonokai': string
   'project.codeSettings.themeNord': string
+  'project.codeSettings.fontFamily': string
+  'project.codeSettings.fontFamilyVscode': string
+  'project.codeSettings.fontFamilySystem': string
+  'project.codeSettings.fontFamilyLigatures': string
   'project.codeSettings.fontSize': string
   'project.codeSettings.tabSize': string
   'project.codeSettings.wordWrap': string
