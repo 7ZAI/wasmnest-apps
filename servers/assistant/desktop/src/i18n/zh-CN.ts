@@ -3,7 +3,7 @@ import type { MessageSchema } from './messages'
 /** 中文文案（key 与 messages.ts MessageSchema 一一对应） */
 const zhCN: MessageSchema = {
   // ==================== 占位页（骨架阶段） ====================
-  'assistant.title': '巢',
+  'assistant.title': 'Nest AI 助手',
   'assistant.subtitle': '系统级个人助手 · 骨架阶段（占位页）',
 
   // 命令链路验证状态（占位页自动跑一次 assistant.ping）
@@ -33,8 +33,8 @@ const zhCN: MessageSchema = {
   'assistant.chat.newConversation': '新会话',
   'assistant.chat.newTask': '新建任务',
   'assistant.chat.toggleSidebar': '会话列表',
-  'assistant.float.title': 'Nest',
-  'assistant.float.open': '打开 Nest',
+  'assistant.float.title': 'Nest AI 助手',
+  'assistant.float.open': '打开 Nest AI 助手',
   'assistant.float.close': '收起小窗',
   'assistant.float.expand': '展开整页',
   'assistant.float.collapse': '收起为浮球',

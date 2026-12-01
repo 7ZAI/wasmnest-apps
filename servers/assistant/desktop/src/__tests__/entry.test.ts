@@ -8,6 +8,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountApp, mountContract, type AppMountEnv } from '../entry'
 import en from '../i18n/en'
+import zhCN from '../i18n/zh-CN'
+import manifest from '../../plugin.json'
 import { ASSISTANT_PLUGIN_ID } from '@nest-shared/types'
 
 afterEach(() => {
@@ -48,6 +50,18 @@ function commandsOf(invoke: AppMountEnv['appInvoke']): string[] {
 }
 
 describe('mountApp 挂载契约（桌面）', () => {
+  it('清单、全局入口与界面标题统一为 Nest AI 助手', () => {
+    expect(manifest.name).toBe('Nest AI 助手')
+    expect('nameI18n' in manifest).toBe(false)
+    expect(manifest.contributes.globalEntries[0].title).toBe('Nest AI 助手')
+    expect(manifest.contributes.globalOverlay.title).toBe('Nest AI 助手')
+    expect(manifest.contributes.settingsPanel.title).toBe('Nest AI 助手')
+    expect(zhCN['assistant.title']).toBe('Nest AI 助手')
+    expect(zhCN['assistant.float.title']).toBe('Nest AI 助手')
+    expect(en['assistant.title']).toBe('Nest AI 助手')
+    expect(en['assistant.float.title']).toBe('Nest AI 助手')
+  })
+
   it('导出挂载契约版本 mountContract = "1"（宿主装载时比对）', () => {
     expect(mountContract).toBe('1')
   })

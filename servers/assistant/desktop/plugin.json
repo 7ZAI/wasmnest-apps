@@ -1,6 +1,6 @@
 {
   "id": "com.wasmnest.assistant",
-  "name": "Nest",
+  "name": "Nest AI 助手",
   "version": "0.0.1",
   "platform": "desktop",
   "update": {
@@ -176,7 +176,7 @@
     "globalEntries": [
       {
         "id": "nest",
-        "title": "Nest",
+        "title": "Nest AI 助手",
         "icon": "icon.svg",
         "glyph": "ai",
         "order": 10
@@ -184,7 +184,7 @@
     ],
     "globalOverlay": {
       "id": "nest",
-      "title": "Nest",
+      "title": "Nest AI 助手",
       "glyph": "ai",
       "icon": "icon.svg",
       "order": 100,

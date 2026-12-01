@@ -3,7 +3,7 @@ import type { MessageSchema } from './messages'
 /** 英文文案（key 与 messages.ts MessageSchema 一一对应） */
 const en: MessageSchema = {
   // ==================== 占位页（骨架阶段） ====================
-  'assistant.title': 'Nest',
+  'assistant.title': 'Nest AI 助手',
   'assistant.subtitle': 'System personal assistant · skeleton (placeholder page)',
 
   // Command wiring check state (placeholder page runs assistant.ping once on mount)
@@ -34,8 +34,8 @@ const en: MessageSchema = {
   'assistant.chat.newConversation': 'New conversation',
   'assistant.chat.newTask': 'New task',
   'assistant.chat.toggleSidebar': 'Conversations',
-  'assistant.float.title': 'Nest',
-  'assistant.float.open': 'Open Nest',
+  'assistant.float.title': 'Nest AI 助手',
+  'assistant.float.open': 'Open Nest AI 助手',
   'assistant.float.close': 'Close panel',
   'assistant.float.expand': 'Expand to full page',
   'assistant.float.collapse': 'Collapse to bubble',
