@@ -6,6 +6,6 @@ module github.com/7zai/wasmnest-app-ai-chatbox
 go 1.27.3
 
 require (
-	github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.2
+	github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.1
 	go.bytecodealliance.org/cm v0.3.0
 )
