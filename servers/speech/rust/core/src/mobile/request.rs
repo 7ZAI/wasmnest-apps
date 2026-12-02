@@ -44,6 +44,8 @@ impl ChannelRequest {
 pub struct PreparedAudio {
     /// 上传字节（裸 PCM 已包装为 WAV）
     pub bytes: Vec<u8>,
+    /// 讯飞 RTASR 可用的 16 kHz 单声道 S16LE PCM（非 wav/pcm 或形状不符为 None）
+    pub pcm: Option<Vec<u8>>,
     /// 文件名
     pub filename: String,
     /// MIME
@@ -55,8 +57,8 @@ pub struct PreparedAudio {
 /// 解析后的识别请求
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MobileTranscribeInput {
-    /// 音频
-    pub audio: PreparedAudio,
+    /// 音频；仅轮询已有任务时可省略
+    pub audio: Option<PreparedAudio>,
     /// 语种（`None` = 使用设置 / auto）
     pub language: Option<String>,
     /// 上下文提示
@@ -67,17 +69,20 @@ pub struct MobileTranscribeInput {
     pub channel: ChannelRequest,
     /// 请求覆盖的模式
     pub mode: Option<Mode>,
+    /// 异步任务 id（提交后轮询时使用；OpenAI 分支忽略）
+    pub job_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawRequest {
-    audio: RawAudio,
+    audio: Option<RawAudio>,
     language: Option<String>,
     context_prompt: Option<String>,
     caller_tag: Option<String>,
     channel: Option<String>,
     preference: Option<RawPreference>,
+    job_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,7 +111,19 @@ pub fn parse_transcribe_request(value: &Value) -> Result<MobileTranscribeInput> 
     // 在尺寸校验前多占一份等量内存（最坏情况是两倍 8 MiB 上限的峰值）。
     let raw: RawRequest = RawRequest::deserialize(value)
         .map_err(|err| SpeechError::AudioInvalid(format!("invalid request: {err}")))?;
-    let audio = prepare_audio(&raw.audio)?;
+    let job_id = raw
+        .job_id
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let audio = match raw.audio {
+        Some(audio) => Some(prepare_audio(&audio)?),
+        None if job_id.is_some() => None,
+        None => {
+            return Err(SpeechError::AudioInvalid(
+                "audio is required when submitting a transcription".to_string(),
+            ))
+        }
+    };
     let language = match raw.language {
         None => None,
         Some(language) => {
@@ -143,6 +160,7 @@ pub fn parse_transcribe_request(value: &Value) -> Result<MobileTranscribeInput> 
         caller_tag,
         channel: ChannelRequest::parse(raw.channel.as_deref()),
         mode: raw.preference.and_then(|preference| preference.mode),
+        job_id,
     })
 }
 
@@ -161,11 +179,14 @@ fn prepare_audio(raw: &RawAudio) -> Result<PreparedAudio> {
     }
     let container = raw.container.trim().to_ascii_lowercase();
     match container.as_str() {
-        "wav" => Ok(prepared(bytes, "audio.wav", "audio/wav")),
-        "mp3" => Ok(prepared(bytes, "audio.mp3", "audio/mpeg")),
-        "m4a" => Ok(prepared(bytes, "audio.m4a", "audio/mp4")),
-        "webm" => Ok(prepared(bytes, "audio.webm", "audio/webm")),
-        "ogg" => Ok(prepared(bytes, "audio.ogg", "audio/ogg")),
+        "wav" => {
+            let pcm = crate::audio::parse_pcm_wav(&bytes).ok();
+            Ok(prepared(bytes, "audio.wav", "audio/wav", pcm))
+        }
+        "mp3" => Ok(prepared(bytes, "audio.mp3", "audio/mpeg", None)),
+        "m4a" => Ok(prepared(bytes, "audio.m4a", "audio/mp4", None)),
+        "webm" => Ok(prepared(bytes, "audio.webm", "audio/webm", None)),
+        "ogg" => Ok(prepared(bytes, "audio.ogg", "audio/ogg", None)),
         "pcm" => {
             let sample_rate = raw.sample_rate.ok_or_else(|| {
                 SpeechError::AudioInvalid("pcm sampleRate is required".to_string())
@@ -189,8 +210,12 @@ fn prepare_audio(raw: &RawAudio) -> Result<PreparedAudio> {
                 ));
             }
             let raw_bytes = bytes.len();
+            let pcm = (sample_rate == crate::audio::SAMPLE_RATE
+                && channels == crate::audio::CHANNELS)
+                .then(|| bytes.clone());
             Ok(PreparedAudio {
                 bytes: wrap_pcm_as_wav(&bytes, sample_rate, channels),
+                pcm,
                 filename: "audio.wav".to_string(),
                 mime: "audio/wav",
                 raw_bytes,
@@ -202,10 +227,16 @@ fn prepare_audio(raw: &RawAudio) -> Result<PreparedAudio> {
     }
 }
 
-fn prepared(bytes: Vec<u8>, filename: &str, mime: &'static str) -> PreparedAudio {
+fn prepared(
+    bytes: Vec<u8>,
+    filename: &str,
+    mime: &'static str,
+    pcm: Option<Vec<u8>>,
+) -> PreparedAudio {
     PreparedAudio {
         raw_bytes: bytes.len(),
         bytes,
+        pcm,
         filename: filename.to_string(),
         mime,
     }
@@ -233,9 +264,9 @@ mod tests {
     #[test]
     fn parses_minimal_request_with_defaults() {
         let input = parse_transcribe_request(&wav_request()).unwrap();
-        assert_eq!(input.audio.filename, "audio.wav");
-        assert_eq!(input.audio.mime, "audio/wav");
-        assert_eq!(input.audio.raw_bytes, 8);
+        assert_eq!(input.audio.as_ref().unwrap().filename, "audio.wav");
+        assert_eq!(input.audio.as_ref().unwrap().mime, "audio/wav");
+        assert_eq!(input.audio.as_ref().unwrap().raw_bytes, 8);
         assert_eq!(input.language, None);
         assert_eq!(input.prompt, None);
         assert_eq!(input.caller_tag, None);
@@ -372,15 +403,15 @@ mod tests {
             );
         }
         let input = parse_transcribe_request(&base(json!(48_000), json!(2))).unwrap();
-        assert_eq!(input.audio.filename, "audio.wav");
-        assert_eq!(input.audio.raw_bytes, 64);
-        assert_eq!(&input.audio.bytes[0..4], b"RIFF");
+        assert_eq!(input.audio.as_ref().unwrap().filename, "audio.wav");
+        assert_eq!(input.audio.as_ref().unwrap().raw_bytes, 64);
+        assert_eq!(&input.audio.as_ref().unwrap().bytes[0..4], b"RIFF");
         assert_eq!(
             u32::from_le_bytes([
-                input.audio.bytes[24],
-                input.audio.bytes[25],
-                input.audio.bytes[26],
-                input.audio.bytes[27]
+                input.audio.as_ref().unwrap().bytes[24],
+                input.audio.as_ref().unwrap().bytes[25],
+                input.audio.as_ref().unwrap().bytes[26],
+                input.audio.as_ref().unwrap().bytes[27]
             ]),
             48_000
         );
@@ -412,8 +443,8 @@ mod tests {
             }
         });
         let input = parse_transcribe_request(&value).unwrap();
-        assert_eq!(input.audio.bytes, payload);
-        assert_eq!(input.audio.filename, "audio.mp3");
-        assert_eq!(input.audio.mime, "audio/mpeg");
+        assert_eq!(input.audio.as_ref().unwrap().bytes, payload);
+        assert_eq!(input.audio.as_ref().unwrap().filename, "audio.mp3");
+        assert_eq!(input.audio.as_ref().unwrap().mime, "audio/mpeg");
     }
 }

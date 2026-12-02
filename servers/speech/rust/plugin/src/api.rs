@@ -33,21 +33,33 @@ pub fn settings_get() -> Result<Value, String> {
     Ok(service_settings::view(&settings))
 }
 
-/// 构建移动端共享载荷（含 API Key；不写日志）
+/// 构建移动端共享载荷（含凭据；不写日志）
 pub fn share_create() -> Result<Value, String> {
     let settings = service_settings::load()?;
-    if settings.remote.provider != Provider::OpenAi {
-        return Err(err(SpeechError::ProviderUnsupportedOnMobile(
-            "share requires an OpenAI-compatible provider".to_string(),
-        )));
-    }
-    let api_key = service_settings::remote_key().ok_or_else(|| {
-        err(SpeechError::ProviderNotConfigured(
-            "remote api key is not set".to_string(),
-        ))
-    })?;
+    let (api_key, app_id) = match settings.remote.provider {
+        Provider::OpenAi => (
+            service_settings::remote_key().ok_or_else(|| {
+                err(SpeechError::ProviderNotConfigured(
+                    "remote api key is not set".to_string(),
+                ))
+            })?,
+            String::new(),
+        ),
+        Provider::XfyunRtasr => {
+            let loaded = xfyun::credentials::load().ok_or_else(|| {
+                err(SpeechError::ProviderNotConfigured(
+                    "xfyun appid/api key is not set".to_string(),
+                ))
+            })?;
+            (loaded.api_key, loaded.app_id)
+        }
+    };
+    let credentials = wasmnest_speech_core::ShareCredentials {
+        api_key: &api_key,
+        app_id: &app_id,
+    };
     let share =
-        wasmnest_speech_core::create_remote_share(&settings, &api_key, xfyun::clock::now_ms())
+        wasmnest_speech_core::create_remote_share(&settings, &credentials, xfyun::clock::now_ms())
             .map_err(err)?;
     serde_json::to_value(share).map_err(|error| format!("internal: {error}"))
 }
@@ -364,7 +376,7 @@ fn parse_caller_tag(request: &Value) -> Option<&str> {
 }
 
 /// 解析并校验互调请求里的必填会话令牌
-fn parse_session_id<'a>(request: &'a Value) -> Result<&'a str, String> {
+fn parse_session_id(request: &Value) -> Result<&str, String> {
     request
         .get("sessionId")
         .and_then(Value::as_str)

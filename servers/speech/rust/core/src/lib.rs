@@ -19,10 +19,14 @@ pub use audio::{
 pub use error::{Result, SpeechError};
 pub use mobile::{
     append_record, build_multipart, check_unavailable, is_known_error_kind, map_http_status,
-    normalize_language, parse_transcribe_request, parse_transcript, probe_readiness, trim_records,
-    validate_endpoint, ChannelRequest, CredentialState, MobileSettings, MobileSettingsPatch,
-    MobileTranscribeInput, MultipartAudio, PreparedAudio, Readiness, RecordEntry, Transcript,
-    TranscriptSegment, MOBILE_PROVIDER,
+    normalize_language, normalize_provider, normalize_xfyun_language, parse_transcribe_request,
+    parse_transcript, probe_readiness, trim_records, validate_endpoint, validate_xfyun_endpoint,
+    ChannelRequest, CredentialState, MobileRtasrJob, MobileRtasrPhase, MobileRtasrPoll,
+    MobileSettings, MobileSettingsPatch, MobileTranscribeInput, MobileXfyunSettings,
+    MultipartAudio, PreparedAudio, Readiness, RecordEntry, Transcript, TranscriptSegment,
+    DEFAULT_PROVIDER, MOBILE_PROVIDER, MOBILE_PROVIDER_XFYUN, RTASR_MOBILE_BATCH_FRAMES,
+    RTASR_MOBILE_MAX_PARSE_FAILURES, RTASR_MOBILE_MAX_RESULT_POLLS, RTASR_MOBILE_MAX_SEND_POLLS,
+    XFYUN_DEFAULT_ENDPOINT, XFYUN_DEFAULT_MODEL,
 };
 pub use request::{parse_request, TranscribeInput};
 pub use route::{choose_channel, Channel};
@@ -30,8 +34,9 @@ pub use settings::{
     LocalSettings, Mode, Provider, RemoteSettings, SettingsPatch, SpeechSettings, XfyunSettings,
 };
 pub use share::{
-    create_remote_share, parse_share_uri, validate_share, RemoteShareView, SpeechRemoteShare,
-    API_KEY_MAX_CHARS, API_KEY_MIN_CHARS, SHARE_URI_PREFIX, SHARE_VERSION,
+    create_remote_share, parse_share_uri, validate_share, RemoteShareView, ShareCredentials,
+    SpeechRemoteShare, API_KEY_MAX_CHARS, API_KEY_MIN_CHARS, SHARE_URI_PREFIX, SHARE_URI_PREFIX_V1,
+    SHARE_URI_PREFIX_V2, SHARE_VERSION, XFYUN_API_KEY_CHARS, XFYUN_APP_ID_CHARS,
 };
 pub use xfyun::auth::{
     build_connect_url, endpoint_host_and_path, map_handshake_params, md5_hex_lower,

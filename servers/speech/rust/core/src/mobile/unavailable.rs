@@ -1,7 +1,8 @@
 //! 不可用通道的显性判定
 //!
-//! 移动端没有宿主音频采集与本地推理能力，WebSocket 也拒绝 `wss://`。
-//! 这些能力缺失必须在发起任何出站前被点名，不能静默改走远端。
+//! 移动端没有宿主音频采集与本地推理能力；这些能力缺失必须在发起任何出站前
+//! 被点名，不能静默改走远端。远端供应商（含讯飞 `ws://`）由设置校验决定是否
+//! 可发起，不在本函数里按供应商拒绝。
 
 use crate::error::SpeechError;
 use crate::settings::Mode;
@@ -14,7 +15,7 @@ use super::request::ChannelRequest;
 pub fn check_unavailable(
     channel: ChannelRequest,
     mode: Option<Mode>,
-    provider: &str,
+    _provider: &str,
 ) -> Option<SpeechError> {
     match channel {
         ChannelRequest::Local => {
@@ -46,13 +47,7 @@ pub fn check_unavailable(
         }
         Some(Mode::RemoteOnly) | None => {}
     }
-    let provider = provider.trim().to_ascii_lowercase();
-    if provider == "xfyun-rtasr" || provider == "xfyun-iat" || provider.starts_with("xfyun") {
-        return Some(SpeechError::ProviderUnsupportedOnMobile(
-            "mobile websocket transport supports ws:// only; wss:// providers are unsupported and the request was not sent"
-                .to_string(),
-        ));
-    }
+
     None
 }
 
@@ -96,13 +91,13 @@ mod tests {
     }
 
     #[test]
-    fn wss_providers_are_rejected() {
-        for provider in ["xfyun-rtasr", "xfyun-iat", "xfyun"] {
-            let err = check_unavailable(ChannelRequest::Remote, None, provider)
-                .unwrap_or_else(|| panic!("{provider} 必须被拒绝"));
-            assert_eq!(err.kind(), "provider-unsupported-on-mobile");
-            assert!(err.to_string().contains("wss://"));
-        }
+    fn remote_xfyun_is_allowed() {
+        assert!(check_unavailable(
+            ChannelRequest::Remote,
+            Some(Mode::RemoteOnly),
+            "xfyun-rtasr"
+        )
+        .is_none());
     }
 
     #[test]

@@ -34,19 +34,29 @@ describe('speech settings form', () => {
 
   it('requires endpoint and key only when remote is enabled', () => {
     expect(validateForm(form(), false)).toBe(null)
-    expect(validateForm(form({ remoteEnabled: true }), false)).toBe('endpointRequired')
     expect(
-      validateForm(form({ remoteEnabled: true, endpoint: 'ftp://x' }), false),
+      validateForm(form({ provider: 'openai', remoteEnabled: true, endpoint: '' }), false),
+    ).toBe('endpointRequired')
+    expect(
+      validateForm(form({ provider: 'openai', remoteEnabled: true, endpoint: 'ftp://x' }), false),
     ).toBe('endpointInvalid')
     expect(
       validateForm(
-        form({ remoteEnabled: true, endpoint: 'https://api.example.com/v1/audio/transcriptions' }),
+        form({
+          provider: 'openai',
+          remoteEnabled: true,
+          endpoint: 'https://api.example.com/v1/audio/transcriptions',
+        }),
         false,
       ),
     ).toBe('apiKeyRequired')
     expect(
       validateForm(
-        form({ remoteEnabled: true, endpoint: 'https://api.example.com/v1/audio/transcriptions' }),
+        form({
+          provider: 'openai',
+          remoteEnabled: true,
+          endpoint: 'https://api.example.com/v1/audio/transcriptions',
+        }),
         true,
       ),
     ).toBe(null)
@@ -184,14 +194,18 @@ describe('speech settings form', () => {
     expect((patch.remote as { xfyun: { language: string } }).xfyun).toEqual({
       language: 'auto',
     })
-    expect((patch.remote as { model: string }).model).toBe('whisper-1')
+    expect((patch.remote as { model: string }).model).toBe('rtasr')
     expect(patch.xfyun).toEqual({ appId: 'appid123', apiKey: '' })
     expect('apiKey' in patch).toBe(false)
     expect('dwa' in (patch.remote as { xfyun?: Record<string, unknown> }).xfyun!).toBe(false)
   })
 
   it('prefills the xfyun endpoint and rtasr model when switching provider', () => {
-    const next = form()
+    const next = form({
+      provider: 'openai',
+      endpoint: '',
+      remoteModel: 'whisper-1',
+    })
     applyProviderChange(next, 'xfyun-rtasr')
     expect(next.provider).toBe('xfyun-rtasr')
     expect(next.endpoint).toBe(XFYUN_DEFAULT_ENDPOINT)

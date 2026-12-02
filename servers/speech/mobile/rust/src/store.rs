@@ -13,8 +13,12 @@ use crate::port::ServiceHost;
 pub const SETTINGS_KEY: &str = "speech.settings";
 /// 记录键
 pub const RECORDS_KEY: &str = "speech.records";
-/// 凭据密文键
+/// OpenAI 凭据密文键
 pub const CREDENTIAL_KEY: &str = "speech.credential";
+/// 讯飞 APPID 密文键
+pub const XFYUN_APP_ID_KEY: &str = "speech.xfyun.app-id";
+/// 讯飞 APIKey 密文键
+pub const XFYUN_API_KEY_KEY: &str = "speech.xfyun.api-key";
 
 /// 读取设置；损坏或宿主失败必须显性报错，避免后续保存覆盖真实数据
 pub fn load_settings(host: &dyn ServiceHost) -> Result<MobileSettings, String> {
@@ -96,7 +100,11 @@ pub fn init_key(_host: &dyn ServiceHost, hex_key: &str) -> Result<bool, String> 
 
 /// 凭据状态（只表达存在性与可解性）
 pub fn credential_state(host: &dyn ServiceHost) -> CredentialState {
-    let stored = host.storage_get(CREDENTIAL_KEY);
+    credential_state_at(host, CREDENTIAL_KEY)
+}
+
+fn credential_state_at(host: &dyn ServiceHost, storage_key: &str) -> CredentialState {
+    let stored = host.storage_get(storage_key);
     match stored {
         Ok(None) => CredentialState::Unset,
         Ok(Some(value)) => {
@@ -112,6 +120,23 @@ pub fn credential_state(host: &dyn ServiceHost) -> CredentialState {
             }
         }
         Err(_) => CredentialState::Unreadable,
+    }
+}
+
+/// 按供应商取凭据状态：讯飞要求 APPID 与 APIKey 都可用
+pub fn credential_state_for(host: &dyn ServiceHost, provider: &str) -> CredentialState {
+    if provider == wasmnest_speech_core::MOBILE_PROVIDER_XFYUN {
+        let app_id = credential_state_at(host, XFYUN_APP_ID_KEY);
+        let api_key = credential_state_at(host, XFYUN_API_KEY_KEY);
+        match (app_id, api_key) {
+            (CredentialState::Unreadable, _) | (_, CredentialState::Unreadable) => {
+                CredentialState::Unreadable
+            }
+            (CredentialState::Unset, _) | (_, CredentialState::Unset) => CredentialState::Unset,
+            (CredentialState::Set, CredentialState::Set) => CredentialState::Set,
+        }
+    } else {
+        credential_state(host)
     }
 }
 
@@ -171,18 +196,63 @@ pub fn write_credential(
     api_key: &str,
     nonce_hex: &str,
 ) -> Result<(), String> {
-    let key = ensure_key(host).ok_or_else(|| {
-        "credential key is not initialized; call speech.crypto-init first".to_string()
-    })?;
-    let blob = crypto::encrypt_credential(&key, nonce_hex, api_key.as_bytes())?;
-    host.storage_set(CREDENTIAL_KEY, &Value::String(blob))
-        .map_err(|error| format!("save credential: {error}"))
+    write_secret(host, CREDENTIAL_KEY, api_key, nonce_hex)
 }
 
 /// 删除 API Key
 pub fn delete_credential(host: &dyn ServiceHost) -> Result<(), String> {
-    host.storage_delete(CREDENTIAL_KEY)
+    delete_secret(host, CREDENTIAL_KEY)
+}
+
+/// 读取并解密讯飞两项凭据（不落日志）
+pub fn read_xfyun_credentials(host: &dyn ServiceHost) -> Result<(String, String), CredentialError> {
+    let app_id = read_secret(host, XFYUN_APP_ID_KEY)?;
+    let api_key = read_secret(host, XFYUN_API_KEY_KEY)?;
+    Ok((app_id, api_key))
+}
+
+/// 加密并写入任意凭据密文
+pub fn write_secret(
+    host: &dyn ServiceHost,
+    storage_key: &str,
+    value: &str,
+    nonce_hex: &str,
+) -> Result<(), String> {
+    let key = ensure_key(host).ok_or_else(|| {
+        "credential key is not initialized; call speech.crypto-init first".to_string()
+    })?;
+    let blob = crypto::encrypt_credential(&key, nonce_hex, value.as_bytes())?;
+    host.storage_set(storage_key, &Value::String(blob))
+        .map_err(|error| format!("save credential: {error}"))
+}
+
+/// 删除任意凭据密文
+pub fn delete_secret(host: &dyn ServiceHost, storage_key: &str) -> Result<(), String> {
+    host.storage_delete(storage_key)
         .map_err(|error| format!("delete credential: {error}"))
+}
+
+fn read_secret(host: &dyn ServiceHost, storage_key: &str) -> Result<String, CredentialError> {
+    let Some(key) = ensure_key(host) else {
+        return Err(CredentialError::Unreadable(
+            "credential key is not initialized".to_string(),
+        ));
+    };
+    let value = host
+        .storage_get(storage_key)
+        .map_err(CredentialError::Store)?;
+    let Some(value) = value else {
+        return Err(CredentialError::Unset);
+    };
+    let Some(blob) = value.as_str() else {
+        return Err(CredentialError::Unreadable(
+            "credential entry is not a string".to_string(),
+        ));
+    };
+    let plaintext = crypto::decrypt_credential(&key, blob).map_err(CredentialError::Unreadable)?;
+    String::from_utf8(plaintext).map_err(|error| {
+        CredentialError::Unreadable(format!("credential is not valid utf-8: {error}"))
+    })
 }
 
 #[cfg(test)]
@@ -228,6 +298,18 @@ mod tests {
 
         fn http_fetch(&self, _request: &Value) -> Result<Option<Value>, String> {
             panic!("store 层不应发起 HTTP");
+        }
+
+        fn ws_connect(&self, _config_json: &str) -> Result<String, String> {
+            panic!("store 层不应发起 WebSocket");
+        }
+
+        fn ws_send_binary(&self, _handle: &str, _payload: &[u8]) -> Result<(), String> {
+            panic!("store 层不应发送 WebSocket 帧");
+        }
+
+        fn ws_close(&self, _handle: &str) -> Result<(), String> {
+            panic!("store 层不应关闭 WebSocket");
         }
 
         fn log_info(&self, message: &str) {

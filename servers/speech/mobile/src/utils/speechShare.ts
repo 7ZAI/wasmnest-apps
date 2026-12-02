@@ -1,29 +1,36 @@
 /**
  * 桌面端语音共享载荷解析
  *
- * 二维码原文形如 `wasmnest://speech-remote/v1/<base64url(JSON)>`。解析层只认
+ * 二维码原文形如 `wasmnest://speech-remote/v2/<base64url(JSON)>`。v2 同时支持
+ * OpenAI 兼容与讯飞实时语音转写，v1 旧载荷只含 OpenAI 兼容配置。解析层只认
  * 语音服务自己的载荷，其它码交给扫码面板继续扫；字段口径与移动端设置一致。
- * API Key 只在内存中解析，不写日志、不落草稿。
+ * 凭据只在内存中解析，不写日志、不落草稿。
  */
 import { LANGUAGES, MAX_CONTEXT_PROMPT_CHARS, endpointProblem, validateApiKey } from './validation'
 
 /** 分享链接前缀（版本在路径中） */
-export const SPEECH_SHARE_PREFIX = 'wasmnest://speech-remote/v1/'
+export const SPEECH_SHARE_PREFIX_V2 = 'wasmnest://speech-remote/v2/'
+/** v1 分享链接前缀（历史版本） */
+export const SPEECH_SHARE_PREFIX_V1 = 'wasmnest://speech-remote/v1/'
+/** 当前分享链接前缀 */
+export const SPEECH_SHARE_PREFIX = SPEECH_SHARE_PREFIX_V2
 
 /** 只认语音服务自己的载荷前缀（用于区分「不是本应用的码」与「版本不支持」） */
 export const SPEECH_SHARE_ORIGIN = 'wasmnest://speech-remote/'
 
-/** 载荷版本 */
-export const SPEECH_SHARE_VERSION = 1
+/** 当前载荷版本 */
+export const SPEECH_SHARE_VERSION = 2
 
 /** 解析后的远端配置 */
 export interface SpeechRemoteShare {
+  provider: 'openai-compatible' | 'xfyun-rtasr'
   endpoint: string
   adapter: 'openai-compatible' | 'custom'
   model: string
   language: string
   contextPrompt: string
   apiKey: string
+  appId: string
   allowInsecure: boolean
   generatedAt: number
 }
@@ -55,16 +62,29 @@ function validLanguage(value: string): boolean {
   return LANGUAGES.includes(value as (typeof LANGUAGES)[number])
 }
 
-function parsePayload(text: string): ShareParseResult {
+function xfyunEndpointProblem(endpoint: string): string | null {
+  const value = endpoint.trim()
+  if (value === '') return 'validation.endpointRequired'
+  if (!/^ws:\/\//i.test(value)) return 'validation.xfyunEndpointScheme'
+  const rest = value.slice('ws://'.length)
+  const authority = rest.split(/[/?#]/)[0]
+  if (authority === '' || authority.includes('@')) return 'validation.endpointInvalid'
+  return null
+}
+
+function parsePayload(text: string, version: 1 | 2): ShareParseResult {
   const value = JSON.parse(text) as unknown
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { ok: false, reason: 'malformed' }
   }
   const payload = value as Record<string, unknown>
-  if (payload.v !== SPEECH_SHARE_VERSION) {
+  if (payload.v !== version) {
     return { ok: false, reason: 'unsupported-version' }
   }
-  if (payload.provider !== 'openai-compatible') {
+  const provider = stringField(payload.provider)
+  if (version === 1) {
+    if (provider !== 'openai-compatible') return { ok: false, reason: 'invalid' }
+  } else if (provider !== 'openai-compatible' && provider !== 'xfyun-rtasr') {
     return { ok: false, reason: 'invalid' }
   }
   const adapter = stringField(payload.adapter)
@@ -88,9 +108,17 @@ function parsePayload(text: string): ShareParseResult {
   if (validateApiKey(apiKey)) {
     return { ok: false, reason: 'invalid' }
   }
+  const appId = stringField(payload.appId)?.trim() ?? ''
   const allowInsecure = payload.allowInsecure === true
-  if (endpointProblem(endpoint, allowInsecure)) {
-    return { ok: false, reason: 'invalid' }
+  if (provider === 'xfyun-rtasr') {
+    if (version < 2) return { ok: false, reason: 'invalid' }
+    if (xfyunEndpointProblem(endpoint)) return { ok: false, reason: 'invalid' }
+    if (appId !== '' && appId.length !== 8) return { ok: false, reason: 'invalid' }
+    if (apiKey !== '' && apiKey.length !== 32) return { ok: false, reason: 'invalid' }
+  } else {
+    if (endpointProblem(endpoint, allowInsecure)) {
+      return { ok: false, reason: 'invalid' }
+    }
   }
   const generatedAt =
     typeof payload.generatedAt === 'number' && Number.isFinite(payload.generatedAt)
@@ -99,12 +127,14 @@ function parsePayload(text: string): ShareParseResult {
   return {
     ok: true,
     share: {
+      provider,
       endpoint,
       adapter,
       model,
       language,
       contextPrompt,
       apiKey,
+      appId,
       allowInsecure,
       generatedAt,
     },
@@ -122,15 +152,21 @@ export function parseSpeechShare(text: string): ShareParseResult {
   if (!raw.startsWith(SPEECH_SHARE_ORIGIN)) {
     return { ok: false, reason: 'not-speech-share' }
   }
-  if (!raw.startsWith(SPEECH_SHARE_PREFIX)) {
+  const version: 0 | 1 | 2 = raw.startsWith(SPEECH_SHARE_PREFIX_V2)
+    ? 2
+    : raw.startsWith(SPEECH_SHARE_PREFIX_V1)
+      ? 1
+      : 0
+  if (version === 0) {
     return { ok: false, reason: 'unsupported-version' }
   }
-  const decoded = decodeBase64Url(raw.slice(SPEECH_SHARE_PREFIX.length))
+  const prefix = version === 2 ? SPEECH_SHARE_PREFIX_V2 : SPEECH_SHARE_PREFIX_V1
+  const decoded = decodeBase64Url(raw.slice(prefix.length))
   if (decoded === null) {
     return { ok: false, reason: 'malformed' }
   }
   try {
-    return parsePayload(decoded)
+    return parsePayload(decoded, version)
   } catch {
     return { ok: false, reason: 'malformed' }
   }

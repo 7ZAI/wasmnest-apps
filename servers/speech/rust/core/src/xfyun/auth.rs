@@ -71,12 +71,15 @@ pub fn percent_encode_query_value(value: &str) -> String {
     out
 }
 
-/// 从端点解析出 `(host, path)`；端点必须是 `wss://` 且路径非空
+/// 从端点解析出 `(host, path)`；端点必须是 `ws://` 或 `wss://` 且路径非空
 pub fn endpoint_host_and_path(endpoint: &str) -> Result<(String, String)> {
     let endpoint = endpoint.trim();
-    let rest = endpoint.strip_prefix("wss://").ok_or_else(|| {
-        SpeechError::InvalidSettings("xfyun endpoint must use wss://".to_string())
-    })?;
+    let rest = endpoint
+        .strip_prefix("wss://")
+        .or_else(|| endpoint.strip_prefix("ws://"))
+        .ok_or_else(|| {
+            SpeechError::InvalidSettings("xfyun endpoint must use ws:// or wss://".to_string())
+        })?;
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let host = &rest[..authority_end];
     if host.is_empty() || host.contains('@') {
@@ -108,7 +111,17 @@ pub fn build_connect_url(
 ) -> Result<String> {
     const RESERVED: [&str; 5] = ["appid", "ts", "signa", "lang", "punc"];
     let (host, path) = endpoint_host_and_path(endpoint)?;
-    let rest = endpoint.trim().trim_start_matches("wss://");
+    let endpoint = endpoint.trim();
+    let scheme = if endpoint.starts_with("wss://") {
+        "wss"
+    } else if endpoint.starts_with("ws://") {
+        "ws"
+    } else {
+        return Err(SpeechError::InvalidSettings(
+            "xfyun endpoint must use ws:// or wss://".to_string(),
+        ));
+    };
+    let rest = &endpoint[scheme.len() + 3..];
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let tail = &rest[authority_end..];
     let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
@@ -140,7 +153,7 @@ pub fn build_connect_url(
         .map(|(key, value)| format!("{key}={}", percent_encode_query_value(value)))
         .collect::<Vec<_>>()
         .join("&");
-    Ok(format!("wss://{host}{path}{separator}{query}"))
+    Ok(format!("{scheme}://{host}{path}{separator}{query}"))
 }
 
 #[cfg(test)]
@@ -222,12 +235,16 @@ mod tests {
     }
 
     #[test]
-    fn endpoint_parts_require_wss_and_path() {
+    fn endpoint_parts_require_ws_scheme_and_path() {
         assert_eq!(
             endpoint_host_and_path("wss://rtasr.xfyun.cn/v1/ws").unwrap(),
             ("rtasr.xfyun.cn".to_string(), "/v1/ws".to_string())
         );
-        assert!(endpoint_host_and_path("ws://rtasr.xfyun.cn/v1/ws").is_err());
+        assert_eq!(
+            endpoint_host_and_path("ws://rtasr.xfyun.cn/v1/ws").unwrap(),
+            ("rtasr.xfyun.cn".to_string(), "/v1/ws".to_string())
+        );
+        assert!(endpoint_host_and_path("http://rtasr.xfyun.cn/v1/ws").is_err());
         assert!(endpoint_host_and_path("wss://rtasr.xfyun.cn").is_err());
         assert!(endpoint_host_and_path("wss://user:pass@host/v1/ws").is_err());
     }

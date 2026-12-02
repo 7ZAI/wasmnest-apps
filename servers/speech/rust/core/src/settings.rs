@@ -35,10 +35,12 @@ impl Mode {
 pub enum Provider {
     /// OpenAI 兼容的 multipart 接口
     #[serde(rename = "openai")]
-    #[default]
     OpenAi,
     /// 讯飞实时语音转写（流式 WebSocket）；旧 blob 中的 `xfyun-iat` 经别名按此生效
+    ///
+    /// 作为默认值体现国内供应商优先。
     #[serde(rename = "xfyun-rtasr", alias = "xfyun-iat")]
+    #[default]
     XfyunRtasr,
 }
 
@@ -113,8 +115,8 @@ pub struct RemoteSettings {
     /// 是否启用
     #[serde(default)]
     pub enabled: bool,
-    /// 供应商选择；缺省视为 OpenAI（旧设置兼容）
-    #[serde(default)]
+    /// 供应商选择；旧 blob 缺省按 OpenAI 兼容处理，新建设置取讯飞
+    #[serde(default = "default_legacy_provider")]
     pub provider: Provider,
     /// 识别端点
     #[serde(default)]
@@ -130,6 +132,10 @@ pub struct RemoteSettings {
     pub xfyun: XfyunSettings,
 }
 
+fn default_legacy_provider() -> Provider {
+    Provider::OpenAi
+}
+
 fn default_adapter() -> String {
     "openai-compatible".to_string()
 }
@@ -143,9 +149,9 @@ impl Default for RemoteSettings {
         Self {
             enabled: false,
             provider: Provider::default(),
-            endpoint: String::new(),
+            endpoint: "wss://rtasr.xfyun.cn/v1/ws".to_string(),
             adapter: default_adapter(),
-            model: default_remote_model(),
+            model: "rtasr".to_string(),
             xfyun: XfyunSettings::default(),
         }
     }
@@ -406,7 +412,9 @@ mod tests {
         assert_eq!(settings.local.model_id, "small");
         assert_eq!(settings.local.language, "auto");
         assert!(!settings.remote.enabled);
-        assert_eq!(settings.remote.provider, Provider::OpenAi);
+        assert_eq!(settings.remote.provider, Provider::XfyunRtasr);
+        assert_eq!(settings.remote.endpoint, "wss://rtasr.xfyun.cn/v1/ws");
+        assert_eq!(settings.remote.model, "rtasr");
         assert_eq!(settings.remote.xfyun.language, "auto");
     }
 
@@ -428,7 +436,8 @@ mod tests {
 
     #[test]
     fn enabling_remote_without_endpoint_is_rejected() {
-        let base = SpeechSettings::default();
+        let mut base = SpeechSettings::default();
+        base.remote.endpoint.clear();
         let patch: SettingsPatch = serde_json::from_value(json!({
             "remote": { "enabled": true }
         }))
@@ -533,6 +542,10 @@ mod tests {
             "remote": { "enabled": true, "provider": "xfyun-rtasr" }
         }))
         .unwrap();
+        assert!(patch.apply(&base).is_ok());
+
+        let mut base = SpeechSettings::default();
+        base.remote.endpoint.clear();
         assert_eq!(patch.apply(&base).unwrap_err().kind(), "invalid-settings");
 
         let patch: SettingsPatch = serde_json::from_value(json!({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSpeechShare, SPEECH_SHARE_PREFIX } from '../utils/speechShare'
+import { parseSpeechShare, SPEECH_SHARE_PREFIX, SPEECH_SHARE_PREFIX_V1 } from '../utils/speechShare'
 
 function encode(payload: Record<string, unknown>, prefix = SPEECH_SHARE_PREFIX): string {
   const binary = JSON.stringify(payload)
@@ -12,7 +12,7 @@ function encode(payload: Record<string, unknown>, prefix = SPEECH_SHARE_PREFIX):
 
 function payload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    v: 1,
+    v: 2,
     provider: 'openai-compatible',
     adapter: 'openai-compatible',
     endpoint: 'https://api.example.com/v1/audio/transcriptions',
@@ -20,22 +20,60 @@ function payload(overrides: Record<string, unknown> = {}): Record<string, unknow
     language: 'zh',
     contextPrompt: '专有名词：WasmNest',
     apiKey: 'sk-test-12345678',
+    appId: '',
     allowInsecure: false,
     generatedAt: 1_700_000_000_000,
     ...overrides,
   }
 }
 
+function xfyunPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return payload({
+    provider: 'xfyun-rtasr',
+    adapter: 'openai-compatible',
+    endpoint: 'ws://rtasr.xfyun.cn/v1/ws',
+    model: 'rtasr',
+    apiKey: 'abcdefghijklmnopqrstuvwxyz012345',
+    appId: 'appid123',
+    ...overrides,
+  })
+}
+
 describe('语音共享载荷解析', () => {
-  it('解析合法的桌面分享', () => {
+  it('解析合法的 OpenAI 兼容桌面分享', () => {
     const result = parseSpeechShare(encode(payload()))
     expect(result.ok).toBe(true)
     if (!result.ok) return
+    expect(result.share.provider).toBe('openai-compatible')
     expect(result.share.endpoint).toBe('https://api.example.com/v1/audio/transcriptions')
     expect(result.share.model).toBe('whisper-1')
     expect(result.share.language).toBe('zh')
     expect(result.share.apiKey).toBe('sk-test-12345678')
+    expect(result.share.appId).toBe('')
     expect(result.share.generatedAt).toBe(1_700_000_000_000)
+  })
+
+  it('解析合法的讯飞桌面分享', () => {
+    const result = parseSpeechShare(encode(xfyunPayload()))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.share.provider).toBe('xfyun-rtasr')
+    expect(result.share.endpoint).toBe('ws://rtasr.xfyun.cn/v1/ws')
+    expect(result.share.model).toBe('rtasr')
+    expect(result.share.appId).toBe('appid123')
+    expect(result.share.apiKey).toBe('abcdefghijklmnopqrstuvwxyz012345')
+  })
+
+  it('v1 旧载荷仍可导入，且只接受 OpenAI 兼容', () => {
+    const v1 = payload({ v: 1, appId: undefined })
+    const result = parseSpeechShare(encode(v1, SPEECH_SHARE_PREFIX_V1))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.share.provider).toBe('openai-compatible')
+
+    expect(
+      parseSpeechShare(encode(payload({ v: 1, provider: 'xfyun-rtasr' }), SPEECH_SHARE_PREFIX_V1))
+        .ok,
+    ).toBe(false)
   })
 
   it('允许不含 API Key 的载荷，导入后仍可手动补录', () => {
@@ -56,7 +94,7 @@ describe('语音共享载荷解析', () => {
   })
 
   it('版本不支持与坏编码显性失败', () => {
-    expect(parseSpeechShare(encode(payload({ v: 2 })))).toEqual({
+    expect(parseSpeechShare(encode(payload({ v: 3 })))).toEqual({
       ok: false,
       reason: 'unsupported-version',
     })
@@ -71,8 +109,16 @@ describe('语音共享载荷解析', () => {
   })
 
   it('拒绝非移动端供应商与非法适配器', () => {
-    expect(parseSpeechShare(encode(payload({ provider: 'xfyun-rtasr' }))).ok).toBe(false)
+    expect(parseSpeechShare(encode(payload({ provider: 'other' }))).ok).toBe(false)
     expect(parseSpeechShare(encode(payload({ adapter: 'whisper' }))).ok).toBe(false)
+  })
+
+  it('讯飞载荷拒绝 wss、错误凭据长度与错误端点', () => {
+    expect(
+      parseSpeechShare(encode(xfyunPayload({ endpoint: 'wss://rtasr.xfyun.cn/v1/ws' }))).ok,
+    ).toBe(false)
+    expect(parseSpeechShare(encode(xfyunPayload({ appId: 'short' }))).ok).toBe(false)
+    expect(parseSpeechShare(encode(xfyunPayload({ apiKey: 'short' }))).ok).toBe(false)
   })
 
   it('公网明文 HTTP 与未确认的私有 HTTP 都被拒绝', () => {

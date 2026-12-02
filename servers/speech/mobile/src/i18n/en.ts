@@ -16,12 +16,15 @@ const en: MessageSchema = {
   'reason.no-endpoint': 'Endpoint is missing',
   'reason.invalid-endpoint': 'Endpoint is invalid',
   'reason.no-model': 'Model is missing',
-  'reason.no-credential': 'API key is not set',
-  'reason.credential-unreadable': 'API key cannot be decrypted; re-enter it',
+  'reason.no-credential': 'Credentials are not set',
+  'reason.credential-unreadable': 'Credentials cannot be decrypted; re-enter them',
   'provider.title': 'Remote provider',
-  'provider.name': 'OpenAI compatible',
-  'provider.note':
-    'Mobile supports only OpenAI-compatible /v1/audio/transcriptions. wss providers such as iFlytek are unavailable.',
+  'provider.xfyun-rtasr': 'iFlytek real-time transcription',
+  'provider.openai-compatible': 'OpenAI compatible',
+  'provider.xfyunNote':
+    'iFlytek RTASR uses a ws:// streaming connection with submit-and-poll tasks.',
+  'provider.openaiNote':
+    'OpenAI-compatible providers return the result in one /v1/audio/transcriptions request.',
   'enabled.label': 'Enable remote channel',
   'enabled.hint': 'No audio is sent to the provider while disabled; existing settings are kept.',
   'adapter.title': 'Adapter',
@@ -31,8 +34,10 @@ const en: MessageSchema = {
   'endpoint.label': 'Endpoint',
   'endpoint.hint':
     'A full http(s) URL. http is limited to loopback or private network hosts and requires explicit confirmation.',
+  'endpoint.xfyunHint': 'iFlytek RTASR uses a ws:// endpoint; default ws://rtasr.xfyun.cn/v1/ws.',
   'model.label': 'Model',
   'model.hint': 'The model name required by the provider, for example whisper-1.',
+  'model.xfyunHint': 'iFlytek RTASR always uses rtasr.',
   'language.label': 'Language',
   'language.auto': 'Auto',
   'language.zh': 'Chinese',
@@ -48,13 +53,19 @@ const en: MessageSchema = {
   'credential.apiKeyLabel': 'API key',
   'credential.apiKeyHint':
     'Leave blank to keep the current key. Saved keys are never echoed. Length is 8–512 characters.',
+  'credential.xfyunAppIdLabel': 'APPID (8 chars)',
+  'credential.xfyunApiKeyLabel': 'APIKey (32 chars)',
+  'credential.xfyunHint':
+    'Leave blank to keep the current credentials. Saved values are never echoed.',
+  'credential.xfyunAppIdPlaceholder': 'Enter the iFlytek APPID',
+  'credential.xfyunApiKeyPlaceholder': 'Enter the iFlytek APIKey',
   'credential.unreadableHint':
-    'The credential key is missing or corrupted. Import it from desktop again or re-enter the API key.',
+    'The credential key is missing or corrupted. Import from desktop again or re-enter the credentials.',
   'credential.keyNotPersisted':
     'This environment cannot persist the credential key. It works for this session and must be imported again after a restart.',
   'credential.apiKeyPlaceholder': 'Enter a new API key',
-  'credential.clear': 'Clear saved key',
-  'credential.cleared': 'Saved key cleared',
+  'credential.clear': 'Clear saved credentials',
+  'credential.cleared': 'Saved credentials cleared',
   'import.title': 'Import from desktop',
   'import.hint':
     'Scan the configuration QR code from the desktop speech service page to import the endpoint, model, and API key.',
@@ -71,10 +82,11 @@ const en: MessageSchema = {
   'import.scanVersion': 'This QR code is newer than the app. Update the mobile speech service.',
   'import.previewTitle': 'Confirm import',
   'import.overwriteHint': 'Importing replaces the current remote configuration.',
+  'import.provider': 'Provider',
   'import.endpoint': 'Endpoint',
   'import.model': 'Model',
   'import.language': 'Language',
-  'import.hasKey': 'API key',
+  'import.hasKey': 'Credentials',
   'import.keyIncluded': 'Included; saved automatically',
   'import.noKey': 'Not included; enter it after import',
   'import.insecure':
@@ -93,9 +105,10 @@ const en: MessageSchema = {
   'error.commandFailed': 'Command failed',
   'validation.endpointRequired': 'An endpoint is required when the remote channel is enabled.',
   'validation.endpointInvalid':
-    'The endpoint must be a full http(s) URL and must not contain a user name or password.',
+    'The endpoint must be a full URL and must not contain a user name or password.',
   'validation.endpointScheme':
     'The endpoint must use https://; http:// is limited to loopback or private network hosts.',
+  'validation.xfyunEndpointScheme': 'The iFlytek endpoint must use ws://.',
   'validation.insecureRequired': 'Tick the plaintext endpoint confirmation before using http://.',
   'validation.modelRequired': 'A model name is required.',
   'validation.adapterInvalid': 'The adapter must be OpenAI compatible or custom endpoint.',
@@ -104,6 +117,10 @@ const en: MessageSchema = {
   'validation.apiKeyInvalid':
     'The API key must be 8–512 characters and contain no control characters.',
   'validation.apiKeyRequired': 'An API key is required when the remote channel is enabled.',
+  'validation.xfyunAppIdInvalid': 'The iFlytek APPID must be 8 characters.',
+  'validation.xfyunApiKeyInvalid': 'The iFlytek APIKey must be 32 characters.',
+  'validation.xfyunCredentialsRequired':
+    'Enter both the iFlytek APPID and APIKey when the iFlytek provider is enabled.',
   'validation.keyNotReady': 'The credential key is not initialized. Reopen the app before saving.',
   'records.title': 'Recognition records',
   'records.empty': 'No records yet',
@@ -158,7 +175,7 @@ const en: MessageSchema = {
   'error.hint.local-unavailable-on-mobile':
     'Mobile supports remote providers only; use a remote request.',
   'error.hint.provider-unsupported-on-mobile':
-    'The mobile WebSocket transport supports ws:// only and cannot connect to wss providers.',
+    'This provider is not supported on this mobile host.',
   'error.hint.egress-denied':
     'Allow the host in the authorization dialog, or check the outbound access policy.',
 }

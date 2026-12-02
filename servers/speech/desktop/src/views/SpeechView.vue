@@ -32,8 +32,8 @@ const languages = [
 ] as const
 
 const providers = [
-  { value: 'openai', key: 'providerOpenai', testId: 'speech-provider-openai' },
   { value: 'xfyun-rtasr', key: 'providerXfyun', testId: 'speech-provider-xfyun' },
+  { value: 'openai', key: 'providerOpenai', testId: 'speech-provider-openai' },
 ] as const
 
 const levelPct = computed(() => Math.min(100, Math.round((service.capture.level ?? 0) * 100)))
@@ -49,9 +49,12 @@ let shareTimer: number | null = null
 const shareBlockedReason = computed(() => {
   const saved = service.settings.value
   if (!saved) return t('shareNoConfig')
-  if (saved.remote.provider === 'xfyun-rtasr') return t('shareUnsupportedProvider')
   if (!saved.remote.endpoint.trim()) return t('shareNoEndpoint')
-  if (!service.hasKey.value) return t('shareNoKey')
+  if (saved.remote.provider === 'xfyun-rtasr') {
+    if (!service.hasAppId.value || !service.hasApiKey.value) return t('shareNoXfyunCredentials')
+  } else if (!service.hasKey.value) {
+    return t('shareNoKey')
+  }
   return null
 })
 
@@ -843,12 +846,7 @@ onMounted(() => {
             </div>
 
             <div class="speech-share" data-testid="speech-share">
-              <div class="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h3 class="font-semibold">{{ t('shareTitle') }}</h3>
-                  <p class="speech-muted">{{ t('shareHint') }}</p>
-                  <p class="speech-muted">{{ t('shareSavedHint') }}</p>
-                </div>
+              <div class="flex flex-wrap items-start justify-end gap-2">
                 <button
                   type="button"
                   class="speech-btn"
@@ -914,6 +912,8 @@ onMounted(() => {
               >
                 <canvas ref="shareCanvasRef" class="speech-share-canvas"></canvas>
                 <dl class="speech-share-meta">
+                  <dt>{{ t('shareProvider') }}</dt>
+                  <dd>{{ providerLabel(service.remoteShare.value.provider) }}</dd>
                   <dt>{{ t('shareEndpoint') }}</dt>
                   <dd>{{ service.remoteShare.value.endpoint }}</dd>
                   <dt>{{ t('shareModel') }}</dt>

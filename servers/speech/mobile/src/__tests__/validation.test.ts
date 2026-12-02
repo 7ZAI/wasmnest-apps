@@ -10,10 +10,12 @@ import {
 function draft(overrides: Partial<SpeechDraft> = {}): SpeechDraft {
   return {
     enabled: true,
+    provider: 'openai-compatible',
     adapter: 'openai-compatible',
     endpoint: 'https://api.example.com/v1/audio/transcriptions',
     model: 'whisper-1',
     language: 'auto',
+    xfyunLanguage: 'auto',
     contextPrompt: '',
     allowInsecure: false,
     ...overrides,

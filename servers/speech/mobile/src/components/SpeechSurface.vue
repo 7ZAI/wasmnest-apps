@@ -19,10 +19,16 @@ import { formatBytes, formatElapsed, formatTimestamp } from '../utils/format'
 import {
   ADAPTERS,
   LANGUAGES,
+  PROVIDERS,
+  XFYUN_DEFAULT_ENDPOINT,
+  XFYUN_DEFAULT_MODEL,
   validateApiKey,
   validateDraft,
+  validateXfyunApiKey,
+  validateXfyunAppId,
   type DraftField,
   type DraftIssue,
+  type Provider,
 } from '../utils/validation'
 
 const NAMESPACE = 'com.wasmnest.speech'
@@ -48,15 +54,19 @@ const {
 
 const draft = reactive({
   enabled: false,
+  provider: 'xfyun-rtasr' as Provider,
   adapter: 'openai-compatible',
-  endpoint: '',
-  model: 'whisper-1',
+  endpoint: XFYUN_DEFAULT_ENDPOINT,
+  model: XFYUN_DEFAULT_MODEL,
   language: 'auto',
+  xfyunLanguage: 'auto',
   contextPrompt: '',
   allowInsecure: false,
 })
 
 const apiKeyDraft = ref('')
+const xfyunAppIdDraft = ref('')
+const xfyunApiKeyDraft = ref('')
 const initialized = ref(false)
 let draftDirty = false
 const issues = ref<DraftIssue[]>([])
@@ -73,9 +83,13 @@ const importErrorText = ref<string | null>(null)
 const endpointRef = ref<HTMLInputElement | null>(null)
 const modelRef = ref<HTMLInputElement | null>(null)
 const apiKeyRef = ref<HTMLInputElement | null>(null)
+const xfyunAppIdRef = ref<HTMLInputElement | null>(null)
+const xfyunApiKeyRef = ref<HTMLInputElement | null>(null)
 
 const adapterOptions = ADAPTERS.map((value) => ({ value, key: `adapter.${value}` }))
 const languageOptions = LANGUAGES.map((value) => ({ value, key: `language.${value}` }))
+const providerOptions = PROVIDERS.map((value) => ({ value, key: `provider.${value}` }))
+const isXfyun = computed(() => draft.provider === 'xfyun-rtasr')
 
 const readinessLabel = computed(() =>
   readiness.value?.ready ? tx('status.ready') : tx('status.notReady'),
@@ -83,11 +97,16 @@ const readinessLabel = computed(() =>
 const reasons = computed(() => readiness.value?.reasons ?? [])
 const credentialLabel = computed(() => tx(`credential.${credentialState.value}`))
 const credentialRequired = computed(() => draft.enabled && credentialState.value !== 'set')
-const credentialHint = computed(() =>
-  tx(
+const credentialHint = computed(() => {
+  if (isXfyun.value) {
+    return tx(
+      credentialState.value === 'unreadable' ? 'credential.unreadableHint' : 'credential.xfyunHint',
+    )
+  }
+  return tx(
     credentialState.value === 'unreadable' ? 'credential.unreadableHint' : 'credential.apiKeyHint',
-  ),
-)
+  )
+})
 const httpEndpoint = computed(() => draft.endpoint.trim().toLowerCase().startsWith('http://'))
 const formErrorText = computed(() => {
   const first = issues.value[0]
@@ -104,6 +123,9 @@ function syncFromView(payload: SettingsView | null): void {
   if (!payload) return
   const remote = payload.settings.remote
   draft.enabled = remote.enabled
+  draft.provider = (PROVIDERS as readonly string[]).includes(remote.provider)
+    ? (remote.provider as Provider)
+    : 'xfyun-rtasr'
   draft.adapter = ADAPTERS.includes(remote.adapter as (typeof ADAPTERS)[number])
     ? remote.adapter
     : 'openai-compatible'
@@ -112,8 +134,27 @@ function syncFromView(payload: SettingsView | null): void {
   draft.language = LANGUAGES.includes(remote.language as (typeof LANGUAGES)[number])
     ? remote.language
     : 'auto'
+  draft.xfyunLanguage = LANGUAGES.includes(remote.xfyun?.language as (typeof LANGUAGES)[number])
+    ? remote.xfyun.language
+    : 'auto'
   draft.contextPrompt = remote.contextPrompt
   draft.allowInsecure = remote.allowInsecure
+}
+
+function onProviderChange(provider: Provider): void {
+  if (draft.provider === provider) return
+  draft.provider = provider
+  if (provider === 'xfyun-rtasr') {
+    if (!draft.endpoint.trim() || /^https?:\/\//i.test(draft.endpoint)) {
+      draft.endpoint = XFYUN_DEFAULT_ENDPOINT
+    }
+    if (!draft.model.trim() || draft.model.trim() === 'whisper-1') {
+      draft.model = XFYUN_DEFAULT_MODEL
+    }
+    return
+  }
+  if (draft.endpoint === XFYUN_DEFAULT_ENDPOINT) draft.endpoint = ''
+  if (draft.model.trim() === 'rtasr') draft.model = 'whisper-1'
 }
 
 function issueFor(field: DraftField): DraftIssue | undefined {
@@ -161,15 +202,31 @@ async function focusFirstIssue(): Promise<void> {
       : first.field === 'model'
         ? modelRef.value
         : first.field === 'apiKey'
-          ? apiKeyRef.value
-          : null
+          ? isXfyun.value
+            ? xfyunApiKeyRef.value
+            : apiKeyRef.value
+          : first.field === 'appId'
+            ? xfyunAppIdRef.value
+            : null
   target?.focus()
 }
 
 async function onSave(): Promise<void> {
   clearFeedback()
   const next = validateDraft(draft)
-  if (credentialRequired.value && apiKeyDraft.value.trim() === '') {
+  if (isXfyun.value) {
+    if (
+      credentialRequired.value &&
+      (xfyunAppIdDraft.value.trim() === '' || xfyunApiKeyDraft.value.trim() === '')
+    ) {
+      next.push({ field: 'appId', key: 'validation.xfyunCredentialsRequired' })
+    } else {
+      const appIdIssue = validateXfyunAppId(xfyunAppIdDraft.value)
+      if (appIdIssue) next.push({ field: 'appId', key: appIdIssue })
+      const apiKeyIssue = validateXfyunApiKey(xfyunApiKeyDraft.value)
+      if (apiKeyIssue) next.push({ field: 'apiKey', key: apiKeyIssue })
+    }
+  } else if (credentialRequired.value && apiKeyDraft.value.trim() === '') {
     next.push({ field: 'apiKey', key: 'validation.apiKeyRequired' })
   } else {
     const apiKeyIssue = validateApiKey(apiKeyDraft.value)
@@ -183,12 +240,16 @@ async function onSave(): Promise<void> {
   const result = await service.save({
     ...draft,
     apiKey: apiKeyDraft.value === '' ? undefined : apiKeyDraft.value,
+    xfyunAppId: xfyunAppIdDraft.value === '' ? undefined : xfyunAppIdDraft.value,
+    xfyunApiKey: xfyunApiKeyDraft.value === '' ? undefined : xfyunApiKeyDraft.value,
   })
   if (!result.ok) {
     showError(result)
     return
   }
   apiKeyDraft.value = ''
+  xfyunAppIdDraft.value = ''
+  xfyunApiKeyDraft.value = ''
   draftDirty = false
   syncFromView(view.value)
   saved.value = true
@@ -203,6 +264,8 @@ async function onClearCredential(): Promise<void> {
     return
   }
   apiKeyDraft.value = ''
+  xfyunAppIdDraft.value = ''
+  xfyunApiKeyDraft.value = ''
   cleared.value = true
 }
 
@@ -247,16 +310,22 @@ async function onImportConfirm(): Promise<void> {
   importing.value = true
   importErrorText.value = null
   try {
+    const xfyunImport = share.provider === 'xfyun-rtasr'
     const result = await service.save({
       enabled: true,
+      provider: share.provider,
       adapter: share.adapter,
       endpoint: share.endpoint,
       model: share.model,
       language: share.language,
+      xfyunLanguage: share.language,
       contextPrompt: share.contextPrompt,
       allowInsecure: share.allowInsecure,
-      apiKey: share.apiKey === '' ? undefined : share.apiKey,
-      clearApiKey: share.apiKey === '',
+      apiKey: xfyunImport || share.apiKey === '' ? undefined : share.apiKey,
+      clearApiKey: !xfyunImport && share.apiKey === '',
+      xfyunAppId: xfyunImport ? share.appId : undefined,
+      xfyunApiKey: xfyunImport && share.apiKey !== '' ? share.apiKey : undefined,
+      clearXfyunCredentials: xfyunImport && share.apiKey === '' && share.appId === '',
     })
     if (!result.ok) {
       const display = displayError(result.error.kind, result.error.message)
@@ -382,6 +451,10 @@ onMounted(async () => {
         <p class="hint">{{ tx('import.overwriteHint') }}</p>
         <dl class="import-meta">
           <div>
+            <dt>{{ tx('import.provider') }}</dt>
+            <dd>{{ tx(`provider.${pendingImport.provider}`) }}</dd>
+          </div>
+          <div>
             <dt>{{ tx('import.endpoint') }}</dt>
             <dd>{{ pendingImport.endpoint }}</dd>
           </div>
@@ -443,8 +516,19 @@ onMounted(async () => {
 
         <fieldset class="group">
           <legend>{{ tx('provider.title') }}</legend>
-          <p class="value" data-testid="mobile-speech-provider">{{ tx('provider.name') }}</p>
-          <p class="hint">{{ tx('provider.note') }}</p>
+          <div class="segmented" data-testid="mobile-speech-provider">
+            <label v-for="option in providerOptions" :key="option.value" class="segment">
+              <input
+                v-model="draft.provider"
+                type="radio"
+                name="speech-provider"
+                :value="option.value"
+                @change="onProviderChange(option.value)"
+              />
+              <span>{{ tx(option.key) }}</span>
+            </label>
+          </div>
+          <p class="hint">{{ isXfyun ? tx('provider.xfyunNote') : tx('provider.openaiNote') }}</p>
           <label class="check">
             <input
               v-model="draft.enabled"
@@ -459,7 +543,7 @@ onMounted(async () => {
           </label>
         </fieldset>
 
-        <fieldset class="group">
+        <fieldset v-if="!isXfyun" class="group">
           <legend>{{ tx('adapter.title') }}</legend>
           <div class="segmented">
             <label v-for="option in adapterOptions" :key="option.value" class="segment">
@@ -481,7 +565,9 @@ onMounted(async () => {
             <label for="speech-endpoint">
               {{ tx('endpoint.label') }} <span class="required-mark" aria-hidden="true">*</span>
             </label>
-            <p id="speech-endpoint-hint" class="hint">{{ tx('endpoint.hint') }}</p>
+            <p id="speech-endpoint-hint" class="hint">
+              {{ isXfyun ? tx('endpoint.xfyunHint') : tx('endpoint.hint') }}
+            </p>
             <input
               id="speech-endpoint"
               ref="endpointRef"
@@ -507,7 +593,9 @@ onMounted(async () => {
             <label for="speech-model">
               {{ tx('model.label') }} <span class="required-mark" aria-hidden="true">*</span>
             </label>
-            <p id="speech-model-hint" class="hint">{{ tx('model.hint') }}</p>
+            <p id="speech-model-hint" class="hint">
+              {{ isXfyun ? tx('model.xfyunHint') : tx('model.hint') }}
+            </p>
             <input
               id="speech-model"
               ref="modelRef"
@@ -530,7 +618,18 @@ onMounted(async () => {
 
           <fieldset class="field subfield">
             <legend>{{ tx('language.label') }}</legend>
-            <div class="segmented" data-testid="mobile-speech-language">
+            <div v-if="isXfyun" class="segmented" data-testid="mobile-speech-language">
+              <label v-for="option in languageOptions" :key="option.value" class="segment">
+                <input
+                  v-model="draft.xfyunLanguage"
+                  type="radio"
+                  name="speech-language"
+                  :value="option.value"
+                />
+                <span>{{ tx(option.key) }}</span>
+              </label>
+            </div>
+            <div v-else class="segmented" data-testid="mobile-speech-language">
               <label v-for="option in languageOptions" :key="option.value" class="segment">
                 <input
                   v-model="draft.language"
@@ -543,7 +642,7 @@ onMounted(async () => {
             </div>
           </fieldset>
 
-          <div class="field" :class="{ invalid: !!issueFor('contextPrompt') }">
+          <div v-if="!isXfyun" class="field" :class="{ invalid: !!issueFor('contextPrompt') }">
             <label for="speech-prompt">{{ tx('prompt.label') }}</label>
             <p id="speech-prompt-hint" class="hint">{{ tx('prompt.hint') }}</p>
             <textarea
@@ -565,7 +664,7 @@ onMounted(async () => {
             </p>
           </div>
 
-          <label v-if="httpEndpoint" class="check">
+          <label v-if="!isXfyun && httpEndpoint" class="check">
             <input v-model="draft.allowInsecure" type="checkbox" />
             <span>
               {{ tx('insecure.label') }}
@@ -590,7 +689,61 @@ onMounted(async () => {
           >
             {{ tx('credential.keyNotPersisted') }}
           </p>
-          <div class="field" :class="{ invalid: !!issueFor('apiKey') }">
+          <template v-if="isXfyun">
+            <div class="field" :class="{ invalid: !!issueFor('appId') }">
+              <label for="speech-xfyun-appid">
+                {{ tx('credential.xfyunAppIdLabel') }}
+                <span v-if="credentialRequired" class="required-mark" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="speech-xfyun-appid"
+                ref="xfyunAppIdRef"
+                v-model="xfyunAppIdDraft"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="8"
+                :required="credentialRequired"
+                :aria-required="credentialRequired ? 'true' : 'false'"
+                :placeholder="tx('credential.xfyunAppIdPlaceholder')"
+                :aria-invalid="issueFor('appId') ? 'true' : 'false'"
+                @input="clearIssue('appId')"
+              />
+              <p v-if="issueFor('appId')" :id="errorId('appId')" class="error-msg" role="alert">
+                {{ tx(issueFor('appId')?.key ?? '') }}
+              </p>
+            </div>
+
+            <div class="field" :class="{ invalid: !!issueFor('apiKey') }">
+              <label for="speech-api-key">
+                {{ tx('credential.xfyunApiKeyLabel') }}
+                <span v-if="credentialRequired" class="required-mark" aria-hidden="true">*</span>
+              </label>
+              <p id="speech-api-key-hint" class="hint">{{ credentialHint }}</p>
+              <input
+                id="speech-api-key"
+                ref="xfyunApiKeyRef"
+                v-model="xfyunApiKeyDraft"
+                type="password"
+                autocomplete="new-password"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="32"
+                :required="credentialRequired"
+                :aria-required="credentialRequired ? 'true' : 'false'"
+                :placeholder="tx('credential.xfyunApiKeyPlaceholder')"
+                :aria-invalid="issueFor('apiKey') ? 'true' : 'false'"
+                :aria-describedby="describedBy('apiKey', 'speech-api-key-hint')"
+                @input="clearIssue('apiKey')"
+              />
+              <p v-if="issueFor('apiKey')" :id="errorId('apiKey')" class="error-msg" role="alert">
+                {{ tx(issueFor('apiKey')?.key ?? '') }}
+              </p>
+            </div>
+          </template>
+
+          <div v-else class="field" :class="{ invalid: !!issueFor('apiKey') }">
             <label for="speech-api-key">
               {{ tx('credential.apiKeyLabel') }}
               <span v-if="credentialRequired" class="required-mark" aria-hidden="true">*</span>

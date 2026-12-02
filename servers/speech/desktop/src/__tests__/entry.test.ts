@@ -55,7 +55,9 @@ describe('speech entry contract', () => {
     const handle = await mountApp(root, appEnv)
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
-    expect(root.querySelector('[data-testid="speech-title"]')?.textContent).toContain('语音识别服务')
+    expect(root.querySelector('[data-testid="speech-title"]')?.textContent).toContain(
+      '语音识别服务',
+    )
     expect(appEnv.appInvoke).toHaveBeenCalledWith('speech.settings-get')
     await handle.unmount()
     root.remove()
@@ -279,9 +281,9 @@ describe('speech entry contract', () => {
     expect(root.querySelector('[data-testid="speech-xfyun-appid"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="speech-xfyun-apikey"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="speech-xfyun-apisecret"]')).toBeNull()
-    expect(
-      root.querySelector<HTMLInputElement>('[data-testid="speech-endpoint"]')?.value,
-    ).toBe('wss://rtasr.xfyun.cn/v1/ws')
+    expect(root.querySelector<HTMLInputElement>('[data-testid="speech-endpoint"]')?.value).toBe(
+      'wss://rtasr.xfyun.cn/v1/ws',
+    )
     expect(root.querySelector('[data-testid="speech-probe-readiness"]')?.textContent).toContain(
       '凭据缺失',
     )
@@ -477,7 +479,8 @@ describe('speech entry contract', () => {
   })
   it('shares the saved OpenAI configuration through a QR code', async () => {
     const share = {
-      uri: 'wasmnest://speech-remote/v1/abc',
+      uri: 'wasmnest://speech-remote/v2/abc',
+      provider: 'openai-compatible',
       endpoint: 'https://api.example.com/v1/audio/transcriptions',
       model: 'whisper-1',
       language: 'auto',
@@ -543,7 +546,7 @@ describe('speech entry contract', () => {
     root.remove()
   })
 
-  it('disables sharing for iFlytek and reports the required next step', async () => {
+  it('blocks sharing until iFlytek credentials are saved', async () => {
     const appInvoke = vi.fn(async (command: string) => {
       switch (command) {
         case 'speech.settings-get':

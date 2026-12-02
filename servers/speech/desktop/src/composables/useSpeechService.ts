@@ -85,6 +85,7 @@ export interface JobView {
 /** 桌面端生成的移动共享视图 */
 export interface RemoteShareView {
   uri: string
+  provider: 'openai-compatible' | 'xfyun-rtasr'
   endpoint: string
   model: string
   language: string
@@ -203,10 +204,10 @@ export function useSpeechService(env: AppMountEnv) {
       local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: false,
-        provider: 'openai',
-        endpoint: '',
+        provider: 'xfyun-rtasr',
+        endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
         adapter: 'openai-compatible',
-        model: 'whisper-1',
+        model: 'rtasr',
         xfyun: { language: 'auto' },
       },
     }

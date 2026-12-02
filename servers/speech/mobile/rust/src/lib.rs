@@ -1,8 +1,8 @@
 //! Speech Plugin (WASM, Mobile)
 //!
-//! 移动端只有远端供应商通道：命令面负责设置、凭据密文、就绪探测、元数据记录
-//! 与一次性的远端转写。宿主没有本地音频采集与本地推理能力，本地、自动与
-//! wss 供应商请求都在发起出站前被显性拒绝。
+//! 移动端提供远端供应商识别：OpenAI 兼容 HTTP 与讯飞实时语音转写（`ws://`）。
+//! 命令面负责设置、凭据密文、就绪探测、元数据记录与转写任务编排。讯飞是
+//! 流式 WebSocket，移动端采用「提交 + 轮询」两段式命令，帧经总线回调收取。
 
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
@@ -14,12 +14,17 @@ mod store;
 #[cfg(test)]
 mod test_lock;
 
+use wasmnest_plugin_api_mobile::host::ws::{
+    parse_ws_frame, ws_event_topic, ws_message_topic, WS_CLOSE, WS_ERROR, WS_OPEN,
+};
+use wasmnest_plugin_api_mobile::host::HostBus;
 use wasmnest_plugin_api_mobile::types::PluginManifest;
-use wasmnest_plugin_api_mobile::WasmPlugin;
+use wasmnest_plugin_api_mobile::{BusMessage, WasmHost, WasmPlugin};
 
 use port::{ServiceHost, WasmHostBridge};
 
 const PLUGIN_ID: &str = "com.wasmnest.speech";
+const WS_EVENTS: [&str; 3] = [WS_OPEN, WS_ERROR, WS_CLOSE];
 
 struct SpeechPlugin;
 
@@ -34,11 +39,23 @@ impl WasmPlugin for SpeechPlugin {
     fn activate() -> anyhow::Result<()> {
         let host = WasmHostBridge;
         store::remove_legacy_key(&host);
-        host.log_info("speech mobile activated: credential key is session-only");
+        for event in WS_EVENTS {
+            WasmHost
+                .bus_subscribe(&ws_event_topic(event, PLUGIN_ID))
+                .map_err(|error| anyhow::anyhow!("subscribe {event} failed: {error}"))?;
+        }
+        WasmHost
+            .bus_subscribe_binary(&ws_message_topic(PLUGIN_ID))
+            .map_err(|error| anyhow::anyhow!("subscribe ws frames failed: {error}"))?;
+        host.log_info("speech mobile activated: remote providers ready");
         Ok(())
     }
 
     fn deactivate() -> anyhow::Result<()> {
+        for event in WS_EVENTS {
+            let _ = WasmHost.bus_unsubscribe(&ws_event_topic(event, PLUGIN_ID));
+        }
+        let _ = WasmHost.bus_unsubscribe(&ws_message_topic(PLUGIN_ID));
         crypto::clear_session();
         WasmHostBridge.log_info("speech mobile deactivated");
         Ok(())
@@ -53,8 +70,31 @@ impl WasmPlugin for SpeechPlugin {
             "speech.channels-probe" => Ok(service::channels_probe(&host)),
             "speech.records-list" => Ok(service::records_list(&host, &args)),
             "speech.transcribe-remote" => Ok(service::transcribe(&host, &args)),
+            "speech.job-result" => Ok(service::job_result(&host, &args)),
             other => Err(anyhow::anyhow!("Unknown command: {other}")),
         }
+    }
+
+    fn on_bus_message(msg: &BusMessage) -> anyhow::Result<()> {
+        let prefix = format!("{PLUGIN_ID}:");
+        let event = msg.topic.strip_prefix(&prefix).unwrap_or_default();
+        if matches!(event, "ws:error" | "ws:close") {
+            service::on_ws_event(event, &msg.payload);
+        }
+        Ok(())
+    }
+
+    fn on_message_binary(msg: &BusMessage) -> anyhow::Result<()> {
+        let Some(payload) = msg.payload_binary.as_deref() else {
+            return Ok(());
+        };
+        let Ok(frame) = parse_ws_frame(payload) else {
+            return Ok(());
+        };
+        if frame.kind == wasmnest_plugin_api_mobile::host::ws::WS_FRAME_KIND_TEXT {
+            service::on_ws_frame(frame.handle, frame.payload);
+        }
+        Ok(())
     }
 }
 
@@ -88,8 +128,12 @@ mod tests {
             .iter()
             .any(|permission| permission.starts_with("audio:")
                 || permission.starts_with("stt:")
-                || permission == "ws:client"
                 || permission == "apps:control"));
+        assert!(manifest
+            .permissions
+            .iter()
+            .any(|value| value == "ws:client"));
+        assert!(manifest.permissions.iter().any(|value| value == "bus"));
         assert!(manifest.api.is_empty());
         assert!(manifest.preauth_urls.is_empty());
         assert!(manifest
@@ -99,8 +143,18 @@ mod tests {
             .any(|command| command.id == "speech.transcribe-remote"));
         assert!(manifest
             .contributes
+            .commands
+            .iter()
+            .any(|command| command.id == "speech.job-result"));
+        assert!(manifest
+            .contributes
             .assistant_tools
             .iter()
             .any(|tool| tool.command == "speech.transcribe-remote"));
+        assert!(manifest
+            .contributes
+            .assistant_tools
+            .iter()
+            .any(|tool| tool.command == "speech.job-result"));
     }
 }

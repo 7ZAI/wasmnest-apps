@@ -38,6 +38,7 @@ const VIEW: SettingsView = {
       language: 'auto',
       contextPrompt: '',
       allowInsecure: false,
+      xfyun: { language: 'auto' },
     },
   },
   readiness: { ready: true, reasons: [], provider: 'openai-compatible' },
@@ -143,7 +144,7 @@ describe('SpeechSurface（移动运行面）', () => {
     expect(wrapper.find('[data-testid="mobile-speech-local-unavailable"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('已就绪')
     expect(wrapper.text()).toContain('本地识别不可用')
-    expect(wrapper.text()).toContain('wss')
+    expect(wrapper.text()).toContain('OpenAI')
   })
 
   it('渲染记录元数据：时间未知、失败分类与调用方回退', async () => {
@@ -318,13 +319,13 @@ describe('SpeechSurface（移动运行面）', () => {
 
     const clearButton = wrapper
       .findAll('button')
-      .find((button) => button.text() === '清除已保存密钥')
+      .find((button) => button.text() === '清除已保存凭据')
     expect(clearButton).toBeTruthy()
     await clearButton!.trigger('click')
     await flushPromises()
 
     expect(execute).toHaveBeenCalledWith('speech.settings-set', { apiKey: '' })
-    expect(wrapper.text()).toContain('已清除保存的密钥')
+    expect(wrapper.text()).toContain('已清除保存的凭据')
   })
 
   it('探测按钮只读就绪状态', async () => {
@@ -345,12 +346,14 @@ describe('SpeechSurface（移动运行面）', () => {
     const scanPanel = wrapper.findComponent(ScanPanel)
     expect(scanPanel.exists()).toBe(true)
     scanPanel.vm.$emit('share', {
+      provider: 'openai-compatible',
       endpoint: 'https://api.example.com/v1/audio/transcriptions',
       adapter: 'openai-compatible',
       model: 'whisper-1',
       language: 'zh',
       contextPrompt: '',
       apiKey: 'sk-test-12345678',
+      appId: '',
       allowInsecure: false,
       generatedAt: 1_700_000_000_000,
     })

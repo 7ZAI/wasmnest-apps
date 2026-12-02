@@ -12,6 +12,7 @@ const VIEW: SettingsView = {
       language: 'auto',
       contextPrompt: '',
       allowInsecure: false,
+      xfyun: { language: 'auto' },
     },
   },
   readiness: { ready: false, reasons: ['no-credential'], provider: 'openai-compatible' },
@@ -63,6 +64,7 @@ describe('useSpeechService', () => {
       endpoint: 'https://api.example.com/v1/audio/transcriptions',
       model: 'whisper-1',
       language: 'auto',
+      xfyunLanguage: 'auto',
       contextPrompt: '',
       allowInsecure: false,
       apiKey: 'sk-test-12345678',
@@ -96,6 +98,7 @@ describe('useSpeechService', () => {
       endpoint: 'bad',
       model: 'whisper-1',
       language: 'auto',
+      xfyunLanguage: 'auto',
       contextPrompt: '',
       allowInsecure: false,
     })
@@ -117,6 +120,7 @@ describe('useSpeechService', () => {
       endpoint: '',
       model: 'whisper-1',
       language: 'auto',
+      xfyunLanguage: 'auto',
       contextPrompt: '',
       allowInsecure: false,
     })

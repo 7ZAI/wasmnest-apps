@@ -1,9 +1,8 @@
 /**
  * 移动端清单静态约束
  *
- * 移动端只有远端识别：不得声明本地音频 / 推理 / WebSocket 权限，不使用桌面
- * 的 `api` 互调面与 `preauthUrls`；跨应用调用只经 `assistantTools`。装配角色
- * 声明为 `internal-business`（L2 服务），宿主据此归入服务而非业务应用。
+ * 移动端支持讯飞 RTASR（ws://）与 OpenAI 兼容远端识别：不得声明本地音频 /
+ * 推理权限，也不使用桌面的 `api` 互调面；跨应用调用只经 `assistantTools`。
  */
 import { describe, expect, it } from 'vitest'
 import manifestJson from '../../plugin.json'
@@ -38,6 +37,7 @@ const COMMANDS = [
   'speech.channels-probe',
   'speech.records-list',
   'speech.transcribe-remote',
+  'speech.job-result',
 ]
 
 const FORBIDDEN_PERMISSIONS = [
@@ -46,7 +46,6 @@ const FORBIDDEN_PERMISSIONS = [
   'audio:io',
   'stt:infer',
   'stt:model',
-  'ws:client',
 ]
 
 describe('移动端 speech 清单', () => {
@@ -57,14 +56,19 @@ describe('移动端 speech 清单', () => {
     expect(manifest.rustLibrary).toBe('wasmnest_plugin_speech')
   })
 
-  it('权限只含网络出站与构建链自动补的存储', () => {
-    expect([...manifest.permissions].sort()).toEqual(['network:http', 'storage'])
+  it('权限包含讯飞 WS 客户端、总线、网络出站与存储', () => {
+    expect([...manifest.permissions].sort()).toEqual([
+      'bus',
+      'network:http',
+      'storage',
+      'ws:client',
+    ])
     for (const permission of FORBIDDEN_PERMISSIONS) {
       expect(manifest.permissions).not.toContain(permission)
     }
   })
 
-  it('不使用桌面 api 互调面与 preauthUrls', () => {
+  it('不使用桌面 api 互调面与静态预授权域名', () => {
     expect(manifest.api).toBeUndefined()
     expect(manifest.preauthUrls).toBeUndefined()
   })
@@ -78,22 +82,27 @@ describe('移动端 speech 清单', () => {
     expect([...ids].sort()).toEqual([...COMMANDS].sort())
   })
 
-  it('转写工具以 write 风险暴露，且命令在命令面中存在', () => {
+  it('转写工具以 write 风险暴露，并声明轮询结果工具', () => {
     const tools = manifest.contributes.assistantTools
-    expect(tools).toHaveLength(1)
-    const tool = tools[0]
-    expect(tool.id).toBe('speech.transcribe-remote')
-    expect(tool.command).toBe('speech.transcribe-remote')
-    expect(tool.risk).toBe('write')
-    expect(COMMANDS).toContain(tool.command)
+    expect(tools).toHaveLength(2)
+    const submit = tools.find((tool) => tool.command === 'speech.transcribe-remote')
+    expect(submit?.id).toBe('speech.transcribe-remote')
+    expect(submit?.risk).toBe('write')
+    const result = tools.find((tool) => tool.command === 'speech.job-result')
+    expect(result?.id).toBe('speech.transcribe-result')
+    expect(result?.risk).toBe('read')
+    for (const tool of tools) expect(COMMANDS).toContain(tool.command)
   })
 
   it('参数 Schema 保留不可用通道参数，供服务显性拒绝', () => {
-    const schema = manifest.contributes.assistantTools[0].argsSchema as {
+    const tool = manifest.contributes.assistantTools.find(
+      (item) => item.command === 'speech.transcribe-remote',
+    )
+    const schema = tool?.argsSchema as {
       required: string[]
       properties: Record<string, { enum?: string[] }>
     }
-    expect(schema.required).toEqual(['audio'])
+    expect(schema.required).toEqual([])
     expect(schema.properties.channel.enum).toEqual(['local', 'remote', 'auto'])
     expect(schema.properties.preference).toBeDefined()
     expect(schema.properties).not.toHaveProperty('endpoint')

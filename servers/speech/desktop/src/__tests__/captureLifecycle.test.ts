@@ -5,7 +5,13 @@ import { mountApp, type AppMountEnv } from '../entry'
 const settings = {
   mode: 'auto',
   local: { enabled: true, modelId: 'small', language: 'auto' },
-  remote: { enabled: false, endpoint: '', adapter: 'openai-compatible', model: 'whisper-1' },
+  remote: {
+    enabled: false,
+    provider: 'openai' as const,
+    endpoint: '',
+    adapter: 'openai-compatible',
+    model: 'whisper-1',
+  },
 }
 
 function deferred<T>() {

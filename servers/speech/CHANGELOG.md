@@ -11,20 +11,21 @@
 
 ### 新增
 
-- 移动端（`servers/speech/mobile`）：只提供远端供应商识别（OpenAI 兼容 `/v1/audio/transcriptions`，multipart 经宿主 HTTP 出站）。
-- 移动端跨应用调用面：`contributes.assistantTools` 声明 `speech.transcribe-remote`（`risk=write`），经宿主 `apps:control` 桥调用；服务只接收调用方传入的音频字节。
-- 移动端服务页：远端就绪状态与缺失项、端点 / 模型 / 语种 / 适配器配置、凭据存在性、元数据记录与探测；常驻「本地识别不可用」说明。
-- 移动端凭据以应用自持随机密钥 + XChaCha20-Poly1305 加密后存插件私有 KV；任何命令、日志、记录与界面均不回显明文。
-- 共享核新增仅远端设置、multipart 组装、响应归一、状态码映射、不可用通道判定与记录 FIFO；新增错误分类 `local-unavailable-on-mobile` / `provider-unsupported-on-mobile` / `egress-denied`。
-- 桌面端「分享到移动端」：把当前 OpenAI 兼容远端配置（端点 / 适配器 / 模型 / 语种 / API Key）生成 `wasmnest://speech-remote/v1/…` 二维码，供移动端扫码导入；二维码含 API Key，仅在用户确认后临时展示并在关闭或 60 秒后销毁。
-- 移动端「从桌面导入」：扫码解析配置、展示核对摘要后一键写入并启用远端通道；导入的 API Key 自动加密保存。
-- 移动端凭据密钥改为持久化到 WebView 本地存储：导入或录入一次后，应用重启仍可解密已保存的 API Key；本地存储不可用时退化为会话密钥并显性提示。
+- 移动端（`servers/speech/mobile`）：支持讯飞实时语音转写（RTASR，`ws://`）与 OpenAI 兼容 `/v1/audio/transcriptions` 双远端供应商；语音服务默认优先国内供应商。
+- 移动端跨应用调用面：`contributes.assistantTools` 声明 `speech.transcribe-remote`（`risk=write`）与 `speech.transcribe-result`（轮询，`risk=read`），经宿主 `apps:control` 桥调用；服务只接收调用方传入的音频字节。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务，OpenAI 兼容路径保持一次调用返回终态。
+- 移动端服务页：远端就绪状态与缺失项、供应商 / 端点 / 模型 / 语种 / 适配器配置、凭据存在性、元数据记录与探测；常驻「本地识别不可用」说明。
+- 移动端凭据以应用自持随机密钥 + XChaCha20-Poly1305 加密后存插件私有 KV；支持 OpenAI API Key 与讯飞 APPID / APIKey 两组凭据，任何命令、日志、记录与界面均不回显明文。
+- 共享核新增双远端供应商设置、multipart 组装、响应归一、状态码映射、不可用通道判定与记录 FIFO；新增移动端 RTASR 任务状态机、宿主时钟接入与记录 FIFO；新增错误分类 `local-unavailable-on-mobile` / `provider-unsupported-on-mobile` / `egress-denied` / `clock-unavailable`。
+- 桌面端「分享到移动端」：支持把 OpenAI 兼容或讯飞 RTASR 远端配置生成 `wasmnest://speech-remote/v2/…` 二维码（v1 旧载荷仍可导入），供移动端扫码导入；二维码含凭据，仅在用户确认后临时展示并在关闭或 60 秒后销毁。
+- 移动端「从桌面导入」：扫码解析双供应商配置、展示核对摘要后一键写入并启用远端通道；导入的凭据自动加密保存。
+- 移动端凭据密钥改为持久化到 WebView 本地存储：导入或录入一次后，应用重启仍可解密已保存凭据；本地存储不可用时退化为会话密钥并显性提示。
 
 ### 说明
 
 - 移动宿主没有 `host-audio` / `host-stt`，本地识别、自动通道与录音 / 试识别入口整体不存在；本地请求显性返回 `local-unavailable-on-mobile`，不改走远端。
-- 移动 WebSocket 引擎只支持 `ws://`，讯飞等 wss 供应商显性返回 `provider-unsupported-on-mobile`。
-- 移动插件是 `wasm32-unknown-unknown` 组件，没有宿主时钟；记录 `createdAt` 与 `elapsedMs` 为 0 时按「未知」展示，不伪造时间。
+- 移动 WebSocket 引擎只支持 `ws://`；讯飞 RTASR 使用其官方 `ws://` 端点。移动端不支持 `wss://` 供应商。
+- 移动端讯飞识别只接受 16 kHz 单声道 16-bit PCM 或 PCM WAV 音频；其他容器显性返回 `audio-invalid`，不做静默转码。
+- 移动插件是 `wasm32-unknown-unknown` 组件，自身没有系统时钟；经移动 SDK `HostConfig::CurrentTimeMs`（`system.time_ms`）读取宿主 Unix 毫秒，用于讯飞握手签名与记录时间；宿主时间不可用时显性返回 `clock-unavailable`，不伪造时间。
 - 移动端 `plugin.json` 的 `storage` 由 SDK 构建链在扫描到存储调用后自动补入（该权限默认授予）。
 
 ## [0.0.1] - 2026-10-27

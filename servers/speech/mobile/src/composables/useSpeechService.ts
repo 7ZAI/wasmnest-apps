@@ -19,6 +19,7 @@ export interface MobileRemoteSettings {
   language: string
   contextPrompt: string
   allowInsecure: boolean
+  xfyun: { language: string }
 }
 
 /** 完整设置 */
@@ -68,11 +69,28 @@ export interface ServiceError {
 export type SaveOutcome = { ok: true } | { ok: false; error: ServiceError }
 
 /** 保存入参 */
-export interface SaveInput extends Omit<MobileRemoteSettings, 'provider'> {
-  /** 新 API Key；空或省略 = 不修改 */
+export interface SaveInput {
+  enabled: boolean
+  /** 供应商；缺省沿用当前设置 */
+  provider?: string
+  adapter: string
+  endpoint: string
+  model: string
+  language: string
+  /** 讯飞语种（缺省 auto） */
+  xfyunLanguage?: string
+  contextPrompt: string
+  allowInsecure: boolean
+  /** 新 OpenAI API Key；空或省略 = 不修改 */
   apiKey?: string
-  /** 删除已保存密钥（优先于 apiKey） */
+  /** 删除已保存的 OpenAI 密钥 */
   clearApiKey?: boolean
+  /** 新讯飞 APPID；空或省略 = 不修改 */
+  xfyunAppId?: string
+  /** 新讯飞 APIKey；空或省略 = 不修改 */
+  xfyunApiKey?: string
+  /** 删除已保存的讯飞两项凭据 */
+  clearXfyunCredentials?: boolean
 }
 
 export interface ServiceDeps {
@@ -178,11 +196,13 @@ export function useSpeechService(context: Pick<PluginContext, 'commands'>, deps:
       const payload: Record<string, unknown> = {
         remote: {
           enabled: input.enabled,
+          provider: input.provider ?? view.value?.settings.remote.provider ?? 'xfyun-rtasr',
           adapter: input.adapter,
           endpoint: input.endpoint,
           model: input.model,
           language: input.language,
           contextPrompt: input.contextPrompt,
+          xfyun: { language: input.xfyunLanguage ?? 'auto' },
         },
         allowInsecure: input.allowInsecure,
       }
@@ -191,6 +211,19 @@ export function useSpeechService(context: Pick<PluginContext, 'commands'>, deps:
       } else if (input.apiKey && input.apiKey !== '') {
         payload.apiKey = input.apiKey
         payload.apiKeyNonce = random(24)
+      }
+      if (input.clearXfyunCredentials) {
+        payload.xfyun = { appId: '', apiKey: '' }
+      } else if (
+        (input.xfyunAppId && input.xfyunAppId !== '') ||
+        (input.xfyunApiKey && input.xfyunApiKey !== '')
+      ) {
+        payload.xfyun = {
+          appId: input.xfyunAppId && input.xfyunAppId !== '' ? input.xfyunAppId : undefined,
+          appIdNonce: input.xfyunAppId ? random(24) : undefined,
+          apiKey: input.xfyunApiKey && input.xfyunApiKey !== '' ? input.xfyunApiKey : undefined,
+          apiKeyNonce: input.xfyunApiKey ? random(24) : undefined,
+        }
       }
       const result = await invoke<
         | ({
@@ -220,13 +253,16 @@ export function useSpeechService(context: Pick<PluginContext, 'commands'>, deps:
   async function clearCredential(): Promise<SaveOutcome> {
     saving.value = true
     try {
+      const provider = view.value?.settings.remote.provider
+      const payload =
+        provider === 'xfyun-rtasr' ? { xfyun: { appId: '', apiKey: '' } } : { apiKey: '' }
       const result = await invoke<
         | ({
             ok: true
           } & SettingsView)
         | { ok: false; error?: ServiceError }
         | undefined
-      >('speech.settings-set', { apiKey: '' })
+      >('speech.settings-set', payload)
       if (!result || typeof result !== 'object') {
         return { ok: false, error: backendUnavailable() }
       }
