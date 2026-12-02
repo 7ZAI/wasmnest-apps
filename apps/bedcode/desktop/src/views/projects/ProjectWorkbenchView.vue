@@ -208,7 +208,7 @@
             <ul v-if="liveRuns.length > 0" class="space-y-0.5 px-1.5">
               <li v-for="run in liveRuns" :key="run.id">
                 <div
-                  class="group relative rounded-[6px] pl-2.5 pr-2 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
+                  class="relative rounded-[6px] pl-2.5 pr-2 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
                   :class="isActiveRun(run) && 'bg-[var(--bg-hover)]'"
                   role="button"
                   tabindex="0"
@@ -265,8 +265,9 @@
                     <!-- 停止：破坏性动作走 danger ghost（与会话页同口径） -->
                     <button
                       v-if="run.active"
-                      class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 w-5 h-5 rounded-[4px] flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--bg-card)] transition-opacity"
+                      class="w-5 h-5 shrink-0 rounded-[4px] flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--bg-card)] transition-colors"
                       :title="t('project.run.stop')"
+                      :aria-label="t('project.run.stop')"
                       data-testid="run-stop"
                       @click.stop="stop(run)"
                     >

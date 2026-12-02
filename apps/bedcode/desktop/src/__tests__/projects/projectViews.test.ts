@@ -626,7 +626,10 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
-    await wrapper.find('[data-testid="run-stop"]').trigger('click')
+    const stopButton = wrapper.find('[data-testid="run-stop"]')
+    expect(stopButton.classes()).not.toContain('opacity-0')
+
+    await stopButton.trigger('click')
     await flushPromises()
 
     expect(commandsTo(COMMANDS.SESSION_CLOSE)[0][1]).toEqual({ sessionId: 'r-1' })
