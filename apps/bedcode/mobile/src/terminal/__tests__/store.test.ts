@@ -282,6 +282,19 @@ describe('terminalBuffer store（票 05：新协议 + 本地字节计数）', ()
       await store.subscribeSession('s1')
       expect(cmd.terminalSubscribe).not.toHaveBeenCalled()
     })
+
+    it('设备断开清空重连态后，重进订阅能正常发起（不被 reconnecting 去重挡住）', async () => {
+      store.registerRealtimeHandler('s1', { onOutput: () => {} })
+      emitState('s1', 'live', 'subscribed')
+      emitState('s1', 'connecting', 'reconnecting')
+      expect(store.getBuffer('s1')?.reconnecting).toBe(true)
+
+      store.markAllUnsubscribed()
+      cmd.terminalSubscribe.mockClear()
+      await store.subscribeSession('s1')
+
+      expect(cmd.terminalSubscribe).toHaveBeenCalledWith('s1')
+    })
   })
 
   describe('订阅信念收敛（Rust 幂等订阅不发事件 → 必须主动对账）', () => {
@@ -641,9 +654,36 @@ describe('terminalBuffer store（票 05：新协议 + 本地字节计数）', ()
       }
     })
 
-    it('markAllUnsubscribed：全量 terminalUnsubscribeAll（设备断开）', () => {
+    it('markAllUnsubscribed：全量 terminalUnsubscribeAll（设备断开）并复位会话订阅信念', () => {
+      store.ensureBuffer('s1')
+      emitState('s1', 'connecting', 'reconnecting')
+      expect(store.getBuffer('s1')?.reconnecting).toBe(true)
+
       store.markAllUnsubscribed()
+
       expect(cmd.terminalUnsubscribeAll).toHaveBeenCalled()
+      const buffer = store.getBuffer('s1')!
+      expect(buffer.phase).toBe('idle')
+      expect(buffer.subscribed).toBe(false)
+      expect(buffer.subscribing).toBe(false)
+      expect(buffer.reconnecting).toBe(false)
+      expect(buffer.reconnectInMs).toBeNull()
+      expect(buffer.reconnectReceivedAt).toBeNull()
+    })
+
+    it('markPageLeft：关闭链路并清空重连态（重进终端可重新订阅）', () => {
+      store.registerRealtimeHandler('s1', { onOutput: () => {} })
+      emitState('s1', 'connecting', 'reconnecting')
+      expect(store.getBuffer('s1')?.reconnecting).toBe(true)
+
+      store.unregisterRealtimeHandler('s1')
+
+      expect(cmd.terminalUnsubscribe).toHaveBeenCalledWith('s1')
+      const buffer = store.getBuffer('s1')!
+      expect(buffer.phase).toBe('idle')
+      expect(buffer.reconnecting).toBe(false)
+      expect(buffer.reconnectInMs).toBeNull()
+      expect(buffer.reconnectReceivedAt).toBeNull()
     })
 
     it('clearBuffer：terminalRemove（会话删除）', () => {

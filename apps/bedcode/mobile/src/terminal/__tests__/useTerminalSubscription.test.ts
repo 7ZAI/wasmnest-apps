@@ -221,6 +221,42 @@ describe('useTerminalSubscription（票 05：subscribed 门控 + 超时兜底 + 
       sub.disposeSubscription()
     })
 
+    it('未连接：不发起订阅、不提示订阅失败（等 isConnected watch 重发）', async () => {
+      emitState({ session_id: 's1', phase: 'idle', detail: 'unsubscribed' })
+      cmd.terminalSubscribe.mockClear()
+      const sub = useTerminalSubscription(makeCtx({ isConnected: () => false }), {
+        bufferStore: store,
+        subscribeSession: store.subscribeSession,
+      })
+
+      await sub.subscribeWithRetry()
+
+      expect(cmd.terminalSubscribe).not.toHaveBeenCalled()
+      expect(toastMock.error).not.toHaveBeenCalled()
+      sub.disposeSubscription()
+    })
+
+    it('设备断开→重连：断开时静默跳过，连接恢复后订阅正常发起', async () => {
+      emitState({ session_id: 's1', phase: 'idle', detail: 'unsubscribed' })
+      let connected = false
+      const sub = useTerminalSubscription(makeCtx({ isConnected: () => connected }), {
+        bufferStore: store,
+        subscribeSession: store.subscribeSession,
+      })
+
+      // 断开期间（含设备断开的全量退订）不得订阅、不得弹失败提示
+      store.markAllUnsubscribed()
+      await sub.subscribeWithRetry()
+      expect(cmd.terminalSubscribe).not.toHaveBeenCalled()
+      expect(toastMock.error).not.toHaveBeenCalled()
+
+      // 连接恢复：TerminalView 的 isConnected watch 会再次触发订阅
+      connected = true
+      await sub.subscribeWithRetry()
+      expect(cmd.terminalSubscribe).toHaveBeenCalledWith('s1')
+      sub.disposeSubscription()
+    })
+
     // #9：订阅回包丢失时 `subscribing` 去重会让重试链永久空转（终端永久空白）
     it('订阅确认丢失（subscribed 不到）：看门狗超窗后重新 subscribe', async () => {
       vi.useFakeTimers()

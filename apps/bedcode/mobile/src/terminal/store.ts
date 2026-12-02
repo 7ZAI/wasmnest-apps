@@ -817,6 +817,30 @@ export const useTerminalBufferStore = defineStore('terminalBuffer', () => {
     })
   }
 
+  /**
+   * 复位单会话的订阅信念（不含渲染缓存与游标）
+   *
+   * 设备断开 / 页面离开 / 手动退订都是「本轮订阅生命周期结束」：链路不再
+   * 收发事件，`reconnecting` 之后不会再有 `ws:open` 或 `stopped` 来收尾。
+   * 若残留该标记，下一次进入终端页会被订阅路径误判为「仍在退避重连」而
+   * 永久跳过 subscribe（终端空白且没有任何事件能解套）。因此三类清理路径
+   * 一律回到 idle 初始信念。
+   */
+  function resetSubscriptionBelief(sessionId: string) {
+    knownPhases.delete(sessionId)
+    subscribeRequestedAt.delete(sessionId)
+    reconnectSince.delete(sessionId)
+    clearReplayInFlight(sessionId)
+    const buffer = buffers.get(sessionId)
+    if (!buffer) return
+    buffer.phase = 'idle'
+    buffer.subscribed = false
+    buffer.subscribing = false
+    buffer.reconnecting = false
+    buffer.reconnectInMs = null
+    buffer.reconnectReceivedAt = null
+  }
+
   /** 退出终端页：清理前端消费态 + 段2 注销 + **关闭链路**（离开页面即
    *  退订/关闭，不得后台常拉；重进时重订阅回放补齐） */
   function markPageLeft(sessionId: string) {
@@ -824,9 +848,7 @@ export const useTerminalBufferStore = defineStore('terminalBuffer', () => {
     // 代际先删：异步登记完成的 openTerminalStream 见 token 不匹配即自行注销
     cancelStopGrace(sessionId)
     pageTokens.delete(sessionId)
-    subscribeRequestedAt.delete(sessionId)
-    reconnectSince.delete(sessionId)
-    clearReplayInFlight(sessionId)
+    resetSubscriptionBelief(sessionId)
     const stream = pageStreams.get(sessionId)
     if (stream) {
       pageStreams.delete(sessionId)
@@ -900,29 +922,18 @@ export const useTerminalBufferStore = defineStore('terminalBuffer', () => {
 
   /** 标记未订阅（手动取消）：关闭链路 + 清订阅信念，保留游标 */
   function markUnsubscribed(sessionId: string) {
-    knownPhases.delete(sessionId)
-    subscribeRequestedAt.delete(sessionId)
-    reconnectSince.delete(sessionId)
     invokeTerminal('bedcode.unsubscribe', { sessionId }).catch(() => {})
-    clearReplayInFlight(sessionId)
-    const buffer = buffers.get(sessionId)
-    if (buffer) {
-      buffer.subscribed = false
-      buffer.phase = 'idle'
-      buffer.subscribing = false
-    }
+    resetSubscriptionBelief(sessionId)
   }
 
   /** 全部未订阅（设备断开时；Rust 链路全部关闭，重连后由页面重新订阅） */
   function markAllUnsubscribed() {
     invokeTerminal('bedcode.unsubscribe-all', {}).catch(() => {})
     for (const sessionId of [...stopGraceTimers.keys()]) cancelStopGrace(sessionId)
+    // 每个会话都必须回到初始订阅信念：重连后页面重新进入时，任何残留的
+    // reconnecting / phase=live 都会把订阅路径挡在门外。
     knownPhases.clear()
-    for (const [sessionId, buffer] of buffers) {
-      clearReplayInFlight(sessionId)
-      buffer.subscribed = false
-      buffer.subscribing = false
-    }
+    for (const sessionId of [...buffers.keys()]) resetSubscriptionBelief(sessionId)
   }
 
   /** 标记会话停止：**先入宽限窗**（#12B）——控制面事件可能先于数据面尾帧到达，

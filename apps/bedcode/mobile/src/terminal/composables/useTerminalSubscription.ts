@@ -167,6 +167,13 @@ export function useTerminalSubscription(ctx: TerminalKernelContext, deps: Termin
   async function subscribeWithRetry(opts?: { force?: boolean }) {
     const sid = ctx.getSessionId()
     if (!sid || isMockSession(sid)) return
+    // 主连接未建立：订阅命令必然失败，不属于「终端订阅失败」。静默等待连接
+    // 恢复（TerminalView 的 isConnected watch 会重发订阅）；否则会把「未连接」
+    // 误报成终端缺陷，并在断开期间反复弹失败提示。
+    if (!ctx.isConnected()) {
+      logger.debug(`[TerminalView] subscribe skipped (${sid}): disconnected`)
+      return
+    }
     // 断线重连中：插件在 ws:open 后自行重订阅（含清屏重放），本端再发一次
     // subscribe 只会多一轮整段重放（多余传输 + 一次闪烁）。但宿主退避可能永远
     // 不再回来（重连会话被取消 / 桌面不可达）：停滞超窗后必须放手兜底重订阅，

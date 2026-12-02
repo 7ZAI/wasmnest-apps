@@ -234,8 +234,26 @@ impl LinkManager {
             }
         };
         if let Action::Fresh(handle) = &action {
-            h.ws_send_text(handle, &frame)
-                .map_err(|e| anyhow::anyhow!("resubscribe send failed: {}", e.message))?;
+            if let Err(e) = h.ws_send_text(handle, &frame) {
+                // 旧句柄已失效（宿主重启 / 设备断开时 close 事件可能未送达）：
+                // 摘除该链路，让下一轮重试走 Rebuild 重新建连，而不是永远
+                // 命中同一个死句柄。
+                let removed = {
+                    let mut mgr = lock_or_recover(&LINK_MANAGER);
+                    let owned = mgr.links.get(session_id).and_then(|l| l.handle.as_deref())
+                        == Some(handle.as_str());
+                    if owned {
+                        mgr.links.remove(session_id);
+                    }
+                    owned
+                };
+                if removed {
+                    // 发送失败不保证宿主已回收连接；摘除后必须显式关闭，
+                    // 否则反复失败会占满 WS 配额，拖垮后续订阅。
+                    let _ = h.ws_close(handle.as_str(), "{}");
+                }
+                return Err(anyhow::anyhow!("resubscribe send failed: {}", e.message));
+            }
             h.log_debug(&format!(
                 "terminal fresh subscribe frame sent (session {session_id})"
             ));
@@ -254,8 +272,12 @@ impl LinkManager {
         link.last_handle = Some(handle.clone());
         // 认证由宿主代发（连接建立即认证帧在途）；本端直接进入订阅等待。
         // 订阅失败经 error 帧显性表达——会话不存在 → 主动断开借宿主退避重试
-        h.ws_send_text(&handle, &frame)
-            .map_err(|e| anyhow::anyhow!("subscribe send failed: {}", e.message))?;
+        if let Err(e) = h.ws_send_text(&handle, &frame) {
+            // 新连接没能发出订阅帧：必须显式关闭，否则句柄成为无人认领的
+            // 出站连接，反复失败会耗尽宿主 32 条 WS 配额，后续订阅全部建连失败。
+            let _ = h.ws_close(&handle, "{}");
+            return Err(anyhow::anyhow!("subscribe send failed: {}", e.message));
+        }
         lock_or_recover(&LINK_MANAGER)
             .links
             .insert(session_id.to_string(), link);
