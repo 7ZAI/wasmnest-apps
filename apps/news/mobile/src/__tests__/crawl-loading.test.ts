@@ -23,12 +23,14 @@ function deferred<T>() {
 
 function context(
   handler: (command: string, args?: Record<string, unknown>) => unknown = () => ({}),
+  overrides: Record<string, unknown> = {},
 ): PluginContext {
   return {
     id: 'com.wasmnest.news',
     i18n: { t: (key: string) => zhCN[key as keyof typeof zhCN] ?? key },
     commands: {
       execute: vi.fn(async (command: string, args?: Record<string, unknown>) => {
+        if (command in overrides) return overrides[command]
         if (command === 'news.list-feed') return { items: [], windowHours: 24, generatedAt: 0 }
         if (command === 'news.list-circles') return { circles: [] }
         if (command === 'news.list-sources') return { sources: [] }
@@ -174,6 +176,45 @@ describe('News 移动运行面爬取弹窗', () => {
     expect(root.querySelector('[data-testid="mobile-news-error"]')?.textContent).toContain(
       '读取列表失败',
     )
+  })
+
+  it('首次进入自动补抓时展示爬取弹窗，抓取完成后移除', async () => {
+    const pending = deferred<Record<string, unknown>>()
+    wrapper = mount(NewsView, {
+      global: {
+        provide: {
+          pluginContext: context(() => ({}), { 'news.refresh-stale': pending.promise }),
+        },
+      },
+    })
+    await flushPromises()
+    await vi.waitFor(() => expect(overlay()).not.toBeNull())
+
+    const root = wrapper.get('[data-testid="mobile-news-root"]').element
+    expect(root.getAttribute('aria-busy')).toBe('true')
+    expect(root.hasAttribute('inert')).toBe(true)
+
+    pending.resolve({ results: [], failed: 0, newItems: 0, skipped: 0 })
+    await vi.waitFor(() => expect(overlay()).toBeNull())
+    expect(root.hasAttribute('inert')).toBe(false)
+  })
+
+  it('列表读取期间不显示「正在刷新」占位文案', async () => {
+    const listPending = deferred<Record<string, unknown>>()
+    wrapper = mount(NewsView, {
+      global: {
+        provide: {
+          pluginContext: context(() => ({}), { 'news.list-feed': listPending.promise }),
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('正在刷新')
+
+    listPending.resolve({ items: [], windowHours: 24, generatedAt: 0 })
+    await flushPromises()
+    expect(overlay()).toBeNull()
   })
 
   it('普通列表读取不展示爬取弹窗', async () => {

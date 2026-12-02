@@ -37,6 +37,7 @@ export interface NewsFeedController {
   now: Ref<number>
   loading: Ref<boolean>
   refreshing: Ref<boolean>
+  backgroundRefreshing: Ref<boolean>
   error: Ref<string | null>
   page: Ref<'settings' | null>
   selected: Ref<NewsItem | null>
@@ -91,6 +92,7 @@ export function useNewsFeed(
   const now = ref(nowMs())
   const loading = ref(false)
   const refreshing = ref(false)
+  const backgroundRefreshing = ref(false)
   const error = ref<string | null>(null)
   const page = ref<'settings' | null>(null)
   const selected = ref<NewsItem | null>(null)
@@ -290,7 +292,8 @@ export function useNewsFeed(
 
   /** 回前台 / 首次挂载的补抓：只抓陈旧的源，退避中的不动。 */
   async function refreshStale(): Promise<void> {
-    if (!guard.isActive()) return
+    if (!guard.isActive() || backgroundRefreshing.value) return
+    backgroundRefreshing.value = true
     try {
       const outcome = (await context.commands.execute('news.refresh-stale', {
         nowMs: nowMs(),
@@ -304,6 +307,8 @@ export function useNewsFeed(
     } catch (e) {
       handleCommandError(e)
       // 补抓失败不影响首屏；错误经源状态与抓取记录暴露
+    } finally {
+      if (guard.isActive()) backgroundRefreshing.value = false
     }
   }
 
@@ -383,6 +388,7 @@ export function useNewsFeed(
     now,
     loading,
     refreshing,
+    backgroundRefreshing,
     error,
     page,
     selected,

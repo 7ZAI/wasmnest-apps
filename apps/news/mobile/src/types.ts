@@ -131,6 +131,7 @@ export interface RefreshOutcome {
   skipped: number
   blocked?: string
   quotaDropped?: number
+  deferred?: number
 }
 
 export interface FetchLogEntry {

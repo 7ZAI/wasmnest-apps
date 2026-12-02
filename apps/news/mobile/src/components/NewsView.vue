@@ -149,9 +149,7 @@
       </p>
 
       <template v-else>
-        <div v-if="loading && !items.length" class="news-mobile-empty" aria-busy="true">
-          <span>{{ t('news.toolbar.refreshing') }}</span>
-        </div>
+        <div v-if="loading && !items.length" class="news-mobile-empty" aria-busy="true"></div>
 
         <div
           v-else-if="!items.length"
@@ -417,6 +415,7 @@ const {
   now,
   loading,
   refreshing,
+  backgroundRefreshing,
   error,
   selected,
   origins,
@@ -460,7 +459,8 @@ const detailScrollEl = ref<HTMLElement | null>(null)
 const surfaceActive = inject<Ref<boolean>>(Symbol.for('wasmnest.shell.surface-active'), ref(true))
 const pageVisible = ref(document.visibilityState === 'visible')
 const crawlOverlayVisible = computed(
-  () => surfaceActive.value && pageVisible.value && refreshing.value,
+  () =>
+    surfaceActive.value && pageVisible.value && (refreshing.value || backgroundRefreshing.value),
 )
 const crawlOverlayShown = ref(false)
 const pullDistance = ref(0)
