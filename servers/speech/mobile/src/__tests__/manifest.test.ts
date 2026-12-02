@@ -2,7 +2,8 @@
  * 移动端清单静态约束
  *
  * 移动端只有远端识别：不得声明本地音频 / 推理 / WebSocket 权限，不使用桌面
- * 的 `api` 互调面与 `preauthUrls`；跨应用调用只经 `assistantTools`。
+ * 的 `api` 互调面与 `preauthUrls`；跨应用调用只经 `assistantTools`。装配角色
+ * 声明为 `internal-business`（L2 服务），宿主据此归入服务而非业务应用。
  */
 import { describe, expect, it } from 'vitest'
 import manifestJson from '../../plugin.json'
@@ -16,7 +17,7 @@ interface Manifest {
   permissions: string[]
   api?: unknown
   preauthUrls?: unknown
-  type?: unknown
+  type?: string
   contributes: {
     commands: { id: string }[]
     assistantTools: {
@@ -63,10 +64,13 @@ describe('移动端 speech 清单', () => {
     }
   })
 
-  it('不使用桌面 api 互调面、preauthUrls 与 type 字段', () => {
+  it('不使用桌面 api 互调面与 preauthUrls', () => {
     expect(manifest.api).toBeUndefined()
     expect(manifest.preauthUrls).toBeUndefined()
-    expect(manifest.type).toBeUndefined()
+  })
+
+  it('声明 L2 内部业务服务角色，宿主按服务而非业务应用归组', () => {
+    expect(manifest.type).toBe('internal-business')
   })
 
   it('命令集合与后端分派一致', () => {

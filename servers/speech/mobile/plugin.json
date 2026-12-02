@@ -14,6 +14,7 @@
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
+  "type": "internal-business",
   "icon": "icon.svg",
   "rustLibrary": "wasmnest_plugin_speech",
   "permissions": [
