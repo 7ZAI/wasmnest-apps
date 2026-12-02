@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import ProviderSharePanel from '../components/ProviderSharePanel.vue'
 import type { ProviderRecord } from '@nest-shared/types'
 
@@ -75,6 +76,38 @@ describe('ProviderSharePanel（桌面分享供应商配置）', () => {
       (wrapper.find('[data-testid="nest-provider-share-create"]').element as HTMLButtonElement)
         .disabled,
     ).toBe(true)
+  })
+
+  it('二维码 60 秒后自动隐藏，关闭按钮立即清除', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(ProviderSharePanel, {
+        props: { invoke: makeInvoke() as never, t, providers: [PROVIDER] },
+      })
+
+      await wrapper.find('[data-testid="nest-provider-share-create"]').trigger('click')
+      await wrapper.find('[data-testid="nest-provider-share-confirm"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="nest-provider-share-qr"]').exists()).toBe(true)
+
+      vi.advanceTimersByTime(59_000)
+      await nextTick()
+      expect(wrapper.find('[data-testid="nest-provider-share-qr"]').exists()).toBe(true)
+
+      vi.advanceTimersByTime(1_000)
+      await nextTick()
+      expect(wrapper.find('[data-testid="nest-provider-share-qr"]').exists()).toBe(false)
+
+      await wrapper.find('[data-testid="nest-provider-share-create"]').trigger('click')
+      await wrapper.find('[data-testid="nest-provider-share-confirm"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="nest-provider-share-qr"]').exists()).toBe(true)
+
+      await wrapper.find('[data-testid="nest-provider-share-close"]').trigger('click')
+      expect(wrapper.find('[data-testid="nest-provider-share-qr"]').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('读取密钥失败时显性报错，不生成二维码', async () => {
