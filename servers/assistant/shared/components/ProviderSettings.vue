@@ -190,6 +190,8 @@ function remove(p: ProviderRecord): void {
       </button>
     </header>
 
+    <slot name="transfer"></slot>
+
     <p v-if="error" class="nest-settings__error" role="alert" data-testid="nest-settings-error">
       {{ error }}
     </p>

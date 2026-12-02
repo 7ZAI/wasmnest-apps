@@ -84,6 +84,43 @@ export type MessageSchema = {
   'assistant.settings.saveFailed': string
   'assistant.settings.privacyHint': string
 
+  // ==================== 供应商配置分享 / 导入 ====================
+  'assistant.settings.shareTitle': string
+  'assistant.settings.shareHint': string
+  'assistant.settings.shareSavedHint': string
+  'assistant.settings.shareAction': string
+  'assistant.settings.shareRisk': string
+  'assistant.settings.shareConfirm': string
+  'assistant.settings.shareCancel': string
+  'assistant.settings.shareClose': string
+  'assistant.settings.shareExpires': string
+  'assistant.settings.shareNoProvider': string
+  'assistant.settings.shareKeyIncluded': string
+  'assistant.settings.shareKeyMissing': string
+  'assistant.settings.shareErrorGeneric': string
+  'assistant.settings.shareRenderFailed': string
+  'assistant.settings.importTitle': string
+  'assistant.settings.importHint': string
+  'assistant.settings.importScan': string
+  'assistant.settings.importScanTitle': string
+  'assistant.settings.importScanClose': string
+  'assistant.settings.importScanRetry': string
+  'assistant.settings.importScanHint': string
+  'assistant.settings.importScanHintSlow': string
+  'assistant.settings.importScanPermission': string
+  'assistant.settings.importScanFailed': string
+  'assistant.settings.importScanInvalid': string
+  'assistant.settings.importScanVersion': string
+  'assistant.settings.importPreviewTitle': string
+  'assistant.settings.importOverwriteHint': string
+  'assistant.settings.importConfirm': string
+  'assistant.settings.importImporting': string
+  'assistant.settings.importCancel': string
+  'assistant.settings.importImported': string
+  'assistant.settings.importKeyIncluded': string
+  'assistant.settings.importKeyMissing': string
+  'assistant.settings.importErrorGeneric': string
+
   // ==================== 宿主设置模块（应用设置面板） ====================
   'assistant.settingsPanel.loading': string
   'assistant.settingsPanel.providersHint': string

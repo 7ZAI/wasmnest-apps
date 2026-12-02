@@ -76,6 +76,45 @@ const zhCN: MessageSchema = {
   'assistant.settings.privacyHint':
     '会话内容会发送给你选择的供应商；密钥自动生成并只保存在本机，不会上传。',
 
+  // ==================== 供应商配置分享 / 导入 ====================
+  'assistant.settings.shareTitle': '分享到移动端',
+  'assistant.settings.shareHint':
+    '生成供应商配置二维码，供移动端 Nest 助手扫码导入；不需要同一网络。',
+  'assistant.settings.shareSavedHint': '二维码使用已保存的默认供应商配置，修改后请先保存。',
+  'assistant.settings.shareAction': '分享到移动端',
+  'assistant.settings.shareRisk':
+    '二维码包含供应商 API Key，仅限本人手机在私密环境扫描；请勿投屏或让他人拍摄。',
+  'assistant.settings.shareConfirm': '显示二维码',
+  'assistant.settings.shareCancel': '取消',
+  'assistant.settings.shareClose': '关闭二维码',
+  'assistant.settings.shareExpires': '二维码将在 {seconds} 秒后自动隐藏',
+  'assistant.settings.shareNoProvider': '还没有可分享的供应商，请先添加并保存。',
+  'assistant.settings.shareKeyIncluded': '包含，导入后自动保存',
+  'assistant.settings.shareKeyMissing': '未设置，导入后仍需手动录入',
+  'assistant.settings.shareErrorGeneric': '生成分享二维码失败：{message}',
+  'assistant.settings.shareRenderFailed': '二维码绘制失败，请重试。',
+  'assistant.settings.importTitle': '从桌面导入',
+  'assistant.settings.importHint': '扫描桌面端 Nest 设置页生成的配置二维码，导入供应商与 API Key。',
+  'assistant.settings.importScan': '扫码导入',
+  'assistant.settings.importScanTitle': '扫描桌面配置',
+  'assistant.settings.importScanClose': '关闭',
+  'assistant.settings.importScanRetry': '重试',
+  'assistant.settings.importScanHint': '将桌面端 Nest 设置页的二维码放入取景框。',
+  'assistant.settings.importScanHintSlow': '还没识别到二维码，请靠近一点或调整角度。',
+  'assistant.settings.importScanPermission': '无法使用相机，请在系统设置中允许相机权限。',
+  'assistant.settings.importScanFailed': '相机不可用，请检查设备后重试。',
+  'assistant.settings.importScanInvalid': '这不是有效的 Nest 配置二维码，请继续扫描。',
+  'assistant.settings.importScanVersion': '二维码版本过新，请升级移动端 Nest 助手。',
+  'assistant.settings.importPreviewTitle': '确认导入',
+  'assistant.settings.importOverwriteHint': '导入会覆盖同 ID 供应商的配置，并将其设为默认供应商。',
+  'assistant.settings.importConfirm': '导入并设为默认',
+  'assistant.settings.importImporting': '导入中…',
+  'assistant.settings.importCancel': '取消',
+  'assistant.settings.importImported': '已从桌面导入供应商配置。',
+  'assistant.settings.importKeyIncluded': '包含，导入后自动保存',
+  'assistant.settings.importKeyMissing': '未包含，导入后需手动录入',
+  'assistant.settings.importErrorGeneric': '导入失败：{message}',
+
   // ==================== 宿主设置模块（应用设置面板） ====================
   'assistant.settingsPanel.loading': '正在读取 Nest 设置…',
   'assistant.settingsPanel.providersHint':

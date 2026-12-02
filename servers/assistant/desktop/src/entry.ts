@@ -15,6 +15,7 @@ import { listen } from '@tauri-apps/api/event'
 import ChatView from '@nest-shared/components/ChatView.vue'
 import AssistantOverlay from '@nest-shared/components/AssistantOverlay.vue'
 import AssistantSettingsPanel from '@nest-shared/components/AssistantSettingsPanel.vue'
+import ProviderSharePanel from './components/ProviderSharePanel.vue'
 import { ensureEncryptionKey } from '@nest-shared/crypto'
 import type { AppInvokeBridge } from '@nest-shared/types'
 import { createAssistantI18n, MESSAGE_NAMESPACE } from './i18n'
@@ -113,7 +114,8 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
     invoke: <T = unknown>(command: string, args?: Record<string, unknown>) =>
       env.appInvoke<T>(command, args),
     subscribe: createDesktopSubscribe(log),
-    t: (key: string) => i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`),
+    t: (key: string, params?: Record<string, unknown>) =>
+      i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`, params ?? {}),
     lang: env.locale === 'en' ? 'en' : 'zh-CN',
     apps: env.apps ?? null,
     interactiveFloat: true,
@@ -122,6 +124,7 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
       ? { supported: env.overlay.supported, enabled: env.overlay.enabled }
       : undefined,
     prefs: createDesktopPrefs(env),
+    providerTransfer: ProviderSharePanel,
   })
   app.use(i18n)
   const mounted = app.mount(root) as unknown as {
@@ -269,8 +272,10 @@ export async function mountSettings(
 
   const app = createApp(AssistantSettingsPanel, {
     invoke,
-    t: (key: string) => i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`),
+    t: (key: string, params?: Record<string, unknown>) =>
+      i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`, params ?? {}),
     prefs: createDesktopPrefs(env),
+    transfer: ProviderSharePanel,
   })
   app.use(i18n)
   app.mount(root)

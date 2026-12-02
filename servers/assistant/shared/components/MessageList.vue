@@ -78,6 +78,8 @@ watch(
   },
   { immediate: true },
 )
+
+defineExpose({ scrollToLatest })
 </script>
 
 <template>

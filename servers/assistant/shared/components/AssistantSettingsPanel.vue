@@ -8,7 +8,7 @@
  *
  * 全局悬浮球开关由宿主设置卡渲染（壳级通用机制），面板不重复实现。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type Component } from 'vue'
 import ProviderSettings from './ProviderSettings.vue'
 import { NONCE_BYTES, formatCommandError, randomHex } from '../crypto'
 import {
@@ -33,8 +33,12 @@ import { DEFAULT_NEST_PREFERENCES, type NestPrefsAdapter } from '../ui/prefs'
 
 const props = defineProps<{
   invoke: AssistantInvoke
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, unknown>) => string
   prefs?: NestPrefsAdapter
+  /** 是否展示全局悬浮球说明；移动端没有壳级悬浮球，传 false 隐藏 */
+  showOverlayHint?: boolean
+  /** 端侧供应商配置导入 / 分享面板（桌面分享、移动扫码导入）；缺省不渲染 */
+  transfer?: Component | null
 }>()
 
 const providers = ref<ProviderRecord[]>([])
@@ -169,6 +173,16 @@ async function onSetDefault(id: string): Promise<void> {
   }
 }
 
+async function onProviderImported(): Promise<void> {
+  saveError.value = ''
+  try {
+    await refreshProviders()
+    await refreshKeySet()
+  } catch (e) {
+    saveError.value = formatCommandError(e, props.t)
+  }
+}
+
 async function saveGeneral(): Promise<void> {
   if (generalError.value || savingGeneral.value) return
   savingGeneral.value = true
@@ -226,7 +240,18 @@ onMounted(() => {
           @delete="onDeleteProvider"
           @set-default="onSetDefault"
           @close="() => {}"
-        />
+        >
+          <template #transfer>
+            <component
+              :is="transfer"
+              v-if="transfer"
+              :invoke="invoke"
+              :t="t"
+              :providers="providers"
+              @imported="onProviderImported"
+            />
+          </template>
+        </ProviderSettings>
       </section>
 
       <section class="nest-settings-panel__section">
@@ -291,7 +316,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <p class="nest-settings-panel__hint">
+        <p v-if="showOverlayHint !== false" class="nest-settings-panel__hint">
           {{ t('assistant.settingsPanel.overlayHint') }}
         </p>
       </section>

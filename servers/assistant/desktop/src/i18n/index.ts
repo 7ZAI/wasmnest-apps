@@ -31,6 +31,7 @@ export function createAssistantI18n(locale: string) {
     legacy: false,
     locale: locale === 'en' ? 'en' : 'zh-CN',
     fallbackLocale: 'zh-CN',
+    flatJson: true,
     messages: {
       'zh-CN': toNamespacedFlat(messages['zh-CN']),
       en: toNamespacedFlat(messages.en),

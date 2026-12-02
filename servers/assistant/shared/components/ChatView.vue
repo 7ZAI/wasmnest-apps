@@ -11,7 +11,16 @@
  * 票 09 多会话：侧栏 = 新建任务 + 活跃会话（默认陪伴会话带保护标记、不可归档）
  * + 可折叠归档区（可查可恢复）+ 活跃会话改名。
  */
-import { computed, onBeforeUnmount, onMounted, ref, shallowReactive } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowReactive,
+  watch,
+  type Component,
+} from 'vue'
 import { reactive } from 'vue'
 import MessageList from './MessageList.vue'
 import Composer from './Composer.vue'
@@ -54,7 +63,7 @@ import { useVoiceInput, formatVoiceError } from '../composables/useVoiceInput'
 const props = defineProps<{
   invoke: AssistantInvoke
   subscribe: (event: string, handler: (payload: unknown) => void) => () => void
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, unknown>) => string
   lang: 'zh-CN' | 'en'
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
@@ -71,6 +80,10 @@ const props = defineProps<{
   prefs?: NestPrefsAdapter
   /** 桌面增强能力开关（附件 / 语音）；移动端不传则对应入口不渲染 */
   features?: { voice?: boolean; attachments?: boolean }
+  /** 底部安全区 / 键盘遮挡高度（px）：移动端整页据此让出空间，桌面缺省 0 */
+  bottomInset?: number
+  /** 供应商配置导入 / 分享面板（桌面分享、移动扫码导入）；缺省不渲染 */
+  providerTransfer?: Component | null
 }>()
 
 const showSettings = ref(false)
@@ -81,8 +94,7 @@ let disposed = false
 
 /** 应用内浮球是否可用：桌面入口允许 + 壳级浮层未接管 */
 const floatAvailable = ref(
-  Boolean(props.interactiveFloat) &&
-    !(props.overlayState?.supported && props.overlayState.enabled),
+  Boolean(props.interactiveFloat) && !(props.overlayState?.supported && props.overlayState.enabled),
 )
 
 function setOverlayState(state: { supported: boolean; enabled: boolean }): void {
@@ -99,6 +111,12 @@ defineExpose({ setOverlayState, setLocale })
 
 const FLOAT_SIZE = 52
 const rootRef = ref<HTMLElement | null>(null)
+/** 消息流实例：键盘 / 安全区变化后保持底部对齐 */
+const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
+/** 根容器为移动端让出底部键盘 / 安全区 */
+const rootStyle = computed(() =>
+  (props.bottomInset ?? 0) > 0 ? { paddingBottom: `${props.bottomInset}px` } : undefined,
+)
 /** 整页 / 浮球小窗两种形态共用同一个会话实例 */
 const viewMode = ref<NestViewMode>('full')
 const panelOpen = ref(false)
@@ -599,11 +617,29 @@ async function onSetDefault(id: string): Promise<void> {
   }
 }
 
+async function onProviderImported(): Promise<void> {
+  if (!session) return
+  try {
+    await session.refreshProviders()
+    providers.value = [...session.providers]
+    await refreshKeySet()
+  } catch (e) {
+    composerError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
 onMounted(() => {
   void bootstrap()
   void loadPreferences()
   window.addEventListener('resize', onViewportResize)
 })
+
+watch(
+  () => props.bottomInset,
+  () => {
+    void nextTick(() => messageListRef.value?.scrollToLatest())
+  },
+)
 
 onBeforeUnmount(() => {
   disposed = true
@@ -614,7 +650,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="nest-chat nest-app">
+  <div ref="rootRef" class="nest-chat nest-app" :style="rootStyle">
     <template v-if="viewMode === 'full'">
       <div class="nest-chat__body" data-testid="nest-chat">
         <button
@@ -906,6 +942,7 @@ onBeforeUnmount(() => {
             @dismiss="dismissFirstRunNotice"
           />
           <MessageList
+            ref="messageListRef"
             :messages="messages"
             :streaming="streaming"
             :mascot-state="mascotState"
@@ -954,7 +991,18 @@ onBeforeUnmount(() => {
           @delete="onDeleteProvider"
           @set-default="onSetDefault"
           @close="showSettings = false"
-        />
+        >
+          <template #transfer>
+            <component
+              :is="providerTransfer"
+              v-if="providerTransfer"
+              :invoke="invoke"
+              :t="t"
+              :providers="providers"
+              @imported="onProviderImported"
+            />
+          </template>
+        </ProviderSettings>
       </div>
     </template>
 
@@ -1001,6 +1049,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .nest-chat {
   height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: var(--nest-surface);
