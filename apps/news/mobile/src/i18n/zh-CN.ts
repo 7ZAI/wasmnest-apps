@@ -18,7 +18,7 @@ const zhCN = {
   'news.toolbar.refreshing': '正在刷新',
   'news.toolbar.settings': '设置',
   'news.toolbar.close': '关闭',
-  'news.toolbar.markAllRead': '全部标记已读',
+
   'news.toolbar.back': '返回',
   'news.toolbar.search': '搜索',
   'news.toolbar.backToTop': '回到顶部',
@@ -266,7 +266,7 @@ const zhCN = {
   'news.toast.openBrowserFailed': '无法打开系统浏览器，请复制链接手动打开',
   'news.toast.refreshed': '刷新完成：{newItems} 条新增',
   'news.toast.refreshedPartial': '已刷新：{newItems} 条新增，还有 {deferred} 个源稍后继续',
-  'news.toast.markedAllRead': '已把 {count} 条标为已读',
+
   'news.toast.saved': '已保存',
   'news.toast.deleted': '已删除',
   'news.toast.aiDone': '摘要完成：成功 {ok} 条',

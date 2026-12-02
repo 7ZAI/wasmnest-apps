@@ -48,7 +48,7 @@
       { "id": "news.refresh-stale", "title": "Refresh stale sources" },
       { "id": "news.refresh-source", "title": "Refresh one source" },
       { "id": "news.mark-read", "title": "Mark item read" },
-      { "id": "news.mark-all-read", "title": "Mark all read" },
+
       { "id": "news.set-favorite", "title": "Favorite item" },
       { "id": "news.copy-link", "title": "Copy item link" },
       { "id": "news.add-source", "title": "Add source" },

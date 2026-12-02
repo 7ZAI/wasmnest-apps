@@ -148,20 +148,6 @@ describe('useNewsFeed', () => {
     expect(await controller.copyLink('https://example.com/a')).toBe('fallback')
   })
 
-  it('全部已读后列表条目标记为已读', async () => {
-    const { context: ctx } = context((command) => {
-      if (command === 'news.list-feed') return { items: [item(), item({ id: 'i2' })], windowHours: 24, generatedAt: 1 }
-      if (command === 'news.mark-all-read') return { count: 2 }
-      return {}
-    })
-    const controller = useNewsFeed(ctx)
-    await controller.load()
-    expect(controller.canMarkAllRead.value).toBe(true)
-    const count = await controller.markAllRead()
-    expect(count).toBe(2)
-    expect(controller.items.value.every((entry) => entry.read)).toBe(true)
-  })
-
   it('刷新被防抖拦截时把 blocked 透出给界面', async () => {
     const { context: ctx } = context((command) => {
       if (command === 'news.list-feed') return { items: [], windowHours: 24, generatedAt: 1 }

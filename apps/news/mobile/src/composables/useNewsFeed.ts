@@ -48,7 +48,6 @@ export interface NewsFeedController {
   quotaStatusError: Ref<string | null>
   deferred: Ref<number>
   failedSources: ComputedRef<SourceFetchResult[]>
-  canMarkAllRead: ComputedRef<boolean>
   load: () => Promise<void>
   loadCircles: () => Promise<void>
   loadSources: () => Promise<void>
@@ -61,7 +60,6 @@ export interface NewsFeedController {
   closeItem: () => void
   refresh: () => Promise<RefreshOutcome | null>
   refreshStale: () => Promise<void>
-  markAllRead: () => Promise<number>
   toggleFavorite: () => Promise<void>
   toggleRead: () => Promise<void>
   copyLink: (url: string) => Promise<CopyResult>
@@ -109,7 +107,6 @@ export function useNewsFeed(
       (result) => !result.ok && !result.skipped && !!result.errorKind,
     ),
   )
-  const canMarkAllRead = computed(() => items.value.some((item) => !item.read))
 
   /** true = 已按失活处理（调用方直接 return），false = 常规错误继续展示。 */
   function handleCommandError(e: unknown): boolean {
@@ -310,17 +307,6 @@ export function useNewsFeed(
     }
   }
 
-  async function markAllRead(): Promise<number> {
-    if (!guard.isActive()) return 0
-    const result = (await context.commands.execute('news.mark-all-read', {
-      ...query(),
-      nowMs: nowMs(),
-    })) as { count: number }
-    if (!guard.assertActive()) return 0
-    items.value = items.value.map((item) => ({ ...item, read: true }))
-    return result.count
-  }
-
   async function toggleFavorite(): Promise<void> {
     const item = selected.value
     if (!item || !guard.isActive()) return
@@ -408,7 +394,6 @@ export function useNewsFeed(
     quotaStatusError,
     deferred,
     failedSources,
-    canMarkAllRead,
     load,
     loadCircles,
     loadSources,
@@ -421,7 +406,6 @@ export function useNewsFeed(
     closeItem,
     refresh,
     refreshStale,
-    markAllRead,
     toggleFavorite,
     toggleRead,
     copyLink,

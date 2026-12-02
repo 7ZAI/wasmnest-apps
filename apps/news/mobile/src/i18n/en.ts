@@ -15,7 +15,7 @@ const en: MessageTable = {
   'news.toolbar.refreshing': 'Refreshing',
   'news.toolbar.settings': 'Settings',
   'news.toolbar.close': 'Close',
-  'news.toolbar.markAllRead': 'Mark all as read',
+
   'news.toolbar.back': 'Back',
   'news.toolbar.search': 'Search',
   'news.toolbar.backToTop': 'Back to top',
@@ -254,7 +254,7 @@ const en: MessageTable = {
   'news.toast.openBrowserFailed': 'Could not open the system browser; copy the link manually',
   'news.toast.refreshed': 'Refresh done: {newItems} new',
   'news.toast.refreshedPartial': 'Refreshed: {newItems} new, {deferred} sources pending',
-  'news.toast.markedAllRead': 'Marked {count} items as read',
+
   'news.toast.saved': 'Saved',
   'news.toast.deleted': 'Deleted',
   'news.toast.aiDone': 'Summary done: {ok} succeeded',

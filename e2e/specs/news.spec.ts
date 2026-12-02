@@ -154,7 +154,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     }
     expectEqual(await isViewSelected('today'), true, '默认选中今日')
     expectEqual(await exists('news-refresh'), true, '刷新入口在场')
-    expectEqual(await exists('news-mark-all-read'), true, '全部已读入口在场')
+    expectEqual(await exists('news-mark-all-read'), false, '全部已读入口已移除')
     expectEqual(await exists('news-open-settings'), true, '设置入口在场')
     expectEqual(await exists('news-error'), false, '首屏没有错误 banner')
   })

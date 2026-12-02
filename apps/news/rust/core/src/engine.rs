@@ -1140,13 +1140,6 @@ pub fn set_read(p: &Ports<'_>, item_id: &str, read: bool, now_ms: i64) -> Result
     store::set_read(p, item_id, read, now_ms)
 }
 
-/// 把当前视图里的条目全部标为已读。
-pub fn mark_all_read(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<u32, PortError> {
-    let feed = feed(p, query, now_ms)?;
-    let ids: Vec<String> = feed.items.iter().map(|i| i.id.clone()).collect();
-    store::mark_all_read(p, &ids, now_ms)
-}
-
 /// 收藏 / 取消收藏。
 pub fn set_favorite(
     p: &Ports<'_>,

@@ -49,30 +49,6 @@
           </svg>
         </button>
         <button
-          v-if="!isHot"
-          type="button"
-          class="news-icon-btn"
-          :title="t('news.toolbar.markAllRead')"
-          :aria-label="t('news.toolbar.markAllRead')"
-          data-news-mark-all-read
-          data-testid="news-mark-all-read"
-          :disabled="!canMarkAllRead"
-          @click="onMarkAllRead"
-        >
-          <svg
-            class="news-ic"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m3 12 5 5L21 4" />
-          </svg>
-        </button>
-        <button
           type="button"
           class="news-icon-btn"
           :title="t('news.toolbar.settings')"
@@ -473,7 +449,6 @@ const {
   quotaStatus,
   quotaStatusError,
   failedSources,
-  canMarkAllRead,
   load,
   loadCircles,
   loadSources,
@@ -491,7 +466,6 @@ const {
   backToSummary,
   refresh,
   refreshStale,
-  markAllRead,
   toggleFavorite,
   toggleRead,
   copyLink: copyLinkCommand,
@@ -709,18 +683,6 @@ async function onRefresh(): Promise<void> {
     return
   }
   showToast(t('news.toast.refreshed', { newItems: outcome.newItems }))
-}
-
-async function onMarkAllRead(): Promise<void> {
-  try {
-    const count = await markAllRead()
-    if (!guard.isActive()) return
-    showToast(t('news.toast.markedAllRead', { count }))
-  } catch (e) {
-    if (!guard.isActive()) return
-    const detail = errorTextOf(t, e)
-    showToast(detail)
-  }
 }
 
 async function copyLink(url: string): Promise<void> {

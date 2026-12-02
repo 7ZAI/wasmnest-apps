@@ -891,16 +891,6 @@ pub fn set_read(p: &Ports<'_>, item_id: &str, read: bool, now_ms: i64) -> Result
     Ok(())
 }
 
-/// 全部标为已读（只影响窗口内条目，收藏的不动）。
-pub fn mark_all_read(p: &Ports<'_>, item_ids: &[String], now_ms: i64) -> Result<u32, PortError> {
-    let mut count = 0;
-    for id in item_ids {
-        set_read(p, id, true, now_ms)?;
-        count += 1;
-    }
-    Ok(count)
-}
-
 /// 收藏 / 取消收藏。
 pub fn set_favorite(
     p: &Ports<'_>,

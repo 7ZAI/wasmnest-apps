@@ -300,7 +300,7 @@
       />
     </div>
 
-    <!-- 右下角圆球操作：顶栏只留分段，全部已读与设置收进拇指区 -->
+    <!-- 右下角圆球操作：顶栏只留分段，设置收进拇指区 -->
     <div
       v-if="!selected"
       class="news-mobile-fabs"
@@ -309,30 +309,6 @@
       data-testid="mobile-news-fabs"
     >
       <BackToTopButton :target="scrollEl" test-id="mobile-news-back-to-top" />
-      <button
-        type="button"
-        class="news-mobile-fab"
-        :class="{ 'is-muted': !canMarkAllRead }"
-        :title="t('news.toolbar.markAllRead')"
-        :aria-label="t('news.toolbar.markAllRead')"
-        data-mobile-news-mark-all-read
-        data-testid="mobile-news-mark-all-read"
-        :disabled="!canMarkAllRead"
-        @click="onMarkAllRead"
-      >
-        <svg
-          class="news-ic"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m3 12 5 5L21 4" />
-        </svg>
-      </button>
       <button
         type="button"
         class="news-mobile-fab is-primary"
@@ -448,14 +424,12 @@ const {
   quotaStatus,
   quotaStatusError,
   failedSources,
-  canMarkAllRead,
   setView,
   selectCircle,
   openItem,
   closeItem,
   refresh,
   refreshStale,
-  markAllRead,
   toggleFavorite,
   toggleRead,
   copyLink: copyLinkCommand,
@@ -600,17 +574,6 @@ async function onRefresh(): Promise<void> {
   showToast(t('news.toast.refreshed', { newItems: outcome.newItems }))
 }
 
-async function onMarkAllRead(): Promise<void> {
-  try {
-    const count = await markAllRead()
-    if (!guard.isActive()) return
-    showToast(t('news.toast.markedAllRead', { count }))
-  } catch (e) {
-    if (!guard.isActive()) return
-    showToast(errorTextOf(t, e))
-  }
-}
-
 async function copyLink(url: string): Promise<void> {
   const result = await copyLinkCommand(url)
   if (!guard.isActive()) return
@@ -736,9 +699,6 @@ onBeforeUnmount(() => {
   border-color: transparent;
   background: var(--news-accent);
   color: var(--news-on-accent);
-}
-.news-mobile-fab.is-muted {
-  opacity: 0.55;
 }
 .news-mobile-fab:active {
   transform: scale(0.94);

@@ -527,13 +527,6 @@ fn dispatch(
             engine::set_read(p, &item_id, read, now).map_err(to_anyhow)?;
             Ok(serde_json::json!({ "ok": true }))
         }
-        "news.mark-all-read" => {
-            let hint = explicit_now(&args);
-            let query: FeedQuery = parse_args(args, "news.mark-all-read")?;
-            let now = resolve_now_hint(hint, p)?;
-            let count = engine::mark_all_read(p, &query, now).map_err(to_anyhow)?;
-            Ok(serde_json::json!({ "count": count }))
-        }
         "news.set-favorite" => {
             let now = resolve_now(&args, p)?;
             let item_id = arg_str(&args, "itemId")?;
@@ -803,7 +796,6 @@ mod tests {
             "news.refresh-source",
             "news.tick",
             "news.mark-read",
-            "news.mark-all-read",
             "news.set-favorite",
             "news.copy-link",
             "news.add-source",
@@ -835,8 +827,8 @@ mod tests {
         let desktop = NewsPlugin::manifest();
         assert_eq!(
             desktop.contributes.commands.len(),
-            36,
-            "桌面命令面应为 33 条既有 + quota-status + 两条热榜命令"
+            35,
+            "桌面命令面应为 32 条既有 + quota-status + 两条热榜命令"
         );
 
         let mobile: serde_json::Value =
@@ -847,8 +839,8 @@ mod tests {
             .expect("mobile commands is an array");
         assert_eq!(
             commands.len(),
-            29,
-            "移动命令面应为 28 条既有 + quota-status"
+            28,
+            "移动命令面应为 27 条既有 + quota-status"
         );
         assert!(
             !commands

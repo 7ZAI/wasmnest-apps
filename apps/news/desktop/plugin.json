@@ -102,10 +102,7 @@
         "title": "Mark item read"
       },
       {
-        "id": "news.mark-all-read",
-        "title": "Mark all read"
-      },
-      {
+
         "id": "news.set-favorite",
         "title": "Favorite item"
       },

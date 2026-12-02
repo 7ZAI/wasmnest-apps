@@ -97,10 +97,14 @@ describe('News（真机 · 移动宿主运行面）', () => {
     expectEqual(await phone().visible('[data-testid="mobile-news-settings"]'), true, '设置圆球可见')
     expectEqual(
       await phone().exists('[data-testid="mobile-news-mark-all-read"]'),
-      true,
-      '全部已读圆球在场',
+      false,
+      '全部已读圆球已移除',
     )
-    expectEqual(await phone().exists('[data-testid="mobile-news-title"]'), false, '顶栏不再显示标题')
+    expectEqual(
+      await phone().exists('[data-testid="mobile-news-title"]'),
+      false,
+      '顶栏不再显示标题',
+    )
   })
 
   it('顶部分段切换：aria-current 随点击推进', async function () {

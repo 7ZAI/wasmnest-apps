@@ -73,7 +73,7 @@ describe('News 移动运行面新布局', () => {
     expect(wrapper.find('[data-testid="mobile-news-title"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-fabs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-settings"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="mobile-news-mark-all-read"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-news-mark-all-read"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-back-to-top"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-crawl"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-status"]').exists()).toBe(false)
@@ -220,6 +220,5 @@ describe('News 移动设置页', () => {
 describe('News 移动文案', () => {
   it('设置页标题为「设置」，圆球操作有完整措辞', () => {
     expect(zhCN['news.settings.title']).toBe('设置')
-    expect(zhCN['news.toolbar.markAllRead']).toBe('全部标记已读')
   })
 })
