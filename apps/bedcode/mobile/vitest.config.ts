@@ -14,22 +14,38 @@ const PLATFORM_ROOT =
   process.env.WASMNEST_PLATFORM_ROOT ?? resolve(__dirname, '../../../../wasmnest')
 
 export default defineConfig({
+  server: {
+    fs: {
+      // 共享扫码测试在 app 目录之外，需显式放行仓根（dev 与测试同源）
+      allow: [resolve(__dirname, '../../..')],
+    },
+  },
   plugins: [vue()],
   test: {
     environment: 'happy-dom',
     globals: true,
     setupFiles: ['src/__tests__/setup.ts'],
-    include: ['src/**/__tests__/**/*.test.ts'],
+    include: ['src/**/__tests__/**/*.test.ts', '../../../shared/qr-scanner/__tests__/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
   },
   resolve: {
-    alias: {
-      '@': resolve(__dirname, 'src'),
-      '@host': resolve(PLATFORM_ROOT, 'wasmnest-mobile/src'),
+    alias: [
+      // 更具体的别名必须在 `@` 之前：字符串别名按前缀匹配，`@` 会吞掉 `@qr-scanner/...`
+      {
+        find: /^@qr-scanner\/(.*)$/,
+        replacement: resolve(__dirname, '../../../shared/qr-scanner/$1'),
+      },
+      { find: '@', replacement: resolve(__dirname, 'src') },
+      { find: '@host', replacement: resolve(PLATFORM_ROOT, 'wasmnest-mobile/src') },
+      { find: /^html5-qrcode$/, replacement: resolve(__dirname, 'node_modules/html5-qrcode') },
+      {
+        find: /^html5-qrcode\/(.*)$/,
+        replacement: resolve(__dirname, 'node_modules/html5-qrcode/$1'),
+      },
       // 跨端单测引用 desktop 的 qrRender.ts（其 import 'qrcode'）：vite 按被引用文件
       // 所在目录向上解析 node_modules，从 apps/bedcode/desktop 路径看不到移动端的
       // 依赖，故显式把 qrcode 指到本端已安装的副本（qrcode 已在本端 package.json 声明）
-      qrcode: resolve(__dirname, 'node_modules/qrcode'),
-    },
+      { find: 'qrcode', replacement: resolve(__dirname, 'node_modules/qrcode') },
+    ],
   },
 })

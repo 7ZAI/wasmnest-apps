@@ -8,7 +8,7 @@
     "prepare": "husky",
     "test:run": "node scripts/run-apps.mjs test:run",
     "test:scripts": "node --test \"scripts/__tests__/*.test.mjs\"",
-    "bench:qr": "node scripts/qr-decode-bench.mjs",
+    "bench:qr": "tsx --tsconfig apps/bedcode/mobile/tsconfig.json scripts/qr-decode-bench.mjs",
     "build": "node scripts/run-apps.mjs build",
     "e2e": "node scripts/e2e.mjs",
     "e2e:dual": "node scripts/e2e-dual.mjs",
@@ -16,7 +16,7 @@
     "link:platform": "node scripts/link-platform-sdk.mjs",
     "unlink:platform": "node scripts/unlink-platform-sdk.mjs",
     "lint": "eslint .",
-    "format": "prettier --write \"apps/**/src/**/*.{ts,vue,js,mjs}\" \"servers/**/src/**/*.{ts,vue,js,mjs}\""
+    "format": "prettier --write \"apps/**/src/**/*.{ts,vue,js,mjs}\" \"servers/**/src/**/*.{ts,vue,js,mjs}\" \"shared/**/*.{ts,vue}\""
   },
   "devDependencies": {
     "@binblink/wasmnest-plugin-sdk-desktop": "0.0.2",

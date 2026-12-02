@@ -2,8 +2,8 @@
 /**
  * ScanPanel — 扫码导入穿透配置（设置页）
  *
- * 相机流与帧循环自持（`../scan/`，与 BedCode 同判据的副本）：每帧按多档解码
- * （原生 BarcodeDetector 优先，ZXing 全尺寸 / 降采样 / ROI 放大）。
+ * 相机流与帧循环来自仓内共享扫码模块：每帧按多档解码（原生 BarcodeDetector
+ * 优先，ZXing 全尺寸 / 降采样 / ROI 放大）。
  *
  * 形态改造（2026-11-16）：设备配对扫码随「添加远程设备」入口下线，本面板只服务
  * 设置页「内网穿透」区块，只认穿透配置分享（`wasmnest://relay-config/`）。
@@ -17,15 +17,15 @@
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import { parseRelayConfigShare, type RelayConfigShare } from '../utils/pairingLink'
-import { useCameraStream } from '../scan/useCameraStream'
-import { useQrScanLoop } from '../scan/useQrScanLoop'
+import { useCameraStream } from '@qr-scanner/useCameraStream'
+import { useQrScanLoop } from '@qr-scanner/useQrScanLoop'
 import {
   createScanHintState,
   noteScanHit,
   startScanHint,
   suppressScanHint,
   tickScanHint,
-} from '../scan/scanHint'
+} from '@qr-scanner/scanHint'
 
 type Translate = (key: string, params?: Record<string, any>) => string
 

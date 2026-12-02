@@ -10,7 +10,12 @@
     "esModuleInterop": true,
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@qr-scanner/*": ["../../../shared/qr-scanner/*"],
+      "html5-qrcode": ["./node_modules/html5-qrcode"],
+      "html5-qrcode/*": ["./node_modules/html5-qrcode/*"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.vue"],
   "exclude": ["node_modules", "rust"]

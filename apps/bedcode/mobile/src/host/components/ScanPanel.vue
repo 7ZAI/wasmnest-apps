@@ -54,19 +54,31 @@
           <div class="relative" :style="{ width: `${frameSize}px`, height: `${frameSize}px` }">
             <div
               class="absolute -top-1 -left-1 w-8 h-8 rounded-tl-lg"
-              style="border-top: 4px solid var(--mobile-accent); border-left: 4px solid var(--mobile-accent)"
+              style="
+                border-top: 4px solid var(--mobile-accent);
+                border-left: 4px solid var(--mobile-accent);
+              "
             ></div>
             <div
               class="absolute -top-1 -right-1 w-8 h-8 rounded-tr-lg"
-              style="border-top: 4px solid var(--mobile-accent); border-right: 4px solid var(--mobile-accent)"
+              style="
+                border-top: 4px solid var(--mobile-accent);
+                border-right: 4px solid var(--mobile-accent);
+              "
             ></div>
             <div
               class="absolute -bottom-1 -left-1 w-8 h-8 rounded-bl-lg"
-              style="border-bottom: 4px solid var(--mobile-accent); border-left: 4px solid var(--mobile-accent)"
+              style="
+                border-bottom: 4px solid var(--mobile-accent);
+                border-left: 4px solid var(--mobile-accent);
+              "
             ></div>
             <div
               class="absolute -bottom-1 -right-1 w-8 h-8 rounded-br-lg"
-              style="border-bottom: 4px solid var(--mobile-accent); border-right: 4px solid var(--mobile-accent)"
+              style="
+                border-bottom: 4px solid var(--mobile-accent);
+                border-right: 4px solid var(--mobile-accent);
+              "
             ></div>
             <!-- 扫描线动画（2s 循环） -->
             <div class="scan-line"></div>
@@ -132,7 +144,13 @@
       </div>
 
       <!-- 隐藏的相册文件选择器 -->
-      <input ref="albumInputRef" type="file" accept="image/*" class="hidden" @change="handleAlbumFile" />
+      <input
+        ref="albumInputRef"
+        type="file"
+        accept="image/*"
+        class="hidden"
+        @change="handleAlbumFile"
+      />
 
       <!-- 相册解码的挂载点：html5-qrcode 的 scanFile 需要元素 id（与相机面完全隔离） -->
       <div :id="albumScannerId" class="hidden"></div>
@@ -165,7 +183,10 @@
         >
           {{ t('hub.scanFailedTitle') }}
         </p>
-        <p class="text-[var(--font-size-base)] text-center mb-2" style="color: var(--mobile-text-secondary)">
+        <p
+          class="text-[var(--font-size-base)] text-center mb-2"
+          style="color: var(--mobile-text-secondary)"
+        >
           {{ errorMessage }}
         </p>
         <!-- 相机权限降级提示：引导去系统设置授权 -->
@@ -238,8 +259,8 @@ import { Html5Qrcode } from 'html5-qrcode'
 import { useHostPage } from '../useHostPage'
 import { parseQrText, type QrPayload } from '../qr'
 import { scanFrameSize } from '../scanViewport'
-import { useCameraStream } from '../scan/useCameraStream'
-import { useQrScanLoop } from '../scan/useQrScanLoop'
+import { useCameraStream } from '@qr-scanner/useCameraStream'
+import { useQrScanLoop } from '@qr-scanner/useQrScanLoop'
 import {
   createScanHintState,
   noteScanHit,
@@ -247,7 +268,7 @@ import {
   suppressScanHint,
   tickScanHint,
   type ScanHintState,
-} from '../scan/scanHint'
+} from '@qr-scanner/scanHint'
 
 const emit = defineEmits<{
   close: []

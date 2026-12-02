@@ -31,6 +31,8 @@ const frontendSourceGlobs = [
   'apps/*/mobile/src/**/*.{ts,tsx,js,mjs,vue}',
   'servers/*/desktop/src/**/*.{ts,tsx,js,mjs,vue}',
   'servers/*/mobile/src/**/*.{ts,tsx,js,mjs,vue}',
+  // 仓内共享前端模块同样会被打进插件包，必须受同一资源访问红线约束。
+  'shared/**/*.{ts,tsx,js,mjs,vue}',
 ]
 
 // 资源访问原语：直接调用、new 构造、经 window/globalThis/self 取用三种写法都要拦。

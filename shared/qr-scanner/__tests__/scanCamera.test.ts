@@ -1,14 +1,14 @@
 /**
- * 相机错误分类 行为契约测试（票 2026-11-11）
+ * 相机错误分类 行为契约测试
  *
- * 被测：`src/host/scan/useCameraStream.ts::cameraErrorKind`（纯函数；起流本身依赖
- * 真实 WebView，不进单测——真机门禁见 spec §6.4）。
+ * 被测：`../useCameraStream.ts::cameraErrorKind`（纯函数；起流本身依赖真实 WebView，
+ * 不进单测，由真机验收覆盖）。
  *
- * 分类决定界面：权限类多一行「去系统设置授权」（`hub.scanCameraPermissionHint`），
- * 其他不可用只给「无法启动摄像头」，不能混为一谈。
+ * 分类决定界面：权限类多一行「去系统设置授权」，其他不可用只给「无法启动摄像头」，
+ * 不能混为一谈。
  */
 import { describe, expect, it } from 'vitest'
-import { cameraErrorKind } from '../scan/useCameraStream'
+import { cameraErrorKind } from '../useCameraStream'
 
 /** 造一个带 `name` 的 DOMException 形状 */
 function named(name: string): Error {

@@ -1,5 +1,5 @@
 /**
- * 相机流生命周期（票 2026-11-11：自建扫码循环，替换 html5-qrcode 的相机面）
+ * 相机流生命周期（自建扫码循环，替换 html5-qrcode 的相机面）
  * -----------------------------------------------------------------------------
  * 旧面板把相机交给 html5-qrcode：库自己起流、自己定解码画布、自己跑循环。问题是
  * 解码画布被钉成解码区域的 CSS 像素、只解一次全尺寸，且失败回调静默——几何修好后
@@ -100,7 +100,7 @@ export function useCameraStream(options: CameraStreamOptions): CameraStream {
 
     const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
     if (!media || typeof media.getUserMedia !== 'function') {
-      options.logger.warn('[host] qr camera unavailable: navigator.mediaDevices missing')
+      options.logger.warn('[qr] qr camera unavailable: navigator.mediaDevices missing')
       options.onError('unavailable')
       return false
     }
@@ -117,7 +117,7 @@ export function useCameraStream(options: CameraStreamOptions): CameraStream {
         },
       })
     } catch (error) {
-      options.logger.warn(`[host] qr camera start failed: ${errText(error)}`)
+      options.logger.warn(`[qr] qr camera start failed: ${errText(error)}`)
       options.onError(cameraErrorKind(error))
       return false
     }
@@ -144,7 +144,7 @@ export function useCameraStream(options: CameraStreamOptions): CameraStream {
     } catch (error) {
       // 自动播放被拒时帧循环会因 readyState 不足一直空转——记一条日志便于真机排障，
       // 但不改错误态（画面可能仍然可用，且用户手势后浏览器会自行恢复）
-      options.logger.warn(`[host] qr camera play failed: ${errText(error)}`)
+      options.logger.warn(`[qr] qr camera play failed: ${errText(error)}`)
     }
     return true
   }

@@ -52,8 +52,8 @@ import {
   FRAME_BUDGET_MS,
   planAttempts,
   type DecodeAttempt,
-} from '../scan/decodeStrategy'
-import { decodeQrImage } from '../scan/zxingDecoder'
+} from '@qr-scanner/decodeStrategy'
+import { decodeQrImage } from '@qr-scanner/zxingDecoder'
 
 // ==================== 运行时解码库（html5-qrcode 内置 ZXing） ====================
 

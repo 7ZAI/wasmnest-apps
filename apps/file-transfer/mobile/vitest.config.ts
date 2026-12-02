@@ -18,12 +18,22 @@ export default defineConfig({
     // 样式静态锁（themeIsolation）以 `styles.css?raw` 读源码断言；
     // Vitest 默认把 CSS 导入换成空串（含 ?raw 查询），关掉处理后才能拿到正文。
     css: true,
-    include: ['src/**/__tests__/**/*.test.ts'],
+    include: ['src/**/__tests__/**/*.test.ts', '../../../shared/qr-scanner/__tests__/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
   },
   resolve: {
-    alias: {
-      '@': resolve(__dirname, 'src'),
-    },
+    alias: [
+      // 更具体的别名必须在 `@` 之前：字符串别名按前缀匹配，`@` 会吞掉 `@qr-scanner/...`
+      {
+        find: /^@qr-scanner\/(.*)$/,
+        replacement: resolve(__dirname, '../../../shared/qr-scanner/$1'),
+      },
+      { find: /^html5-qrcode$/, replacement: resolve(__dirname, 'node_modules/html5-qrcode') },
+      {
+        find: /^html5-qrcode\/(.*)$/,
+        replacement: resolve(__dirname, 'node_modules/html5-qrcode/$1'),
+      },
+      { find: '@', replacement: resolve(__dirname, 'src') },
+    ],
   },
 })

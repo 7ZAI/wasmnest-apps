@@ -53,6 +53,7 @@ wasmnest-apps/
 │   ├─ rust/ 或 wasmnest.sharedRustManifest（file-transfer）
 │   └─ vite.config.ts（经 SDK wasmnestPlugin()）
 ├─ servers/<slug>/{desktop,mobile}/  服务型 wasm（L1 基础服务 / L2 内部业务；结构与应用**完全一致**）
+├─ shared/qr-scanner/              仓级共享前端扫码栈（四端经 @qr-scanner/* 引用；测试同目录）
 ├─ apps/file-transfer/rust/
 │   ├─ core/                       双端共享业务核（端口 trait + 纯逻辑，**不依赖任何 SDK**）
 │   └─ plugin/                     双端同构 wasm 产物源（宿主适配 + 命令面；不属于任何一端）

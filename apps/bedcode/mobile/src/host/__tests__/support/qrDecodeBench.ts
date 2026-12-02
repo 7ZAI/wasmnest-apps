@@ -29,9 +29,9 @@ import {
   planAttempts,
   attemptCapture,
   workCanvasEdge,
-} from '../../scan/decodeStrategy.ts'
+} from '@qr-scanner/decodeStrategy'
 import { scanFrameSize } from '../../scanViewport.ts'
-import { decodeQrImage } from '../../scan/zxingDecoder.ts'
+import { decodeQrImage } from '@qr-scanner/zxingDecoder'
 
 /** 传感器短边（1080p 竖屏手机，与 spec §2.3 同口径） */
 const SENSOR_SHORT = 1080

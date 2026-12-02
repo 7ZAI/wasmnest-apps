@@ -98,7 +98,7 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
     timer = setTimeout(() => {
       timer = null
       void runFrame().catch((error) => {
-        options.logger.warn(`[host] qr scan frame failed: ${errText(error)}`)
+        options.logger.warn(`[qr] qr scan frame failed: ${errText(error)}`)
         schedule(FRAME_INTERVAL_MS)
       })
     }, delay)
@@ -137,7 +137,7 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
     } catch (error) {
       nativeFailures += 1
       if (nativeFailures >= NATIVE_MAX_FAILURES) {
-        options.logger.warn(`[host] qr native detector disabled: ${errText(error)}`)
+        options.logger.warn(`[qr] qr native detector disabled: ${errText(error)}`)
         native = null
       }
       return null
@@ -222,7 +222,7 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
     if (!surface) {
       // 2D 上下文都拿不到（极端 WebView）：循环没有意义，停掉并由面板提示
       running = false
-      options.logger.warn('[host] qr scan stopped: 2d context unavailable')
+      options.logger.warn('[qr] qr scan stopped: 2d context unavailable')
       return
     }
     surface.ctx.drawImage(element, 0, 0, width, height)
@@ -252,7 +252,7 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
       // 耗时，不落原文（二维码含凭据，不能进日志）
       const winning = attempts[hitTier]
       options.logger.info?.(
-        `[host] qr decoded: tier=${hitTier} kind=${winning.kind} scale=${winning.scale} turn=${winning.quarterTurns} cost=${Math.round(cost)}ms`,
+        `[qr] qr decoded: tier=${hitTier} kind=${winning.kind} scale=${winning.scale} turn=${winning.quarterTurns} cost=${Math.round(cost)}ms`,
       )
       options.onResult(hit)
       return
@@ -271,7 +271,7 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
     running = true
     if (!zxingAvailable) {
       // 包形状变了（升级 html5-qrcode 会踩）：显性记一条，界面仍可走原生 / 相册
-      options.logger.warn('[host] qr zxing decoder unavailable: bundle shape changed')
+      options.logger.warn('[qr] qr zxing decoder unavailable: bundle shape changed')
     }
     const detector = await probeNativeQrDetector()
     if (!running) return
@@ -280,8 +280,8 @@ export function useQrScanLoop(options: QrScanLoopOptions): QrScanLoop {
     // 无 GMS 机型 / 不支持的 WebView 只是少了原生加速，回退路径照跑
     options.logger.info?.(
       detector
-        ? '[host] qr native detector ready'
-        : '[host] qr native detector unavailable; zxing only',
+        ? '[qr] qr native detector ready'
+        : '[qr] qr native detector unavailable; zxing only',
     )
     schedule(0)
   }

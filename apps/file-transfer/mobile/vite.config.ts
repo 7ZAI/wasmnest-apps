@@ -13,6 +13,21 @@ export default defineConfig({
     i18nPrecompile({ include: ['src/i18n/zh-CN.ts', 'src/i18n/en.ts'] }),
     wasmnestPlugin(),
   ],
+  resolve: {
+    alias: [
+      // 扫码栈住仓根 `shared/qr-scanner/`（assistant / speech / bedcode /
+      // file-transfer 共用同一实现）；共享模块的裸导入按本端安装位置解析。
+      {
+        find: /^@qr-scanner\/(.*)$/,
+        replacement: resolve(__dirname, '../../../shared/qr-scanner/$1'),
+      },
+      { find: /^html5-qrcode$/, replacement: resolve(__dirname, 'node_modules/html5-qrcode') },
+      {
+        find: /^html5-qrcode\/(.*)$/,
+        replacement: resolve(__dirname, 'node_modules/html5-qrcode/$1'),
+      },
+    ],
+  },
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
