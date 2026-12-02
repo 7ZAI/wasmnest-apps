@@ -118,7 +118,7 @@ async function confirmShare(): Promise<void> {
     startCountdown()
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    errorText.value = props.t('assistant.settings.shareErrorGeneric').replace('{message}', message)
+    errorText.value = props.t('assistant.settings.shareErrorGeneric', { message })
   } finally {
     busy.value = false
   }
