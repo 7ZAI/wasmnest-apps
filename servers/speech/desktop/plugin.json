@@ -57,6 +57,10 @@
         "title": "Speech: Update Settings"
       },
       {
+        "id": "speech.share-create",
+        "title": "Speech: Create Share"
+      },
+      {
         "id": "speech.models-list",
         "title": "Speech: List Models"
       },

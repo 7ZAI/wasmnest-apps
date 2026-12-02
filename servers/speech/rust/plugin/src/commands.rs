@@ -16,6 +16,7 @@ pub fn dispatch(name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
         "speech.settings-get" => api::settings_get().map_err(anyhow::Error::msg),
         "speech.settings-set" => api::settings_set(args).map_err(anyhow::Error::msg),
+        "speech.share-create" => api::share_create().map_err(anyhow::Error::msg),
         "speech.models-list" => api::models_list().map_err(anyhow::Error::msg),
         "speech.model-download" => {
             let model_id = arg_str(&args, "modelId")?;

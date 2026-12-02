@@ -9,6 +9,7 @@ pub mod mobile;
 pub mod request;
 pub mod route;
 pub mod settings;
+pub mod share;
 pub mod xfyun;
 
 pub use audio::{
@@ -27,6 +28,10 @@ pub use request::{parse_request, TranscribeInput};
 pub use route::{choose_channel, Channel};
 pub use settings::{
     LocalSettings, Mode, Provider, RemoteSettings, SettingsPatch, SpeechSettings, XfyunSettings,
+};
+pub use share::{
+    create_remote_share, parse_share_uri, validate_share, RemoteShareView, SpeechRemoteShare,
+    API_KEY_MAX_CHARS, API_KEY_MIN_CHARS, SHARE_URI_PREFIX, SHARE_VERSION,
 };
 pub use xfyun::auth::{
     build_connect_url, endpoint_host_and_path, map_handshake_params, md5_hex_lower,

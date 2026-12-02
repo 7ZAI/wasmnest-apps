@@ -111,6 +111,33 @@ export default {
   recordNoSpeech: 'No speech detected',
   channelLocal: 'Local',
   channelRemote: 'Remote',
+  shareTitle: 'Share to mobile',
+  shareHint:
+    'Generate a configuration QR code for the mobile speech service to scan; no shared network is required.',
+  shareSavedHint: 'The QR code uses the saved configuration. Save changes before sharing.',
+  shareAction: 'Share to mobile',
+  shareRisk:
+    'The QR code contains the API key. Scan it only on your own phone in a private place; do not cast the screen or let others photograph it.',
+  shareConfirm: 'Show QR code',
+  shareCancel: 'Cancel',
+  shareClose: 'Close QR code',
+  shareExpires: 'The QR code hides automatically in {seconds}s',
+  shareUnsupportedProvider:
+    'Mobile does not support iFlytek. Switch to OpenAI compatible before sharing.',
+  shareNoKey: 'Save an API key before sharing.',
+  shareNoEndpoint: 'Fill in and save the endpoint before sharing.',
+  shareNoConfig: 'Settings are not loaded yet.',
+  shareEndpoint: 'Endpoint',
+  shareModel: 'Model',
+  shareLanguage: 'Language',
+  shareInsecure:
+    'This endpoint uses plaintext HTTP and is limited to loopback or private network hosts.',
+  shareErrorUnsupported: 'The current provider is not supported on mobile.',
+  shareErrorNotConfigured:
+    'The remote configuration is incomplete. Save the endpoint, model, and API key first.',
+  shareErrorInvalid: 'The current configuration cannot be shared: {message}',
+  shareErrorGeneric: 'Failed to create the share QR code: {message}',
+  shareRenderFailed: 'Failed to draw the QR code. Try again.',
   save: 'Save settings',
   saved: 'Settings saved',
   saveFailed: 'Save failed',

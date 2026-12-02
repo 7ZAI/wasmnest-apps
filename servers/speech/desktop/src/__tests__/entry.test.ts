@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mountApp, mountContract, type AppMountEnv } from '../entry'
 
+vi.mock('qrcode', () => ({
+  default: {
+    create: () => ({ modules: { size: 25, data: new Uint8Array(625) } }),
+    toCanvas: async () => undefined,
+  },
+}))
+
 const settings = {
   mode: 'auto',
   local: { enabled: true, modelId: 'small', language: 'auto' },
@@ -464,6 +471,119 @@ describe('speech entry contract', () => {
     const partial = root.querySelector('[data-testid="speech-partial-incomplete"]')
     expect(partial?.textContent).toContain('部分结果（未完整）')
     expect(partial?.getAttribute('role')).toBe('status')
+
+    await handle.unmount()
+    root.remove()
+  })
+  it('shares the saved OpenAI configuration through a QR code', async () => {
+    const share = {
+      uri: 'wasmnest://speech-remote/v1/abc',
+      endpoint: 'https://api.example.com/v1/audio/transcriptions',
+      model: 'whisper-1',
+      language: 'auto',
+      insecureHttp: false,
+      generatedAt: 1700000000000,
+    }
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: {
+              mode: 'auto',
+              local: { enabled: true, modelId: 'small', language: 'auto' },
+              remote: {
+                enabled: true,
+                provider: 'openai',
+                endpoint: 'https://api.example.com/v1/audio/transcriptions',
+                adapter: 'openai-compatible',
+                model: 'whisper-1',
+                xfyun: { language: 'auto' },
+              },
+            },
+            hasKey: true,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.share-create':
+          return share
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    const create = root.querySelector<HTMLButtonElement>('[data-testid="speech-share-create"]')
+    expect(create?.disabled).toBe(false)
+    create?.click()
+    await nextTick()
+    expect(root.querySelector('[data-testid="speech-share-confirm-box"]')).not.toBeNull()
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-share-confirm"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(appInvoke).toHaveBeenCalledWith('speech.share-create')
+    const qr = root.querySelector('[data-testid="speech-share-qr"]')
+    expect(qr?.textContent).toContain('https://api.example.com/v1/audio/transcriptions')
+    expect(qr?.textContent).toContain('whisper-1')
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-share-close"]')?.click()
+    await nextTick()
+    expect(root.querySelector('[data-testid="speech-share-qr"]')).toBeNull()
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('disables sharing for iFlytek and reports the required next step', async () => {
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: {
+              mode: 'auto',
+              local: { enabled: true, modelId: 'small', language: 'auto' },
+              remote: {
+                enabled: true,
+                provider: 'xfyun-rtasr',
+                endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
+                adapter: 'openai-compatible',
+                model: 'rtasr',
+                xfyun: { language: 'auto' },
+              },
+            },
+            hasKey: false,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    const create = root.querySelector<HTMLButtonElement>('[data-testid="speech-share-create"]')
+    expect(create?.disabled).toBe(true)
+    expect(root.querySelector('[data-testid="speech-share-blocked"]')?.textContent).toContain(
+      '讯飞',
+    )
+    expect(appInvoke).not.toHaveBeenCalledWith('speech.share-create')
 
     await handle.unmount()
     root.remove()

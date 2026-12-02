@@ -446,3 +446,47 @@
   margin-inline-start: 2px;
   color: var(--color-danger-ink);
 }
+.speech-share {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.speech-share-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.speech-share-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.speech-share-canvas {
+  display: block;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.speech-share-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  max-width: 100%;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.speech-share-meta dt {
+  color: var(--text-secondary);
+}
+
+.speech-share-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -82,6 +82,16 @@ export interface JobView {
   audioBytes?: number
 }
 
+/** 桌面端生成的移动共享视图 */
+export interface RemoteShareView {
+  uri: string
+  endpoint: string
+  model: string
+  language: string
+  insecureHttp: boolean
+  generatedAt: number
+}
+
 export interface RecordEntry {
   id: string
   createdAt: number
@@ -151,6 +161,9 @@ export function useSpeechService(env: AppMountEnv) {
   const channels = ref<ChannelProbe[]>([])
   const records = ref<RecordEntry[]>([])
   const job = ref<JobView | null>(null)
+  const remoteShare = ref<RemoteShareView | null>(null)
+  const shareBusy = ref(false)
+  const shareError = ref<string | null>(null)
   const error = ref<string | null>(null)
   const loading = ref(false)
   const busy = ref(false)
@@ -280,6 +293,28 @@ export function useSpeechService(env: AppMountEnv) {
     applyProviderChange(form, provider)
     formError.value = null
     saved.value = false
+    clearShare()
+  }
+
+  /** 生成移动端共享二维码载荷；清除旧结果，失败时保留可读错误 */
+  async function createShare(): Promise<boolean> {
+    shareBusy.value = true
+    shareError.value = null
+    remoteShare.value = null
+    try {
+      remoteShare.value = await env.appInvoke<RemoteShareView>('speech.share-create')
+      return true
+    } catch (value) {
+      shareError.value = errorText(value)
+      return false
+    } finally {
+      shareBusy.value = false
+    }
+  }
+
+  function clearShare(): void {
+    remoteShare.value = null
+    shareError.value = null
   }
 
   async function save(): Promise<boolean> {
@@ -641,6 +676,9 @@ export function useSpeechService(env: AppMountEnv) {
     channels,
     records,
     job,
+    remoteShare,
+    shareBusy,
+    shareError,
     error,
     loading,
     busy,
@@ -661,6 +699,8 @@ export function useSpeechService(env: AppMountEnv) {
     probeChannels,
     setProvider,
     save,
+    createShare,
+    clearShare,
     downloadModel,
     removeModel,
     startCapture,

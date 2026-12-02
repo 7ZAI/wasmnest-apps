@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import QRCode from 'qrcode'
 import type { AppMountEnv } from '../entry'
 import type {
   ChannelProbe,
@@ -10,6 +11,7 @@ import type {
 } from '../composables/useSpeechService'
 import { formatBytes, useSpeechService } from '../composables/useSpeechService'
 import type { FormError } from '../composables/settingsForm'
+import { QR_ERROR_CORRECTION, QR_QUIET_ZONE_MODULES, planQrCanvas } from '../utils/qrRender'
 
 const env = inject<AppMountEnv>('speechEnv')
 if (!env) throw new Error('speechEnv missing: mountApp must provide it')
@@ -36,6 +38,107 @@ const providers = [
 
 const levelPct = computed(() => Math.min(100, Math.round((service.capture.level ?? 0) * 100)))
 const isXfyun = computed(() => service.form.provider === 'xfyun-rtasr')
+
+const SHARE_VISIBLE_SECONDS = 60
+const shareConfirming = ref(false)
+const shareCanvasRef = ref<HTMLCanvasElement | null>(null)
+const shareSeconds = ref(SHARE_VISIBLE_SECONDS)
+const shareRenderFailed = ref(false)
+let shareTimer: number | null = null
+
+const shareBlockedReason = computed(() => {
+  const saved = service.settings.value
+  if (!saved) return t('shareNoConfig')
+  if (saved.remote.provider === 'xfyun-rtasr') return t('shareUnsupportedProvider')
+  if (!saved.remote.endpoint.trim()) return t('shareNoEndpoint')
+  if (!service.hasKey.value) return t('shareNoKey')
+  return null
+})
+
+const shareErrorText = computed(() => {
+  const message = service.shareError.value
+  if (!message) return null
+  if (message.includes('provider-unsupported-on-mobile')) return t('shareErrorUnsupported')
+  if (message.includes('provider-not-configured')) return t('shareErrorNotConfigured')
+  if (message.includes('invalid-settings')) {
+    return t('shareErrorInvalid', {
+      message: message.replace(/^invalid-settings:\s*/, ''),
+    })
+  }
+  return t('shareErrorGeneric', { message })
+})
+
+function stopShareCountdown(): void {
+  if (shareTimer === null) return
+  window.clearInterval(shareTimer)
+  shareTimer = null
+}
+
+function closeShare(): void {
+  stopShareCountdown()
+  shareConfirming.value = false
+  shareRenderFailed.value = false
+  service.clearShare()
+}
+
+function startShareCountdown(): void {
+  stopShareCountdown()
+  shareSeconds.value = SHARE_VISIBLE_SECONDS
+  shareTimer = window.setInterval(() => {
+    shareSeconds.value -= 1
+    if (shareSeconds.value <= 0) closeShare()
+  }, 1000)
+}
+
+async function renderShareQr(): Promise<void> {
+  const share = service.remoteShare.value
+  const canvas = shareCanvasRef.value
+  if (!share || !canvas) return
+  if (typeof canvas.getContext !== 'function') return
+  try {
+    const { modules } = QRCode.create(share.uri, {
+      errorCorrectionLevel: QR_ERROR_CORRECTION,
+    })
+    const plan = planQrCanvas(modules.size, window.devicePixelRatio)
+    await QRCode.toCanvas(canvas, share.uri, {
+      width: plan.size,
+      margin: QR_QUIET_ZONE_MODULES,
+      errorCorrectionLevel: QR_ERROR_CORRECTION,
+      color: { dark: '#000000', light: '#ffffff' },
+    })
+    canvas.style.width = `${plan.cssSize}px`
+    canvas.style.height = `${plan.cssSize}px`
+    shareRenderFailed.value = false
+  } catch {
+    shareRenderFailed.value = true
+  }
+}
+
+function onShareStart(): void {
+  if (shareBlockedReason.value) return
+  service.clearShare()
+  shareRenderFailed.value = false
+  shareConfirming.value = true
+}
+
+async function onShareConfirm(): Promise<void> {
+  const ok = await service.createShare()
+  if (!ok) return
+  shareConfirming.value = false
+  startShareCountdown()
+}
+
+watch(
+  () => service.remoteShare.value?.uri,
+  () => void renderShareQr(),
+  { flush: 'post' },
+)
+watch(shareCanvasRef, () => void renderShareQr(), { flush: 'post' })
+
+onBeforeUnmount(() => {
+  stopShareCountdown()
+  service.clearShare()
+})
 
 const localChannelState = computed(() => channelState(service.localChannel.value))
 const remoteChannelState = computed(() => channelState(service.remoteChannel.value))
@@ -737,6 +840,102 @@ onMounted(() => {
                   </label>
                 </div>
               </fieldset>
+            </div>
+
+            <div class="speech-share" data-testid="speech-share">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 class="font-semibold">{{ t('shareTitle') }}</h3>
+                  <p class="speech-muted">{{ t('shareHint') }}</p>
+                  <p class="speech-muted">{{ t('shareSavedHint') }}</p>
+                </div>
+                <button
+                  type="button"
+                  class="speech-btn"
+                  :disabled="!!shareBlockedReason || service.shareBusy.value"
+                  data-testid="speech-share-create"
+                  @click="onShareStart"
+                >
+                  {{ t('shareAction') }}
+                </button>
+              </div>
+              <p v-if="shareBlockedReason" class="speech-muted" data-testid="speech-share-blocked">
+                {{ shareBlockedReason }}
+              </p>
+
+              <div
+                v-if="shareConfirming"
+                class="speech-share-confirm"
+                data-testid="speech-share-confirm-box"
+              >
+                <p class="speech-field-error" role="alert">{{ t('shareRisk') }}</p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="speech-btn speech-btn-primary"
+                    :disabled="service.shareBusy.value"
+                    data-testid="speech-share-confirm"
+                    @click="onShareConfirm"
+                  >
+                    {{ service.shareBusy.value ? t('saving') : t('shareConfirm') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="speech-btn"
+                    :disabled="service.shareBusy.value"
+                    @click="closeShare"
+                  >
+                    {{ t('shareCancel') }}
+                  </button>
+                </div>
+              </div>
+
+              <p
+                v-if="shareErrorText"
+                class="speech-field-error"
+                role="alert"
+                data-testid="speech-share-error"
+              >
+                {{ shareErrorText }}
+              </p>
+              <p
+                v-if="shareRenderFailed"
+                class="speech-field-error"
+                role="alert"
+                data-testid="speech-share-render-error"
+              >
+                {{ t('shareRenderFailed') }}
+              </p>
+
+              <div
+                v-if="service.remoteShare.value"
+                class="speech-share-qr"
+                data-testid="speech-share-qr"
+              >
+                <canvas ref="shareCanvasRef" class="speech-share-canvas"></canvas>
+                <dl class="speech-share-meta">
+                  <dt>{{ t('shareEndpoint') }}</dt>
+                  <dd>{{ service.remoteShare.value.endpoint }}</dd>
+                  <dt>{{ t('shareModel') }}</dt>
+                  <dd>{{ service.remoteShare.value.model }}</dd>
+                  <dt>{{ t('shareLanguage') }}</dt>
+                  <dd>{{ service.remoteShare.value.language }}</dd>
+                </dl>
+                <p v-if="service.remoteShare.value.insecureHttp" class="speech-field-error">
+                  {{ t('shareInsecure') }}
+                </p>
+                <p class="speech-muted" role="status">
+                  {{ t('shareExpires', { seconds: shareSeconds }) }}
+                </p>
+                <button
+                  type="button"
+                  class="speech-btn"
+                  data-testid="speech-share-close"
+                  @click="closeShare"
+                >
+                  {{ t('shareClose') }}
+                </button>
+              </div>
             </div>
 
             <p class="speech-muted mt-2" tabindex="-1" data-testid="speech-probe-readiness">

@@ -33,6 +33,25 @@ pub fn settings_get() -> Result<Value, String> {
     Ok(service_settings::view(&settings))
 }
 
+/// 构建移动端共享载荷（含 API Key；不写日志）
+pub fn share_create() -> Result<Value, String> {
+    let settings = service_settings::load()?;
+    if settings.remote.provider != Provider::OpenAi {
+        return Err(err(SpeechError::ProviderUnsupportedOnMobile(
+            "share requires an OpenAI-compatible provider".to_string(),
+        )));
+    }
+    let api_key = service_settings::remote_key().ok_or_else(|| {
+        err(SpeechError::ProviderNotConfigured(
+            "remote api key is not set".to_string(),
+        ))
+    })?;
+    let share =
+        wasmnest_speech_core::create_remote_share(&settings, &api_key, xfyun::clock::now_ms())
+            .map_err(err)?;
+    serde_json::to_value(share).map_err(|error| format!("internal: {error}"))
+}
+
 /// 合并设置补丁并写入（可选写入/清除远端凭据）
 pub fn settings_set(patch: Value) -> Result<Value, String> {
     let patch: SettingsPatch =
