@@ -7,13 +7,18 @@
  */
 import { ref } from 'vue'
 import type { AssistantProviderShare } from '@nest-shared/provider-share'
-import type { AssistantInvoke } from '@nest-shared/types'
+import type { AssistantInvoke, ProviderRecord } from '@nest-shared/types'
 import ScanPanel from './ScanPanel.vue'
 import { importProviderShare } from '../composables/providerImport'
 
 const props = defineProps<{
   invoke: AssistantInvoke
   t: (key: string, params?: Record<string, unknown>) => string
+  /**
+   * 供应商设置插槽对桌面 / 移动的统一传参；本面板导入后重新拉取列表，不直接
+   * 使用该数组。显式声明避免它作为 attribute 落到根节点。
+   */
+  providers?: ProviderRecord[]
 }>()
 const emit = defineEmits<{
   (e: 'imported'): void
@@ -55,7 +60,7 @@ async function confirmImport(): Promise<void> {
     emit('imported')
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    errorText.value = props.t('assistant.settings.importErrorGeneric').replace('{message}', message)
+    errorText.value = props.t('assistant.settings.importErrorGeneric', { message })
   } finally {
     importing.value = false
   }
