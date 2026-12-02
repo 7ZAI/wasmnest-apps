@@ -497,11 +497,11 @@
  *   (b) TUI（opencode）用「背景色 + 空格」填充面板时，背景盒被推出网格右界
  *       7~22px → 行尾余量区出现随内容重绘左右摆动的色块（右侧视觉抖动来源）
  *
- * ★ 2026-10-01 起 (a)(b) 的根因已根治：随包内置 CJK 严格等宽字体
- *   （styles/terminal-font.css：拉丁 0.5em / CJK 1em = 2 格 / 制表符 0.5em），
- *   CJK advance 恰为 2×格宽，累计漂移归零。残留触发面只有「子集外汉字落回
- *   系统 CJK 字体」（其 advance 恒为 1em = 2×0.5em，仍对齐）与 hinting 舍入，
- *   量级为亚像素 → 本裁切规则退居静态安全网，继续保留（零逐帧写入、无抖动）。
+ * ★ 2026-12-02 起 (a)(b) 的根因已根治：随包内置 OpenMono Nerd（拉丁/符号 0.6em）
+ *   + Sarasa CJK 回退（styles/terminal-font.css：size-adjust 120% → 1.2em = 2 格），
+ *   GB2312 子集内 CJK advance 恰为 2×格宽，累计漂移归零。残留触发面为「子集外
+ *   汉字落回系统 CJK 字体」（1em vs 1.2em 格宽有偏差）与 hinting 舍入，
+ *   本裁切规则继续作为静态安全网，保留（零逐帧写入、无抖动）。
  *
  * 方案：保留行级 overflow:visible 解除行级硬裁（(a) 得以落墨进行尾余量区），
  * 裁切本身放在 **.xterm-screen 一层**（见其规则内的 clip-path）统一右扩 6px

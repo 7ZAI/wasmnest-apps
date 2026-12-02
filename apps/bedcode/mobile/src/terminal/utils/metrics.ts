@@ -50,7 +50,7 @@ export const TERMINAL_RIGHT_RESERVE_PX = 0
  * 不一致会导致「预估网格 ≠ 实际渲染网格」，表现为顶部空带或行数偏差。
  *
  * 附：CJK 字间距不是靠它调节的——严格等宽下每字恒占 2 格，字内字距由字体
- * 自身留白决定（见 TERMINAL_CJK_FONT_FAMILY 与 bustFontFamilyCache）。
+ * 自身留白决定（见 FONT_FAMILY 与 bustFontFamilyCache）。
  */
 export const TERMINAL_LINE_HEIGHT = 1.2
 
@@ -61,24 +61,31 @@ export interface CellSize {
 }
 
 /**
- * 随包内置的 CJK 严格等宽字体族名（@font-face 声明见 styles/terminal-font.css）：
- * 拉丁 0.5em / CJK 1em（= 2 格）/ 制表符 0.5em —— 终端行尾对齐的硬需求，
- * 系统等宽字体 + 比例 CJK 回退会让 CJK advance ≠ 2×格宽，误差逐字累积成
- * 行尾「凹凸」与 TUI 背景盒出界（见 styles/terminal.css「行尾软裁切」注释）。
+ * 随包内置的终端显示字体族名（@font-face 声明见 styles/terminal-font.css）：
+ * OpenMono Nerd 的拉丁/符号 advance 0.6em；普通 OpenMono 的箭头是两格宽，
+ * 终端必须用 Nerd 变体，保证每个终端字符单格。
  */
-export const TERMINAL_CJK_FONT_FAMILY = 'Sarasa Mono SC'
+export const TERMINAL_FONT_FAMILY = 'OpenMono Nerd'
+
+/**
+ * CJK 回退字体族名：Sarasa Mono SC 的 CJK advance 1em，经 @font-face
+ * size-adjust: 120% 放大为 1.2em = 2 × OpenMono 的 0.6em 格宽，保持
+ * 「CJK 严格 2 格」——否则中文只占 1.67 格，行尾会逐字错位。
+ */
+export const TERMINAL_CJK_FALLBACK_FAMILY = 'Sarasa Mono SC'
 
 /**
  * 移动端终端字体栈（唯一真源，TerminalView 与启动尺寸预估共用）：
- * 内置 CJK 等宽优先，monospace 次之（Android 无 Cascadia/Consolas/Monaco，
- * 直接回退系统等宽，避免「测量时字体缓存未就绪 → fallback 不同 → 网格与渲染
- * 宽度不一致」导致行尾字符溢出/裁半）；Windows 桌面调试时回退链覆盖等宽字体。
+ * OpenMono Nerd 优先、Sarasa Mono SC 承接 CJK；monospace 及以下为系统回退
+ * （Android 无 Cascadia/Consolas/Monaco，直接回退系统等宽，避免「测量时字体
+ * 缓存未就绪 → fallback 不同 → 网格与渲染宽度不一致」导致行尾字符溢出/裁半）；
+ * Windows 桌面调试时回退链覆盖等宽字体。
  *
  * 内置字体必须与 @font-face 声明同序：xterm 的字符测量元素与本文件的
  * measureCellSize 用同一串字体，两者不一致会让「测量格宽 ≠ 渲染格宽」。
  */
 export const FONT_FAMILY =
-  `"${TERMINAL_CJK_FONT_FAMILY}", monospace, "Cascadia Mono", Consolas, Monaco, "Courier New", "Roboto Mono", "Droid Sans Mono"`
+  `"${TERMINAL_FONT_FAMILY}", "${TERMINAL_CJK_FALLBACK_FAMILY}", monospace, "Cascadia Mono", Consolas, Monaco, "Courier New", "Roboto Mono", "Droid Sans Mono"`
 
 /** 内置字体就绪等待上限（ms）：解码异常/设备异常时不能让终端永远等下去 */
 const FONT_LOAD_TIMEOUT_MS = 3000
@@ -86,8 +93,14 @@ const FONT_LOAD_TIMEOUT_MS = 3000
 /** 「字体已进入布局」逐帧复核的上限（帧）：超过即按未就绪放行，不阻断终端 */
 const FONT_LAYOUT_PROBE_MAX_FRAMES = 12
 
-/** 探针字符数：32 个 'W'（与 measureCellSize / xterm charMeasure 同法） */
+/** 探针字符数：32 个（与 measureCellSize / xterm charMeasure 同法） */
 const PROBE_CHARS = 32
+
+/**
+ * 排版探针字符：'↑' 在 OpenMono Nerd 中 advance 0.6em，在 Sarasa
+ * （size-adjust 120%）中 1.2em；'W' 在两者中同为 0.6em，无法区分是否已换字体。
+ */
+const FONT_LAYOUT_PROBE_CHAR = '↑'
 
 /** 推进宽差异阈值（CSS px/字符）：小于它视为「还是同一套 fallback 字形」 */
 const FONT_LAYOUT_EPSILON = 0.01
@@ -123,10 +136,11 @@ function measureAdvancePerChar(text: string, fontSize: number, fontFamily: strin
  *
  * 「document.fonts.load() 已 resolve」不等于「排版已换上该字形」——内置字体声明为
  * `font-display: swap`，WebView 常在 load() 返回后的下一帧才把 fallback 换成
- * Sarasa。此时 xterm 的 charMeasure / WidthCache 量到的仍是系统等宽宽度。
+ * OpenMono。此时 xterm 的 charMeasure / WidthCache 量到的仍是系统等宽宽度。
  *
- * 判定口径：终端字体栈（内置族优先）与纯回退栈（monospace）的单字符推进宽
- * 不同 → 已换字形；相同 → 还在 fallback 上。
+ * 判定口径：终端字体栈（OpenMono 优先）与 Sarasa 回退栈的单字符推进宽不同
+ * → 已换字形；相同 → 还在 fallback 上。探针用 '↑' 而非 'W'，原因见
+ * FONT_LAYOUT_PROBE_CHAR。
  */
 export function isBundledFontInLayout(terminalAdvance: number, fallbackAdvance: number): boolean {
   if (!Number.isFinite(terminalAdvance) || !Number.isFinite(fallbackAdvance)) return false
@@ -140,9 +154,15 @@ export function isBundledFontInLayout(terminalAdvance: number, fallbackAdvance: 
  * 成功返回 true；用尽帧数仍判定未换字形返回 false（调用方按 fallback 继续，不阻断）。
  */
 async function waitForFontInLayout(fontSize: number): Promise<boolean> {
-  const probe = 'W'.repeat(PROBE_CHARS)
+  const probe = FONT_LAYOUT_PROBE_CHAR.repeat(PROBE_CHARS)
+  const fallbackFamily = `"${TERMINAL_CJK_FALLBACK_FAMILY}"`
   for (let frame = 0; frame < FONT_LAYOUT_PROBE_MAX_FRAMES; frame++) {
-    if (isBundledFontInLayout(measureAdvancePerChar(probe, fontSize, FONT_FAMILY), measureAdvancePerChar(probe, fontSize, 'monospace'))) {
+    if (
+      isBundledFontInLayout(
+        measureAdvancePerChar(probe, fontSize, FONT_FAMILY),
+        measureAdvancePerChar(probe, fontSize, fallbackFamily),
+      )
+    ) {
       return true
     }
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
@@ -151,12 +171,12 @@ async function waitForFontInLayout(fontSize: number): Promise<boolean> {
 }
 
 /**
- * 等内置 CJK 等宽字体「既已加载、又已进入排版」后才允许首次测量（返回是否两者都成立）。
+ * 等内置字体「既已加载、又已进入排版」后才允许首次测量（返回是否两者都成立）。
  *
  * 为什么必须等：字体未就绪时 measureCellSize / xterm 内部 charMeasure 量到的是
- * fallback 的格宽（0.6em 级），字体到位后变成内置的 0.5em —— 同一屏先后按两套
- * 度量算列数/行数，表现为行尾错位、满行被裁、fit 反复横跳。等到位再首次测量，
- * 「测量口径 = 渲染口径」才成立。
+ * 系统回退字体的格宽与行高，字体到位后变成 OpenMono Nerd 的 0.6em 格宽 —— 同一屏
+ * 先后按两套度量算列数/行数，表现为行尾错位、满行被裁、fit 反复横跳。等到位再
+ * 首次测量，「测量口径 = 渲染口径」才成立。
  *
  * 为什么还要复核排版（2026-10-03 真机 CDP 实测）：本机 `document.fonts.load()`
  * resolve + `check()` 为 true 时，排版仍在用系统等宽（真机 rows letter-spacing
@@ -170,7 +190,7 @@ async function waitForFontInLayout(fontSize: number): Promise<boolean> {
 export async function ensureTerminalFontLoaded(fontSize: number): Promise<boolean> {
   if (typeof document === 'undefined' || !document.fonts) return false
   // 测量元素用 32 个 W（与本文件 measureCellSize / xterm 内部同法），按此提示
-  // 浏览器需要哪些字形；两串字体都 load：内置族名 + 完整栈
+  // 浏览器需要哪些字形；两个内置族都 load：OpenMono 主字体 + Sarasa CJK 回退
   const probe = 'W'.repeat(PROBE_CHARS)
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -179,12 +199,13 @@ export async function ensureTerminalFontLoaded(fontSize: number): Promise<boolea
   try {
     await Promise.race([
       Promise.all([
-        document.fonts.load(`${fontSize}px "${TERMINAL_CJK_FONT_FAMILY}"`, probe),
+        document.fonts.load(`${fontSize}px "${TERMINAL_FONT_FAMILY}"`, probe),
+        document.fonts.load(`${fontSize}px "${TERMINAL_CJK_FALLBACK_FAMILY}"`, probe),
         document.fonts.load(`${fontSize}px ${FONT_FAMILY}`, probe),
       ]),
       timeout,
     ])
-    if (!document.fonts.check(`${fontSize}px "${TERMINAL_CJK_FONT_FAMILY}"`)) return false
+    if (!document.fonts.check(`${fontSize}px "${TERMINAL_FONT_FAMILY}"`)) return false
     const inLayout = await waitForFontInLayout(fontSize)
     if (!inLayout) {
       // 已加载但排版未换（或本机恰好同宽）→ 记 warn 继续，由 bustFontFamilyCache 兜底

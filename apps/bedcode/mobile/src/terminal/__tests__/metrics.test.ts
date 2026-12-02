@@ -9,17 +9,30 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   bustFontFamilyCache,
   ensureTerminalFontLoaded,
+  FONT_FAMILY,
   isBundledFontInLayout,
+  TERMINAL_CJK_FALLBACK_FAMILY,
+  TERMINAL_FONT_FAMILY,
   TERMINAL_RIGHT_RESERVE_PX,
   measureCellSize,
   computeGridSize,
   computeDeviceDefaultGridSize,
 } from '../utils/metrics'
 
+describe('FONT_FAMILY', () => {
+  it('OpenMono Nerd 优先、Sarasa Mono SC 承接 CJK', () => {
+    expect(TERMINAL_FONT_FAMILY).toBe('OpenMono Nerd')
+    expect(TERMINAL_CJK_FALLBACK_FAMILY).toBe('Sarasa Mono SC')
+    expect(
+      FONT_FAMILY.startsWith(`"${TERMINAL_FONT_FAMILY}", "${TERMINAL_CJK_FALLBACK_FAMILY}"`),
+    ).toBe(true)
+  })
+})
+
 describe('isBundledFontInLayout', () => {
-  it('推进宽不同 → 字体已进入排版（内置 0.5em vs fallback 0.6em）', () => {
-    // 真机实测：fontSize 15 → 内置 7.5px/字符，系统等宽 fallback 9.0px/字符
-    expect(isBundledFontInLayout(7.5, 9)).toBe(true)
+  it('推进宽不同 → 字体已进入排版（OpenMono 箭头 0.6em vs Sarasa 回退 1.2em）', () => {
+    // fontSize 15 → OpenMono Nerd 9.0px/字符，Sarasa（size-adjust 120%）18.0px/字符
+    expect(isBundledFontInLayout(9, 18)).toBe(true)
   })
 
   it('推进宽相同 → 还在 fallback 上（load() 已 resolve 但排版未换）', () => {
@@ -28,29 +41,29 @@ describe('isBundledFontInLayout', () => {
   })
 
   it('亚像素级差异（< 0.01px）视为同一套字形，不误判为已就位', () => {
-    expect(isBundledFontInLayout(7.5, 7.505)).toBe(false)
-    expect(isBundledFontInLayout(7.5, 7.52)).toBe(true)
+    expect(isBundledFontInLayout(9, 9.005)).toBe(false)
+    expect(isBundledFontInLayout(9, 9.02)).toBe(true)
   })
 
   it('退化量测（0 / 负数 / NaN）一律判未就绪，不放行到错误度量', () => {
     expect(isBundledFontInLayout(0, 0)).toBe(false)
-    expect(isBundledFontInLayout(7.5, 0)).toBe(false)
-    expect(isBundledFontInLayout(-1, 9)).toBe(false)
-    expect(isBundledFontInLayout(NaN, 9)).toBe(false)
-    expect(isBundledFontInLayout(7.5, NaN)).toBe(false)
+    expect(isBundledFontInLayout(9, 0)).toBe(false)
+    expect(isBundledFontInLayout(-1, 18)).toBe(false)
+    expect(isBundledFontInLayout(NaN, 18)).toBe(false)
+    expect(isBundledFontInLayout(9, NaN)).toBe(false)
   })
 })
 
 describe('bustFontFamilyCache', () => {
   it('产生与原串不同的字符串（否则 xterm WidthCache 不会 clear）', () => {
-    const family = '"Sarasa Mono SC", monospace'
+    const family = FONT_FAMILY
     const busted = bustFontFamilyCache(family)
     expect(busted).not.toBe(family)
     expect(busted.startsWith(family)).toBe(true)
   })
 
   it('CSS 语义等价（去空白后与原串一致）→ 渲染字体不变，只触发重测', () => {
-    const family = '"Sarasa Mono SC", monospace, "Cascadia Mono"'
+    const family = '"OpenMono Nerd", "Sarasa Mono SC", monospace, "Cascadia Mono"'
     const normalized = (s: string) => s.replace(/\s+/g, ' ').trim()
     expect(normalized(bustFontFamilyCache(family))).toBe(normalized(family))
   })

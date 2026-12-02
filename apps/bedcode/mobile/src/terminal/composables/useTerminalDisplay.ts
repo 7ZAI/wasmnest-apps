@@ -153,8 +153,8 @@ export function useTerminalDisplay(ctx: TerminalKernelContext, deps: TerminalDis
     const container = ctx.xtermContainerRef.value
     if (!container) return
 
-    // 内置 CJK 等宽字体「已加载且已进入排版」后再测量：格宽从 fallback 的 ~0.6em 变为
-    // 内置的 0.5em，不等就位会让「创建期预估网格 / xterm 内部 charMeasure / fit 收敛」
+    // 内置字体「已加载且已进入排版」后再测量：系统回退与 OpenMono Nerd 的格宽/行高
+    // 不同，不等就位会让「创建期预估网格 / xterm 内部 charMeasure / fit 收敛」
     // 分三套度量算列行数（行尾错位、满行被裁、fit 横跳）。就绪失败不阻断（按 fallback 继续）
     await ensureTerminalFontLoaded(terminalSettings.value.fontSize ?? 14)
 

@@ -246,8 +246,8 @@
  *   面板避让同法）——行列数/PTY 尺寸不变，键盘弹收零重排（配合
  *   AndroidManifest adjustNothing）
  * - Unicode11 addon：TUI 应用 box-drawing 字符列宽计算正确性
- * - 内置 CJK 严格等宽字体（styles/terminal-font.css）：CJK 2 格/行尾对齐，
- *   首次测量前等字体就绪（ensureTerminalFontLoaded）
+ * - 内置 OpenMono Nerd 终端字体（styles/terminal-font.css）：符号单格 + CJK 2 格/
+ *   行尾对齐，首次测量前等字体就绪（ensureTerminalFontLoaded）
  */
 defineOptions({ name: 'TerminalView' })
 
