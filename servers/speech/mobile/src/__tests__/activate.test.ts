@@ -5,7 +5,7 @@ vi.mock('../utils/random', () => ({
 }))
 
 import { activate, deactivate } from '../index'
-import { cryptoInitError } from '../activation'
+import { credentialKeyPersisted, cryptoInitError } from '../activation'
 import { messages } from '../i18n'
 
 function makeContext(result: unknown = { ok: true, initialized: true }) {
@@ -28,6 +28,8 @@ function makeContext(result: unknown = { ok: true, initialized: true }) {
 describe('移动端 activate / deactivate 契约', () => {
   beforeEach(() => {
     cryptoInitError.value = null
+    credentialKeyPersisted.value = true
+    localStorage.clear()
   })
 
   it('注册两种语言、初始化凭据密钥并注册运行面', async () => {
@@ -44,6 +46,8 @@ describe('移动端 activate / deactivate 契约', () => {
     expect(registerSurface).toHaveBeenCalledTimes(1)
     expect(registerSurface.mock.calls[0][0]).toMatchObject({ component: expect.anything() })
     expect(cryptoInitError.value).toBeNull()
+    expect(credentialKeyPersisted.value).toBe(true)
+    expect(localStorage.getItem('com.wasmnest.speech.credential-key.v1')).toBe('ab'.repeat(32))
     expect(info).toHaveBeenCalled()
   })
 

@@ -11,7 +11,9 @@ import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import { useSpeechService } from '../composables/useSpeechService'
 import type { RecordEntry, SaveOutcome, SettingsView } from '../composables/useSpeechService'
-import { cryptoInitError } from '../activation'
+import { credentialKeyPersisted, cryptoInitError } from '../activation'
+import ScanPanel from './ScanPanel.vue'
+import type { SpeechRemoteShare } from '../utils/speechShare'
 import { displayError, isKnownErrorKind } from '../utils/errors'
 import { formatBytes, formatElapsed, formatTimestamp } from '../utils/format'
 import {
@@ -62,6 +64,11 @@ const submitError = ref<string | null>(null)
 const submitDetail = ref<string | null>(null)
 const saved = ref(false)
 const cleared = ref(false)
+const scanning = ref(false)
+const pendingImport = ref<SpeechRemoteShare | null>(null)
+const importing = ref(false)
+const imported = ref(false)
+const importErrorText = ref<string | null>(null)
 
 const endpointRef = ref<HTMLInputElement | null>(null)
 const modelRef = ref<HTMLInputElement | null>(null)
@@ -211,6 +218,66 @@ async function onRetry(): Promise<void> {
   initialized.value = view.value !== null
 }
 
+function openScan(): void {
+  if (!initialized.value || saving.value) return
+  importErrorText.value = null
+  imported.value = false
+  scanning.value = true
+}
+
+function closeScan(): void {
+  scanning.value = false
+}
+
+function onScanned(share: SpeechRemoteShare): void {
+  scanning.value = false
+  importErrorText.value = null
+  imported.value = false
+  pendingImport.value = share
+}
+
+function cancelImport(): void {
+  pendingImport.value = null
+}
+
+async function onImportConfirm(): Promise<void> {
+  const share = pendingImport.value
+  if (!share || importing.value) return
+  clearFeedback()
+  importing.value = true
+  importErrorText.value = null
+  try {
+    const result = await service.save({
+      enabled: true,
+      adapter: share.adapter,
+      endpoint: share.endpoint,
+      model: share.model,
+      language: share.language,
+      contextPrompt: share.contextPrompt,
+      allowInsecure: share.allowInsecure,
+      apiKey: share.apiKey === '' ? undefined : share.apiKey,
+      clearApiKey: share.apiKey === '',
+    })
+    if (!result.ok) {
+      const display = displayError(result.error.kind, result.error.message)
+      importErrorText.value = `${tx(display.messageKey)}${
+        display.detail ? ` ${display.detail}` : ''
+      }`
+      return
+    }
+    pendingImport.value = null
+    imported.value = true
+    saved.value = true
+    issues.value = []
+    apiKeyDraft.value = ''
+    draftDirty = false
+    syncFromView(view.value)
+    await service.loadRecords()
+  } finally {
+    importing.value = false
+  }
+}
+
 function recordTime(record: RecordEntry): string {
   return record.createdAt > 0
     ? formatTimestamp(record.createdAt, locale.value)
@@ -281,6 +348,75 @@ onMounted(async () => {
       <div class="local-note" data-testid="mobile-speech-local-unavailable">
         <strong>{{ tx('localUnavailable.title') }}</strong>
         <p>{{ tx('localUnavailable.note') }}</p>
+      </div>
+    </section>
+
+    <section class="card" data-testid="mobile-speech-import">
+      <div class="card-head">
+        <h2>{{ tx('import.title') }}</h2>
+        <button
+          type="button"
+          class="ghost-btn"
+          data-testid="mobile-speech-import-scan"
+          :disabled="!initialized || saving"
+          @click="openScan"
+        >
+          {{ tx('import.scan') }}
+        </button>
+      </div>
+      <p class="hint">{{ tx('import.hint') }}</p>
+      <p v-if="imported" class="ok-msg" role="status" data-testid="mobile-speech-imported">
+        {{ tx('import.imported') }}
+      </p>
+      <p
+        v-if="importErrorText"
+        class="banner banner-bad"
+        role="alert"
+        data-testid="mobile-speech-import-error"
+      >
+        {{ importErrorText }}
+      </p>
+
+      <div v-if="pendingImport" class="import-preview" data-testid="mobile-speech-import-preview">
+        <h3>{{ tx('import.previewTitle') }}</h3>
+        <p class="hint">{{ tx('import.overwriteHint') }}</p>
+        <dl class="import-meta">
+          <div>
+            <dt>{{ tx('import.endpoint') }}</dt>
+            <dd>{{ pendingImport.endpoint }}</dd>
+          </div>
+          <div>
+            <dt>{{ tx('import.model') }}</dt>
+            <dd>{{ pendingImport.model }}</dd>
+          </div>
+          <div>
+            <dt>{{ tx('import.language') }}</dt>
+            <dd>{{ tx(`language.${pendingImport.language}`) }}</dd>
+          </div>
+          <div>
+            <dt>{{ tx('import.hasKey') }}</dt>
+            <dd>
+              {{ pendingImport.apiKey ? tx('import.keyIncluded') : tx('import.noKey') }}
+            </dd>
+          </div>
+        </dl>
+        <p v-if="pendingImport.allowInsecure" class="import-warning" role="alert">
+          {{ tx('import.insecure') }}
+        </p>
+        <div class="import-actions">
+          <button
+            type="button"
+            class="primary-btn"
+            data-testid="mobile-speech-import-confirm"
+            :disabled="importing || saving"
+            @click="onImportConfirm"
+          >
+            {{ importing ? tx('import.importing') : tx('import.confirm') }}
+          </button>
+          <button type="button" class="ghost-btn" :disabled="importing" @click="cancelImport">
+            {{ tx('import.cancel') }}
+          </button>
+        </div>
       </div>
     </section>
 
@@ -446,6 +582,14 @@ onMounted(async () => {
             <strong>{{ tx('credential.unreadable') }}</strong>
             <span class="banner-detail">{{ tx('credential.unreadableHint') }}</span>
           </p>
+          <p
+            v-if="!credentialKeyPersisted"
+            class="banner banner-bad"
+            role="status"
+            data-testid="mobile-speech-key-not-persisted"
+          >
+            {{ tx('credential.keyNotPersisted') }}
+          </p>
           <div class="field" :class="{ invalid: !!issueFor('apiKey') }">
             <label for="speech-api-key">
               {{ tx('credential.apiKeyLabel') }}
@@ -555,6 +699,7 @@ onMounted(async () => {
 
       <p v-if="loading" class="hint" role="status">{{ tx('status.probing') }}</p>
     </section>
+    <ScanPanel v-if="scanning" :t="tx" @share="onScanned" @close="closeScan" />
   </main>
 </template>
 
@@ -979,5 +1124,55 @@ input:user-invalid {
   .record-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.import-preview {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+}
+
+.import-preview h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.import-meta {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.import-meta > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+}
+
+.import-meta dt {
+  color: color-mix(in srgb, var(--mobile-text-primary) 55%, var(--mobile-bg-primary));
+}
+
+.import-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-warning {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #b45309 12%, transparent);
+  color: #b45309;
+  font-size: 13px;
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 </style>

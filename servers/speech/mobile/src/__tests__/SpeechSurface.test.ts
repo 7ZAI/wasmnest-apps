@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import SpeechSurface from '../components/SpeechSurface.vue'
+import ScanPanel from '../components/ScanPanel.vue'
 import { cryptoInitError } from '../activation'
 import { messages } from '../i18n'
 import type { RecordEntry, SettingsView } from '../composables/useSpeechService'
@@ -100,7 +101,7 @@ function deferred<T>() {
 
 function mountSurface(options: MockOptions = {}) {
   const view = options.view ?? VIEW
-  const execute = vi.fn(async (command: string) => {
+  const execute = vi.fn(async (command: string, _args?: unknown) => {
     if (command === 'speech.settings-get') return options.settingsGetResult ?? view
     if (command === 'speech.records-list') return options.records ?? RECORDS
     if (command === 'speech.settings-set') {
@@ -253,7 +254,7 @@ describe('SpeechSurface（移动运行面）', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('应用重启后旧密文无法解密')
+    expect(wrapper.text()).toContain('凭据密钥丢失或数据损坏')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('启用远端通道时必须录入 API Key')
@@ -332,5 +333,51 @@ describe('SpeechSurface（移动运行面）', () => {
     await wrapper.find('[data-testid="mobile-speech-probe"]').trigger('click')
     await flushPromises()
     expect(execute).toHaveBeenCalledWith('speech.channels-probe')
+  })
+  it('扫描桌面配置后确认导入并启用远端通道', async () => {
+    const { wrapper, execute } = mountSurface()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="mobile-speech-import-scan"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mobile-speech-scan"]').exists()).toBe(true)
+
+    const scanPanel = wrapper.findComponent(ScanPanel)
+    expect(scanPanel.exists()).toBe(true)
+    scanPanel.vm.$emit('share', {
+      endpoint: 'https://api.example.com/v1/audio/transcriptions',
+      adapter: 'openai-compatible',
+      model: 'whisper-1',
+      language: 'zh',
+      contextPrompt: '',
+      apiKey: 'sk-test-12345678',
+      allowInsecure: false,
+      generatedAt: 1_700_000_000_000,
+    })
+    await flushPromises()
+
+    const preview = wrapper.find('[data-testid="mobile-speech-import-preview"]')
+    expect(preview.exists()).toBe(true)
+    expect(preview.text()).toContain('https://api.example.com/v1/audio/transcriptions')
+    expect(preview.text()).toContain('包含，导入后自动保存')
+
+    await wrapper.find('[data-testid="mobile-speech-import-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(execute).toHaveBeenCalledWith(
+      'speech.settings-set',
+      expect.objectContaining({
+        apiKey: 'sk-test-12345678',
+        apiKeyNonce: expect.stringMatching(/^[0-9a-f]{48}$/),
+        allowInsecure: false,
+        remote: expect.objectContaining({
+          enabled: true,
+          endpoint: 'https://api.example.com/v1/audio/transcriptions',
+          model: 'whisper-1',
+          language: 'zh',
+        }),
+      }),
+    )
+    expect(wrapper.find('[data-testid="mobile-speech-imported"]').exists()).toBe(true)
   })
 })

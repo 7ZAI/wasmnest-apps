@@ -8,3 +8,5 @@ import { ref } from 'vue'
 
 /** 凭据密钥初始化失败原因（`null` = 成功或尚未尝试） */
 export const cryptoInitError = ref<string | null>(null)
+/** 凭据密钥是否已持久化（false = 仅本次会话有效） */
+export const credentialKeyPersisted = ref(true)

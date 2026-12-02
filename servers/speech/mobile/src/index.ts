@@ -7,7 +7,8 @@
  */
 import SpeechSurface from './components/SpeechSurface.vue'
 import { messages } from './i18n'
-import { cryptoInitError } from './activation'
+import { credentialKeyPersisted, cryptoInitError } from './activation'
+import { browserCredentialKeyStorage, resolveCredentialKey } from './utils/credentialKey'
 import { randomHex } from './utils/random'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 
@@ -20,8 +21,13 @@ export async function activate(context: PluginContext): Promise<void> {
   }
 
   try {
+    const key = resolveCredentialKey(browserCredentialKeyStorage(), () => randomHex(32))
+    credentialKeyPersisted.value = key.persisted
+    if (key.replaced) {
+      context.logger.warn('[Speech] replaced an unreadable persisted credential key')
+    }
     const result = await context.commands.execute('speech.crypto-init', {
-      keyHex: randomHex(32),
+      keyHex: key.keyHex,
     })
     if (result && typeof result === 'object' && result.ok === false) {
       cryptoInitError.value =
@@ -31,6 +37,7 @@ export async function activate(context: PluginContext): Promise<void> {
       cryptoInitError.value = null
     }
   } catch (cause) {
+    credentialKeyPersisted.value = false
     cryptoInitError.value = cause instanceof Error ? cause.message : String(cause)
     context.logger.warn(`[Speech] credential key init failed: ${cryptoInitError.value}`)
   }
