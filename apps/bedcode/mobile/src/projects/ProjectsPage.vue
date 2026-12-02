@@ -1,5 +1,5 @@
 <template>
-  <div class="h-full flex flex-col" style="background: var(--mobile-bg-primary)" data-testid="mobile-projects-page">
+  <div class="relative h-full flex flex-col" style="background: var(--mobile-bg-primary)" data-testid="mobile-projects-page">
     <!-- ==================== 页头：返回 / 项目身份 / 刷新 ==================== -->
     <div class="page-header flex-shrink-0">
       <div class="page-header-row">
@@ -62,7 +62,8 @@
 
     <div
       ref="scrollEl"
-      class="scrollbar-gutter-stable session-scroll flex-1 overflow-auto px-4 pb-8 min-h-0"
+      class="scrollbar-gutter-stable session-scroll flex-1 overflow-auto px-4 min-h-0"
+      :class="currentProject ? 'pb-24' : 'pb-8'"
     >
       <!-- 未连接：项目 → 连接联动（受保护端点未认证一律 401，不渲染空列表） -->
       <div
@@ -175,24 +176,6 @@
           </span>
         </div>
 
-        <button
-          type="button"
-          class="new-run-btn mt-3"
-          :disabled="isStarting"
-          data-testid="mobile-run-new"
-          @click="openAgentPicker"
-        >
-          <span v-if="isStarting" class="new-run-spinner" aria-hidden="true"></span>
-          <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 4v16m8-8H4"
-            />
-          </svg>
-          {{ isStarting ? t('project.run.starting') : t('project.run.new') }}
-        </button>
 
         <div v-if="loadingRuns && runs.length === 0" class="space-y-3 mt-3">
           <div
@@ -257,6 +240,27 @@
         </p>
       </template>
     </div>
+
+    <button
+      v-if="currentProject"
+      type="button"
+      class="new-run-btn"
+      :disabled="isStarting"
+      :aria-label="isStarting ? t('project.run.starting') : t('project.run.new')"
+      :title="isStarting ? t('project.run.starting') : t('project.run.new')"
+      data-testid="mobile-run-new"
+      @click="openAgentPicker"
+    >
+      <span v-if="isStarting" class="new-run-spinner" aria-hidden="true"></span>
+      <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M12 4v16m8-8H4"
+        />
+      </svg>
+    </button>
 
     <AgentPicker
       v-model="showAgentPicker"
@@ -597,17 +601,19 @@ defineExpose({ canGoBack, goBack: handleBack })
 }
 
 .new-run-btn {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-  height: 3rem;
-  border-radius: var(--bc-radius-control);
-  font-size: var(--font-size-base);
-  font-weight: 500;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 999px;
   background: var(--mobile-accent);
   color: var(--mobile-text-on-accent);
+  box-shadow: var(--bc-overlay-shadow);
   transition: opacity var(--bc-dur-fast) var(--bc-ease);
 }
 

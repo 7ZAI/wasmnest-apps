@@ -220,7 +220,10 @@ describe('项目详情与运行', () => {
     expect(wrapper.text()).toContain('pi')
     expect(wrapper.text()).toContain('hub.statusRunning')
     expect(wrapper.find('.run-row--active').exists()).toBe(true)
-    expect(wrapper.text()).toContain('project.run.new')
+    const newRunBtn = wrapper.find('[data-testid="mobile-run-new"]')
+    expect(newRunBtn.exists()).toBe(true)
+    expect(newRunBtn.attributes('aria-label')).toBe('project.run.new')
+    expect(wrapper.find('.session-scroll [data-testid="mobile-run-new"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
