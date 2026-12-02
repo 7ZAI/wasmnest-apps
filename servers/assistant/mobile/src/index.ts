@@ -11,6 +11,8 @@ import '../../shared/theme/nest-tokens.css'
 import { messages } from './i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 
+export { mountSettings } from './settings'
+
 /** 激活期捕获的统一日志入口（deactivate 无 context 入参） */
 let activeLogger: PluginContext['logger'] | null = null
 

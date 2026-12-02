@@ -2,7 +2,7 @@
  * Nest 助手移动端 activate / deactivate 契约单测（票 05 骨架最小用例）
  */
 import { describe, it, expect, vi } from 'vitest'
-import { activate, deactivate } from '../index'
+import { activate, deactivate, mountSettings } from '../index'
 import AssistantSurface from '../components/AssistantSurface.vue'
 import { messages } from '../i18n'
 import manifest from '../../plugin.json'
@@ -25,6 +25,11 @@ describe('移动端 activate / deactivate 契约（票 05 骨架）', () => {
     expect(manifest.name).toBe('Nest AI 助手')
     expect('nameI18n' in manifest).toBe(false)
     expect(manifest.contributes.globalEntries[0].title).toBe('Nest AI 助手')
+    expect(manifest.contributes.settingsPanel).toMatchObject({
+      id: 'nest',
+      title: 'Nest AI 助手',
+    })
+    expect(typeof mountSettings).toBe('function')
     expect(messages['zh-CN']['assistant.title']).toBe('Nest AI 助手')
     expect(messages['zh-CN']['assistant.float.title']).toBe('Nest AI 助手')
     expect(messages.en['assistant.title']).toBe('Nest AI 助手')

@@ -145,6 +145,12 @@
         "icon": "icon.svg",
         "order": 10
       }
-    ]
+    ],
+    "settingsPanel": {
+      "id": "nest",
+      "title": "Nest AI 助手",
+      "description": "模型供应商与对话设置",
+      "order": 100
+    }
   }
 }

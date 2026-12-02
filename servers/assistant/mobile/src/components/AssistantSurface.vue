@@ -10,11 +10,13 @@
  *   经插件事件总线推送，与桌面 Tauri listen 同语义）；
  * - 译文绑定宿主 i18n（插件 ID 前缀），语言取宿主当前 locale。
  */
-import { computed, inject } from 'vue'
+import { computed, inject, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import ChatView from '@nest-shared/components/ChatView.vue'
 import type { AppInvokeBridge, AssistantInvoke } from '@nest-shared/types'
+import { useKeyboardAvoidance } from '../composables/useKeyboardAvoidance'
+import ProviderImportPanel from './ProviderImportPanel.vue'
 
 /** 插件 ID 命名空间（与宿主注册消息时的前缀一致） */
 const NAMESPACE = 'com.wasmnest.assistant'
@@ -45,8 +47,28 @@ const subscribe = (event: string, handler: (payload: unknown) => void): (() => v
 
 const lang = computed<'zh-CN' | 'en'>(() => (locale.value === 'en' ? 'en' : 'zh-CN'))
 
+const safeArea = inject<Ref<{ top?: number; bottom?: number; navigationBar?: number }> | null>(
+  'safeArea',
+  null,
+)
+const keyboardInfo = inject<Ref<{ keyboardHeight: number; isVisible: boolean }> | null>(
+  'keyboardInfo',
+  null,
+)
+const { bottomInset } = useKeyboardAvoidance({
+  safeArea: safeArea ?? undefined,
+  keyboardInfo: keyboardInfo ?? undefined,
+})
 </script>
 
 <template>
-  <ChatView :invoke="invoke" :subscribe="subscribe" :t="t" :lang="lang" :apps="appBridge" />
+  <ChatView
+    :invoke="invoke"
+    :subscribe="subscribe"
+    :t="t"
+    :lang="lang"
+    :apps="appBridge"
+    :bottom-inset="bottomInset"
+    :provider-transfer="ProviderImportPanel"
+  />
 </template>
