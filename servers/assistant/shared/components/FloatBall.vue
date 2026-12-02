@@ -2,9 +2,9 @@
 /**
  * 浮球（光感渐变球）
  *
- * accent 渐变球底 + 白色光核，状态动效区分五种会话姿态；拖拽移动、点击开合
- * 小窗。位置由父级夹紧并持久化，组件本身只上报意图。颜色全部来自主题变量，
- * 深浅主题自动跟随。
+ * 品牌暖橙球底 + 白色光核 + 暖橙辉光，延续 logo 的橙色首笔与白色线圈；
+ * 状态动效区分五种会话姿态，拖拽移动、点击开合小窗。位置由父级夹紧并持久化，
+ * 组件本身只上报意图。
  */
 import { ref } from 'vue'
 import type { MascotState } from '../ui/mascot-state'
@@ -124,10 +124,15 @@ function onKeydown(event: KeyboardEvent): void {
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--nest-accent);
+  background: radial-gradient(
+    circle at 30% 22%,
+    color-mix(in srgb, var(--nest-brand) 62%, #ffffff) 0%,
+    var(--nest-brand) 42%,
+    var(--nest-brand-deep) 100%
+  );
   box-shadow:
-    0 5px 18px color-mix(in srgb, var(--nest-accent) 42%, transparent),
-    0 2px 6px rgba(0, 0, 0, 0.22);
+    0 5px 18px color-mix(in srgb, var(--nest-brand) 46%, transparent),
+    0 2px 6px rgba(0, 0, 0, 0.26);
   cursor: grab;
   touch-action: none;
   transition:
@@ -146,21 +151,21 @@ function onKeydown(event: KeyboardEvent): void {
     radial-gradient(circle at 70% 84%, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0) 55%);
 }
 
-/* 内缘 rim light：细白描边收住球体轮廓 */
+/* 内缘 rim light：细白描边收住球体轮廓，呼应 logo 的白色线圈 */
 .nest-floatball::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.32);
   pointer-events: none;
 }
 
 .nest-floatball:hover {
   transform: scale(1.04);
   box-shadow:
-    0 7px 24px color-mix(in srgb, var(--nest-accent) 55%, transparent),
-    0 3px 8px rgba(0, 0, 0, 0.24);
+    0 7px 24px color-mix(in srgb, var(--nest-brand) 52%, transparent),
+    0 3px 8px rgba(0, 0, 0, 0.28);
 }
 
 .nest-floatball:focus-visible {
@@ -175,7 +180,7 @@ function onKeydown(event: KeyboardEvent): void {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--nest-accent) 40%, transparent),
+    color-mix(in srgb, var(--nest-brand) 36%, transparent),
     transparent 72%
   );
   pointer-events: none;
@@ -185,7 +190,7 @@ function onKeydown(event: KeyboardEvent): void {
   inset: -2px;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--nest-accent) 24%, transparent),
+    color-mix(in srgb, var(--nest-brand) 24%, transparent),
     transparent 75%
   );
 }
@@ -212,7 +217,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 .glyph__underglow {
-  fill: rgba(255, 255, 255, 0.18);
+  fill: rgba(255, 255, 255, 0.22);
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -220,13 +225,13 @@ function onKeydown(event: KeyboardEvent): void {
 .glyph__ripple,
 .glyph__orbit {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.75);
+  stroke: rgba(255, 255, 255, 0.82);
   stroke-width: 1.6;
 }
 
 .glyph__satellite,
 .glyph__dots circle {
-  fill: rgba(255, 255, 255, 0.95);
+  fill: rgba(255, 255, 255, 0.96);
 }
 
 /* 错误态：光核与描边转危险色，球底压暗突出警示 */
@@ -263,11 +268,15 @@ function onKeydown(event: KeyboardEvent): void {
   animation: nest-ball-dot 1.2s ease-in-out infinite;
 }
 
-.nest-floatball[data-ball-motion='on'][data-ball-state='thinking'] .glyph__dots circle:nth-child(2) {
+.nest-floatball[data-ball-motion='on'][data-ball-state='thinking']
+  .glyph__dots
+  circle:nth-child(2) {
   animation-delay: 0.15s;
 }
 
-.nest-floatball[data-ball-motion='on'][data-ball-state='thinking'] .glyph__dots circle:nth-child(3) {
+.nest-floatball[data-ball-motion='on'][data-ball-state='thinking']
+  .glyph__dots
+  circle:nth-child(3) {
   animation-delay: 0.3s;
 }
 

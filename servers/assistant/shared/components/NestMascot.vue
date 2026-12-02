@@ -3,7 +3,7 @@
  * Nest 形象
  *
  * 抽象「巢 / 陶碗 + 光点」，没有五官与拟人表情。六种状态靠姿态、描边与光感
- * 区分；动效只是第二通道，关闭后仍能辨认。颜色全部来自主题变量。
+ * 区分；动效只是第二通道，关闭后仍能辨认。轮廓取主题文字色，光点取品牌暖橙。
  */
 import { computed } from 'vue'
 import type { MascotState } from '../ui/mascot-state'
@@ -88,7 +88,7 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
 }
 
 .mascot__core {
-  fill: var(--nest-accent);
+  fill: var(--nest-brand);
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -96,7 +96,7 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
 .mascot__ring,
 .mascot__orbit {
   fill: none;
-  stroke: var(--nest-accent);
+  stroke: var(--nest-brand);
   stroke-width: 1.6;
 }
 
@@ -105,11 +105,11 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
 }
 
 .mascot__satellite {
-  fill: var(--nest-accent);
+  fill: var(--nest-brand);
 }
 
 .mascot__dots circle {
-  fill: var(--nest-accent);
+  fill: var(--nest-brand);
 }
 
 .mascot--error {
@@ -129,13 +129,13 @@ const motion = computed(() => (props.motionEnabled ? 'on' : 'off'))
 }
 
 .mascot--streaming .mascot__core {
-  fill: var(--nest-accent);
+  fill: var(--nest-brand);
 }
 
 .mascot--tooling .mascot__bowl,
 .mascot--tooling .mascot__rim,
 .mascot--tooling .mascot__top {
-  stroke: var(--nest-accent);
+  stroke: var(--nest-brand);
 }
 
 .mascot[data-mascot-motion='on'] .mascot__core {

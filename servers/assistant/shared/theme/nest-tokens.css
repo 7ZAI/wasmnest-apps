@@ -29,6 +29,10 @@
 
   --nest-accent: var(--color-info, var(--mobile-info, #2563eb));
   --nest-on-accent: var(--color-primary-contrast, var(--mobile-text-on-accent, #fdfcfa));
+
+  /* 品牌色取自 WasmNest logo 的暖橙首笔 */
+  --nest-brand: #f0a13a;
+  --nest-brand-deep: #b9470f;
   --nest-primary: var(--color-primary, var(--mobile-accent, #1d1a14));
   --nest-on-primary: var(--color-primary-contrast, var(--mobile-text-on-accent, #fdfcfa));
   --nest-primary-soft: var(--color-primary-light, var(--mobile-accent-muted, #efede5));
