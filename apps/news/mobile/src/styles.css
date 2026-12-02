@@ -33,6 +33,10 @@
   --news-accent-ink: #adcff0;
   --news-accent-soft: rgb(157 196 234 / 14%);
   --news-on-accent: #141310;
+  /* 品牌色与应用图标同源（琥珀橙 → 红），只用于运行面主操作 */
+  --news-brand-start: #d97706;
+  --news-brand-end: #dc2626;
+  --news-brand-ink: #ffffff;
   --news-success: #79b98f;
   --news-warning: #d0a049;
   --news-danger: #e0857b;

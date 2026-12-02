@@ -697,14 +697,14 @@ onBeforeUnmount(() => {
 }
 .news-mobile-fab.is-primary {
   border-color: transparent;
-  background: var(--news-accent);
-  color: var(--news-on-accent);
+  background: linear-gradient(135deg, var(--news-brand-start), var(--news-brand-end));
+  color: var(--news-brand-ink);
 }
 .news-mobile-fab:active {
   transform: scale(0.94);
 }
 .news-mobile-fab:focus-visible {
-  outline: 2px solid var(--news-accent-ink);
+  outline: 2px solid var(--news-brand-end);
   outline-offset: 2px;
 }
 .news-mobile-cutoff {
