@@ -21,6 +21,7 @@
     "terser": "^5.0.0",
     "typescript": "^5.0.0",
     "vite": "^8.0.0",
-    "vite-plugin-css-injected-by-js": "^5.0.2"
+    "vite-plugin-css-injected-by-js": "^5.0.2",
+    "@intlify/bundle-utils": "^7.5.1"
   }
 }
