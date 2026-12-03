@@ -231,6 +231,7 @@ const en: MessageSchema = {
   // ==================== Voice input (desktop enhancement) ====================
   'assistant.voice.start': 'Start voice input',
   'assistant.voice.stop': 'Stop and transcribe',
+  'assistant.voice.cancel': 'Cancel voice input',
   'assistant.voice.retryRecognition': 'Retry recognition',
   'assistant.voice.error.fallback': 'Voice input failed',
   'assistant.voice.error.noSpeech':

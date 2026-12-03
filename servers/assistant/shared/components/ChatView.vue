@@ -225,7 +225,7 @@ async function onPickAttachments(): Promise<void> {
 const voiceInput = props.features?.voice
   ? useVoiceInput({
       invoke: props.invoke,
-      subscribe: props.subscribe,
+      events: { on: props.subscribe },
       onError: (code, message, errorKind) => {
         composerError.value = formatVoiceError(code, message, errorKind, props.t)
       },

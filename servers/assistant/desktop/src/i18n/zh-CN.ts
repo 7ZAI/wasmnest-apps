@@ -219,6 +219,7 @@ const zhCN: MessageSchema = {
   // ==================== 语音输入（桌面增强） ====================
   'assistant.voice.start': '开始语音输入',
   'assistant.voice.stop': '停止并识别',
+  'assistant.voice.cancel': '取消语音输入',
   'assistant.voice.retryRecognition': '重试识别',
   'assistant.voice.error.fallback': '语音输入失败',
   'assistant.voice.error.noSpeech': '没有识别到语音，请靠近麦克风再试。',

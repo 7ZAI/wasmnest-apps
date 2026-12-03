@@ -218,6 +218,7 @@ export type MessageSchema = {
   // ==================== 语音输入（桌面增强） ====================
   'assistant.voice.start': string
   'assistant.voice.stop': string
+  'assistant.voice.cancel': string
   'assistant.voice.retryRecognition': string
   'assistant.voice.error.fallback': string
   'assistant.voice.error.noSpeech': string

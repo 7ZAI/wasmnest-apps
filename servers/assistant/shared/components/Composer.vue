@@ -72,13 +72,21 @@ const text = computed({
 const disabled = computed(() => Boolean(props.busy))
 const hasAttachments = computed(() => (props.attachments?.length ?? 0) > 0)
 const canSend = computed(
-  () => (text.value.trim().length > 0 || hasAttachments.value) && !disabled.value && !props.streaming,
+  () =>
+    (text.value.trim().length > 0 || hasAttachments.value) && !disabled.value && !props.streaming,
 )
 const memoryCount = computed(() => props.memoryFacts?.length ?? 0)
 
 const voiceRecording = computed(() => props.voicePhase === 'recording')
-const voiceInFlight = computed(() => props.voicePhase === 'starting' || props.voicePhase === 'transcribing')
+const voiceInFlight = computed(
+  () => props.voicePhase === 'starting' || props.voicePhase === 'transcribing',
+)
 const voiceLiveText = computed(() => (props.voicePartialText ?? '').trim())
+const voiceActionLabel = computed(() => {
+  if (voiceRecording.value) return props.t('assistant.voice.stop')
+  if (voiceInFlight.value) return props.t('assistant.voice.cancel')
+  return props.t('assistant.voice.start')
+})
 
 const MAX_HEIGHT = 200
 
@@ -265,9 +273,9 @@ defineExpose({ focus })
               'nest-composer__tool--busy': voiceInFlight,
             }"
             data-testid="nest-composer-mic"
-            :aria-label="voiceRecording ? t('assistant.voice.stop') : t('assistant.voice.start')"
-            :title="voiceRecording ? t('assistant.voice.stop') : t('assistant.voice.start')"
-            :disabled="disabled || (voiceInFlight && voicePhase !== 'recording')"
+            :aria-label="voiceActionLabel"
+            :title="voiceActionLabel"
+            :disabled="disabled"
             @click="emit('voice-toggle')"
           >
             <span v-if="voiceInFlight" class="nest-composer__spinner" aria-hidden="true"></span>

@@ -2,6 +2,7 @@
  * 附件挑选与语音输入 composable（注入式，纯前端逻辑）
  */
 import { describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { useAttachments, describeRejections } from '@nest-shared/composables/useAttachments'
 import {
   asVoiceView,
@@ -21,13 +22,15 @@ describe('useAttachments', () => {
   }
 
   it('挑选结果入列并生成 id；同路径去重', async () => {
-    const ctrl = useAttachments(makeInvoke({
-      attachments: [
-        { path: '/tmp/a.md', name: 'a.md', size: 3, content: 'AAA' },
-        { path: '/tmp/b.md', name: 'b.md', size: 3, content: 'BBB' },
-      ],
-      rejected: [],
-    }))
+    const ctrl = useAttachments(
+      makeInvoke({
+        attachments: [
+          { path: '/tmp/a.md', name: 'a.md', size: 3, content: 'AAA' },
+          { path: '/tmp/b.md', name: 'b.md', size: 3, content: 'BBB' },
+        ],
+        rejected: [],
+      }),
+    )
     await ctrl.pick()
     await ctrl.pick()
     expect(ctrl.items.value.map((item) => item.name)).toEqual(['a.md', 'b.md'])
@@ -38,10 +41,12 @@ describe('useAttachments', () => {
   })
 
   it('逐文件拒绝原样透传给调用方', async () => {
-    const ctrl = useAttachments(makeInvoke({
-      attachments: [],
-      rejected: [{ path: '/tmp/a.png', name: 'a.png', reason: 'unreadable' }],
-    }))
+    const ctrl = useAttachments(
+      makeInvoke({
+        attachments: [],
+        rejected: [{ path: '/tmp/a.png', name: 'a.png', reason: 'unreadable' }],
+      }),
+    )
     const rejected = await ctrl.pick()
     expect(rejected).toEqual([{ path: '/tmp/a.png', name: 'a.png', reason: 'unreadable' }])
   })
@@ -59,14 +64,16 @@ describe('useAttachments', () => {
       ],
       t,
     )
-    expect(text).toBe('a.png：assistant.chat.attachRejectUnreadable；big.log：assistant.chat.attachRejectTooLarge')
+    expect(text).toBe(
+      'a.png：assistant.chat.attachRejectUnreadable；big.log：assistant.chat.attachRejectTooLarge',
+    )
   })
 })
 
 describe('useVoiceInput', () => {
   interface Env {
     invoke: AssistantInvoke
-    events: { on: (event: string, handler: (payload: unknown) => void) => { dispose(): void } }
+    events: { on: (event: string, handler: (payload: unknown) => void) => () => void }
     handlers: Map<string, (payload: unknown) => void>
   }
 
@@ -83,7 +90,7 @@ describe('useVoiceInput', () => {
     const events = {
       on: (event: string, handler: (payload: unknown) => void) => {
         handlers.set(event, handler)
-        return { dispose: () => handlers.delete(event) }
+        return () => handlers.delete(event)
       },
     }
     return { invoke, events, handlers }
@@ -157,6 +164,76 @@ describe('useVoiceInput', () => {
     expect(ctrl.phase.value).toBe('completed')
     expect(ctrl.resultText.value).toBe('done')
     expect(invoke).toHaveBeenCalledWith('assistant.voice.stop', {})
+  })
+
+  it('stop 返回 transcribing 时轮询 status，终态后回填结果并停止轮询', async () => {
+    vi.useFakeTimers()
+    try {
+      let stopped = false
+      const invoke = vi.fn(async (command: string) => {
+        if (command === 'assistant.voice.start') return { phase: 'recording', seq: 1 }
+        if (command === 'assistant.voice.stop') {
+          stopped = true
+          return { phase: 'transcribing', seq: 2 }
+        }
+        if (command === 'assistant.voice.status') {
+          return stopped ? { phase: 'completed', seq: 3, text: '识别完成' } : { phase: 'idle' }
+        }
+        return { phase: 'idle' }
+      }) as AssistantInvoke
+      const ctrl = useVoiceInput({ invoke, onError: () => {} })
+      await ctrl.toggle()
+      await ctrl.toggle()
+      expect(ctrl.phase.value).toBe('transcribing')
+
+      await vi.advanceTimersByTimeAsync(300)
+      expect(ctrl.phase.value).toBe('completed')
+      expect(ctrl.resultText.value).toBe('识别完成')
+
+      const statusCalls = (
+        invoke as unknown as { mock: { calls: Array<[string]> } }
+      ).mock.calls.filter(([command]) => command === 'assistant.voice.status').length
+      await vi.advanceTimersByTimeAsync(1200)
+      expect(
+        (invoke as unknown as { mock: { calls: Array<[string]> } }).mock.calls.filter(
+          ([command]) => command === 'assistant.voice.status',
+        ).length,
+      ).toBe(statusCalls)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starting / transcribing 阶段再次点击麦克风 = 取消语音输入', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'assistant.voice.start') return { phase: 'recording', seq: 1 }
+      if (command === 'assistant.voice.stop') return { phase: 'transcribing', seq: 2 }
+      if (command === 'assistant.voice.cancel') return { phase: 'cancelled' }
+      return { phase: 'idle' }
+    }) as AssistantInvoke
+    const ctrl = useVoiceInput({ invoke, onError: () => {} })
+    await ctrl.toggle()
+    await ctrl.toggle()
+    expect(ctrl.phase.value).toBe('transcribing')
+
+    await ctrl.toggle()
+    expect(invoke).toHaveBeenCalledWith('assistant.voice.cancel', {})
+    expect(ctrl.phase.value).toBe('idle')
+  })
+
+  it('voice:state 订阅句柄为函数时销毁阶段可正常退订', () => {
+    const dispose = vi.fn()
+    const events = { on: vi.fn(() => dispose) }
+    const scope = effectScope()
+    scope.run(() => {
+      useVoiceInput({
+        invoke: vi.fn(async () => ({ phase: 'idle' })) as AssistantInvoke,
+        events,
+        onError: () => {},
+      })
+    })
+    scope.stop()
+    expect(dispose).toHaveBeenCalledTimes(1)
   })
 })
 

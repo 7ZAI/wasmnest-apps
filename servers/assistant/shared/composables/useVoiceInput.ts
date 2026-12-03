@@ -24,10 +24,16 @@ import {
 /** 实时文本拉取周期：首字可见目标 ≤ 800 ms。 */
 export const PREVIEW_INTERVAL_MS = 100
 
+/** 转写终态轮询周期：事件推送为主，轮询只做事件丢失时的兜底。 */
+export const RESULT_POLL_INTERVAL_MS = 300
+
 export type { VoicePhase, VoiceView }
 
+/** 订阅句柄：桌面事件桥返回退订函数，测试 / 内存总线可返回带 dispose 的对象。 */
+export type VoiceEventSubscription = (() => void) | { dispose(): void }
+
 export interface VoiceEventSource {
-  on(event: string, handler: (payload: unknown) => void): { dispose(): void }
+  on(event: string, handler: (payload: unknown) => void): VoiceEventSubscription
 }
 
 export interface VoiceInputOptions {
@@ -182,6 +188,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
   let emittedErrorKey = ''
   let previewTimer: number | null = null
   let previewPending = false
+  let resultTimer: number | null = null
+  let resultPending = false
   let lastSeq = 0
 
   function clearPreviewTimer(): void {
@@ -191,16 +199,52 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     }
   }
 
-  /** 终态识别文本：完整文本优先，其次保留的实时文本（失败不清空）。 */
-  function resultOf(next: VoiceView): string {
-    return (
-      trimmed(next.text) || trimmed(next.partialText) || trimmed(next.committedText) || ''
-    )
+  function clearResultTimer(): void {
+    if (resultTimer !== null) {
+      window.clearInterval(resultTimer)
+      resultTimer = null
+    }
   }
 
-  function apply(next: VoiceView): void {
+  function clearTimers(): void {
+    clearPreviewTimer()
+    clearResultTimer()
+  }
+
+  /** 转写阶段兜底：后端 tick / voice:state 事件丢失时仍能收敛到终态并回填。 */
+  async function pollResult(): Promise<void> {
+    if (resultPending) return
+    if (phase.value !== 'transcribing' && phase.value !== 'starting') return
+    resultPending = true
+    try {
+      const result = assertVoiceOk(
+        await options.invoke<VoiceView>(ASSISTANT_VOICE_STATUS_COMMAND, {}),
+      )
+      if (disposed) return
+      const next = asVoiceView(result)
+      if (next) apply(next)
+    } catch {
+      // 状态查询失败交由后端 tick 与事件继续推进；下一次轮询仍会重试
+    } finally {
+      resultPending = false
+    }
+  }
+
+  function startResultTimer(): void {
+    clearResultTimer()
+    resultTimer = window.setInterval(() => {
+      void pollResult()
+    }, RESULT_POLL_INTERVAL_MS)
+  }
+
+  /** 终态识别文本：完整文本优先，其次保留的实时文本（失败不清空）。 */
+  function resultOf(next: VoiceView): string {
+    return trimmed(next.text) || trimmed(next.partialText) || trimmed(next.committedText) || ''
+  }
+
+  function apply(next: VoiceView): VoicePhase {
     const nextPhase = normalizePhase(next.phase)
-    if (!nextPhase) return
+    if (!nextPhase) return phase.value
 
     const seq = next.seq
     const seqExempt =
@@ -208,7 +252,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       nextPhase === 'completed' ||
       nextPhase === 'failed' ||
       nextPhase === 'cancelled'
-    if (!seqExempt && seq !== undefined && seq < lastSeq) return
+    if (!seqExempt && seq !== undefined && seq < lastSeq) return phase.value
     if (seq !== undefined) lastSeq = Math.max(lastSeq, seq)
 
     const previousPhase = phase.value
@@ -220,14 +264,26 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
 
     if (next.partialText !== undefined) partialText.value = next.partialText ?? ''
 
-    if (nextPhase === 'completed') {
+    if (nextPhase === 'recording') {
+      if (previousPhase !== 'recording') startPreviewTimer()
+    } else {
       clearPreviewTimer()
+    }
+    if (nextPhase === 'transcribing') {
+      if (previousPhase !== 'transcribing') startResultTimer()
+    } else if (nextPhase !== 'starting') {
+      clearResultTimer()
+    }
+
+    if (nextPhase === 'completed') {
+      clearTimers()
       resultText.value = resultOf(next)
-      return
+      if (!resultText.value && next.noSpeech) options.onNoSpeech?.()
+      return nextPhase
     }
 
     if (nextPhase === 'failed') {
-      clearPreviewTimer()
+      clearTimers()
       const code = next.code || 'voice-failed'
       const message = next.message || code
       const key = `${code}|${message}`
@@ -236,21 +292,22 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
         options.onError(code, message, next.errorKind ?? null)
       }
       resultText.value = resultOf(next)
-      return
+      return nextPhase
     }
 
     if (nextPhase === 'cancelled' || nextPhase === 'idle') {
+      clearTimers()
       if (previousPhase !== 'idle') {
-        clearPreviewTimer()
         partialText.value = ''
         resultText.value = ''
       }
     }
+    return nextPhase
   }
 
   function fail(error: unknown): void {
     const failure = failureOf(error)
-    clearPreviewTimer()
+    clearTimers()
     phase.value = 'idle'
     elapsedSeconds.value = 0
     audioBytes.value = 0
@@ -261,9 +318,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     if (previewPending || phase.value !== 'recording') return
     previewPending = true
     try {
-      const result = assertVoiceOk(
-        await options.invoke<VoiceView>(ASSISTANT_VOICE_PREVIEW_COMMAND),
-      )
+      const result = assertVoiceOk(await options.invoke<VoiceView>(ASSISTANT_VOICE_PREVIEW_COMMAND))
       if (disposed) return
       apply(result)
     } catch {
@@ -293,8 +348,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       const result = assertVoiceOk(
         await options.invoke<VoiceView>(ASSISTANT_VOICE_START_COMMAND, {}),
       )
+      if (disposed) return
       apply(result)
-      if (phase.value === 'recording') startPreviewTimer()
     } catch (error) {
       if (!disposed) fail(error)
     }
@@ -308,7 +363,8 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
         await options.invoke<VoiceView>(ASSISTANT_VOICE_RETRY_COMMAND, {}),
       )
       if (disposed) return
-      apply(result)
+      const applied = apply(result)
+      if (applied === 'transcribing') startResultTimer()
     } catch (error) {
       if (disposed) return
       const failure = failureOf(error)
@@ -324,7 +380,11 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       const result = assertVoiceOk(
         await options.invoke<VoiceView>(ASSISTANT_VOICE_STOP_COMMAND, {}),
       )
-      apply(result)
+      if (disposed) return
+      const applied = apply(result)
+      // stop 返回值常是 running（识别在服务侧异步收尾）：立即开兜底轮询，
+      // 不把回填完全押在 voice:state 事件上。
+      if (applied === 'transcribing' || applied === 'starting') startResultTimer()
     } catch (error) {
       if (!disposed) fail(error)
     }
@@ -335,13 +395,17 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       await stop()
       return
     }
+    if (phase.value === 'starting' || phase.value === 'transcribing') {
+      await cancel()
+      return
+    }
     if (phase.value === 'idle' || TERMINAL_PHASES.has(phase.value)) {
       await start()
     }
   }
 
   async function cancel(): Promise<void> {
-    clearPreviewTimer()
+    clearTimers()
     phase.value = 'idle'
     elapsedSeconds.value = 0
     audioBytes.value = 0
@@ -355,20 +419,22 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
   }
 
   async function refresh(): Promise<void> {
-    if (phase.value !== 'idle' && phase.value !== 'recording') return
+    if (TERMINAL_PHASES.has(phase.value)) return
     try {
       const result = assertVoiceOk(
         await options.invoke<VoiceView>(ASSISTANT_VOICE_STATUS_COMMAND, {}),
       )
+      if (disposed) return
       const next = asVoiceView(result)
       if (!next) return
-      if (phase.value === 'idle' || next.phase === 'failed') apply(next)
+      apply(next)
     } catch {
       // 挂载对齐失败不改变可用性；下一次用户动作会重新取权威状态
     }
   }
 
   const subscription = options.events?.on(ASSISTANT_VOICE_STATE_EVENT, (payload) => {
+    if (disposed) return
     const next = asVoiceView(payload)
     if (next) apply(next)
   })
@@ -376,9 +442,14 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
 
   onScopeDispose(() => {
     disposed = true
-    clearPreviewTimer()
-    subscription?.dispose()
-    if (phase.value === 'recording' || phase.value === 'starting') {
+    clearTimers()
+    if (typeof subscription === 'function') subscription()
+    else subscription?.dispose()
+    if (
+      phase.value === 'recording' ||
+      phase.value === 'starting' ||
+      phase.value === 'transcribing'
+    ) {
       void options.invoke(ASSISTANT_VOICE_CANCEL_COMMAND, {}).catch(() => undefined)
     }
   })

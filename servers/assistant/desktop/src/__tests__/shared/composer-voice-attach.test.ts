@@ -83,6 +83,17 @@ describe('Composer 语音面', () => {
     expect(wrapper.emitted('voice-toggle')).toHaveLength(1)
   })
 
+  it('转写中麦克风仍可点击，用于取消语音输入', async () => {
+    const wrapper = mount(Composer, {
+      props: { ...baseProps, voicePhase: 'transcribing' },
+    })
+    const mic = wrapper.find('[data-testid="nest-composer-mic"]')
+    expect((mic.element as HTMLButtonElement).disabled).toBe(false)
+    expect(mic.attributes('aria-label')).toBe('assistant.voice.cancel')
+    await mic.trigger('click')
+    expect(wrapper.emitted('voice-toggle')).toHaveLength(1)
+  })
+
   it('终态结果自动回填输入框；已有草稿时追加', async () => {
     const wrapper = mount(Composer, { props: baseProps })
     await wrapper.find('[data-testid="nest-composer-input"]').setValue('帮我看看')
