@@ -10,8 +10,8 @@
  */
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
-import BackToTop from '@binblink/wasmnest-plugin-sdk-desktop/ui/back-to-top'
-import ListPager from '@binblink/wasmnest-plugin-sdk-desktop/ui/list-pager'
+import BackToTop from '../../components/BackToTop.vue'
+import ListPager from '../../components/ListPager.vue'
 import type {
   AgentDescriptor,
   AgentHubState,

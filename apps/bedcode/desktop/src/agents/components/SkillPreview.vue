@@ -11,7 +11,7 @@
  */
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
-import BackToTop from '@binblink/wasmnest-plugin-sdk-desktop/ui/back-to-top'
+import BackToTop from '../../components/BackToTop.vue'
 import type { SkillDetail } from '../types'
 import type { UseSkillsReturn } from '../composables/useSkills'
 import { renderMarkdown, stripFrontmatter } from '../utils/markdown'
