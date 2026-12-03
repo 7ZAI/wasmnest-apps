@@ -1429,6 +1429,7 @@ const zhCN: MessageSchema = {
     '移除「{name}」及其运行记录、该目录下的启动配置？磁盘上的文件不会被删除。',
   'project.toast.created': '项目已创建',
   'project.toast.existed': '该目录已有项目，已带你过去',
+  'project.toast.authPending': '部分运行权限未授权，启动运行或浏览文件时可能再次询问',
   'project.toast.renamed': '项目已重命名',
   'project.toast.removed': '项目已移除',
   'project.toast.refreshed': '列表已刷新',

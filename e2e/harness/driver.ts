@@ -606,11 +606,12 @@ export async function waitForTerminalOutput(timeout = 15_000): Promise<string> {
 }
 
 /**
- * 处理 run.start 触发的宿主 fs 授权弹窗
+ * 处理建项目 / run.start 触发的宿主 fs 授权弹窗
  *
- * 首次在项目目录部署 agent 原生扩展要读插件资源模板（`fs_read`），宿主按未授权
- * 路径弹窗并最多等 30s；真实用户会点「允许」，E2E 也走 UI，不预置授权记录。
- * 没有弹窗（已授权路径）时最多等 2.5s 就返回 0，不拖慢常规用例。
+ * 建项目会一次性申请运行面路径；首次在项目目录部署 agent 原生扩展要读插件
+ * 资源模板（`fs_read`），宿主按未授权路径弹窗并最多等 30s；真实用户会点「允许」，
+ * E2E 也走 UI，不预置授权记录。没有弹窗（已授权路径）时最多等 2.5s 就返回 0，
+ * 不拖慢常规用例。
  */
 export async function allowFsAuthPrompts(idle = 800, timeout = 8000): Promise<number> {
   const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

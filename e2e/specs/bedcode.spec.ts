@@ -200,6 +200,9 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     await waitFor('project-form-dir')
     await typeInto('project-form-dir', E2E_PROJECT_DIR)
     await click('project-form-submit')
+    // 创建项目会一次性申请运行面路径（工作目录 + agent 集成模板）：
+    // 隔离根 / 首次路径会弹宿主授权框，先点允许再等工作台跳转
+    await allowFsAuthPrompts()
 
     // 创建成功即跳工作台（重复目录也跳，只是提示不同）
     await waitFor('project-workbench')
@@ -376,6 +379,8 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       await waitFor('project-form-dir')
       await typeInto('project-form-dir', E2E_PROJECT_DIR)
       await click('project-form-submit')
+      // 首次创建会弹运行面路径授权，允许后再等工作台
+      await allowFsAuthPrompts()
       await waitFor('project-workbench')
     }
 

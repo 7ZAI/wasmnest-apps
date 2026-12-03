@@ -393,6 +393,9 @@ async function createFromForm(data: ProjectFormData): Promise<void> {
     showCreateDialog.value = false
     lastEnvironment.value = data.environment
     toast.success(result.created ? t('project.toast.created') : t('project.toast.existed'))
+    if (result.authGranted === false) {
+      toast.warning(t('project.toast.authPending'))
+    }
     await enterProject(result.project)
   } catch (e) {
     console.error('[Projects] create failed:', e)

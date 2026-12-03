@@ -577,6 +577,17 @@ pub(crate) const PI_BRIDGE_SCRIPT_NAME: &str = "wasmnest_bridge.ts";
 pub(crate) const OPENCODE_BRIDGE_SOURCE: &str = "wasmnest_bridge_opencode.ts";
 pub(crate) const OPENCODE_BRIDGE_SCRIPT_NAME: &str = "wasmnest_bridge.ts";
 
+/// 启动运行时从插件资源目录读取的 agent 集成模板
+///
+/// 建项目预授权与部署代码共用同一清单：清单漏一项，对应 agent 首次启动仍会在
+/// 宿主弹路径授权框；多一项不存在的文件会让批量授权整批失败。
+pub(crate) const AGENT_INTEGRATION_TEMPLATES: [&str; 4] = [
+    HOOK_SCRIPT_NAME,
+    CODEX_HOOK_SCRIPT_NAME,
+    PI_BRIDGE_SOURCE,
+    OPENCODE_BRIDGE_SOURCE,
+];
+
 /// 为项目部署 pi 桥接扩展（`.pi/extensions/wasmnest_bridge.ts`）
 ///
 /// pi 项目级扩展自动发现 `.pi/extensions/*.ts`，无需注册配置；

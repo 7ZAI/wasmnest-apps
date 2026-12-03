@@ -1507,6 +1507,8 @@ const en: MessageSchema = {
     'Remove "{name}", its run history, and the launch configs for this folder? Files on disk are left untouched.',
   'project.toast.created': 'Project created',
   'project.toast.existed': 'That folder already had a project — opened it',
+  'project.toast.authPending':
+    'Some runtime permissions were not granted; starting runs or browsing files may ask again',
   'project.toast.renamed': 'Project renamed',
   'project.toast.removed': 'Project removed',
   'project.toast.refreshed': 'List refreshed',

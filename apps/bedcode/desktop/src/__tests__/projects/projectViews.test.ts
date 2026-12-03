@@ -17,16 +17,25 @@ import { defineComponent } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { taskModalSessionId, taskModalVisible } from '@/state'
 
-const { pushMock, toastSuccess, toastInfo, toastError, storageGet, storageSet, openTerminal } =
-  vi.hoisted(() => ({
-    pushMock: vi.fn(async () => {}),
-    toastSuccess: vi.fn(),
-    toastInfo: vi.fn(),
-    toastError: vi.fn(),
-    storageGet: vi.fn(async () => undefined),
-    storageSet: vi.fn(async () => {}),
-    openTerminal: vi.fn(async () => true),
-  }))
+const {
+  pushMock,
+  toastSuccess,
+  toastInfo,
+  toastError,
+  toastWarning,
+  storageGet,
+  storageSet,
+  openTerminal,
+} = vi.hoisted(() => ({
+  pushMock: vi.fn(async () => {}),
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
+  toastError: vi.fn(),
+  toastWarning: vi.fn(),
+  storageGet: vi.fn(async () => undefined),
+  storageSet: vi.fn(async () => {}),
+  openTerminal: vi.fn(async () => true),
+}))
 
 // 两个视图都只用 useRouter / useRoute（无 router-link），桩掉即可；
 // 断言「创建后跳转到工作台」靠 push 的入参。
@@ -50,7 +59,7 @@ vi.mock('vue-router', async () => {
 })
 
 vi.mock('vue-sonner', () => ({
-  toast: { success: toastSuccess, info: toastInfo, error: toastError },
+  toast: { success: toastSuccess, info: toastInfo, error: toastError, warning: toastWarning },
 }))
 
 // 宿主平台事实：项目表单按平台过滤执行环境（Linux 只有 linux）
@@ -333,6 +342,24 @@ describe('ProjectListView（项目列表）', () => {
     })
     expect(pushMock).toHaveBeenCalledWith('/projects/p-2')
     expect(toastSuccess).toHaveBeenCalledWith('project.toast.created')
+  })
+
+  it('新建项目：运行面授权未完成时给警告提示，项目仍然创建并进入工作台', async () => {
+    routes[COMMANDS.PROJECT_CREATE] = () => ({
+      project: projectRecord('p-3', '新项目'),
+      created: true,
+      authGranted: false,
+    })
+    const wrapper = mountView(ProjectListView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="projects-create"]').trigger('click')
+    await wrapper.find('[data-testid="project-form-dir"] input').setValue('/srv/new-app')
+    await wrapper.find('[data-testid="project-form-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(toastWarning).toHaveBeenCalledWith('project.toast.authPending')
+    expect(pushMock).toHaveBeenCalledWith('/projects/p-3')
   })
 
   it('重复目录：created=false 时提示「已带你过去」，同样进工作台', async () => {

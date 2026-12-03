@@ -1394,6 +1394,7 @@ export type MessageSchema = {
   'project.confirm.removeMsg': string
   'project.toast.created': string
   'project.toast.existed': string
+  'project.toast.authPending': string
   'project.toast.renamed': string
   'project.toast.removed': string
   'project.toast.refreshed': string

@@ -100,6 +100,8 @@ export interface ProjectDraft {
 export interface CreateProjectResult {
   project: ProjectView
   created: boolean
+  /** 运行面路径授权是否全部完成；`false` = 用户拒绝/超时，后续启动运行可能再次询问 */
+  authGranted?: boolean
 }
 
 /** 运行是否可看终端（非终态才有字节可看；终态的 PTY 已回收） */

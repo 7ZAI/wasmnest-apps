@@ -39,9 +39,20 @@ use wasmnest_plugin_api::wasm_host::WasmHost;
 /// 半成品 id——前端拿到 id 就会去开终端，幽灵 runId 等于一个永远空的终端页签。
 #[cfg(target_arch = "wasm32")]
 pub fn start_via_host(args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use wasmnest_plugin_api::host::HostLog;
+
     let request = StartRequest::parse(args)?;
     let project = ProjectStore::get(&WasmHost, &request.project_id)?
         .ok_or_else(|| format!("run.start: project not found: {}", request.project_id))?;
+    // 启动前确保运行面路径已授权：旧数据里的项目 / 归属入口自动建的项目可能
+    // 没走过建项目时的预授权。已授权路径宿主静默放行；拒绝不阻断启动
+    // （agent 集成部署会降级失败，终端本身仍可打开）。
+    if !crate::project::request_runtime_auth(&project.working_dir) {
+        WasmHost.log_warn(&format!(
+            "run.start: runtime path authorization not granted for {}; agent integration may fail",
+            project.working_dir
+        ));
+    }
     // 纯终端没有 agent：命令取项目环境的默认 shell。`launch` 从配置命令反推
     // agent 时会得到 `unknown`，运行记录的 agentId 因此为空。
     let binary = match request.agent_id.as_deref() {

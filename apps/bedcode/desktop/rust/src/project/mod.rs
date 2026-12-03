@@ -187,20 +187,90 @@ fn stats_by_project() -> Result<std::collections::BTreeMap<String, ProjectStats>
     Ok(stats)
 }
 
+// ==================== 运行面路径预授权 ====================
+
+/// 运行面预授权路径：项目工作目录 + 插件资源目录中的 agent 集成模板
+///
+/// 项目文件树与 Git 读面以工作目录为根；启动运行还要从插件资源目录读取
+/// agent 集成模板（桥接脚本）并复制进项目。两处都以路径授权为前提，建项目时
+/// 一次批量申请，避免首次运行 / 首次浏览文件时才由宿主弹授权框。
+///
+/// 模板只列具体文件而不授权整个安装目录：安装目录是插件代码的信任根，
+/// 不应因一次业务授权获得可写面。
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn runtime_auth_paths(working_dir: &str, resource_dir: Option<&str>) -> Vec<String> {
+    let mut paths = Vec::with_capacity(1 + crate::task::hooks::AGENT_INTEGRATION_TEMPLATES.len());
+    let dir = working_dir.trim();
+    if !dir.is_empty() {
+        paths.push(dir.to_string());
+    }
+    if let Some(resource) = resource_dir
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        paths.extend(
+            crate::task::hooks::AGENT_INTEGRATION_TEMPLATES
+                .iter()
+                .map(|file| format!("{resource}/{file}")),
+        );
+    }
+    paths
+}
+
+/// 申请项目运行面的全部路径授权（一次批量弹窗；已授权路径宿主直接放行）
+///
+/// 返回是否全部授权。拒绝 / 超时不阻断建项目——项目行只是登记，不访问文件；
+/// 调用方把结果交给界面提示，让用户知道后续启动运行可能再次询问。
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn request_runtime_auth(working_dir: &str) -> bool {
+    use wasmnest_plugin_api::host::{HostApp, HostFs, HostLog};
+
+    let resource_dir = match WasmHost.plugin_resource_dir() {
+        Ok(dir) => Some(dir),
+        Err(e) => {
+            WasmHost.log_warn(&format!(
+                "project auth: plugin resource dir unavailable: {}",
+                e.message
+            ));
+            None
+        }
+    };
+    let paths = runtime_auth_paths(working_dir, resource_dir.as_deref());
+    match WasmHost.fs_request_auth(&paths) {
+        Ok(true) => true,
+        Ok(false) => {
+            WasmHost.log_warn("project auth: user declined or timed out");
+            false
+        }
+        Err(e) => {
+            WasmHost.log_warn(&format!("project auth: request failed: {}", e.message));
+            false
+        }
+    }
+}
+
 // ==================== 写面（命令面 project.*） ====================
 
 /// 建项目：同目录同执行环境已存在 → 直接返回既有项目并刷新打开时间
 ///
-/// 返回 `{project, created}`：`created = false` 让前端知道「被带到已有项目」
-/// （用户故事 02），文案由界面决定。
+/// 返回 `{project, created, authGranted}`：`created = false` 让前端知道「被带到
+/// 已有项目」，文案由界面决定；`authGranted = false` 表示运行面
+/// 路径授权未完成（用户拒绝或超时），界面据此提示后继续。
 #[cfg(target_arch = "wasm32")]
 pub fn create_via_host(draft: &ProjectDraft) -> Result<serde_json::Value, String> {
     let validated = ops::validate_draft(draft)?;
+    // 建项目即预授权运行面路径：一次弹窗覆盖工作目录与 agent 集成模板，
+    // 之后启动运行 / 浏览文件不再逐个询问（已授权路径宿主静默放行）。
+    let auth_granted = request_runtime_auth(&validated.working_dir);
     let key = ops::project_key(&validated.environment, &validated.working_dir);
     let projects = ProjectStore::all(&WasmHost)?;
     if let Some(existing) = ops::find_duplicate(&projects, &key) {
         let opened = touch_opened(&existing.id)?;
-        return Ok(serde_json::json!({ "project": opened, "created": false }));
+        return Ok(serde_json::json!({
+            "project": opened,
+            "created": false,
+            "authGranted": auth_granted,
+        }));
     }
     let now = crate::config::model::now_rfc3339();
     let project = Project {
@@ -218,6 +288,7 @@ pub fn create_via_host(draft: &ProjectDraft) -> Result<serde_json::Value, String
     Ok(serde_json::json!({
         "project": ops::view_json(&project, &empty),
         "created": true,
+        "authGranted": auth_granted,
     }))
 }
 
@@ -745,5 +816,31 @@ mod tests {
                 "补列不得删除旧列（session_id 仍被现有任务域读取）: {ddl}"
             );
         }
+    }
+
+    /// 运行面预授权清单：工作目录在前、四个 agent 集成模板按资源目录展开；
+    /// 空白项不进入申请列表，资源目录缺失时只剩工作目录（取不到资源目录不能
+    /// 伪造空路径，否则批量授权会因规范化失败整批被拒）
+    #[test]
+    fn runtime_auth_paths_include_workspace_and_resources() {
+        assert_eq!(
+            runtime_auth_paths("/srv/app", Some("/opt/plugin")),
+            vec![
+                "/srv/app".to_string(),
+                "/opt/plugin/auto_task_hook.py".to_string(),
+                "/opt/plugin/codex_task_hook.py".to_string(),
+                "/opt/plugin/wasmnest_bridge_pi.ts".to_string(),
+                "/opt/plugin/wasmnest_bridge_opencode.ts".to_string(),
+            ]
+        );
+        assert_eq!(
+            runtime_auth_paths("  /srv/app  ", None),
+            vec!["/srv/app".to_string()]
+        );
+        assert_eq!(
+            runtime_auth_paths("/srv/app", Some("   ")),
+            vec!["/srv/app".to_string()]
+        );
+        assert!(runtime_auth_paths("   ", None).is_empty());
     }
 }

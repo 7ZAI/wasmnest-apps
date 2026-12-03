@@ -75,6 +75,8 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
       await waitFor('project-form-dir')
       await typeInto('project-form-dir', PROJECT_DIR)
       await click('project-form-submit')
+      // 创建项目会一次性申请运行面路径（工作目录 + agent 集成模板）：隔离根会弹授权
+      await allowFsAuthPrompts()
       await waitFor('project-workbench')
     }
 

@@ -1188,6 +1188,19 @@ mod tests {
                 "{file} 的模板版本标记与 hooks.rs 常量不同值（应为 {marker}）"
             );
         }
+        // 建项目预授权清单必须覆盖全部随包模板：漏一个就有一条 agent 首次启动
+        // 仍会在宿主弹路径授权框（清单与部署常量同源，顺序即声明顺序）
+        let templates: Vec<&str> = super::hooks::AGENT_INTEGRATION_TEMPLATES.to_vec();
+        assert_eq!(
+            templates,
+            vec![
+                HOOK_SCRIPT_NAME,
+                CODEX_HOOK_SCRIPT_NAME,
+                PI_BRIDGE_SOURCE,
+                OPENCODE_BRIDGE_SOURCE
+            ],
+            "预授权模板清单与随包脚本不一致"
+        );
     }
 
     /// hook 适配器的**状态语义回归锁**（随包脚本 = 部署到用户项目的产物，无运行时测试）
