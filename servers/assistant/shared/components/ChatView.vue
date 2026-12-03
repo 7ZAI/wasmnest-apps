@@ -99,6 +99,13 @@ const floatAvailable = ref(
 
 function setOverlayState(state: { supported: boolean; enabled: boolean }): void {
   floatAvailable.value = Boolean(props.interactiveFloat) && !(state.supported && state.enabled)
+  // 应用内浮球被壳级浮层接管时必须回到整页形态：否则此前持久化的
+  // viewMode='panel' 会让整页既不渲染会话区、也不渲染浮球，形成空白页。
+  if (!floatAvailable.value && viewMode.value === 'panel') {
+    viewMode.value = 'full'
+    panelOpen.value = false
+    persistPreferences()
+  }
 }
 
 function setLocale(locale: string): void {
@@ -651,7 +658,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="rootRef" class="nest-chat nest-app" :style="rootStyle">
-    <template v-if="viewMode === 'full'">
+    <template v-if="viewMode === 'full' || !floatAvailable">
       <div class="nest-chat__body" data-testid="nest-chat">
         <button
           type="button"

@@ -85,6 +85,33 @@ describe('mountApp 挂载契约（桌面）', () => {
     root.remove()
   })
 
+  it('壳级浮层接管应用内浮球时，整页从 panel 偏好回退到 full，不留空白页', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(
+      root,
+      mountEnv({
+        appInvoke: okInvoke(),
+        appStorageGet: vi.fn(async (key: string) =>
+          key === 'nest.prefs' ? { viewMode: 'panel' } : undefined,
+        ) as AppMountEnv['appStorageGet'],
+        overlay: { supported: true, enabled: false },
+      }),
+    )
+    await flushPromises()
+
+    expect(root.querySelector('[data-testid="nest-floatball"]')).not.toBeNull()
+
+    handle.setOverlayState?.({ supported: true, enabled: true })
+    await flushPromises()
+
+    expect(root.querySelector('[data-testid="nest-chat"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="nest-floatball"]')).toBeNull()
+
+    await handle.unmount()
+    root.remove()
+  })
+
   it('密钥初始化失败：显性报错，不继续拉会话数据', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
