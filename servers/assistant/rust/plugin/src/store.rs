@@ -9,18 +9,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 当前时间戳（epoch 毫秒字符串，与前端传入的 ts 口径一致）。
-///
-/// wasm32-unknown-unknown 下 `SystemTime` 可用（基于运行时时钟），
-/// 用于服务端自己产生的 updated_at（如状态流转）。
-pub fn ts_now() -> String {
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    ms.to_string()
-}
-
 /// 当前 schema 版本（新增迁移须递增并在下方追加步骤）
 pub const SCHEMA_VERSION: i32 = 3;
 
@@ -242,8 +230,8 @@ pub trait Store {
     // ---- 本地加密密钥 ----
     /// 读取持久化的密钥 hex；不存在返回 None（首次启动）
     fn encryption_key(&self) -> Result<Option<String>, String>;
-    /// 写入首次生成的随机密钥（幂等覆盖）
-    fn put_encryption_key(&self, key_hex: &str) -> Result<(), String>;
+    /// 写入首次生成的随机密钥（幂等覆盖）；`created_at` 由前端传入
+    fn put_encryption_key(&self, key_hex: &str, created_at: &str) -> Result<(), String>;
 
     // ---- 会话 ----
     fn list_conversations(&self) -> Result<Vec<Conversation>, String>;
@@ -268,8 +256,8 @@ pub trait Store {
     fn clear_memory_scope(&self, scope: &str) -> Result<u64, String>;
     /// 清空全部记忆（"清空全部记忆" 的全局动作，二次确认由前端把关）
     fn clear_memory_all(&self) -> Result<u64, String>;
-    /// 更新记忆状态（收件箱确认 / 拒绝；只动 status 列）
-    fn set_memory_status(&self, id: &str, status: &str) -> Result<u64, String>;
+    /// 更新记忆状态（收件箱确认 / 拒绝；只动 status 列）；`updated_at` 由前端传入
+    fn set_memory_status(&self, id: &str, status: &str, updated_at: &str) -> Result<u64, String>;
     /// 清空审计表（票 13：设置页可清空）
     fn clear_audit(&self) -> Result<u64, String>;
 
@@ -488,8 +476,7 @@ mod wasm_impl {
             }
         }
 
-        fn put_encryption_key(&self, key_hex: &str) -> Result<(), String> {
-            let created_at = ts_now();
+        fn put_encryption_key(&self, key_hex: &str, created_at: &str) -> Result<(), String> {
             self.plugin_db_execute_params(
                 "INSERT OR REPLACE INTO assistant_crypto_key (id, key_hex, created_at) \
                     VALUES (1, ?1, ?2)",
@@ -695,11 +682,16 @@ mod wasm_impl {
             Ok(n as u64)
         }
 
-        fn set_memory_status(&self, id: &str, status: &str) -> Result<u64, String> {
+        fn set_memory_status(
+            &self,
+            id: &str,
+            status: &str,
+            updated_at: &str,
+        ) -> Result<u64, String> {
             let n = self
                 .plugin_db_execute_params(
                     "UPDATE assistant_memory_facts SET status = ?1, updated_at = ?2 WHERE id = ?3",
-                    &sql_params![status, ts_now(), id],
+                    &sql_params![status, updated_at, id],
                 )
                 .map_err(|e| format!("更新记忆状态失败: {e}"))?;
             Ok(n as u64)
@@ -1088,7 +1080,10 @@ mod tests {
         assert_eq!(v["apiStyle"], "openai-compatible");
         assert_eq!(v["baseUrl"], "https://x");
         assert_eq!(v["isDefault"], true);
-        assert!(v.get("api_style").is_none(), "snake_case 键不得漏给前端: {v}");
+        assert!(
+            v.get("api_style").is_none(),
+            "snake_case 键不得漏给前端: {v}"
+        );
 
         let conversation = Conversation {
             id: "c1".into(),

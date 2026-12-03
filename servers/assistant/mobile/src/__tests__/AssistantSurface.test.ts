@@ -81,7 +81,10 @@ describe('AssistantSurface（移动运行面接线）', () => {
 
     await flushPromises()
 
-    expect(execute).toHaveBeenCalledWith('assistant.crypto-init', { key: expect.any(String) })
+    expect(execute).toHaveBeenCalledWith('assistant.crypto-init', {
+      key: expect.any(String),
+      ts: expect.any(String),
+    })
     expect(wrapper.find('[data-testid="nest-chat"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="nest-vault"]').exists()).toBe(false)
     expect(execute.mock.calls.map((c) => c[0])).toContain('assistant.providers-list')

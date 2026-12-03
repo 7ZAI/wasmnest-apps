@@ -62,7 +62,11 @@ export class MemoryManager {
   }
 
   /** 三视图一次性拉齐（管理页切换 tab 不重复请求） */
-  async listAll(): Promise<{ confirmed: MemoryFact[]; pending: MemoryFact[]; rejected: MemoryFact[] }> {
+  async listAll(): Promise<{
+    confirmed: MemoryFact[]
+    pending: MemoryFact[]
+    rejected: MemoryFact[]
+  }> {
     const res = await this.deps.invoke<{ facts: MemoryFact[] }>(ASSISTANT_MEMORY_LIST_COMMAND, {})
     const facts = res?.facts ?? []
     return {
@@ -104,12 +108,20 @@ export class MemoryManager {
 
   /** 收件箱确认（pending → confirmed） */
   async confirm(id: string): Promise<void> {
-    await this.deps.invoke(ASSISTANT_MEMORY_SET_STATUS_COMMAND, { id, status: 'confirmed' })
+    await this.deps.invoke(ASSISTANT_MEMORY_SET_STATUS_COMMAND, {
+      id,
+      status: 'confirmed',
+      ts: Date.now().toString(),
+    })
   }
 
   /** 收件箱拒绝（pending → rejected；不会被后续提取复活） */
   async reject(id: string): Promise<void> {
-    await this.deps.invoke(ASSISTANT_MEMORY_SET_STATUS_COMMAND, { id, status: 'rejected' })
+    await this.deps.invoke(ASSISTANT_MEMORY_SET_STATUS_COMMAND, {
+      id,
+      status: 'rejected',
+      ts: Date.now().toString(),
+    })
   }
 
   /** 「忘记这条」：立即删除 */

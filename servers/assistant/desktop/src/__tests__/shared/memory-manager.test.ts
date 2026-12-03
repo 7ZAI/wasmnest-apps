@@ -44,27 +44,29 @@ interface Harness {
 function createHarness(facts: MemoryFact[] = []): Harness {
   const calls: Array<{ command: string; args?: Record<string, unknown> }> = []
   const settings: Record<string, string> = {}
-  const invoke = vi.fn(async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
-    calls.push({ command, args })
-    switch (command) {
-      case ASSISTANT_MEMORY_LIST_COMMAND:
-        return { facts } as T
-      case ASSISTANT_SETTINGS_GET_COMMAND: {
-        const key = String(args?.key)
-        return { value: settings[key] ?? null } as T
+  const invoke = vi.fn(
+    async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
+      calls.push({ command, args })
+      switch (command) {
+        case ASSISTANT_MEMORY_LIST_COMMAND:
+          return { facts } as T
+        case ASSISTANT_SETTINGS_GET_COMMAND: {
+          const key = String(args?.key)
+          return { value: settings[key] ?? null } as T
+        }
+        case ASSISTANT_SETTINGS_SET_COMMAND: {
+          settings[String(args?.key)] = String(args?.value)
+          return { ok: true } as T
+        }
+        case ASSISTANT_MEMORY_UPSERT_COMMAND:
+          return { id: 'mem-new' } as T
+        case ASSISTANT_MEMORY_CLEAR_COMMAND:
+          return { ok: true, deleted: facts.length } as T
+        default:
+          return { ok: true } as T
       }
-      case ASSISTANT_SETTINGS_SET_COMMAND: {
-        settings[String(args?.key)] = String(args?.value)
-        return { ok: true } as T
-      }
-      case ASSISTANT_MEMORY_UPSERT_COMMAND:
-        return { id: 'mem-new' } as T
-      case ASSISTANT_MEMORY_CLEAR_COMMAND:
-        return { ok: true, deleted: facts.length } as T
-      default:
-        return { ok: true } as T
-    }
-  })
+    },
+  )
   const manager = new MemoryManager({ invoke: invoke as never })
   return { manager, calls, settings }
 }
@@ -108,7 +110,7 @@ describe('MemoryManager（票 12）', () => {
     const h = createHarness()
     await h.manager.confirm('mem-1')
     const call = h.calls.find((c) => c.command === ASSISTANT_MEMORY_SET_STATUS_COMMAND)!
-    expect(call.args).toEqual({ id: 'mem-1', status: 'confirmed' })
+    expect(call.args).toEqual({ id: 'mem-1', status: 'confirmed', ts: expect.any(String) })
     expect(h.calls.some((c) => c.command === ASSISTANT_MEMORY_UPSERT_COMMAND)).toBe(false)
   })
 
@@ -116,7 +118,7 @@ describe('MemoryManager（票 12）', () => {
     const h = createHarness()
     await h.manager.reject('mem-1')
     const call = h.calls.find((c) => c.command === ASSISTANT_MEMORY_SET_STATUS_COMMAND)!
-    expect(call.args).toEqual({ id: 'mem-1', status: 'rejected' })
+    expect(call.args).toEqual({ id: 'mem-1', status: 'rejected', ts: expect.any(String) })
   })
 
   it('删除立即执行（「忘记这条」）', async () => {

@@ -9,9 +9,10 @@ describe('ensureEncryptionKey', () => {
 
     const args = (
       invoke as unknown as { mock: { calls: Array<[string, Record<string, unknown> | undefined]> } }
-    ).mock.calls[0][1] as { key?: string }
+    ).mock.calls[0][1] as { key?: string; ts?: string }
     expect(args?.key).toMatch(/^[0-9a-f]{64}$/)
     expect(args?.key).toHaveLength(KEY_BYTES * 2)
+    expect(args?.ts, '首次落库时间由前端传入，wasm 侧不应取系统时钟').toMatch(/^\d+$/)
   })
 
   it('两次生成不重复（随机源可用）', () => {

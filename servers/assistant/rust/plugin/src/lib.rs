@@ -308,7 +308,9 @@ fn cmd_crypto_init(args: &Value) -> Result<Value, String> {
     let key = match store.encryption_key()? {
         Some(existing_hex) => crypto::parse_key(&existing_hex)?,
         None => {
-            store.put_encryption_key(&key_hex)?;
+            // wasm guest 没有系统时钟；首次落库时间由前端传入，缺省用稳定锚点 "0"
+            let ts = arg_opt_str(args, "ts").unwrap_or_else(|| "0".to_string());
+            store.put_encryption_key(&key_hex, &ts)?;
             provided
         }
     };
@@ -446,7 +448,11 @@ fn cmd_memory_set_status(args: &Value) -> Result<Value, String> {
             "非法记忆状态: {status}（只允许 pending / confirmed / rejected）"
         ));
     }
-    let n = store.set_memory_status(&id, &status)?;
+    let n = store.set_memory_status(
+        &id,
+        &status,
+        &arg_opt_str(args, "ts").unwrap_or_else(|| "0".to_string()),
+    )?;
     Ok(json!({ "ok": true, "id": id, "status": status, "updated": n > 0 }))
 }
 

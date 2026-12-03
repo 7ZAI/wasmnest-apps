@@ -36,7 +36,11 @@ export interface CryptoOpResult {
  * 之后忽略传入值并载入已有密钥。因此调用是幂等的，用户全程无感。
  */
 export async function ensureEncryptionKey(invoke: AssistantInvoke): Promise<CryptoOpResult> {
-  return invoke<CryptoOpResult>(CRYPTO_INIT_COMMAND, { key: randomHex(KEY_BYTES) })
+  // wasm guest 没有系统时钟：首次落库时间由前端一并传入（Rust 侧用稳定锚点兜底）。
+  return invoke<CryptoOpResult>(CRYPTO_INIT_COMMAND, {
+    key: randomHex(KEY_BYTES),
+    ts: Date.now().toString(),
+  })
 }
 
 /**
