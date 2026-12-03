@@ -470,7 +470,6 @@ onMounted(() => {
               </label>
             </div>
           </fieldset>
-          <p class="speech-muted mt-2">{{ t('modeHint') }}</p>
         </section>
 
         <div class="speech-grid-2">
@@ -962,7 +961,6 @@ onMounted(() => {
 
       <section class="speech-card" data-testid="speech-diagnostics">
         <h2>{{ t('diagnostics') }}</h2>
-        <p class="speech-muted">{{ t('diagnosticsHint') }}</p>
         <p v-if="isXfyun && service.form.remoteEnabled" class="speech-muted">
           {{ t('remoteRecordingHint') }}
         </p>
