@@ -3170,11 +3170,15 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-contract"
-version = "0.0.1"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dcf5287bebeab7429065f323bf5ab2d6917a4d6f68505f453cbf9f3b50d6f511"
 
 [[package]]
 name = "wasmnest-crypto-engine"
-version = "0.0.1"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccff4d67cf0f8a3bdca962c1a9d53c7de11d226269d0f5da65bb238174f20e01"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3191,7 +3195,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-link-crypto"
-version = "0.0.1"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31974765db0e95dd8a5cff3e493b7957f1b24ae1b7b389c763af7fa598696416"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3206,7 +3212,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-plugin-api"
-version = "0.0.2"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a69c1fffc1597a09d840c166b89468a926f3ad6fe7573b91e64da310d279cad"
 dependencies = [
  "anyhow",
  "inventory",
@@ -3218,7 +3226,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-plugin-api-macros"
-version = "0.0.2"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71d0b83dc6b0b9c0ebfa6b92e3de21992c4a1aae7a2442807d1f0173dbecdf61"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3228,7 +3238,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-base"
-version = "0.0.1"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3119ca28e51a4a2c0cc0cfea56909cf21ca5abfe15323fb2e75f9e8128eb688f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3246,7 +3258,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-core"
-version = "0.0.1"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "458224ae20f6926136e570e677173d362e50fe11dc26d2b4a8bdf782f03f2947"
 dependencies = [
  "actix-cors",
  "actix-service",
@@ -3268,7 +3282,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-http"
-version = "0.0.1"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4de8735696f8a6ebdee75d593958488b2486a2d9b6998520476345c69befe514"
 dependencies = [
  "actix-service",
  "actix-web",
@@ -3287,7 +3303,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-websocket"
-version = "0.0.1"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e06b814c8e97de98d348e308156ea4a44e9a78bbc618164a6bff48f58dfd12b"
 dependencies = [
  "actix",
  "actix-rt",

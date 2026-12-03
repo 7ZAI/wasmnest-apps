@@ -12,7 +12,7 @@
     "test:run": "cd rust && cargo test"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.2",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
     "@tauri-apps/api": "^2.11.0",
     "vue": "^3.4.0"
   },

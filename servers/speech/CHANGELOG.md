@@ -7,10 +7,12 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
-## [Unreleased]
+## [0.0.1] - 2026-12-03
 
 ### 新增
 
+- 桌面端语音识别服务：本地 `host-stt`（whisper.cpp，16 kHz 单声道 PCM）、OpenAI 兼容 `/v1/audio/transcriptions`（multipart）与讯飞实时语音转写 RTASR（wss 流式）。
+- 桌面端模型管理、通道探测、凭据走宿主 secret-store、元数据记录与互调 API。
 - 移动端（`servers/speech/mobile`）：支持讯飞实时语音转写（RTASR，`ws://`）与 OpenAI 兼容 `/v1/audio/transcriptions` 双远端供应商；语音服务默认优先国内供应商。
 - 移动端跨应用调用面：`contributes.assistantTools` 声明 `speech.transcribe-remote`（`risk=write`）与 `speech.transcribe-result`（轮询，`risk=read`），经宿主 `apps:control` 桥调用；服务只接收调用方传入的音频字节。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务，OpenAI 兼容路径保持一次调用返回终态。
 - 移动端服务页：远端就绪状态与缺失项、供应商 / 端点 / 模型 / 语种 / 适配器配置、凭据存在性、元数据记录与探测；常驻「本地识别不可用」说明。
@@ -33,9 +35,3 @@
 - 移动插件是 `wasm32-unknown-unknown` 组件，自身没有系统时钟；经移动 SDK `HostConfig::CurrentTimeMs`（`system.time_ms`）读取宿主 Unix 毫秒，用于讯飞握手签名与记录时间；宿主时间不可用时显性返回 `clock-unavailable`，不伪造时间。
 - 移动端 `plugin.json` 的 `storage` 由 SDK 构建链在扫描到存储调用后自动补入（该权限默认授予）。
 
-## [0.0.1] - 2026-10-27
-
-### 新增
-
-- 桌面端语音识别服务：本地 `host-stt`（whisper.cpp，16 kHz 单声道 PCM）、OpenAI 兼容 `/v1/audio/transcriptions`（multipart）与讯飞实时语音转写 RTASR（wss 流式）。
-- 桌面端模型管理、通道探测、凭据走宿主 secret-store、元数据记录与互调 API。

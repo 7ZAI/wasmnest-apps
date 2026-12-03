@@ -1,8 +1,8 @@
 // 平台 SDK 本地 link 的纯实现（plan / apply / revert / status）。
 //
 // 背景（A2 票据 / spec D11①②⑤）：
-// - 默认路径 = **发布物**：npm SDK 用精确版本（`0.0.1`），Rust SDK 用
-//   `version = "=0.0.1"`；应用仓不依赖平台工作树；
+// - 默认路径 = **发布物**：npm SDK 用精确版本（`0.0.3`），Rust SDK 用
+//   `version = "=0.0.3"`；应用仓不依赖平台工作树；
 // - 平台仓开发者需要把 SDK / 能力仓 dev-deps 指回本地源码时，显式运行
 //   `scripts/link-platform-sdk.mjs` 切换；`unlink-platform-sdk.mjs` 还原；
 // - link 状态只存在于工作区（package.json 的 `file:`、`.cargo/config.toml` 的
@@ -17,7 +17,7 @@ import { listProjects } from './lib/projects.mjs'
 
 export const SDK_PACKAGE_NAME = '@binblink/wasmnest-plugin-sdk-desktop'
 /** 未发布 / 发布后都应保持的精确版本（与 host-runtime.lock 的 sdkVersion 同轴） */
-export const SDK_EXACT_VERSION = '0.0.1'
+export const SDK_EXACT_VERSION = '0.0.3'
 /**
  * marker（gitignore）：记录 link 前的原始 spec，供 unlink 精确还原
  */

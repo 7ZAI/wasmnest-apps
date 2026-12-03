@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@binblink/wasmnest-plugin-sdk-desktop':
-        specifier: 0.0.2
-        version: 0.0.2(reka-ui@2.11.0(vue@3.5.44(typescript@5.9.3)))(vite@8.3.4(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.44(typescript@5.9.3))
+        specifier: 0.0.3
+        version: 0.0.3(reka-ui@2.11.0(vue@3.5.44(typescript@5.9.3)))(vite@8.3.4(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.44(typescript@5.9.3))
       vue-i18n:
         specifier: ^9.14.0
         version: 9.14.5(vue@3.5.44(typescript@5.9.3))
@@ -107,8 +107,8 @@ packages:
     resolution: {integrity: sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==}
     engines: {node: '>=6.9.0'}
 
-  '@binblink/wasmnest-plugin-sdk-desktop@0.0.2':
-    resolution: {integrity: sha512-9GaOX735UKNebMgDkjIachlE15WkeuOs/L1wSPt9h7tgGgePUPNvoSGsz1fg5qkkGEeUv5Tmde6/s7CHOq6Spg==}
+  '@binblink/wasmnest-plugin-sdk-desktop@0.0.3':
+    resolution: {integrity: sha512-l7Vb4OdGQPlbEzuUVuWeAJI9WzVmfeEqOcriq7ukRusRpZyFoJiWAeBcfIeqCghFaifXLvB7idx22kauFwr+uQ==}
     hasBin: true
     peerDependencies:
       reka-ui: ^2.11.0
@@ -1786,7 +1786,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@binblink/wasmnest-plugin-sdk-desktop@0.0.2(reka-ui@2.11.0(vue@3.5.44(typescript@5.9.3)))(vite@8.3.4(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.44(typescript@5.9.3))':
+  '@binblink/wasmnest-plugin-sdk-desktop@0.0.3(reka-ui@2.11.0(vue@3.5.44(typescript@5.9.3)))(vite@8.3.4(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2))(vue@3.5.44(typescript@5.9.3))':
     dependencies:
       magic-string: 0.30.21
       marked: 18.1.1

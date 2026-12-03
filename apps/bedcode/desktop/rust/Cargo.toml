@@ -24,7 +24,7 @@ run-monitor = []
 crate-type = ["cdylib"]
 
 [dependencies]
-wasmnest-plugin-api = { path = "../../../../../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/rust", features = ["wasm"] }
+wasmnest-plugin-api = { version = "=0.0.3", features = ["wasm"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -66,20 +66,21 @@ rand = "0.8"
 # 因 WIT 导出名在 ELF 下非法而链接失败（见 `[lib]` 注释）。单测 harness 不需要。
 # 收益不变：dev-deps 不参与 wasm 构建，`pnpm run build` 的产物链零影响。
 # 能力仓依赖双形态：dev 直接引用本地兄弟目录，能力仓改动即时生效；
-# uat / 发布线切到下方注释掉的 crates.io 精确版本（`=0.0.1`）。
+# uat / 发布线切到下方注释掉的 crates.io 精确版本（与平台仓 release-manifest 的
+# `repos.lib.tag` 同轴）。
 # 切换只动注释：注释掉 path 行、取消对应版本行的注释，两行成对保留。
 # 需求前提：`../wasmnest-lib` 与本仓同层（R1 兄弟布局）；fresh clone 的 dev 构建需要它。
 # `mdns` feature 必须显式开：`MdnsPort` / `MdnsTypeSubscription`（d10 契约测试的
 # `PilotMdns` 实现面）自 2026-11-08 起随该 feature 门控（能力仓 `default = []`）。
 # 少这一项 = 整个 lib test 目标 E0432，一条单测都跑不了。
-# wasmnest-server-base = { version = "=0.0.1", features = ["mdns"] }
-wasmnest-server-base = { path = "../../../../../wasmnest-lib/wasmnest-server-base", features = ["mdns"] }
-# wasmnest-server-core = { version = "=0.0.1" }
-wasmnest-server-core = { path = "../../../../../wasmnest-lib/wasmnest-server-core" }
-# wasmnest-server-http = { version = "=0.0.1" }
-wasmnest-server-http = { path = "../../../../../wasmnest-lib/wasmnest-server-http" }
-# wasmnest-server-websocket = { version = "=0.0.1" }
-wasmnest-server-websocket = { path = "../../../../../wasmnest-lib/wasmnest-server-websocket" }
+wasmnest-server-base = { version = "=0.1.1", features = ["mdns"] }
+# wasmnest-server-base = { path = "../../../../../wasmnest-lib/wasmnest-server-base", features = ["mdns"] }
+wasmnest-server-core = { version = "=0.1.1" }
+# wasmnest-server-core = { path = "../../../../../wasmnest-lib/wasmnest-server-core" }
+wasmnest-server-http = { version = "=0.2.0" }
+# wasmnest-server-http = { path = "../../../../../wasmnest-lib/wasmnest-server-http" }
+wasmnest-server-websocket = { version = "=0.1.1" }
+# wasmnest-server-websocket = { path = "../../../../../wasmnest-lib/wasmnest-server-websocket" }
 
 # 真实 HTTP 客户端（与宿主 `src-tauri` 同版本 0.12，依赖图统一为一份）
 reqwest = { version = "0.12", features = ["json"] }

@@ -5,7 +5,7 @@
     "zh-CN": "监控",
     "en": "Monitor"
   },
-  "version": "0.0.2",
+  "version": "0.0.3",
   "platform": "desktop",
   "update": {
     "provider": "github-release"

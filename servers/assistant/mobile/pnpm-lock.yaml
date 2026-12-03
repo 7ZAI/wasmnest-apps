@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@binblink/wasmnest-plugin-sdk-mobile':
-        specifier: 0.0.2
-        version: 0.0.2(vite@8.3.8(esbuild@0.28.2)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))
+        specifier: 0.0.3
+        version: 0.0.3(vite@8.3.8(esbuild@0.28.2)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))
       '@earendil-works/pi-agent-core':
         specifier: 1.5.0
         version: 1.5.0(@aws-sdk/credential-provider-node@3.972.96)(@smithy/signature-v4@5.7.5)(ws@8.22.2)
@@ -164,8 +164,8 @@ packages:
     resolution: {integrity: sha512-WCsemW40Cpc6gouC1SrY6PBaZ+oLRlEVY9XBvZBI7il/HyUrb2nJ505wE1MHEFyDZNnrWDEuy4jL50WVHfTTSQ==}
     engines: {node: '>=6.9.0'}
 
-  '@binblink/wasmnest-plugin-sdk-mobile@0.0.2':
-    resolution: {integrity: sha512-Uwug8FlRn8WDgTnXxqH0pSmjWEWczWVsBnAHBlvnQaJemHT/3i1eJ/W3vAuMOcCBKaonwubkmvJuEhuDHGbwwg==}
+  '@binblink/wasmnest-plugin-sdk-mobile@0.0.3':
+    resolution: {integrity: sha512-derNHNIlyInE/6+rZlyQyVpPyd4i/TTLmsalhccD5eDqScF4Mo4wTtYuMLij1T5otJ75u8IzbKdS+bCRI9YXtw==}
     hasBin: true
     peerDependencies:
       vite: ^8.0.0
@@ -1698,7 +1698,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.13
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@binblink/wasmnest-plugin-sdk-mobile@0.0.2(vite@8.3.8(esbuild@0.28.2)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))':
+  '@binblink/wasmnest-plugin-sdk-mobile@0.0.3(vite@8.3.8(esbuild@0.28.2)(terser@5.51.2))(vue@3.5.45(typescript@5.9.3))':
     dependencies:
       magic-string: 0.30.21
       vite: 8.3.8(esbuild@0.28.2)(terser@5.51.2)

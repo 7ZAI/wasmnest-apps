@@ -147,7 +147,7 @@ wasmnest-apps/
 > 验签或策略拒绝（撤销 / 过期 / 结构非法）。
 >
 > **SDK 依赖 = registry 发布物**（uat / 发布线）：npm `@binblink/wasmnest-plugin-sdk-*`
-> `0.0.1` + crate `wasmnest-plugin-api` / `wasmnest-plugin-api-mobile` `=0.0.1`，
+> `0.0.3` + crate `wasmnest-plugin-api` / `wasmnest-plugin-api-mobile` `=0.0.3`，
 > `pnpm-lock.yaml` 按 registry 解析（带 integrity）、`Cargo.lock` 带 `source` + `checksum`。
 > `file:` / `[patch]` 只属本机 link 态（`pnpm run link:platform` 写入，状态不得提交），`dev`
 > 线才是内部依赖相对路径的联调口径。

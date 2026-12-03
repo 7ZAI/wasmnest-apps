@@ -53,7 +53,7 @@
 
 ## 2. 三仓边界（禁止反向引用）
 
-- 应用只依赖**平台仓 SDK 包**：桌面 `@binblink/wasmnest-plugin-sdk-desktop`、移动 `@binblink/wasmnest-plugin-sdk-mobile`。**默认口径 = 已发布物精确版本**（npm `0.0.1` + `wasmnest-plugin-api =0.0.1`，见 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` §2.2）；平台仓开发者要指回本地源码，必须显式 `pnpm run link:platform`（`unlink:platform` 还原，状态由 `link:platform --status` 打印）——**不许**把 `file:` / `path` 提交回仓库。构建链需要的小工具（`bin/wasm-hash.js`、`bin/plugin-watch.js`、`tools/componentize/`）都随该 npm 包分发，应用侧一律经包名取用。
+- 应用只依赖**平台仓 SDK 包**：桌面 `@binblink/wasmnest-plugin-sdk-desktop`、移动 `@binblink/wasmnest-plugin-sdk-mobile`。**默认口径 = 已发布物精确版本**（npm `0.0.3` + `wasmnest-plugin-api =0.0.3`，与 `host-runtime.lock.json` 的 `sdkVersion` 同轴；见 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` §2.2）；平台仓开发者要指回本地源码，必须显式 `pnpm run link:platform`（`unlink:platform` 还原，状态由 `link:platform --status` 打印）——**不许**把 `file:` / `path` 提交回仓库。构建链需要的小工具（`bin/wasm-hash.js`、`bin/plugin-watch.js`、`tools/componentize/`）都随该 npm 包分发，应用侧一律经包名取用。
 - 桌面 `build.js` / `dev-host.js` / `scripts/e2e.mjs` / `e2e/wdio.conf.ts` **禁止 import `scripts/platform-paths.mjs`**（G2 导入锁，`scripts/__tests__/g2-import-lock.test.mjs` 机器判）；`platform-paths.mjs` 只留给 CI / 平台集成脚本。
 - 平台仓读应用源码的**唯一入口**是两个 resolver（见 `docs/CODE-MAP.md` §1），禁止在调用方散落硬编码。
 - **ABI / WIT 真源不在本仓**：核心 WIT 在能力仓，端组合与 SDK 生成物在平台仓（`rust/wit` 是生成物，禁止手改）。应用只是 SDK 绑定使用方——改契约不在本仓进行。

@@ -11,6 +11,7 @@ import { describe, it } from 'node:test'
 
 import {
   LINK_BLOCK_BEGIN,
+  SDK_EXACT_VERSION,
   SDK_PACKAGE_NAME,
   applyLinkPlan,
   createLinkPlan,
@@ -67,13 +68,13 @@ function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
     name: 'wasmnest-apps',
     version: '0.0.1',
     private: true,
-    devDependencies: { [SDK_PACKAGE_NAME]: '0.0.1', eslint: '^9.0.0' },
+    devDependencies: { [SDK_PACKAGE_NAME]: SDK_EXACT_VERSION, eslint: '^9.0.0' },
   })
   for (const slug of APP_SLUGS) {
     writeJson(desktopPackageFile(appsRoot, slug), {
       name: `@wasmnest/wasm-app-${slug}`,
       version: '0.0.1',
-      dependencies: { [SDK_PACKAGE_NAME]: '0.0.1' },
+      dependencies: { [SDK_PACKAGE_NAME]: SDK_EXACT_VERSION },
     })
   }
   writeFileDeep(join(appsRoot, '.cargo', 'config.toml'), ORIGINAL_CARGO_CONFIG)
@@ -144,7 +145,7 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
     assert.equal(onDisk.linkedAt, '2026-10-21T00:00:00.000Z')
     assert.equal(Object.keys(onDisk.files).length, 5)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(onDisk.files[file], '0.0.1')
+      assert.equal(onDisk.files[file], SDK_EXACT_VERSION)
     }
 
     // .cargo/config.toml：原文保留 + 追加 patch 块
@@ -198,7 +199,7 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
       () => createLinkPlan({ appsRoot: fx.appsRoot, platformRoot: missing, libRoot: null }),
       /plugin-sdk-desktop/,
     )
-    assert.equal(specOf(join(fx.appsRoot, 'package.json')), '0.0.1')
+    assert.equal(specOf(join(fx.appsRoot, 'package.json')), SDK_EXACT_VERSION)
     assert.equal(readFileSync(join(fx.appsRoot, '.cargo', 'config.toml'), 'utf8'), ORIGINAL_CARGO_CONFIG)
     assert.equal(existsSync(join(fx.appsRoot, '.platform-sdk-link.json')), false)
   })
@@ -223,7 +224,7 @@ describe('link-platform-sdk / revertLink', () => {
     assert.equal(result.markerExisted, true)
     assert.equal(result.restored.length, 5)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(specOf(file), '0.0.1')
+      assert.equal(specOf(file), SDK_EXACT_VERSION)
     }
     assert.equal(readFileSync(join(fx.appsRoot, '.cargo', 'config.toml'), 'utf8'), ORIGINAL_CARGO_CONFIG)
     assert.equal(existsSync(join(fx.appsRoot, '.platform-sdk-link.json')), false)
@@ -238,7 +239,7 @@ describe('link-platform-sdk / revertLink', () => {
     const first = revertLink({ appsRoot: fx.appsRoot })
     assert.equal(first.markerExisted, false)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(specOf(file), '0.0.1')
+      assert.equal(specOf(file), SDK_EXACT_VERSION)
     }
 
     // 第二次：不再有 file: 依赖 / patch 块，保持原样且不抛错
@@ -303,7 +304,7 @@ describe('link-platform-sdk / inspectLinkStatus', () => {
     // 模拟手工改回精确版本但 marker / patch 仍在：状态必须显性报不一致
     const one = desktopPackageFile(fx.appsRoot, 'monitor')
     const pkg = readJson(one)
-    pkg.dependencies[SDK_PACKAGE_NAME] = '0.0.1'
+    pkg.dependencies[SDK_PACKAGE_NAME] = SDK_EXACT_VERSION
     writeJson(one, pkg)
     assert.equal(inspectLinkStatus({ appsRoot: fx.appsRoot }).state, 'inconsistent')
 

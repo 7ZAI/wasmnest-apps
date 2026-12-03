@@ -15,7 +15,7 @@
     "sharedRustManifest": "../rust/plugin/Cargo.toml"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.2",
+    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.3",
     "@earendil-works/pi-agent-core": "1.5.0",
     "@earendil-works/pi-ai": "1.5.0",
     "html5-qrcode": "2.3.8"

@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/plugin-monitor-mobile",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.2"
+    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.3"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.0",

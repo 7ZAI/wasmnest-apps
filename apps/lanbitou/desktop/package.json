@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/wasm-app-lanbitou",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.2",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
     "vue-i18n": "^9.14.0"
   },
   "devDependencies": {

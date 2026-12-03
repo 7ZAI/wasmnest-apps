@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/plugin-file-transfer-mobile",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "sharedRustManifest": "../rust/plugin/Cargo.toml"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.2",
+    "@binblink/wasmnest-plugin-sdk-mobile": "0.0.3",
     "html5-qrcode": "2.3.8"
   },
   "devDependencies": {

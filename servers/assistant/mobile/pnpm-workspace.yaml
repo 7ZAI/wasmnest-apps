@@ -7,3 +7,5 @@ allowBuilds:
   '@google/genai': false
   esbuild: true
   protobufjs: false
+minimumReleaseAgeExclude:
+  - '@binblink/wasmnest-plugin-sdk-mobile@0.0.3'

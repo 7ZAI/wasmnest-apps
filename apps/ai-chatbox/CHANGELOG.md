@@ -7,6 +7,17 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [0.0.3] - 2026-12-03
+
+### 新增
+
+- 桌面挂载包接入平台返回键（返回手势 / 快捷键由宿主统一下发）。
+- 应用展示名支持本地化（`nameI18n`），双端名称一致性纳入校验。
+
+### 修复
+
+- Go 后端的 SDK 模块 require 版本对齐当前发布线，避免跨仓装配时版本漂移。
+
 ## [0.0.2] - 2026-11-18
 
 ### 新增

@@ -65,7 +65,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 | `src/appContext.ts` | 把 `AppMountEnv` 适配成 `PluginContext` 形状 | 自己拼 `plugin_invoke` 通道、碰令牌 |
 | `src/index.ts` | **仅** dev-shell 兼容出口（导出 `devMock` 领域种子数据） | 加业务逻辑（主宿主不加载它） |
 
-依赖口径：`package.json` 的桌面 SDK 是**已发布版本精确依赖**（`0.0.1`，不用 `file:` / `^`），`rust/Cargo.toml` 里 `wasmnest-plugin-api = { version = "=0.0.1" }`；要拿本地平台仓源码调试必须显式 `pnpm run link:platform`（`unlink:platform` 还原，`link:platform --status` 看状态），link 产生的 `file:` / lock 变更 / `.cargo/config.toml` 的 `[patch]` 一律不提交（AGENTS §2）。
+依赖口径：`package.json` 的桌面 SDK 是**已发布版本精确依赖**（`0.0.3`，不用 `file:` / `^`），`rust/Cargo.toml` 里 `wasmnest-plugin-api = { version = "=0.0.3" }`；要拿本地平台仓源码调试必须显式 `pnpm run link:platform`（`unlink:platform` 还原，`link:platform --status` 看状态），link 产生的 `file:` / lock 变更 / `.cargo/config.toml` 的 `[patch]` 一律不提交（AGENTS §2）。
 
 四个产品应用（`ai-chatbox` / `bedcode` / `file-transfer` / `lanbitou`；agent-hub 已并入 bedcode 的 Agent 管理域）与 `servers/` 下的服务型 wasm（`auth-center` / `monitor` / `net-config` / `speech`）都有 `entry.ts`；`appContext.ts` 在除 `speech` 外的桌面工程存在（speech 直接在 `entry.ts` 里 `provide` 挂载 env），`src/index.ts` 只在 ai-chatbox / file-transfer 存在。
 

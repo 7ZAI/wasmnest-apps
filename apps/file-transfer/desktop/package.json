@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/wasm-app-file-transfer",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.2",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
     "@tauri-apps/api": "^2.11.0",
     "qrcode": "^1.5.4",
     "reka-ui": "^2.11.0",
