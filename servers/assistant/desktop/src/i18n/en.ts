@@ -21,8 +21,7 @@ const en: MessageSchema = {
   'assistant.crypto.errorUnknown': 'Operation failed',
 
   // ==================== Conversation (ticket 08) ====================
-  'assistant.chat.empty':
-    'Nest is a system assistant, not a person. Say something to start, or configure a provider in settings first.',
+  'assistant.chat.empty': 'Say something to start, or configure a provider in settings first.',
   'assistant.chat.placeholder': 'Message Nest…',
   'assistant.chat.inputLabel': 'Message input',
   'assistant.chat.send': 'Send',

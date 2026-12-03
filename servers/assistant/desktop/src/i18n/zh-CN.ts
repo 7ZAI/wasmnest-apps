@@ -21,7 +21,7 @@ const zhCN: MessageSchema = {
   'assistant.crypto.errorUnknown': '操作失败',
 
   // ==================== 对话主链路（票 08） ====================
-  'assistant.chat.empty': 'Nest 是系统助手，不是人。说点什么开始，或先去设置配置供应商。',
+  'assistant.chat.empty': '说点什么开始，或先去设置配置供应商。',
   'assistant.chat.placeholder': '给 Nest 发消息…',
   'assistant.chat.inputLabel': '消息输入',
   'assistant.chat.send': '发送',
