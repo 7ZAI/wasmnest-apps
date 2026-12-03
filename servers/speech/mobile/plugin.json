@@ -10,7 +10,7 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "移动端语音识别服务：支持讯飞实时语音转写（ws://，国内供应商优先）与 OpenAI 兼容的 /v1/audio/transcriptions。移动宿主没有本地识别能力（无 host-audio / host-stt），请求本地或自动通道会得到显性拒绝而不是静默改道。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务；音频只能由其他应用经跨应用调用面传入。服务页负责配置、凭据存在性、就绪探测与不落文本 / 音频的元数据记录。",
+  "description": "移动端语音识别服务：支持讯飞实时语音转写（ws://，国内供应商优先）与 OpenAI 兼容的 /v1/audio/transcriptions。移动宿主没有本地识别能力（无 host-audio / host-stt），请求本地或自动通道会得到显性拒绝而不是静默改道。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务；音频可由其他应用经跨应用调用面传入，也可在服务页内录音测试。服务页负责配置、凭据存在性、就绪探测、页内测试录音与不落文本 / 音频的元数据记录。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",

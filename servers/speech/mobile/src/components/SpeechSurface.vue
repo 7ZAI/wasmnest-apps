@@ -3,7 +3,8 @@
  * 语音服务运行面（移动端）
  *
  * 五项信息：就绪状态与缺失项、远端配置、凭据存在性、识别记录、常驻的
- * "本地识别不可用"说明。页面不提供录音、试识别或音频文件选择；识别只由
+ * "本地识别不可用"说明。页面内录音测试走宿主 WebView 的麦克风采集，
+ * 生成 16 kHz 单声道 PCM WAV 后交给当前远端供应商识别；识别本身仍由
  * 其他应用经跨应用调用面发起。
  */
 import { computed, inject, nextTick, onMounted, reactive, ref } from 'vue'
@@ -11,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import { useSpeechService } from '../composables/useSpeechService'
 import type { RecordEntry, SaveOutcome, SettingsView } from '../composables/useSpeechService'
+import { useSpeechTest } from '../composables/useSpeechTest'
 import { credentialKeyPersisted, cryptoInitError } from '../activation'
 import ScanPanel from './ScanPanel.vue'
 import type { SpeechRemoteShare } from '../utils/speechShare'
@@ -51,6 +53,19 @@ const {
   readiness,
   credentialState,
 } = service
+
+const {
+  phase: testPhase,
+  elapsedSeconds: testElapsedSeconds,
+  level: testLevel,
+  text: testText,
+  error: testErrorState,
+  elapsedMs: testElapsedMs,
+  autoStopped: testAutoStopped,
+  start: startTest,
+  stop: stopTest,
+  cancel: cancelTest,
+} = useSpeechTest(context)
 
 const draft = reactive({
   enabled: false,
@@ -118,6 +133,27 @@ const pageErrorText = computed(() =>
 const recordsErrorText = computed(() =>
   recordsError.value ? displayError(recordsError.value.kind, recordsError.value.message) : null,
 )
+const testErrorText = computed(() => {
+  const current = testErrorState.value
+  if (!current) return null
+  const localKeys: Record<string, string> = {
+    'mic-permission': 'test.micPermission',
+    'mic-unavailable': 'test.micUnavailable',
+    'mic-unsupported': 'test.micUnsupported',
+    'mic-failed': 'test.micFailed',
+    'no-audio': 'test.noAudio',
+    'test-timeout': 'test.timeout',
+  }
+  const key = localKeys[current.kind]
+  if (key) return { text: tx(key), detail: current.message || null }
+  const display = displayError(current.kind, current.message)
+  return { text: tx(display.messageKey), detail: display.detail }
+})
+const testBusy = computed(
+  () => testPhase.value === 'recording' || testPhase.value === 'transcribing',
+)
+const testStartDisabled = computed(() => !initialized.value || saving.value || testBusy.value)
+const testLevelPct = computed(() => Math.min(100, Math.round(testLevel.value * 100)))
 
 function syncFromView(payload: SettingsView | null): void {
   if (!payload) return
@@ -279,6 +315,20 @@ async function onRetry(): Promise<void> {
   await service.loadAll()
   if (!draftDirty) syncFromView(view.value)
   initialized.value = view.value !== null
+}
+
+async function onTestStart(): Promise<void> {
+  if (testStartDisabled.value) return
+  await startTest()
+}
+
+async function onTestStop(): Promise<void> {
+  await stopTest()
+  await service.loadRecords()
+}
+
+function onTestCancel(): void {
+  cancelTest()
 }
 
 function openScan(): void {
@@ -528,7 +578,7 @@ onMounted(async () => {
               <span>{{ tx(option.key) }}</span>
             </label>
           </div>
-          <p class="hint">{{ isXfyun ? tx('provider.xfyunNote') : tx('provider.openaiNote') }}</p>
+
           <label class="check">
             <input
               v-model="draft.enabled"
@@ -793,6 +843,102 @@ onMounted(async () => {
       </fieldset>
     </form>
 
+    <section class="card" data-testid="mobile-speech-test">
+      <div class="card-head">
+        <h2>{{ tx('test.title') }}</h2>
+        <span v-if="testPhase === 'recording'" class="badge badge-bad">
+          {{ tx('test.recording') }}
+        </span>
+        <span v-else-if="testPhase === 'transcribing'" class="badge">
+          {{ tx('test.transcribing') }}
+        </span>
+        <span v-else-if="testPhase === 'completed'" class="badge badge-ok">
+          {{ tx('test.completed') }}
+        </span>
+        <span v-else-if="testPhase === 'failed'" class="badge badge-bad">
+          {{ tx('test.failed') }}
+        </span>
+      </div>
+      <p class="hint">{{ tx('test.hint') }}</p>
+
+      <div class="test-actions">
+        <button
+          v-if="testPhase === 'idle' || testPhase === 'completed' || testPhase === 'failed'"
+          type="button"
+          class="primary-btn"
+          data-testid="mobile-speech-test-start"
+          :disabled="testStartDisabled"
+          @click="onTestStart"
+        >
+          {{ tx('test.start') }}
+        </button>
+        <template v-else-if="testPhase === 'recording'">
+          <button
+            type="button"
+            class="primary-btn"
+            data-testid="mobile-speech-test-stop"
+            @click="onTestStop"
+          >
+            {{ tx('test.stop') }}
+          </button>
+          <button
+            type="button"
+            class="ghost-btn"
+            data-testid="mobile-speech-test-cancel"
+            @click="onTestCancel"
+          >
+            {{ tx('test.cancel') }}
+          </button>
+        </template>
+        <template v-else-if="testPhase === 'transcribing'">
+          <span class="hint">{{ tx('test.runningHint') }}</span>
+        </template>
+      </div>
+
+      <div v-if="testPhase === 'recording'" class="test-recording">
+        <span class="recording-dot" aria-hidden="true"></span>
+        <span data-testid="mobile-speech-test-elapsed">{{ testElapsedSeconds }} s</span>
+      </div>
+      <div
+        v-if="testPhase === 'recording'"
+        class="level"
+        role="progressbar"
+        :aria-valuenow="testLevelPct"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="tx('test.level')"
+      >
+        <span :style="{ width: `${testLevelPct}%` }"></span>
+      </div>
+
+      <p v-if="testAutoStopped" class="hint">{{ tx('test.autoStopped') }}</p>
+
+      <div
+        v-if="testPhase === 'completed' || testPhase === 'failed'"
+        class="test-result"
+        data-testid="mobile-speech-test-result"
+      >
+        <template v-if="testPhase === 'completed'">
+          <p class="hint">
+            {{ tx('test.result') }}
+            <span v-if="testElapsedMs !== null"> · {{ formatElapsed(testElapsedMs) }}</span>
+          </p>
+          <p class="result-text">{{ testText || tx('test.emptyResult') }}</p>
+        </template>
+        <p
+          v-else-if="testErrorText"
+          class="banner banner-bad"
+          role="alert"
+          data-testid="mobile-speech-test-error"
+        >
+          <strong>{{ testErrorText.text }}</strong>
+          <span v-if="testErrorText.detail" class="banner-detail">
+            {{ testErrorText.detail }}
+          </span>
+        </p>
+      </div>
+    </section>
+
     <section
       class="card"
       aria-labelledby="speech-records-heading"
@@ -807,7 +953,6 @@ onMounted(async () => {
 
       <p v-if="records.length === 0 && !recordsErrorText" class="empty">
         {{ tx('records.empty') }}
-        <span class="hint">{{ tx('records.emptyHint') }}</span>
       </p>
       <ul v-else-if="records.length > 0" class="record-list">
         <li v-for="record in records" :key="record.id" class="record">
@@ -1327,5 +1472,75 @@ input:user-invalid {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+
+.test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.test-actions .primary-btn,
+.test-actions .ghost-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0 16px;
+}
+
+.test-recording {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.recording-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mobile-error);
+  animation: test-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes test-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.level {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+}
+
+.level span {
+  display: block;
+  height: 100%;
+  background: var(--mobile-text-primary);
+  transition: width 120ms linear;
+}
+
+.test-result {
+  margin-top: 12px;
+}
+
+.result-text {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+  background: var(--mobile-bg-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>

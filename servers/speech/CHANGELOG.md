@@ -19,10 +19,15 @@
 - 桌面端「分享到移动端」：支持把 OpenAI 兼容或讯飞 RTASR 远端配置生成 `wasmnest://speech-remote/v2/…` 二维码（v1 旧载荷仍可导入），供移动端扫码导入；二维码含凭据，仅在用户确认后临时展示并在关闭或 60 秒后销毁。
 - 移动端「从桌面导入」：扫码解析双供应商配置、展示核对摘要后一键写入并启用远端通道；导入的凭据自动加密保存。
 - 移动端凭据密钥改为持久化到 WebView 本地存储：导入或录入一次后，应用重启仍可解密已保存凭据；本地存储不可用时退化为会话密钥并显性提示。
+- 移动端服务页新增「测试验证」：在宿主 WebView 内请求麦克风并按 16 kHz 单声道 16-bit PCM WAV 录音（上限 60 秒），经 `speech.transcribe-remote` / `speech.job-result` 走当前远端供应商识别，展示结果与耗时；录音权限、无麦克风、无音频、识别失败与超时分别提示。音频只在内存中处理，不落盘。
+
+### 修复
+
+- 移动端 WebView 麦克风授权后仍报「未获得系统录音权限」：移动宿主 Android 清单补齐 `MODIFY_AUDIO_SETTINGS`。WebView 媒体采集会在同一次运行时请求中同时申请 `RECORD_AUDIO` 与 `MODIFY_AUDIO_SETTINGS`，缺任一声明会让整批授权被系统拒绝。
 
 ### 说明
 
-- 移动宿主没有 `host-audio` / `host-stt`，本地识别、自动通道与录音 / 试识别入口整体不存在；本地请求显性返回 `local-unavailable-on-mobile`，不改走远端。
+- 移动宿主没有 `host-audio` / `host-stt`，本地识别与自动通道不存在；页内测试录音在 WebView 内采集，不暴露宿主的诊断录音命令。本地请求显性返回 `local-unavailable-on-mobile`，不改走远端。
 - 移动 WebSocket 引擎只支持 `ws://`；讯飞 RTASR 使用其官方 `ws://` 端点。移动端不支持 `wss://` 供应商。
 - 移动端讯飞识别只接受 16 kHz 单声道 16-bit PCM 或 PCM WAV 音频；其他容器显性返回 `audio-invalid`，不做静默转码。
 - 移动插件是 `wasm32-unknown-unknown` 组件，自身没有系统时钟；经移动 SDK `HostConfig::CurrentTimeMs`（`system.time_ms`）读取宿主 Unix 毫秒，用于讯飞握手签名与记录时间；宿主时间不可用时显性返回 `clock-unavailable`，不伪造时间。

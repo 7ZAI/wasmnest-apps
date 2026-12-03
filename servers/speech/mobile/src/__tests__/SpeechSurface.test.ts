@@ -79,6 +79,7 @@ const mounted: VueWrapper[] = []
 afterEach(() => {
   while (mounted.length > 0) mounted.pop()?.unmount()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 beforeEach(() => {
@@ -165,12 +166,33 @@ describe('SpeechSurface（移动运行面）', () => {
     expect(wrapper.text()).toContain('暂无识别记录')
   })
 
-  it('无录音、试识别或文件选择入口', async () => {
+  it('提供测试录音入口，麦克风被拒时显示权限提示', async () => {
+    class FakeAudioContext {
+      sampleRate = 16_000
+      destination = {}
+      resume = vi.fn(async () => undefined)
+      close = vi.fn(async () => undefined)
+    }
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    const getUserMedia = vi.fn(async () => {
+      throw new DOMException('denied', 'NotAllowedError')
+    })
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
     const { wrapper } = mountSurface()
     await flushPromises()
+
+    const card = wrapper.find('[data-testid="mobile-speech-test"]')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('测试验证')
     expect(wrapper.find('input[type="file"]').exists()).toBe(false)
-    const buttonText = wrapper.findAll('button').map((button) => button.text())
-    expect(buttonText.some((text) => /录音|试识别/.test(text))).toBe(false)
+
+    await wrapper.find('[data-testid="mobile-speech-test-start"]').trigger('click')
+    await flushPromises()
+
+    expect(getUserMedia).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="mobile-speech-test-error"]').text()).toContain(
+      '未获得麦克风权限',
+    )
   })
 
   it('新装可启用远端通道，禁用后仍可重新启用并保存', async () => {
