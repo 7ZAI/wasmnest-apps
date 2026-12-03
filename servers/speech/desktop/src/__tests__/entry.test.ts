@@ -591,4 +591,71 @@ describe('speech entry contract', () => {
     await handle.unmount()
     root.remove()
   })
+
+  it('shares the saved iFlytek configuration through a QR code', async () => {
+    const share = {
+      uri: 'wasmnest://speech-remote/v2/xfyun',
+      provider: 'xfyun-rtasr',
+      endpoint: 'ws://rtasr.xfyun.cn/v1/ws',
+      model: 'rtasr',
+      language: 'auto',
+      insecureHttp: false,
+      generatedAt: 1700000000000,
+    }
+    const appInvoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'speech.settings-get':
+          return {
+            settings: {
+              mode: 'auto',
+              local: { enabled: true, modelId: 'small', language: 'auto' },
+              remote: {
+                enabled: true,
+                provider: 'xfyun-rtasr',
+                endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
+                adapter: 'openai-compatible',
+                model: 'rtasr',
+                xfyun: { language: 'auto' },
+              },
+            },
+            hasKey: false,
+            hasAppId: true,
+            hasApiKey: true,
+          }
+        case 'speech.models-list':
+          return { models: [] }
+        case 'speech.channels-probe':
+          return { channels: [] }
+        case 'speech.records-list':
+          return []
+        case 'speech.share-create':
+          return share
+        default:
+          return null
+      }
+    })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const handle = await mountApp(root, env({ appInvoke }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    const create = root.querySelector<HTMLButtonElement>('[data-testid="speech-share-create"]')
+    expect(create?.disabled).toBe(false)
+    create?.click()
+    await nextTick()
+    expect(root.querySelector('[data-testid="speech-share-confirm-box"]')).not.toBeNull()
+
+    root.querySelector<HTMLButtonElement>('[data-testid="speech-share-confirm"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(appInvoke).toHaveBeenCalledWith('speech.share-create')
+    const qr = root.querySelector('[data-testid="speech-share-qr"]')
+    expect(qr?.textContent).toContain('讯飞')
+    expect(qr?.textContent).toContain('ws://rtasr.xfyun.cn/v1/ws')
+
+    await handle.unmount()
+    root.remove()
+  })
 })
