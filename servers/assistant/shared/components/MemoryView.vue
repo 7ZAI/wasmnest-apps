@@ -465,6 +465,9 @@ onMounted(() => {
 }
 
 .nest-memory__close {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-width: 56px;
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-text);
@@ -481,11 +484,18 @@ onMounted(() => {
 }
 
 .nest-memory__switch {
-  min-height: 36px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: var(--nest-font-md);
+}
+
+.nest-memory__switch input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--nest-accent);
+  flex-shrink: 0;
 }
 
 .nest-memory__hint {
@@ -517,7 +527,7 @@ onMounted(() => {
 }
 
 .nest-memory__tab {
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-muted);
@@ -555,7 +565,7 @@ onMounted(() => {
 }
 
 .nest-memory__scope-choice {
-  min-height: 36px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 7px;

@@ -113,4 +113,12 @@ function onDismiss(): void {
   background: var(--nest-accent);
   color: var(--nest-on-accent);
 }
+
+@media (max-width: 760px) {
+  /* 移动端侧栏开关悬浮在左上，首次提示卡需让出按钮高度 */
+  .nest-notice {
+    width: calc(100% - 32px);
+    margin-top: 56px;
+  }
+}
 </style>

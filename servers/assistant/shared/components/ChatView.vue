@@ -114,6 +114,22 @@ function setLocale(locale: string): void {
   session?.setLanguage(locale)
 }
 
+/** 打开设置 / 记忆 / 审计时收起会话侧栏，避免覆盖层与抽屉叠在一起 */
+function openSettings(): void {
+  showSettings.value = true
+  sidebarOpen.value = false
+}
+
+function openMemory(): void {
+  showMemory.value = true
+  sidebarOpen.value = false
+}
+
+function openAudit(): void {
+  showAudit.value = true
+  sidebarOpen.value = false
+}
+
 defineExpose({ setOverlayState, setLocale })
 
 const FLOAT_SIZE = 52
@@ -661,16 +677,28 @@ onBeforeUnmount(() => {
     <template v-if="viewMode === 'full' || !floatAvailable">
       <div class="nest-chat__body" data-testid="nest-chat">
         <button
+          v-if="!showMemory && !showAudit && !showSettings"
           type="button"
           class="nest-chat__sidebar-toggle"
           data-testid="nest-sidebar-toggle"
-          :aria-label="t('assistant.chat.toggleSidebar')"
+          :aria-label="
+            sidebarOpen ? t('assistant.settings.close') : t('assistant.chat.toggleSidebar')
+          "
           :aria-expanded="sidebarOpen"
           @click="sidebarOpen = !sidebarOpen"
         >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <svg v-if="!sidebarOpen" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path
               d="M4 7h16M4 12h16M4 17h16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              d="m6 6 12 12M18 6 6 18"
               fill="none"
               stroke="currentColor"
               stroke-width="1.8"
@@ -853,7 +881,7 @@ onBeforeUnmount(() => {
               type="button"
               class="nest-chat__settings-btn"
               data-testid="nest-open-settings"
-              @click="showSettings = true"
+              @click="openSettings"
             >
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                 <path
@@ -872,7 +900,7 @@ onBeforeUnmount(() => {
               type="button"
               class="nest-chat__settings-btn"
               data-testid="nest-open-memory"
-              @click="showMemory = true"
+              @click="openMemory"
             >
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                 <path
@@ -889,7 +917,7 @@ onBeforeUnmount(() => {
               type="button"
               class="nest-chat__settings-btn"
               data-testid="nest-open-audit"
-              @click="showAudit = true"
+              @click="openAudit"
             >
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                 <path
@@ -1095,7 +1123,7 @@ onBeforeUnmount(() => {
   background: var(--nest-primary);
   color: var(--nest-on-primary);
   border-radius: var(--nest-radius-ctl);
-  min-height: 42px;
+  min-height: 44px;
   padding: 9px 12px;
   font-size: var(--nest-font-md);
   font-weight: 600;
@@ -1269,7 +1297,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
   border-radius: var(--nest-radius-ctl);
 }
@@ -1313,6 +1341,8 @@ onBeforeUnmount(() => {
     bottom: 0;
     z-index: 30;
     width: min(280px, calc(100% - 48px));
+    /* 顶部让出悬浮的关闭按钮，避免遮住「新建任务」 */
+    padding-top: 64px;
     transform: translateX(-100%);
     transition: transform var(--nest-motion-base) ease;
   }
@@ -1328,8 +1358,8 @@ onBeforeUnmount(() => {
     left: 12px;
     top: 12px;
     z-index: 31;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     align-items: center;
     justify-content: center;
     border: 1px solid var(--nest-border);

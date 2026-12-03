@@ -373,6 +373,8 @@ function remove(p: ProviderRecord): void {
 }
 
 .nest-settings__close {
+  flex-shrink: 0;
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--nest-muted);
@@ -508,7 +510,7 @@ function remove(p: ProviderRecord): void {
   background: transparent;
   color: var(--nest-muted);
   border-radius: var(--nest-radius-pill);
-  min-height: 30px;
+  min-height: 44px;
   padding: 4px 10px;
   font-size: var(--nest-font-xs);
   cursor: pointer;
@@ -592,7 +594,9 @@ function remove(p: ProviderRecord): void {
 }
 
 @media (max-width: 760px) {
-  .nest-settings {
+  /* 窄屏全屏抽屉只用于会话页的独立供应商面板；嵌入宿主设置卡时
+     必须保持文档流，否则会脱离卡片覆盖整页并与页头/其他设置项重叠。 */
+  .nest-settings:not(.nest-settings--embedded) {
     position: absolute;
     inset: 0;
     z-index: 35;

@@ -159,6 +159,9 @@ onMounted(() => {
 }
 
 .nest-audit__close {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-width: 56px;
   border: 1px solid var(--nest-border);
   background: transparent;
   color: var(--nest-text);
