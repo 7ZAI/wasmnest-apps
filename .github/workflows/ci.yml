@@ -253,9 +253,17 @@ jobs:
           # 3G 的堆上限又太贴边（实测时绿时红）。取 2 worker × 6G：文件在 2 个进程间
           # 摊开、每个进程堆余量充足，本地连跑 3 次稳定绿。
           NODE_OPTIONS: --max-old-space-size=6144
-        run: >-
-          node scripts/run-apps.mjs test:run
-          --only="${{ matrix.dir }}/${{ matrix.end }}" -- --maxWorkers=2
+          PROJECT_DIR: ${{ matrix.dir }}
+          END: ${{ matrix.end }}
+        run: |
+          set -euo pipefail
+          # `--maxWorkers` 是 vitest 参数；latency-bench 的 test:run 是原生 cargo test，
+          # 参数会原样转给 libtest（不识别 --maxWorkers 直接失败），故只对 vitest 工程传。
+          extra=()
+          if [ "$PROJECT_DIR/$END" != "apps/latency-bench/desktop" ]; then
+            extra=(-- --maxWorkers=2)
+          fi
+          node scripts/run-apps.mjs test:run --only="$PROJECT_DIR/$END" "${extra[@]}"
 
   # Rust native 单测：逐 crate `cargo test --manifest-path`（口径同 AGENTS.md 命令表）。
   # 测试跑宿主 target，不覆盖 wasm32 宏路径（native 测试边界见 AGENTS.md 完成定义）。
