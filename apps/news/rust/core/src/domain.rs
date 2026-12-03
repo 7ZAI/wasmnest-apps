@@ -459,6 +459,8 @@ pub struct Settings {
     pub ai_api_key_len: u32,
     /// 正文阅读开关（桌面缺省开启；移动端归一为 false）。
     pub reader_enabled: bool,
+    /// 自动抓取间隔（分钟）：打开 / 回前台 / 定时器到点时，只抓上次成功后已超过该间隔的源。
+    pub refresh_interval_minutes: u32,
 }
 
 impl Default for Settings {
@@ -470,6 +472,7 @@ impl Default for Settings {
             ai_api_key_tail: String::new(),
             ai_api_key_len: 0,
             reader_enabled: true,
+            refresh_interval_minutes: crate::schedule::DEFAULT_REFRESH_INTERVAL_MINUTES,
         }
     }
 }
@@ -488,6 +491,9 @@ pub struct SettingsPatch {
     pub ai_api_key: Option<String>,
     #[serde(default)]
     pub reader_enabled: Option<bool>,
+    /// 自动抓取间隔（分钟）；越界值由设置写入层拒绝。
+    #[serde(default)]
+    pub refresh_interval_minutes: Option<u32>,
 }
 
 /// 凭据清单条目（只有掩码，没有明文）。
@@ -724,18 +730,28 @@ mod tests {
     }
 
     #[test]
-    fn settings_default_enables_reader() {
-        assert!(Settings::default().reader_enabled);
+    fn settings_default_enables_reader_and_refresh_interval() {
+        let settings = Settings::default();
+        assert!(settings.reader_enabled);
+        assert_eq!(
+            settings.refresh_interval_minutes,
+            crate::schedule::DEFAULT_REFRESH_INTERVAL_MINUTES
+        );
     }
 
     #[test]
-    fn settings_patch_reader_is_optional() {
+    fn settings_patch_reader_and_interval_are_optional() {
         let patch: SettingsPatch = serde_json::from_value(json!({})).expect("empty patch parses");
         assert_eq!(patch.reader_enabled, None);
+        assert_eq!(patch.refresh_interval_minutes, None);
 
         let patch: SettingsPatch =
             serde_json::from_value(json!({ "readerEnabled": true })).expect("reader patch parses");
         assert_eq!(patch.reader_enabled, Some(true));
+
+        let patch: SettingsPatch = serde_json::from_value(json!({ "refreshIntervalMinutes": 60 }))
+            .expect("interval patch parses");
+        assert_eq!(patch.refresh_interval_minutes, Some(60));
     }
 
     #[test]

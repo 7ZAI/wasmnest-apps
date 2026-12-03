@@ -208,6 +208,13 @@ const zhCN = {
   'news.settings.data.copy': '复制 JSON',
   'news.settings.data.summary': '{sources} 个源 · {circles} 个圈子',
 
+  // ==================== 自动抓取 ====================
+  'news.settings.refresh.title': '自动抓取',
+  'news.settings.refresh.hint':
+    '打开应用、回到前台或下拉刷新时，只抓「距上次成功已超过所选间隔」的源；手动刷新不受此限制。',
+  'news.settings.refresh.minutes': '{count} 分钟',
+  'news.settings.refresh.hours': '{hours} 小时',
+
   // ==================== 自启 ====================
   'news.settings.autostart.title': '自动启动',
   'news.settings.autostart.on': '开',
@@ -223,7 +230,7 @@ const zhCN = {
   'news.settings.about.updateTitle': '版本更新',
   'news.settings.about.differencesTitle': '双端差异',
   'news.settings.about.differences':
-    '桌面：激活期每 15 分钟自动抓取一次，复制链接走系统剪贴板。移动：没有宿主定时器，靠打开应用、回到前台与下拉刷新补抓；复制走浏览器剪贴板，失败时给出可选文本。',
+    '桌面：按设置间隔（默认 15 分钟）自动抓取一次，复制链接走系统剪贴板。移动：没有宿主定时器，靠打开应用、回到前台与下拉刷新补抓；复制走浏览器剪贴板，失败时给出可选文本。',
   'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
 
   // ==================== 状态条与横幅 ====================

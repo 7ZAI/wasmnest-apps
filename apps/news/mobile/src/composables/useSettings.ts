@@ -74,6 +74,7 @@ export interface SettingsController {
     aiModel: string
     aiApiKey?: string
   }) => Promise<void>
+  saveRefreshInterval: (minutes: number) => Promise<void>
   summarize: (itemIds: string[]) => Promise<AiBatchSummaryResult>
   exportJson: () => Promise<string>
   loadAutostart: () => Promise<void>
@@ -288,6 +289,13 @@ export function useSettings(
     })
   }
 
+  async function saveRefreshInterval(minutes: number): Promise<void> {
+    await guard(async () => {
+      await context.commands.execute('news.set-settings', { refreshIntervalMinutes: minutes })
+      await loadSettings()
+    })
+  }
+
   /** 分片批量摘要：每片结束更新进度，单片失败不影响后续片。 */
   async function summarize(itemIds: string[]): Promise<AiBatchSummaryResult> {
     const total = itemIds.length
@@ -373,6 +381,7 @@ export function useSettings(
     saveCredential,
     deleteCredential,
     saveAi,
+    saveRefreshInterval,
     summarize,
     exportJson,
     loadAutostart,

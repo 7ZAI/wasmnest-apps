@@ -200,6 +200,12 @@ const en: MessageTable = {
   'news.settings.data.copy': 'Copy JSON',
   'news.settings.data.summary': '{sources} sources · {circles} circles',
 
+  'news.settings.refresh.title': 'Auto refresh',
+  'news.settings.refresh.hint':
+    'On app open, returning to the foreground, or pull-to-refresh, only sources whose last success is older than the selected interval are crawled. Manual refresh is not throttled by it.',
+  'news.settings.refresh.minutes': '{count} min',
+  'news.settings.refresh.hours': '{hours} h',
+
   'news.settings.autostart.title': 'Start with the host',
   'news.settings.autostart.on': 'On',
   'news.settings.autostart.off': 'Off',
@@ -213,7 +219,7 @@ const en: MessageTable = {
   'news.settings.about.updateTitle': 'Version update',
   'news.settings.about.differencesTitle': 'Desktop vs mobile',
   'news.settings.about.differences':
-    'Desktop: refreshes every 15 minutes while active, and copies links through the system clipboard. Mobile: no host timer, so refresh happens on open, on returning to foreground and on pull-to-refresh; copying uses the browser clipboard with a selectable fallback.',
+    'Desktop: refreshes on the configured interval (15 minutes by default) while active, and copies links through the system clipboard. Mobile: no host timer, so refresh happens on open, on returning to foreground and on pull-to-refresh; copying uses the browser clipboard with a selectable fallback.',
   'news.settings.about.noNotifications':
     'v1 sends no system notifications and does not embed the original page.',
 

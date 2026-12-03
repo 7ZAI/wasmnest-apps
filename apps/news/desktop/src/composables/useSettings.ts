@@ -86,6 +86,7 @@ export interface SettingsController {
     aiApiKey?: string
   }) => Promise<void>
   saveReaderEnabled: (enabled: boolean) => Promise<void>
+  saveRefreshInterval: (minutes: number) => Promise<void>
   clearReaderCache: (mode: ClearMode) => Promise<ClearedStats>
   summarize: (itemIds: string[]) => Promise<AiBatchSummaryResult>
   exportJson: () => Promise<string>
@@ -328,6 +329,13 @@ export function useSettings(
     })
   }
 
+  async function saveRefreshInterval(minutes: number): Promise<void> {
+    await guard(async () => {
+      await context.commands.execute('news.set-settings', { refreshIntervalMinutes: minutes })
+      await loadSettings()
+    })
+  }
+
   async function clearReaderCache(mode: ClearMode): Promise<ClearedStats> {
     return guard(async () => {
       const result = (await context.commands.execute('news.clear-reader-cache', {
@@ -425,6 +433,7 @@ export function useSettings(
     deleteCredential,
     saveAi,
     saveReaderEnabled,
+    saveRefreshInterval,
     clearReaderCache,
     summarize,
     exportJson,

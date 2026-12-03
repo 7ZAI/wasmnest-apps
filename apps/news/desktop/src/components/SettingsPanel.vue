@@ -469,6 +469,34 @@
         data-news-pane="data"
         data-testid="news-settings-pane-data"
       >
+        <fieldset
+          class="news-subsection news-refresh"
+          data-news-refresh-interval
+          data-testid="news-refresh-interval"
+        >
+          <legend class="news-refresh-legend">{{ t('news.settings.refresh.title') }}</legend>
+          <p class="news-note news-refresh-hint">{{ t('news.settings.refresh.hint') }}</p>
+          <div class="news-refresh-options">
+            <label
+              v-for="minutes in REFRESH_INTERVAL_OPTIONS"
+              :key="minutes"
+              class="news-refresh-option"
+            >
+              <input
+                type="radio"
+                name="news-refresh-interval"
+                :value="minutes"
+                :checked="refreshInterval === minutes"
+                :disabled="busy"
+                :data-news-refresh-interval-option="minutes"
+                :data-testid="`news-refresh-interval-${minutes}`"
+                @change="changeRefreshInterval(minutes)"
+              />
+              <span>{{ intervalLabel(minutes) }}</span>
+            </label>
+          </div>
+        </fieldset>
+
         <section class="news-subsection" data-news-quota-settings data-testid="news-quota-settings">
           <h3>{{ t('news.quota.title') }}</h3>
           <p
@@ -687,7 +715,12 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { NewsSource } from '../types'
 import type { CircleDraft, CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
-import { QUOTA_LIMITS_DISPLAY, type QuotaStatus } from '../types'
+import {
+  DEFAULT_REFRESH_INTERVAL_MINUTES,
+  QUOTA_LIMITS_DISPLAY,
+  REFRESH_INTERVAL_OPTIONS,
+  type QuotaStatus,
+} from '../types'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
 import { errorKindText, parseError } from '../utils/errors'
 import SourceDialog from './SourceDialog.vue'
@@ -745,6 +778,7 @@ const {
   deleteCredential,
   saveAi,
   saveReaderEnabled,
+  saveRefreshInterval,
   clearReaderCache,
   summarize,
   exportJson,
@@ -761,6 +795,7 @@ const aiModel = ref('')
 const aiApiKey = ref('')
 const aiResult = ref('')
 const exportedJson = ref('')
+const refreshInterval = ref(DEFAULT_REFRESH_INTERVAL_MINUTES)
 
 const pendingClear = ref<'unarchived' | 'all' | null>(null)
 
@@ -931,6 +966,27 @@ async function toggleReader(event: Event): Promise<void> {
   }
 }
 
+function intervalLabel(minutes: number): string {
+  return minutes < 60
+    ? t('news.settings.refresh.minutes', { count: minutes })
+    : t('news.settings.refresh.hours', { hours: minutes / 60 })
+}
+
+/** 单选组的受控写：先本地置位，保存失败回滚到旧档位。 */
+async function changeRefreshInterval(minutes: number): Promise<void> {
+  const previous = refreshInterval.value
+  refreshInterval.value = minutes
+  try {
+    await saveRefreshInterval(minutes)
+    refreshInterval.value = aiSettings.value?.refreshIntervalMinutes ?? previous
+    emit('changed')
+    emit('toast', t('news.toast.saved'))
+  } catch (e) {
+    refreshInterval.value = previous
+    report(e)
+  }
+}
+
 function requestClear(mode: 'unarchived' | 'all'): void {
   pendingClear.value = mode
 }
@@ -1029,6 +1085,8 @@ onMounted(async () => {
     aiEnabled.value = current.aiEnabled
     aiBaseUrl.value = current.aiBaseUrl
     aiModel.value = current.aiModel
+    refreshInterval.value =
+      current.refreshIntervalMinutes ?? DEFAULT_REFRESH_INTERVAL_MINUTES
   }
   await loadAutostart()
 })
@@ -1162,6 +1220,43 @@ onMounted(async () => {
   margin-top: 26px;
   padding-top: 8px;
   border-top: 0;
+}
+/* 刷新间隔：原生 radio 保留浏览器焦点环与读屏语义，样式只做排版 */
+.news-refresh {
+  margin-inline: 0;
+  border: 0;
+  padding: 0;
+}
+.news-refresh-legend {
+  padding: 0;
+  font-size: var(--font-size-body, 13px);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.news-refresh-hint {
+  margin-top: 6px;
+}
+.news-refresh-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 10px;
+}
+.news-refresh-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: var(--font-size-body, 13px);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.news-refresh-option input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
 }
 .news-primary {
   height: 34px;

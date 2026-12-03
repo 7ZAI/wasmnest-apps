@@ -447,6 +447,34 @@
       data-mobile-news-pane="data"
       data-testid="mobile-news-pane-data"
     >
+      <fieldset
+        class="news-ms-refresh"
+        data-mobile-news-refresh-interval
+        data-testid="mobile-news-refresh-interval"
+      >
+        <legend>{{ t('news.settings.refresh.title') }}</legend>
+        <p class="news-ms-note">{{ t('news.settings.refresh.hint') }}</p>
+        <div class="news-ms-refresh-options">
+          <label
+            v-for="minutes in REFRESH_INTERVAL_OPTIONS"
+            :key="minutes"
+            class="news-ms-refresh-option"
+          >
+            <input
+              type="radio"
+              name="news-mobile-refresh-interval"
+              :value="minutes"
+              :checked="refreshInterval === minutes"
+              :disabled="busy"
+              :data-mobile-news-refresh-interval-option="minutes"
+              :data-testid="`mobile-news-refresh-interval-${minutes}`"
+              @change="changeRefreshInterval(minutes)"
+            />
+            <span>{{ intervalLabel(minutes) }}</span>
+          </label>
+        </div>
+      </fieldset>
+
       <h3>{{ t('news.settings.autostart.title') }}</h3>
       <p class="news-ms-note" data-testid="mobile-news-autostart">
         <b>{{ t('news.settings.autostart.unknown') }}</b>
@@ -514,6 +542,10 @@ import { computed, inject, onMounted, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import AppUpdateSection from '@binblink/wasmnest-plugin-sdk-mobile/ui/app-update'
 import type { NewsSource } from '../types'
+import {
+  DEFAULT_REFRESH_INTERVAL_MINUTES,
+  REFRESH_INTERVAL_OPTIONS,
+} from '../types'
 import type { CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
 import { createSwipeTracker } from '../composables/useSwipe'
@@ -585,6 +617,7 @@ const {
   saveCredential,
   deleteCredential,
   saveAi,
+  saveRefreshInterval,
   summarize,
   exportJson,
 } = useSettings(context)
@@ -599,6 +632,7 @@ const aiModel = ref('')
 const aiApiKey = ref('')
 const aiResult = ref('')
 const exportedJson = ref('')
+const refreshInterval = ref(DEFAULT_REFRESH_INTERVAL_MINUTES)
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 const toastText = ref('')
@@ -735,6 +769,26 @@ async function removeCredential(id: string, label: string): Promise<void> {
   }
 }
 
+function intervalLabel(minutes: number): string {
+  return minutes < 60
+    ? t('news.settings.refresh.minutes', { count: minutes })
+    : t('news.settings.refresh.hours', { hours: minutes / 60 })
+}
+
+/** 单选组的受控写：先本地置位，保存失败回滚到旧档位。 */
+async function changeRefreshInterval(minutes: number): Promise<void> {
+  const previous = refreshInterval.value
+  refreshInterval.value = minutes
+  try {
+    await saveRefreshInterval(minutes)
+    refreshInterval.value = aiSettings.value?.refreshIntervalMinutes ?? previous
+    showToast(t('news.toast.saved'))
+  } catch (e) {
+    refreshInterval.value = previous
+    report(e)
+  }
+}
+
 async function submitAi(): Promise<void> {
   try {
     await saveAi({
@@ -793,6 +847,8 @@ onMounted(async () => {
     aiEnabled.value = current.aiEnabled
     aiBaseUrl.value = current.aiBaseUrl
     aiModel.value = current.aiModel
+    refreshInterval.value =
+      current.refreshIntervalMinutes ?? DEFAULT_REFRESH_INTERVAL_MINUTES
   }
 })
 </script>
@@ -951,6 +1007,39 @@ onMounted(async () => {
   font-size: 11px;
   font-weight: 500;
   color: var(--news-text-tertiary);
+}
+/* 刷新间隔：原生 radio 保留系统焦点环与读屏语义，样式只做排版 */
+.news-ms-refresh {
+  margin: 0 0 var(--news-space-2);
+  border: 0;
+  padding: 0;
+}
+.news-ms-refresh legend {
+  padding: 0;
+  font-size: var(--news-text-body);
+  font-weight: 600;
+  color: var(--news-text-primary);
+}
+.news-ms-refresh-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--news-space-2) var(--news-space-4);
+  margin: var(--news-space-3) 0 var(--news-space-4);
+}
+.news-ms-refresh-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--news-space-2);
+  /* 触控目标不低于 44px */
+  min-height: 44px;
+  font-size: var(--news-text-body);
+  color: var(--news-text-secondary);
+}
+.news-ms-refresh-option input[type='radio'] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--news-accent);
 }
 .news-ms-field {
   display: flex;

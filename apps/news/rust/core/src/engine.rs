@@ -263,6 +263,14 @@ pub fn item_detail(
 
 // ==================== 刷新 ====================
 
+/// 读取设置里的自动抓取间隔并换算成毫秒；设置读不出来 = 刷新失败（fail-visible）。
+fn interval_ms_from_settings(p: &Ports<'_>) -> Result<i64, PortError> {
+    let settings = store::load_settings(p)?;
+    Ok(schedule::refresh_interval_ms(
+        settings.refresh_interval_minutes,
+    ))
+}
+
 /// 被口径跳过的源（没发请求，不是失败）。
 fn skipped(source: &Source, reason: &str) -> SourceFetchResult {
     SourceFetchResult {
@@ -306,7 +314,12 @@ struct SlicePlan {
 ///
 /// 选择阶段只看「最久未处理」，避免低权重但最旧的源被无限延后；权重只决定
 /// 同一批内的发起顺序（入库配额的保留顺序仍在 `store_items` 内决定）。
-fn plan_slice(sources: &[Source], request: RefreshRequest, now_ms: i64) -> SlicePlan {
+fn plan_slice(
+    sources: &[Source],
+    request: RefreshRequest,
+    now_ms: i64,
+    interval_ms: i64,
+) -> SlicePlan {
     let mut due = Vec::new();
     let mut skipped_results = Vec::new();
     let mut manual_attempts = 0u32;
@@ -324,14 +337,14 @@ fn plan_slice(sources: &[Source], request: RefreshRequest, now_ms: i64) -> Slice
                 manual_attempts += 1;
             }
             RefreshMode::Auto => {
-                if !schedule::auto_due(state.last_ok_at, state.next_retry_at, now_ms) {
+                if !schedule::auto_due(state.last_ok_at, state.next_retry_at, now_ms, interval_ms) {
                     skipped_results.push(skipped(source, "not-due"));
                     continue;
                 }
             }
             RefreshMode::Stale => {
                 if schedule::in_backoff(state.next_retry_at, now_ms)
-                    || !schedule::stale_due(state.last_ok_at, now_ms)
+                    || !schedule::stale_due(state.last_ok_at, now_ms, interval_ms)
                 {
                     skipped_results.push(skipped(source, "not-due"));
                     continue;
@@ -430,7 +443,8 @@ pub(crate) fn refresh_all_with_budget(
     mut budget: Budget,
 ) -> Result<RefreshOutcome, PortError> {
     let sources = store::load_sources(p)?;
-    let plan = plan_slice(&sources, request, now_ms);
+    let interval_ms = interval_ms_from_settings(p)?;
+    let plan = plan_slice(&sources, request, now_ms, interval_ms);
     let mut results = plan.skipped;
     let mut deferred_ids = plan.deferred_ids;
     let mut stop_reason = None;
@@ -1186,12 +1200,22 @@ pub fn save_settings(
             "ai.baseUrl must be an OpenAI-compatible http(s) endpoint",
         ));
     }
+    if let Some(minutes) = patch.refresh_interval_minutes {
+        if !(schedule::MIN_REFRESH_INTERVAL_MINUTES..=schedule::MAX_REFRESH_INTERVAL_MINUTES)
+            .contains(&minutes)
+        {
+            return Err(store::invalid(
+                "refreshIntervalMinutes is outside the supported range",
+            ));
+        }
+    }
     store::save_settings(
         p,
         enabled,
         &base_url,
         &model,
         patch.reader_enabled,
+        patch.refresh_interval_minutes,
         patch.ai_api_key.as_deref(),
     )
 }

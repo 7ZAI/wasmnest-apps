@@ -10,6 +10,7 @@ const DISABLED_SETTINGS: NewsSettings = {
   aiApiKeyTail: '',
   aiApiKeyLen: 0,
   readerEnabled: true,
+  refreshIntervalMinutes: 15,
 }
 
 const SAVED_SETTINGS: NewsSettings = {
@@ -19,6 +20,7 @@ const SAVED_SETTINGS: NewsSettings = {
   aiApiKeyTail: 'abcd',
   aiApiKeyLen: 32,
   readerEnabled: true,
+  refreshIntervalMinutes: 60,
 }
 
 function context(
@@ -177,6 +179,27 @@ describe('useSettings', () => {
     await controller.saveReaderEnabled(true)
     const call = calls.find((entry) => entry.command === 'news.set-settings')
     expect(call?.args).toEqual({ readerEnabled: true })
+  })
+
+  it('刷新间隔只发送 refreshIntervalMinutes 并回读设置', async () => {
+    let saved: NewsSettings = DISABLED_SETTINGS
+    const { context: ctx, calls } = context(
+      baseHandler({
+        'news.set-settings': (args?: Record<string, unknown>) => {
+          saved = {
+            ...saved,
+            refreshIntervalMinutes: args?.refreshIntervalMinutes as number,
+          }
+          return saved
+        },
+        'news.get-settings': () => saved,
+      }),
+    )
+    const controller = useSettings(ctx)
+    await controller.saveRefreshInterval(60)
+    const call = calls.find((entry) => entry.command === 'news.set-settings')
+    expect(call?.args).toEqual({ refreshIntervalMinutes: 60 })
+    expect(controller.settings.value?.refreshIntervalMinutes).toBe(60)
   })
 
   it('清除阅读缓存按 mode 调用并刷新用量', async () => {

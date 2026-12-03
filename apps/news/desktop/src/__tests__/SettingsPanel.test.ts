@@ -31,6 +31,7 @@ function context(): PluginContext {
             aiApiKeyTail: '',
             aiApiKeyLen: 0,
             readerEnabled: true,
+            refreshIntervalMinutes: 15,
           }
         }
         if (command === 'news.list-fetch-log') return { entries: [] }
@@ -93,6 +94,7 @@ function sourceContext(sources: NewsSource[], circles: NewsCircle[] = []) {
         aiApiKeyTail: '',
         aiApiKeyLen: 0,
         readerEnabled: true,
+        refreshIntervalMinutes: 15,
       }
     }
     if (command === 'news.list-fetch-log') return { entries: [] }
@@ -173,6 +175,84 @@ describe('SettingsPanel quota section', () => {
     expect(section.find('[data-news-quota-settings-unavailable]').exists()).toBe(true)
     expect(section.text()).toContain('news.quota.unavailable')
     expect(section.text()).not.toContain('0/200')
+  })
+})
+
+describe('SettingsPanel refresh interval', () => {
+  function intervalContext(): { ctx: PluginContext; execute: ReturnType<typeof vi.fn> } {
+    let interval = 30
+    const settings = () => ({
+      aiEnabled: false,
+      aiBaseUrl: '',
+      aiModel: '',
+      aiApiKeyTail: '',
+      aiApiKeyLen: 0,
+      readerEnabled: true,
+      refreshIntervalMinutes: interval,
+    })
+    const execute = vi.fn(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'news.list-sources') return { sources: [] }
+      if (command === 'news.list-circles') return { circles: [] }
+      if (command === 'news.list-credentials') return { credentials: [] }
+      if (command === 'news.list-fetch-log') return { entries: [] }
+      if (command === 'news.reader-stats') {
+        return { cachedCount: 0, cachedBytes: 0, archivedCount: 0, archivedBytes: 0 }
+      }
+      if (command === 'news.get-settings') return settings()
+      if (command === 'news.set-settings') {
+        interval = args?.refreshIntervalMinutes as number
+        return settings()
+      }
+      return {}
+    })
+    const ctx = {
+      i18n: {
+        t: (key: string, params?: Record<string, unknown>) =>
+          params ? `${key}|${JSON.stringify(params)}` : key,
+        getI18n: () => ({}),
+      },
+      commands: { execute },
+      events: { on: () => ({ dispose: () => {} }), emit: () => {} },
+      storage: {
+        get: async () => undefined,
+        set: async () => {},
+        delete: async () => {},
+        flush: async () => {},
+      },
+    } as unknown as PluginContext
+    return { ctx, execute }
+  }
+
+  it('数据页按当前设置选中档位，切换后只写 refreshIntervalMinutes', async () => {
+    const { ctx, execute } = intervalContext()
+    const wrapper = mount(SettingsPanel, {
+      props: { version: '0.0.1', readerEnabled: true },
+      global: { provide: { pluginContext: ctx } },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="news-settings-tab-data"]').trigger('click')
+    await flushPromises()
+
+    const section = wrapper.get('[data-testid="news-refresh-interval"]')
+    const radios = section.findAll<HTMLInputElement>('input[type="radio"]')
+    expect(radios).toHaveLength(5)
+    expect(radios.map((radio) => radio.element.checked)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ])
+
+    await radios[2].setValue(true)
+    await flushPromises()
+    const call = (execute.mock.calls as unknown as Array<[string, unknown?]>).find(
+      ([command]) => command === 'news.set-settings',
+    )
+    expect(call?.[1]).toEqual({ refreshIntervalMinutes: 60 })
+    expect(radios[2].element.checked).toBe(true)
+
+    wrapper.unmount()
   })
 })
 

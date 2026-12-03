@@ -107,7 +107,15 @@ export interface NewsSettings {
   aiModel: string
   aiApiKeyTail: string
   aiApiKeyLen: number
+  /** 自动抓取间隔（分钟）：打开 / 回前台 / 下拉刷新时按此判断源是否过期。 */
+  refreshIntervalMinutes: number
 }
+
+/** 自动抓取间隔可选档位（分钟）；后端允许 5–1440，这里只暴露常用档。 */
+export const REFRESH_INTERVAL_OPTIONS = [15, 30, 60, 120, 360] as const
+
+/** 新装 / 设置读取失败时的兜底间隔（与后端默认一致）。 */
+export const DEFAULT_REFRESH_INTERVAL_MINUTES = 15
 
 export interface SourceFetchResult {
   sourceId: string

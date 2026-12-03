@@ -270,12 +270,17 @@ impl WasmPlugin for NewsPlugin {
                         .log_warn(&format!("news: mobile reader gate not persisted: {err}"));
                 }
             }
-            // 定时器：移动端没有宿主定时器，端口显性 unsupported（属预期，不记错误）
-            match p
-                .schedule
-                .register_interval(schedule::REFRESH_INTERVAL_SECS, schedule::TICK_COMMAND)
-            {
-                Ok(()) => p.log.log_info("news: 15-minute refresh timer registered"),
+            // 定时器节拍跟随设置里的抓取间隔；移动端没有宿主定时器，
+            // 端口显性 unsupported（属预期，不记错误）。
+            let settings = store::load_settings(p).map_err(to_anyhow)?;
+            match p.schedule.register_interval(
+                schedule::refresh_interval_secs(settings.refresh_interval_minutes),
+                schedule::TICK_COMMAND,
+            ) {
+                Ok(()) => p.log.log_info(&format!(
+                    "news: refresh timer registered (every {} min)",
+                    settings.refresh_interval_minutes
+                )),
                 Err(err) if err.code() == "port.unsupported" => p.log.log_info(
                     "news: host has no timer (mobile); refresh is driven by foreground events",
                 ),
@@ -424,10 +429,25 @@ fn dispatch(
         "news.set-settings" => {
             let mut patch: SettingsPatch = parse_args(args, "news.set-settings")?;
             normalize_settings_patch(&mut patch, platform);
-            json(
-                engine::save_settings(p, &patch).map_err(to_anyhow)?,
-                "set-settings",
-            )
+            let interval_changed = patch.refresh_interval_minutes.is_some();
+            let saved = engine::save_settings(p, &patch).map_err(to_anyhow)?;
+            // 抓取间隔变化后按新值替换定时器（宿主重复注册即替换旧定时器）。
+            if interval_changed {
+                match p.schedule.register_interval(
+                    schedule::refresh_interval_secs(saved.refresh_interval_minutes),
+                    schedule::TICK_COMMAND,
+                ) {
+                    Ok(()) => p.log.log_info(&format!(
+                        "news: refresh timer updated (every {} min)",
+                        saved.refresh_interval_minutes
+                    )),
+                    Err(err) if err.code() == "port.unsupported" => p.log.log_info(
+                        "news: host has no timer (mobile); interval applies to foreground catch-up",
+                    ),
+                    Err(err) => p.log.log_warn(&format!("news: timer update failed: {err}")),
+                }
+            }
+            json(saved, "set-settings")
         }
         "news.list-fetch-log" => {
             let source_id = opt_str(&args, "sourceId");

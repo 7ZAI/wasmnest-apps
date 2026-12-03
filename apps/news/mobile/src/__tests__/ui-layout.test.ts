@@ -35,6 +35,7 @@ function context(overrides: Record<string, unknown> = {}): PluginContext {
       aiModel: '',
       aiApiKeyTail: '',
       aiApiKeyLen: 0,
+      refreshIntervalMinutes: 15,
     },
     'news.list-fetch-log': { entries: [] },
     ...overrides,
@@ -183,6 +184,50 @@ describe('News 移动设置页', () => {
     await wrapper.get('[data-testid="mobile-news-settings-tab-about"]').trigger('click')
     expect(wrapper.find('[data-testid="mobile-news-app-update"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="sdk-app-update"]').exists()).toBe(true)
+  })
+
+  it('数据页按设置选中抓取间隔，切换后写入 refreshIntervalMinutes', async () => {
+    const ctx = context({
+      'news.get-settings': {
+        aiEnabled: false,
+        aiBaseUrl: '',
+        aiModel: '',
+        aiApiKeyTail: '',
+        aiApiKeyLen: 0,
+        refreshIntervalMinutes: 30,
+      },
+      'news.set-settings': {
+        aiEnabled: false,
+        aiBaseUrl: '',
+        aiModel: '',
+        aiApiKeyTail: '',
+        aiApiKeyLen: 0,
+        refreshIntervalMinutes: 60,
+      },
+    })
+    wrapper = mount(SettingsPage, { global: { provide: { pluginContext: ctx } } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="mobile-news-settings-tab-data"]').trigger('click')
+    await flushPromises()
+    const section = wrapper.get('[data-testid="mobile-news-refresh-interval"]')
+    const radios = section.findAll<HTMLInputElement>('input[type="radio"]')
+    expect(radios).toHaveLength(5)
+    expect(radios.map((radio) => radio.element.checked)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ])
+
+    await radios[2].setValue(true)
+    await flushPromises()
+    const execute = ctx.commands.execute as unknown as ReturnType<typeof vi.fn>
+    const call = (execute.mock.calls as unknown as Array<[string, unknown?]>).find(
+      ([command]) => command === 'news.set-settings',
+    )
+    expect(call?.[1]).toEqual({ refreshIntervalMinutes: 60 })
   })
 
   it('失败源在设置页的源页签里单独汇总', async () => {

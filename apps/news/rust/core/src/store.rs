@@ -10,6 +10,7 @@ use crate::domain::{
 };
 use crate::hot::HotEntry;
 use crate::ports::{PortError, Ports};
+use crate::schedule;
 use serde_json::{json, Value};
 
 /// 当前 schema 版本（写入 `meta.schema_version`）。
@@ -249,6 +250,10 @@ pub fn load_settings(p: &Ports<'_>) -> Result<Settings, PortError> {
             .unwrap_or(0),
         ai_api_key_tail: api_key.as_deref().map(tail_of).unwrap_or_default(),
         reader_enabled: parse_reader_enabled(setting_get(p, "reader.enabled")?)?,
+        refresh_interval_minutes: parse_refresh_interval_minutes(setting_get(
+            p,
+            "refresh.intervalMinutes",
+        )?)?,
     })
 }
 
@@ -269,13 +274,34 @@ fn parse_reader_enabled(raw: Option<String>) -> Result<bool, PortError> {
     ))
 }
 
-/// 保存设置；`api_key = None` 表示不改动已保存密钥，`reader_enabled = None` 表示不动阅读开关。
+/// 解析自动抓取间隔：键缺失（首装 / 旧版本升级）按默认，非法或越界显性失败。
+fn parse_refresh_interval_minutes(raw: Option<String>) -> Result<u32, PortError> {
+    let Some(value) = raw else {
+        return Ok(schedule::DEFAULT_REFRESH_INTERVAL_MINUTES);
+    };
+    let value = value.trim();
+    let minutes: u32 = value
+        .parse()
+        .map_err(|_| storage_failed("refresh.intervalMinutes must be an integer"))?;
+    if !(schedule::MIN_REFRESH_INTERVAL_MINUTES..=schedule::MAX_REFRESH_INTERVAL_MINUTES)
+        .contains(&minutes)
+    {
+        return Err(storage_failed(
+            "refresh.intervalMinutes is outside the supported range",
+        ));
+    }
+    Ok(minutes)
+}
+
+/// 保存设置；`api_key = None` 表示不改动已保存密钥，`reader_enabled = None` 表示不动阅读开关，
+/// `refresh_interval_minutes = None` 表示不动抓取间隔。
 pub fn save_settings(
     p: &Ports<'_>,
     enabled: bool,
     base_url: &str,
     model: &str,
     reader_enabled: Option<bool>,
+    refresh_interval_minutes: Option<u32>,
     api_key: Option<&str>,
 ) -> Result<Settings, PortError> {
     setting_set(p, "ai.enabled", if enabled { "1" } else { "0" })?;
@@ -283,6 +309,9 @@ pub fn save_settings(
     setting_set(p, "ai.model", model.trim())?;
     if let Some(reader_enabled) = reader_enabled {
         setting_set(p, "reader.enabled", if reader_enabled { "1" } else { "0" })?;
+    }
+    if let Some(minutes) = refresh_interval_minutes {
+        setting_set(p, "refresh.intervalMinutes", &minutes.to_string())?;
     }
     if let Some(key) = api_key {
         setting_set(p, "ai.apiKey", key.trim())?;
@@ -2609,6 +2638,69 @@ mod tests {
             test.db.fail_on("SELECT value FROM settings");
             let err = load_settings(&p).expect_err("query failure must fail");
             assert_eq!(err.code(), error_kind::STORAGE_FAILED);
+        }
+
+        #[test]
+        fn refresh_interval_defaults_and_round_trips() {
+            let test = ports(1_000);
+            let p = test.ports();
+            assert_eq!(
+                load_settings(&p)
+                    .expect("settings load")
+                    .refresh_interval_minutes,
+                schedule::DEFAULT_REFRESH_INTERVAL_MINUTES
+            );
+
+            let patch = SettingsPatch {
+                refresh_interval_minutes: Some(60),
+                ..Default::default()
+            };
+            let saved = engine::save_settings(&p, &patch).expect("settings save");
+            assert_eq!(saved.refresh_interval_minutes, 60);
+
+            let patch = SettingsPatch {
+                ai_model: Some("gpt-test".into()),
+                ..Default::default()
+            };
+            let saved = engine::save_settings(&p, &patch).expect("settings save");
+            assert_eq!(
+                saved.refresh_interval_minutes, 60,
+                "不带间隔字段的保存不得重置已存值"
+            );
+        }
+
+        #[test]
+        fn invalid_refresh_interval_is_rejected() {
+            let test = ports(1_000);
+            let p = test.ports();
+            for minutes in [
+                0,
+                schedule::MIN_REFRESH_INTERVAL_MINUTES - 1,
+                schedule::MAX_REFRESH_INTERVAL_MINUTES + 1,
+            ] {
+                let patch = SettingsPatch {
+                    refresh_interval_minutes: Some(minutes),
+                    ..Default::default()
+                };
+                let err = engine::save_settings(&p, &patch).expect_err("越界间隔必须拒绝");
+                assert_eq!(
+                    err.code(),
+                    error_kind::INVALID_ARGUMENT,
+                    "minutes {minutes}"
+                );
+            }
+
+            setting_set(&p, "refresh.intervalMinutes", "abc").expect("setting writes");
+            let err = load_settings(&p).expect_err("非法存值必须显性失败");
+            assert_eq!(err.code(), error_kind::STORAGE_FAILED);
+
+            setting_set(&p, "refresh.intervalMinutes", "60").expect("setting writes");
+            assert_eq!(
+                load_settings(&p)
+                    .expect("settings load")
+                    .refresh_interval_minutes,
+                60
+            );
         }
 
         #[test]
