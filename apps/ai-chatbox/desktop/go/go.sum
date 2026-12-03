@@ -1,2 +1,4 @@
+github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.1 h1:241lRxC47qZtfRW6HMZTckOtFevEEHrS0COruRA9NLg=
+github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.1/go.mod h1:wABok+u3kxelCGzYU99R1G2XFRrhfb7z2QfEddFSK4g=
 go.bytecodealliance.org/cm v0.3.0 h1:VhV+4vjZPUGCozCg9+up+FNL3YU6XR+XKghk7kQ0vFc=
 go.bytecodealliance.org/cm v0.3.0/go.mod h1:JD5vtVNZv7sBoQQkvBvAAVKJPhR/bqBH7yYXTItMfZI=

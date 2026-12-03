@@ -227,6 +227,12 @@ jobs:
         if: matrix.needsSdkDist
         run: node scripts/ci/prepare-platform.mjs --ends "${{ matrix.end }}"
 
+      # latency-bench 的 test:run 直接 `cargo test`（无 vitest）；仓根 .cargo/config.toml
+      # 强制 rustc-wrapper=sccache（未装即显性失败），本 job 需与 rust-test 同样预装。
+      - name: 安装 sccache（latency-bench 的原生 cargo test）
+        if: matrix.dir == 'apps/latency-bench'
+        uses: mozilla-actions/sccache-action@v0.0.9
+
       - name: 安装本端依赖
         env:
           PROJECT_DIR: ${{ matrix.dir }}
