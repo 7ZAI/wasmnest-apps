@@ -1,26 +1,38 @@
 /**
  * 移动端终端语音输入状态机
  *
- * 录音在 WebView 内用 `navigator.mediaDevices.getUserMedia` + MediaRecorder
- * 完成；音频以 base64 经 `/api/voice/transcribe` 交给桌面识别，再轮询
- * `/api/voice/result`。识别的模型 / 供应商配置仍只在桌面侧 Speech 服务里。
- *
- * 失败一律回调 `onError` 并回到 idle；组件卸载时停轨并忽略迟到结果。
+ * 前端只负责 WebView 麦克风采集并把 Float32 样本交给语音服务；供应商选择、
+ * 重采样、PCM16 / WAV 编码、分帧、实时文本合并与超时判定全部在 Rust 层完成。
+ * 讯飞通道录音中通过 `onPartialText` 回填实时文本；OpenAI 兼容通道由后端在
+ * 停止时整段识别。识别结果不自动发送。
  */
 
 import { onScopeDispose, ref } from 'vue'
 import type { Ref } from 'vue'
-import { fetchVoiceResult, submitVoiceAudio, type VoiceJobView } from '../voiceApi'
+import type { AppControlAPI } from '@binblink/wasmnest-plugin-sdk-mobile'
+import {
+  captureViewFailure,
+  createSpeechServiceApi,
+  SpeechCallError,
+  type CaptureView,
+  type SpeechServiceApi,
+} from '../speechApi'
+import { mergeFloat32 } from '../utils/voicePcm'
 
-/** 单次录音上限（音频约 240 KB / 60 秒，远低于服务端 8 MiB 限制） */
+/** 单次录音上限 */
 export const MAX_RECORDING_MS = 60_000
 
-const RESULT_POLL_MS = 800
+const PUSH_INTERVAL_MS = 200
+const STATUS_POLL_MS = 500
 const RESULT_TIMEOUT_MS = 60_000
 
 export type MobileVoicePhase = 'idle' | 'recording' | 'transcribing'
 
 export interface MobileVoiceOptions {
+  /** 宿主通用应用调用桥；未注入时语音服务不可用 */
+  apps?: AppControlAPI | null
+  /** 录音中的实时文本（已 trim） */
+  onPartialText?: (text: string) => void
   onText: (text: string) => void
   onError: (message: string) => void
 }
@@ -32,124 +44,237 @@ export interface MobileVoiceController {
   cancel: () => Promise<void>
 }
 
-interface RecorderFormat {
-  mimeType: string
-  container: string
-}
-
-/** MediaRecorder 优先级：WebView（Chromium）优先 webm/opus，Safari 内核回退 mp4 */
-const RECORDER_CANDIDATES: RecorderFormat[] = [
-  { mimeType: 'audio/webm;codecs=opus', container: 'webm' },
-  { mimeType: 'audio/webm', container: 'webm' },
-  { mimeType: 'audio/ogg;codecs=opus', container: 'ogg' },
-  { mimeType: 'audio/mp4', container: 'm4a' },
-]
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
-/** 实际 MIME → speech 容器词表 */
-export function containerFromMime(mime: string): string | null {
-  const normalized = mime.toLowerCase()
-  if (normalized.includes('webm')) return 'webm'
-  if (normalized.includes('ogg')) return 'ogg'
-  if (normalized.includes('mp4') || normalized.includes('m4a') || normalized.includes('aac')) {
-    return 'm4a'
-  }
-  if (normalized.includes('mpeg')) return 'mp3'
-  if (normalized.includes('wav')) return 'wav'
-  return null
+function defaultAudioContext(options?: AudioContextOptions): AudioContext {
+  const scope = globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }
+  const Ctor = scope.AudioContext ?? scope.webkitAudioContext
+  if (!Ctor) throw new DOMException('AudioContext is unavailable', 'NotSupportedError')
+  return new Ctor(options)
 }
 
-function pickRecorderFormat(): RecorderFormat | null {
-  if (typeof MediaRecorder === 'undefined') return null
-  for (const candidate of RECORDER_CANDIDATES) {
-    if (typeof MediaRecorder.isTypeSupported !== 'function') {
-      return RECORDER_CANDIDATES[0]
+function serviceFailureText(error: unknown): string {
+  if (error instanceof SpeechCallError) {
+    if (
+      error.kind === 'app.not_running' ||
+      error.kind === 'app.not_installed' ||
+      error.kind === 'provider-not-configured' ||
+      error.kind === 'auth-failed' ||
+      error.kind === 'clock-unavailable' ||
+      error.kind === 'invalid-settings'
+    ) {
+      return `voice-service-not-ready: ${error.kind}: ${error.message}`
     }
-    if (MediaRecorder.isTypeSupported(candidate.mimeType)) return candidate
+    return `voice-service-unavailable: ${error.kind}: ${error.message}`
   }
-  return null
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  const chunkSize = 0x8000
-  let binary = ''
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-  }
-  return btoa(binary)
-}
-
-function jobFailure(view: VoiceJobView): string | null {
-  if (view.state === 'failed' || view.state === 'cancelled') {
-    return view.error?.message
-      ? `voice-job-${view.state}: ${view.error.message}`
-      : `voice-job-${view.state}`
-  }
-  return null
+  return error instanceof Error ? error.message : String(error ?? '')
 }
 
 export function useVoiceInput(options: MobileVoiceOptions): MobileVoiceController {
   const phase = ref<MobileVoicePhase>('idle')
   const elapsedSeconds = ref(0)
 
+  let speechApi: SpeechServiceApi | null = null
   let stream: MediaStream | null = null
-  let recorder: MediaRecorder | null = null
-  let chunks: BlobPart[] = []
-  let recorderMime = ''
-  let container: string | null = null
-  let stopResolve: ((blob: Blob) => void) | null = null
-  let stopReject: ((reason: Error) => void) | null = null
+  let audioContext: AudioContext | null = null
+  let source: MediaStreamAudioSourceNode | null = null
+  let processor: ScriptProcessorNode | null = null
+  let silentGain: GainNode | null = null
+  let pendingSamples: Float32Array[] = []
+  let captureSampleRate = 48_000
+  let ticker: number | null = null
+  let pushTicker: number | null = null
+  let pushInFlight: Promise<void> | null = null
   let starting = false
+  let stopping = false
   let startedAt = 0
-  let tickTimer: number | null = null
+  let session = 0
   let disposed = false
-  let generation = 0
-  let finishing: Promise<void> | null = null
-  let finishingGeneration: number | null = null
+  let captureId: string | null = null
+  let captureError: SpeechCallError | null = null
+  let lastPartial = ''
 
   function stopTicker(): void {
-    if (tickTimer !== null) {
-      window.clearInterval(tickTimer)
-      tickTimer = null
+    if (ticker !== null) {
+      window.clearInterval(ticker)
+      ticker = null
     }
   }
 
-  function releaseStream(): void {
-    stream?.getTracks().forEach((track) => track.stop())
-    stream = null
-    recorder = null
-    chunks = []
-    stopResolve = null
-    stopReject = null
+  function clearPushTicker(): void {
+    if (pushTicker !== null) {
+      window.clearInterval(pushTicker)
+      pushTicker = null
+    }
   }
 
-  function fail(error: unknown): void {
+  function releaseCapture(): void {
+    if (processor) {
+      processor.onaudioprocess = null
+      processor.disconnect()
+      processor = null
+    }
+    if (source) {
+      source.disconnect()
+      source = null
+    }
+    if (silentGain) {
+      silentGain.disconnect()
+      silentGain = null
+    }
+    stream?.getTracks().forEach((track) => track.stop())
+    stream = null
+    const closing = audioContext
+    audioContext = null
+    if (closing && typeof closing.close === 'function') {
+      void closing.close().catch(() => undefined)
+    }
+  }
+
+  function fail(message: string): void {
+    stopTicker()
+    clearPushTicker()
+    releaseCapture()
     phase.value = 'idle'
     elapsedSeconds.value = 0
-    options.onError(error instanceof Error ? error.message : String(error))
+    options.onError(message)
+  }
+
+  function cancelCaptureSession(): void {
+    const id = captureId
+    const api = speechApi
+    captureId = null
+    if (id && api) {
+      void api.captureCancel(id).catch(() => undefined)
+    }
+  }
+
+  function applyView(view: CaptureView | null): void {
+    if (!view) return
+    if (view.text !== undefined) {
+      lastPartial = (view.text ?? '').trim()
+      options.onPartialText?.(lastPartial)
+    }
+  }
+
+  async function flushSamples(current: number, drain = false): Promise<void> {
+    if (!captureId || !speechApi) return
+    if (pushInFlight) {
+      if (!drain) return
+      await pushInFlight
+    }
+    while (pendingSamples.length > 0 && current === session && !disposed) {
+      const samples = mergeFloat32(pendingSamples)
+      pendingSamples = []
+      const sampleRate = captureSampleRate
+      const id = captureId
+      const api = speechApi
+      const operation = (async () => {
+        const view = await api.capturePush(id, sampleRate, samples)
+        if (current !== session || disposed) return
+        const failure = captureViewFailure(view)
+        if (failure) throw failure
+        applyView(view)
+      })()
+      pushInFlight = operation
+      try {
+        await operation
+      } catch (error) {
+        captureError =
+          error instanceof SpeechCallError
+            ? error
+            : new SpeechCallError(
+                'internal',
+                error instanceof Error ? error.message : String(error),
+              )
+        cancelCaptureSession()
+        fail(serviceFailureText(error))
+        return
+      } finally {
+        if (pushInFlight === operation) pushInFlight = null
+      }
+      if (!drain) return
+    }
+  }
+
+  async function waitForResult(
+    api: SpeechServiceApi,
+    initial: CaptureView | null,
+    current: number,
+  ): Promise<string> {
+    let view = initial
+    const deadline = Date.now() + RESULT_TIMEOUT_MS
+    while (view?.state === 'running' && current === session && !disposed) {
+      if (Date.now() >= deadline)
+        throw new SpeechCallError('voice-result-timeout', 'recognition timed out')
+      if (!captureId) throw new SpeechCallError('voice-job-missing', 'capture session missing')
+      await sleep(STATUS_POLL_MS)
+      if (current !== session || disposed) throw new SpeechCallError('voice-cancelled', 'cancelled')
+      const next = await api.captureStatus(captureId)
+      if (current !== session || disposed) throw new SpeechCallError('voice-cancelled', 'cancelled')
+      const failure = captureViewFailure(next)
+      if (failure) throw failure
+      applyView(next)
+      view = next
+    }
+    if (current !== session || disposed) throw new SpeechCallError('voice-cancelled', 'cancelled')
+    if (view?.state !== 'completed') {
+      throw new SpeechCallError('voice-job-failed', `unexpected state: ${view?.state ?? 'none'}`)
+    }
+    return (view.text ?? '').trim()
   }
 
   async function start(): Promise<void> {
     if (phase.value !== 'idle' || starting) return
     const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
     if (!media?.getUserMedia) {
-      fail(new Error('mobile-voice-unsupported: mediaDevices.getUserMedia is unavailable'))
+      fail('mobile-voice-unsupported: mediaDevices.getUserMedia is unavailable')
       return
     }
-    const format = pickRecorderFormat()
-    if (!format && typeof MediaRecorder === 'undefined') {
-      fail(new Error('mobile-voice-unsupported: MediaRecorder is unavailable'))
+    if (!options.apps) {
+      fail('voice-service-unavailable: apps:control permission is unavailable')
       return
     }
-
     starting = true
+    const current = ++session
+    captureError = null
+    lastPartial = ''
     try {
-      const acquired = await media.getUserMedia({
+      const api = createSpeechServiceApi(options.apps)
+      speechApi = api
+      let view: CaptureView
+      try {
+        view = await api.captureStart({ callerTag: 'bedcode-mobile' })
+      } catch (error) {
+        if (current === session && !disposed) fail(serviceFailureText(error))
+        return
+      }
+      if (current !== session || disposed) {
+        if (view.sessionId) void api.captureCancel(view.sessionId).catch(() => undefined)
+        return
+      }
+      const failure = captureViewFailure(view)
+      if (failure) {
+        fail(serviceFailureText(failure))
+        return
+      }
+      if (!view.sessionId) {
+        fail('voice-service-unavailable: capture session id missing')
+        return
+      }
+      captureId = view.sessionId
+
+      try {
+        audioContext = defaultAudioContext()
+      } catch {
+        fail('mobile-voice-unsupported: audio capture is unsupported')
+        cancelCaptureSession()
+        return
+      }
+      captureSampleRate = audioContext.sampleRate || 48_000
+      stream = await media.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -157,144 +282,98 @@ export function useVoiceInput(options: MobileVoiceOptions): MobileVoiceControlle
           autoGainControl: true,
         },
       })
-      if (disposed) {
-        acquired.getTracks().forEach((track) => track.stop())
+      if (current !== session || disposed) {
+        releaseCapture()
+        cancelCaptureSession()
         return
       }
-      stream = acquired
-      recorderMime = format?.mimeType ?? ''
-      container = format?.container ?? null
-      chunks = []
 
-      const created = new MediaRecorder(
-        acquired,
-        format ? { mimeType: format.mimeType, audioBitsPerSecond: 32_000 } : undefined,
-      )
-      recorder = created
-      if (!container) {
-        container = containerFromMime(created.mimeType || '')
+      source = audioContext.createMediaStreamSource(stream)
+      processor = audioContext.createScriptProcessor(4096, 1, 1)
+      pendingSamples = []
+      processor.onaudioprocess = (event: AudioProcessingEvent) => {
+        if (phase.value !== 'recording') return
+        const input = event.inputBuffer.getChannelData(0)
+        if (input.length > 0) pendingSamples.push(new Float32Array(input))
       }
-      if (!container) {
-        releaseStream()
-        fail(new Error(`mobile-voice-unsupported: unsupported recorder mime ${created.mimeType}`))
-        return
-      }
-      recorderMime = created.mimeType || recorderMime
+      silentGain = audioContext.createGain()
+      silentGain.gain.value = 0
+      source.connect(processor)
+      processor.connect(silentGain)
+      silentGain.connect(audioContext.destination)
 
-      created.ondataavailable = (event: BlobEvent) => {
-        if (recorder === created && event.data && event.data.size > 0) chunks.push(event.data)
-      }
-      created.onstop = () => {
-        if (recorder !== created) return
-        const blob = new Blob(chunks, { type: recorderMime || format?.mimeType || '' })
-        const resolve = stopResolve
-        releaseStream()
-        resolve?.(blob)
-      }
-      created.onerror = () => {
-        if (recorder !== created) return
-        const reject = stopReject
-        releaseStream()
-        fail(new Error('mobile-voice-record-failed: recorder error'))
-        reject?.(new Error('mobile-voice-record-failed: recorder error'))
-      }
-
-      created.start(250)
       phase.value = 'recording'
       startedAt = Date.now()
       elapsedSeconds.value = 0
-      tickTimer = window.setInterval(() => {
+      ticker = window.setInterval(() => {
         elapsedSeconds.value = Math.floor((Date.now() - startedAt) / 1000)
         if (Date.now() - startedAt >= MAX_RECORDING_MS) {
           void finish()
         }
       }, 250)
+      pushTicker = window.setInterval(() => {
+        void flushSamples(session)
+      }, PUSH_INTERVAL_MS)
     } catch (error) {
-      releaseStream()
+      releaseCapture()
+      pendingSamples = []
+      cancelCaptureSession()
       const name = error instanceof Error ? error.name : ''
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-        fail(new Error('mobile-voice-permission: microphone permission denied'))
+      if (
+        name === 'NotAllowedError' ||
+        name === 'PermissionDeniedError' ||
+        name === 'SecurityError'
+      ) {
+        fail('mobile-voice-permission: microphone permission denied')
       } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-        fail(new Error('mobile-voice-unavailable: no microphone available'))
+        fail('mobile-voice-unavailable: no microphone available')
+      } else if (name === 'NotSupportedError') {
+        fail('mobile-voice-unsupported: audio capture is unsupported')
       } else {
-        fail(error)
+        fail(error instanceof Error ? error.message : String(error ?? ''))
       }
     } finally {
       starting = false
     }
   }
 
-  function stopRecorder(): Promise<Blob> {
-    if (!recorder) {
-      return Promise.reject(new Error('mobile-voice-not-recording: recorder missing'))
-    }
-    if (recorder.state === 'inactive') {
-      return Promise.reject(new Error('mobile-voice-not-recording: recorder inactive'))
-    }
-    const promise = new Promise<Blob>((resolve, reject) => {
-      stopResolve = resolve
-      stopReject = reject
-    })
-    try {
-      recorder.stop()
-    } catch (error) {
-      rejectPendingStop(error instanceof Error ? error : new Error(String(error)))
-    }
-    return promise
-  }
-
-  async function waitForText(job: VoiceJobView): Promise<string> {
-    const immediateFailure = jobFailure(job)
-    if (immediateFailure) throw new Error(immediateFailure)
-    if (job.state === 'completed') return (job.text ?? '').trim()
-    if (!job.jobId) throw new Error('voice-job-missing: job id missing')
-
-    const deadline = Date.now() + RESULT_TIMEOUT_MS
-    while (Date.now() < deadline) {
-      await sleep(RESULT_POLL_MS)
-      if (disposed) break
-      const view = await fetchVoiceResult(job.jobId)
-      const failure = jobFailure(view)
-      if (failure) throw new Error(failure)
-      if (view.state === 'completed') return (view.text ?? '').trim()
-    }
-    throw new Error('voice-result-timeout: recognition timed out')
-  }
-
   async function finish(): Promise<void> {
-    if (phase.value !== 'recording' || finishingGeneration !== null) return
+    if (phase.value !== 'recording' || stopping) return
+    stopping = true
     stopTicker()
+    clearPushTicker()
     phase.value = 'transcribing'
-    const current = ++generation
-    finishingGeneration = current
-    finishing = (async () => {
-      try {
-        const blob = await stopRecorder()
-        if (current !== generation || disposed) return
-        if (!blob || blob.size === 0) {
-          throw new Error('mobile-voice-empty: no audio captured')
-        }
-        const dataBase64 = await blobToBase64(blob)
-        if (current !== generation || disposed) return
-        const job = await submitVoiceAudio({
-          container: container ?? 'webm',
-          dataBase64,
-        })
-        const text = await waitForText(job)
-        if (!text) throw new Error('mobile-voice-empty: no text recognized')
-        if (current === generation && !disposed) options.onText(text)
-      } catch (error) {
-        if (current === generation && !disposed) fail(error)
-      } finally {
-        if (current === generation) {
-          phase.value = 'idle'
-          elapsedSeconds.value = 0
-          finishing = null
-          finishingGeneration = null
-        }
+    const current = session
+    const api = speechApi
+    releaseCapture()
+
+    try {
+      if (!api) throw new SpeechCallError('internal', 'speech client missing')
+      await flushSamples(current, true)
+      if (captureError) throw captureError
+      if (current !== session || disposed) return
+      const id = captureId
+      if (!id) throw new SpeechCallError('internal', 'capture session id missing')
+      const view = await api.captureStop(id)
+      if (current !== session || disposed) return
+      const failure = captureViewFailure(view)
+      if (failure) throw failure
+      applyView(view)
+      const text = await waitForResult(api, view, current)
+      if (!text) throw new Error('mobile-voice-empty: no text recognized')
+      if (current === session && !disposed) options.onText(text)
+    } catch (error) {
+      if (current === session && !disposed && !captureError) {
+        fail(serviceFailureText(error))
       }
-    })()
-    await finishing
+    } finally {
+      if (current === session) {
+        phase.value = 'idle'
+        elapsedSeconds.value = 0
+        stopping = false
+        captureError = null
+      }
+    }
   }
 
   async function toggle(): Promise<void> {
@@ -305,42 +384,26 @@ export function useVoiceInput(options: MobileVoiceOptions): MobileVoiceControlle
     }
   }
 
-  function rejectPendingStop(reason: Error): void {
-    const reject = stopReject
-    stopResolve = null
-    stopReject = null
-    reject?.(reason)
-  }
-
   async function cancel(): Promise<void> {
-    generation += 1
-    finishing = null
-    finishingGeneration = null
+    session += 1
     stopTicker()
+    clearPushTicker()
     phase.value = 'idle'
     elapsedSeconds.value = 0
-    rejectPendingStop(new Error('mobile-voice-cancelled: recording cancelled'))
-    try {
-      if (recorder && recorder.state !== 'inactive') recorder.stop()
-    } catch {
-      // 取消不阻断：下面统一停轨
-    }
-    releaseStream()
+    releaseCapture()
+    pendingSamples = []
+    cancelCaptureSession()
+    stopping = false
+    starting = false
   }
 
   onScopeDispose(() => {
     disposed = true
-    generation += 1
-    finishing = null
-    finishingGeneration = null
+    session += 1
     stopTicker()
-    rejectPendingStop(new Error('mobile-voice-cancelled: voice input disposed'))
-    try {
-      if (recorder && recorder.state !== 'inactive') recorder.stop()
-    } catch {
-      // 卸载期尽力而为
-    }
-    releaseStream()
+    clearPushTicker()
+    releaseCapture()
+    cancelCaptureSession()
   })
 
   return { phase, elapsedSeconds, toggle, cancel }
