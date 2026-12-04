@@ -60,6 +60,9 @@ const MAX_CAPTURE_SAMPLES: usize = 4_000_000;
 /// 单次推送的浮点样本上限（1 MiB）
 const MAX_CAPTURE_CHUNK_BYTES: usize = 1024 * 1024;
 
+/// 流式采集的 PCM16 上限（60 秒 16 kHz 单声道，约 1.92 MiB）
+const MAX_CAPTURE_PCM_BYTES: usize = SAMPLE_RATE as usize * 2 * 60;
+
 /// 识别通道在采集开始前选定的工作模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MobileCaptureMode {
@@ -542,6 +545,20 @@ pub fn capture_push(host: &dyn ServiceHost, args: &Value) -> Value {
                 put_capture(session);
                 return view;
             }
+            if capture_pcm_over_limit(job.audio_bytes, pcm.len()) {
+                let session_id = session.session_id.clone();
+                job.mark_error("audio-too-large");
+                let _ = finish_xfyun_job(host, &session.settings, job);
+                session.state = "failed";
+                put_capture(session);
+                return with_session(
+                    failure(
+                        "audio-too-large",
+                        "capture exceeds the maximum recording length",
+                    ),
+                    &session_id,
+                );
+            }
             job.append_pcm(&pcm);
             if let Some(error) = advance_xfyun_job(host, &mut job) {
                 job.mark_error(&error);
@@ -743,6 +760,11 @@ fn capture_session_id(args: &Value) -> Option<&str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// 累计 PCM 是否超过单次采集上限（饱和加法避免溢出回绕）
+fn capture_pcm_over_limit(current: usize, added: usize) -> bool {
+    current.saturating_add(added) > MAX_CAPTURE_PCM_BYTES
 }
 
 fn parse_capture_samples(args: &Value) -> Result<(u32, Vec<f32>), SpeechError> {
@@ -2514,5 +2536,43 @@ mod tests {
         let view = capture_push(&host, &capture_push_args("missing", 48_000, 1280));
         assert_eq!(view["ok"], false);
         assert_eq!(view["error"]["kind"], "capture-not-running");
+    }
+
+    #[test]
+    fn capture_pcm_limit_uses_saturating_boundary() {
+        assert!(!capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES - 1, 1));
+        assert!(!capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES, 0));
+        assert!(capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES, 1));
+        assert!(capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES - 10, 11));
+        assert!(capture_pcm_over_limit(usize::MAX, usize::MAX));
+    }
+
+    #[test]
+    fn capture_push_rejects_stream_audio_over_limit() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_xfyun_host();
+        let start = capture_start(&host, &json!({}));
+        let session_id = start["sessionId"].as_str().unwrap().to_string();
+
+        let mut view = json!({});
+        for _ in 0..5 {
+            view = capture_push(
+                &host,
+                &capture_push_args(&session_id, SAMPLE_RATE, MAX_CAPTURE_CHUNK_BYTES / 4),
+            );
+            if view["ok"] == false {
+                break;
+            }
+        }
+        assert_eq!(view["ok"], false);
+        assert_eq!(view["error"]["kind"], "audio-too-large");
+        assert_eq!(view["sessionId"], session_id);
+        assert_eq!(host.ws_closed.borrow().len(), 1);
+
+        let stopped = capture_stop(&host, &json!({ "sessionId": session_id }));
+        assert_eq!(stopped["ok"], false);
+        assert_eq!(stopped["error"]["kind"], "capture-not-recording");
     }
 }
