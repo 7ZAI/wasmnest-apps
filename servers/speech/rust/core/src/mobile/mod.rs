@@ -3,7 +3,6 @@
 //! 移动宿主没有本地识别能力，本模块只覆盖"仅远端供应商"的设置、请求组装、
 //! 响应归一与不可用通道判定；所有函数不碰宿主、可 native 单测。
 
-
 pub mod multipart;
 pub mod record;
 pub mod request;
@@ -12,7 +11,6 @@ pub mod rtasr;
 pub mod settings;
 pub mod status;
 pub mod unavailable;
-
 
 pub use multipart::{build_multipart, MultipartAudio, MultipartRequest};
 pub use record::{

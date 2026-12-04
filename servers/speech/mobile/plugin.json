@@ -10,7 +10,7 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "移动端语音识别服务：支持讯飞实时语音转写（ws://，国内供应商优先）与 OpenAI 兼容的 /v1/audio/transcriptions。移动宿主没有本地识别能力（无 host-audio / host-stt），请求本地或自动通道会得到显性拒绝而不是静默改道。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务；音频可由其他应用经跨应用调用面传入，也可在服务页内录音测试。服务页负责配置、凭据存在性、就绪探测、页内测试录音与不落文本 / 音频的元数据记录。",
+  "description": "移动端语音识别服务：支持讯飞实时语音转写（ws://，国内供应商优先）与 OpenAI 兼容的 /v1/audio/transcriptions。移动宿主没有本地识别能力（无 host-audio / host-stt），请求本地或自动通道会得到显性拒绝而不是静默改道。其他应用经跨应用调用面提交 WebView 采集的 Float32 样本；供应商路由、重采样、PCM16 / WAV 编码、分帧、实时文本合并与超时全部在本插件 Rust 层完成，采集页只负责录音与展示。服务页负责配置、凭据存在性、就绪探测、页内测试录音与不落文本 / 音频的元数据记录。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
@@ -52,6 +52,26 @@
       {
         "id": "speech.job-result",
         "title": "Speech: Poll Transcription Job"
+      },
+      {
+        "id": "speech.capture-start",
+        "title": "Speech: Start Capture"
+      },
+      {
+        "id": "speech.capture-push",
+        "title": "Speech: Push Captured Audio"
+      },
+      {
+        "id": "speech.capture-stop",
+        "title": "Speech: Stop Capture"
+      },
+      {
+        "id": "speech.capture-status",
+        "title": "Speech: Get Capture Status"
+      },
+      {
+        "id": "speech.capture-cancel",
+        "title": "Speech: Cancel Capture"
       }
     ],
     "assistantTools": [
@@ -147,6 +167,135 @@
           ],
           "properties": {
             "jobId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.service-status",
+        "title": "读取语音服务状态",
+        "description": "读取当前语音服务的远端通道设置、就绪状态与凭据存在性（不回显凭据明文）。供其他应用在发起识别前判断通道是否可用。",
+        "command": "speech.settings-get",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.capture-start",
+        "title": "开始语音采集识别",
+        "description": "由语音服务读取当前供应商配置并选择流式或整段识别通道，返回采集会话 sessionId。调用方随后用 speech.capture-push 持续提交 WebView 采集的 Float32 样本。",
+        "command": "speech.capture-start",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "callerTag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.capture-push",
+        "title": "追加语音采集样本",
+        "description": "向采集会话追加一段 32-bit 小端 Float32 样本（附源采样率）。采样格式转换、重采样、分帧与实时文本合并全部在 Rust 层完成，返回当前识别视图。",
+        "command": "speech.capture-push",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [
+            "sessionId",
+            "samples"
+          ],
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            },
+            "samples": {
+              "type": "object",
+              "required": [
+                "sampleRate",
+                "dataF32Base64"
+              ],
+              "properties": {
+                "sampleRate": {
+                  "type": "integer"
+                },
+                "dataF32Base64": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.capture-stop",
+        "title": "结束语音采集识别",
+        "description": "结束采集会话：流式通道发送结束帧并进入等待结果；整段通道在 Rust 层编码 WAV 并完成识别。返回会话视图，running 时用 speech.capture-status 轮询。",
+        "command": "speech.capture-stop",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [
+            "sessionId"
+          ],
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.capture-status",
+        "title": "读取语音采集状态",
+        "description": "读取采集会话的识别状态与实时文本；流式任务在此命令内推进轮询预算与结果合并。",
+        "command": "speech.capture-status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [
+            "sessionId"
+          ],
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.capture-cancel",
+        "title": "取消语音采集",
+        "description": "丢弃采集会话与底层识别连接；不产生识别记录。",
+        "command": "speech.capture-cancel",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": [
+            "sessionId"
+          ],
+          "properties": {
+            "sessionId": {
               "type": "string"
             }
           },

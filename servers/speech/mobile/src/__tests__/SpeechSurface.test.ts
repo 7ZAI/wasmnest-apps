@@ -91,6 +91,7 @@ interface MockOptions {
   records?: RecordEntry[]
   settingsSetResult?: unknown
   settingsGetResult?: unknown
+  execute?: (command: string, args?: unknown) => unknown
 }
 
 function deferred<T>() {
@@ -112,6 +113,11 @@ function mountSurface(options: MockOptions = {}) {
     if (command === 'speech.channels-probe') {
       return { readiness: view.readiness, credentialState: view.credentialState }
     }
+    if (command === 'speech.capture-start') {
+      return { ok: true, sessionId: 'cap-test', state: 'recording', mode: 'batch' }
+    }
+    if (command === 'speech.capture-cancel') return { ok: true }
+    if (options.execute) return options.execute(command, _args)
     return undefined
   })
   const context = {
@@ -193,6 +199,103 @@ describe('SpeechSurface（移动运行面）', () => {
     expect(wrapper.find('[data-testid="mobile-speech-test-error"]').text()).toContain(
       '未获得麦克风权限',
     )
+  })
+
+  it('讯飞通道录音中实时显示识别文本', async () => {
+    vi.useFakeTimers()
+    class FakeProcessor {
+      onaudioprocess: ((event: AudioProcessingEvent) => void) | null = null
+      connect = vi.fn()
+      disconnect = vi.fn()
+    }
+    class FakeAudioContext {
+      sampleRate = 16_000
+      destination = {}
+      processor = new FakeProcessor()
+      resume = vi.fn(async () => undefined)
+      close = vi.fn(async () => undefined)
+
+      constructor() {
+        contexts.push(this)
+      }
+
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() }
+      }
+      createScriptProcessor() {
+        return this.processor
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }
+      }
+    }
+    const contexts: FakeAudioContext[] = []
+    const stream = { getTracks: () => [{ stop: vi.fn() }] }
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia: vi.fn(async () => stream) },
+    })
+    const xfyunView: SettingsView = {
+      ...VIEW,
+      settings: {
+        remote: {
+          ...VIEW.settings.remote,
+          provider: 'xfyun-rtasr',
+          endpoint: 'ws://rtasr.xfyun.cn/v1/ws',
+          model: 'rtasr',
+        },
+      },
+      readiness: { ready: true, reasons: [], provider: 'xfyun-rtasr' },
+    }
+    const { wrapper } = mountSurface({
+      settingsGetResult: xfyunView,
+      execute: (command) => {
+        if (command === 'speech.capture-start') {
+          return { ok: true, sessionId: 'stream-ui', state: 'recording', mode: 'stream' }
+        }
+        if (command === 'speech.capture-push') {
+          return {
+            ok: true,
+            sessionId: 'stream-ui',
+            state: 'recording',
+            text: '实时识别',
+            committedText: '实时识别',
+            tentativeText: '',
+          }
+        }
+        if (command === 'speech.capture-stop') {
+          return { ok: true, sessionId: 'stream-ui', state: 'running', text: '实时识别' }
+        }
+        if (command === 'speech.capture-status') {
+          return {
+            ok: true,
+            sessionId: 'stream-ui',
+            state: 'completed',
+            text: '实时识别完成',
+            elapsedMs: 500,
+          }
+        }
+        return undefined
+      },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="mobile-speech-test-start"]').trigger('click')
+    await flushPromises()
+
+    contexts[0].processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.25) },
+    } as unknown as AudioProcessingEvent)
+    await vi.advanceTimersByTimeAsync(210)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mobile-speech-test-live"]').text()).toContain('实时识别')
+
+    await wrapper.find('[data-testid="mobile-speech-test-stop"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(800)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mobile-speech-test-result"]').text()).toContain(
+      '实时识别完成',
+    )
+    vi.useRealTimers()
   })
 
   it('新装可启用远端通道，禁用后仍可重新启用并保存', async () => {

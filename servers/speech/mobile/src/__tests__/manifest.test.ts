@@ -38,6 +38,11 @@ const COMMANDS = [
   'speech.records-list',
   'speech.transcribe-remote',
   'speech.job-result',
+  'speech.capture-start',
+  'speech.capture-push',
+  'speech.capture-stop',
+  'speech.capture-status',
+  'speech.capture-cancel',
 ]
 
 const FORBIDDEN_PERMISSIONS = [
@@ -82,15 +87,28 @@ describe('移动端 speech 清单', () => {
     expect([...ids].sort()).toEqual([...COMMANDS].sort())
   })
 
-  it('转写工具以 write 风险暴露，并声明轮询结果工具', () => {
+  it('转写工具以 write 风险暴露，并声明采集会话与轮询工具', () => {
     const tools = manifest.contributes.assistantTools
-    expect(tools).toHaveLength(2)
+    expect(tools).toHaveLength(8)
     const submit = tools.find((tool) => tool.command === 'speech.transcribe-remote')
     expect(submit?.id).toBe('speech.transcribe-remote')
     expect(submit?.risk).toBe('write')
     const result = tools.find((tool) => tool.command === 'speech.job-result')
     expect(result?.id).toBe('speech.transcribe-result')
     expect(result?.risk).toBe('read')
+    const status = tools.find((tool) => tool.command === 'speech.settings-get')
+    expect(status?.risk).toBe('read')
+    for (const command of [
+      'speech.capture-start',
+      'speech.capture-push',
+      'speech.capture-stop',
+      'speech.capture-cancel',
+    ]) {
+      const tool = tools.find((item) => item.command === command)
+      expect(tool?.risk).toBe('write')
+    }
+    const captureStatus = tools.find((tool) => tool.command === 'speech.capture-status')
+    expect(captureStatus?.risk).toBe('read')
     for (const tool of tools) expect(COMMANDS).toContain(tool.command)
   })
 

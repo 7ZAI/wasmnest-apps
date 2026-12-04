@@ -12,14 +12,14 @@
 ### 新增
 
 - 移动端（`servers/speech/mobile`）：支持讯飞实时语音转写（RTASR，`ws://`）与 OpenAI 兼容 `/v1/audio/transcriptions` 双远端供应商；语音服务默认优先国内供应商。
-- 移动端跨应用调用面：`contributes.assistantTools` 声明 `speech.transcribe-remote`（`risk=write`）与 `speech.transcribe-result`（轮询，`risk=read`），经宿主 `apps:control` 桥调用；服务只接收调用方传入的音频字节。讯飞是流式 WebSocket，采用提交 + 轮询两段式任务，OpenAI 兼容路径保持一次调用返回终态。
+- 移动端跨应用调用面：`contributes.assistantTools` 声明 `speech.transcribe-remote`（`risk=write`）、`speech.transcribe-result`（轮询，`risk=read`）、`speech.service-status`（read）与 `speech.capture-start` / `push` / `stop` / `status` / `cancel` 采集会话命令，经宿主 `apps:control` 桥调用。前端只提交 WebView 采集的 Float32 样本；供应商路由、重采样、PCM16 / WAV 编码、分帧、实时文本合并与超时判定全部在 Rust 层完成。讯飞支持录音中持续返回实时文本，OpenAI 兼容路径在停止时整段识别。
 - 移动端服务页：远端就绪状态与缺失项、供应商 / 端点 / 模型 / 语种 / 适配器配置、凭据存在性、元数据记录与探测；常驻「本地识别不可用」说明。
 - 移动端凭据以应用自持随机密钥 + XChaCha20-Poly1305 加密后存插件私有 KV；支持 OpenAI API Key 与讯飞 APPID / APIKey 两组凭据，任何命令、日志、记录与界面均不回显明文。
 - 共享核新增双远端供应商设置、multipart 组装、响应归一、状态码映射、不可用通道判定与记录 FIFO；新增移动端 RTASR 任务状态机、宿主时钟接入与记录 FIFO；新增错误分类 `local-unavailable-on-mobile` / `provider-unsupported-on-mobile` / `egress-denied` / `clock-unavailable`。
 - 桌面端「分享到移动端」：支持把 OpenAI 兼容或讯飞 RTASR 远端配置生成 `wasmnest://speech-remote/v2/…` 二维码（v1 旧载荷仍可导入），供移动端扫码导入；二维码含凭据，仅在用户确认后临时展示并在关闭或 60 秒后销毁。
 - 移动端「从桌面导入」：扫码解析双供应商配置、展示核对摘要后一键写入并启用远端通道；导入的凭据自动加密保存。
 - 移动端凭据密钥改为持久化到 WebView 本地存储：导入或录入一次后，应用重启仍可解密已保存凭据；本地存储不可用时退化为会话密钥并显性提示。
-- 移动端服务页新增「测试验证」：在宿主 WebView 内请求麦克风并按 16 kHz 单声道 16-bit PCM WAV 录音（上限 60 秒），经 `speech.transcribe-remote` / `speech.job-result` 走当前远端供应商识别，展示结果与耗时；录音权限、无麦克风、无音频、识别失败与超时分别提示。音频只在内存中处理，不落盘。
+- 移动端服务页新增「测试验证」：在宿主 WebView 内请求麦克风，按 200 ms 分片把原始 Float32 样本交给 Rust 采集会话（上限 60 秒）；Rust 层完成供应商路由、重采样、PCM16 / WAV 编码与文本合并。讯飞通道录音中实时显示已定稿 / 未定稿文字，OpenAI 兼容通道停止后一次性识别，展示结果与耗时；录音权限、无麦克风、无音频、识别失败与超时分别提示。音频只在内存中处理，不落盘。
 
 ### 修复
 

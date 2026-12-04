@@ -8,7 +8,7 @@
 use crate::error::SpeechError;
 use crate::xfyun::error_map::map_provider_code;
 use crate::xfyun::frames::{
-    extract_sentences, parse_event, split_pcm, RtasrAction, SentenceExtraction,
+    extract_sentences, parse_event, split_pcm, FrameSplitter, RtasrAction, SentenceExtraction,
     RTASR_END_FRAME_PAYLOAD,
 };
 use crate::xfyun::merge::RtasrMerge;
@@ -79,6 +79,10 @@ pub struct MobileRtasrJob {
     frames: Vec<Vec<u8>>,
     /// 下一个待发送帧
     next_frame: usize,
+    /// 增量音频切帧器（流式任务跨命令保留不足一帧的余量）
+    splitter: FrameSplitter,
+    /// 输入是否仍开放；流式任务显式结束后才发送结束帧
+    input_open: bool,
     /// 文本合并器
     pub merge: RtasrMerge,
     /// 失败信息
@@ -124,6 +128,8 @@ impl MobileRtasrJob {
             phase: MobileRtasrPhase::Connecting,
             frames,
             next_frame: 0,
+            splitter: FrameSplitter::new(),
+            input_open: false,
             merge: RtasrMerge::new(),
             error: None,
             started: false,
@@ -135,6 +141,57 @@ impl MobileRtasrJob {
             language,
             caller,
             created_at,
+        }
+    }
+
+    /// 创建可增量追加 PCM 的流式任务
+    pub fn new_streaming(
+        job_id: String,
+        model: String,
+        language: String,
+        caller: Option<String>,
+        created_at: u64,
+    ) -> Self {
+        Self {
+            job_id,
+            handle: None,
+            phase: MobileRtasrPhase::Connecting,
+            frames: Vec::new(),
+            next_frame: 0,
+            splitter: FrameSplitter::new(),
+            input_open: true,
+            merge: RtasrMerge::new(),
+            error: None,
+            started: false,
+            send_polls: 0,
+            result_polls: 0,
+            parse_failures: 0,
+            audio_bytes: 0,
+            model,
+            language,
+            caller,
+            created_at,
+        }
+    }
+
+    /// 追加一段 16 kHz 单声道 S16LE PCM；流式任务在结束前不会发送结束帧
+    pub fn append_pcm(&mut self, pcm: &[u8]) {
+        if self.is_terminal() || !self.input_open || pcm.is_empty() {
+            return;
+        }
+        let frames = self.splitter.push(pcm);
+        self.frames.extend(frames);
+        self.audio_bytes = self.audio_bytes.saturating_add(pcm.len());
+    }
+
+    /// 关闭输入：把不足一帧的余量作为最后一帧，之后 `next_batch` 可发送结束帧
+    pub fn finish_input(&mut self) {
+        if self.is_terminal() || !self.input_open {
+            return;
+        }
+        self.input_open = false;
+        if let Some(tail) = self.splitter.flush() {
+            self.frames.push(tail);
         }
     }
 
@@ -168,7 +225,7 @@ impl MobileRtasrJob {
         let end = (self.next_frame + RTASR_MOBILE_BATCH_FRAMES).min(self.frames.len());
         let frames = self.frames[self.next_frame..end].to_vec();
         self.next_frame = end;
-        let send_end_frame = self.next_frame >= self.frames.len();
+        let send_end_frame = !self.input_open && self.next_frame >= self.frames.len();
         if send_end_frame {
             self.phase = MobileRtasrPhase::AwaitingResult;
         }
@@ -318,6 +375,21 @@ impl MobileRtasrJob {
     /// 当前文本
     pub fn text(&self) -> String {
         self.merge.text()
+    }
+
+    /// 已定稿段
+    pub fn committed_text(&self) -> String {
+        self.merge.committed_text()
+    }
+
+    /// 未定稿尾串
+    pub fn tentative_text(&self) -> String {
+        self.merge.tentative_text()
+    }
+
+    /// 文本版本号
+    pub fn seq(&self) -> u64 {
+        self.merge.seq()
     }
 
     /// 失败分类与消息
@@ -479,5 +551,73 @@ mod tests {
         }
         assert!(job.poll_result_budget());
         assert_eq!(job.phase, MobileRtasrPhase::Failed);
+    }
+
+    #[test]
+    fn streaming_job_waits_for_finish_before_end_frame() {
+        let mut job = MobileRtasrJob::new_streaming(
+            "job-stream".to_string(),
+            "rtasr".to_string(),
+            "zh".to_string(),
+            None,
+            0,
+        );
+        job.mark_connected("wsc-1".to_string());
+
+        job.append_pcm(&[0u8; PCM_FRAME]);
+        let first = job.next_batch();
+        assert_eq!(first.frames.len(), 1);
+        assert!(!first.send_end_frame);
+        assert_eq!(first.phase, MobileRtasrPhase::Streaming);
+        assert_eq!(job.audio_bytes, PCM_FRAME);
+
+        // 不足一帧的音频跨两次追加累积，直到显式关闭输入才作为尾帧发出
+        job.append_pcm(&[0u8; PCM_FRAME / 2]);
+        let second = job.next_batch();
+        assert!(second.frames.is_empty());
+        assert!(!second.send_end_frame);
+        job.append_pcm(&[0u8; PCM_FRAME / 2]);
+        let third = job.next_batch();
+        assert_eq!(third.frames.len(), 1);
+        assert!(!third.send_end_frame);
+
+        job.finish_input();
+        let last = job.next_batch();
+        assert!(last.frames.is_empty());
+        assert!(last.send_end_frame);
+        assert_eq!(last.phase, MobileRtasrPhase::AwaitingResult);
+        assert_eq!(job.audio_bytes, PCM_FRAME * 2);
+    }
+
+    #[test]
+    fn streaming_job_flushes_tail_on_finish() {
+        let mut job = MobileRtasrJob::new_streaming(
+            "job-tail".to_string(),
+            "rtasr".to_string(),
+            "zh".to_string(),
+            None,
+            0,
+        );
+        job.mark_connected("wsc-1".to_string());
+        job.append_pcm(&[0u8; 100]);
+        job.finish_input();
+        let poll = job.next_batch();
+        assert_eq!(poll.frames.len(), 1);
+        assert_eq!(poll.frames[0].len(), 100);
+        assert!(poll.send_end_frame);
+    }
+
+    #[test]
+    fn streaming_job_ignores_audio_after_finish() {
+        let mut job = MobileRtasrJob::new_streaming(
+            "job-closed".to_string(),
+            "rtasr".to_string(),
+            "zh".to_string(),
+            None,
+            0,
+        );
+        job.finish_input();
+        job.append_pcm(&[0u8; PCM_FRAME]);
+        assert_eq!(job.audio_bytes, 0);
     }
 }
