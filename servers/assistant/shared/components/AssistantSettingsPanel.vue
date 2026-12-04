@@ -31,15 +31,18 @@ import {
 } from '../types'
 import { DEFAULT_NEST_PREFERENCES, type NestPrefsAdapter } from '../ui/prefs'
 
-const props = defineProps<{
-  invoke: AssistantInvoke
-  t: (key: string, params?: Record<string, unknown>) => string
-  prefs?: NestPrefsAdapter
-  /** 是否展示全局悬浮球说明；移动端没有壳级悬浮球，传 false 隐藏 */
-  showOverlayHint?: boolean
-  /** 端侧供应商配置导入 / 分享面板（桌面分享、移动扫码导入）；缺省不渲染 */
-  transfer?: Component | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    invoke: AssistantInvoke
+    t: (key: string, params?: Record<string, unknown>) => string
+    prefs?: NestPrefsAdapter
+    /** 是否展示全局悬浮球说明；未声明壳级浮层的端传 false 隐藏 */
+    showOverlayHint?: boolean
+    /** 端侧供应商配置导入 / 分享面板（桌面分享、移动扫码导入）；缺省不渲染 */
+    transfer?: Component | null
+  }>(),
+  { showOverlayHint: true, prefs: undefined, transfer: undefined },
+)
 
 const providers = ref<ProviderRecord[]>([])
 const keySet = ref<Record<string, boolean>>({})

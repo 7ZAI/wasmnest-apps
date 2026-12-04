@@ -811,6 +811,27 @@ defineExpose({ focus })
   outline-offset: var(--nest-focus-offset);
 }
 
+/* 触屏（移动 WebView）下宿主全局按钮最小高度为 44px：发送 / 工具按钮若仍按
+ * 38×38、34×34 渲染，会被拉成竖椭圆。这里把宽高同步到 44，保持正圆且满足触控目标。 */
+@media (pointer: coarse) {
+  .nest-composer__send,
+  .nest-composer__tool:not(.nest-composer__tool--recording) {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 录音态宽度由内容（红点 + 计时）撑开，仅锁定触控高度 */
+  .nest-composer__tool {
+    height: 44px;
+  }
+
+  .nest-composer__attachment-remove {
+    min-block-size: 0;
+    width: 22px;
+    height: 22px;
+  }
+}
+
 @container (max-width: 420px) {
   .nest-composer {
     padding: 6px 12px 12px;

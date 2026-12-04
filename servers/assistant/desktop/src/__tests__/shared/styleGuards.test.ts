@@ -82,6 +82,17 @@ describe('Nest 界面样式契约', () => {
     expect(composer).toMatch(/\.nest-composer__input\s*\{[^}]*overflow-x:\s*hidden;/s)
   })
 
+  it('触屏下发送与工具按钮保持正圆且满足 44px 触控目标', () => {
+    const composer = readAssistant('shared/components/Composer.vue')
+    const coarse = composer.match(/@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+
+    expect(coarse).toMatch(
+      /\.nest-composer__send,\s*\.nest-composer__tool:not\(\.nest-composer__tool--recording\)\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px;/s,
+    )
+    expect(coarse).toMatch(/\.nest-composer__tool\s*\{[^}]*height:\s*44px;/s)
+    expect(composer).toMatch(/\.nest-composer__send\s*\{[^}]*border-radius:\s*50%;/s)
+  })
+
   it('移动入口导入双端共享主题与控件基线', () => {
     const mobileEntry = readAssistant('mobile/src/index.ts')
     const tokens = readAssistant('shared/theme/nest-tokens.css')

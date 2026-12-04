@@ -64,6 +64,14 @@ export interface VoiceInputController {
   retry: () => Promise<void>
 }
 
+/** 外部语音实现工厂：由端侧注入自己的录音与转写链路，共享界面只消费统一控制器。 */
+export interface VoiceInputFactoryHandlers {
+  onError: (code: string, message: string, errorKind?: string | null) => void
+  onNoSpeech?: () => void
+}
+
+export type VoiceInputFactory = (handlers: VoiceInputFactoryHandlers) => VoiceInputController
+
 const TERMINAL_PHASES: ReadonlySet<VoicePhase> = new Set(['completed', 'failed', 'cancelled'])
 
 export class VoiceCommandError extends Error {
@@ -149,6 +157,11 @@ const CODE_MESSAGE_KEYS: Record<string, string> = {
   'voice-wait-unsupported': 'assistant.voice.error.waitUnsupported',
   'voice-not-retryable': 'assistant.voice.error.notRetryable',
   'replay-unavailable': 'assistant.voice.error.replayUnavailable',
+  'voice-mic-permission': 'assistant.voice.error.micPermission',
+  'voice-mic-unavailable': 'assistant.voice.error.micUnavailable',
+  'voice-mic-unsupported': 'assistant.voice.error.micUnsupported',
+  'voice-mic-failed': 'assistant.voice.error.micFailed',
+  'voice-no-audio': 'assistant.voice.error.noSpeech',
 }
 
 /** 语音服务错误分类 → i18n 键（比 code 更具体，优先采用）。 */

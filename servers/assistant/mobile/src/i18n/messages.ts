@@ -54,6 +54,35 @@ export type MessageSchema = {
   'assistant.chat.restore': string
   'assistant.chat.rename': string
 
+  // ==================== 语音输入（移动端） ====================
+  'assistant.voice.start': string
+  'assistant.voice.stop': string
+  'assistant.voice.cancel': string
+  'assistant.voice.retryRecognition': string
+  'assistant.voice.error.fallback': string
+  'assistant.voice.error.noSpeech': string
+  'assistant.voice.error.alreadyRecording': string
+  'assistant.voice.error.notRecording': string
+  'assistant.voice.error.serviceNotReady': string
+  'assistant.voice.error.serviceUnavailable': string
+  'assistant.voice.error.resultTimeout': string
+  'assistant.voice.error.jobFailed': string
+  'assistant.voice.error.waitUnsupported': string
+  'assistant.voice.error.notRetryable': string
+  'assistant.voice.error.replayUnavailable': string
+  'assistant.voice.error.micPermission': string
+  'assistant.voice.error.micUnavailable': string
+  'assistant.voice.error.micUnsupported': string
+  'assistant.voice.error.micFailed': string
+  'assistant.voice.error.kind.authFailed': string
+  'assistant.voice.error.kind.rateLimited': string
+  'assistant.voice.error.kind.network': string
+  'assistant.voice.error.kind.providerError': string
+  'assistant.voice.error.kind.protocolMismatch': string
+  'assistant.voice.error.kind.providerNotConfigured': string
+  'assistant.voice.error.kind.clockUnavailable': string
+  'assistant.voice.error.kind.captureNotRunning': string
+
   // ==================== 设置（票 08） ====================
   'assistant.settings.title': string
   'assistant.settings.close': string

@@ -58,7 +58,11 @@ import {
   type RejectedAttachment,
 } from '../types'
 import { useAttachments, describeRejections } from '../composables/useAttachments'
-import { useVoiceInput, formatVoiceError } from '../composables/useVoiceInput'
+import {
+  useVoiceInput,
+  formatVoiceError,
+  type VoiceInputFactory,
+} from '../composables/useVoiceInput'
 
 const props = defineProps<{
   invoke: AssistantInvoke
@@ -80,6 +84,8 @@ const props = defineProps<{
   prefs?: NestPrefsAdapter
   /** 桌面增强能力开关（附件 / 语音）；移动端不传则对应入口不渲染 */
   features?: { voice?: boolean; attachments?: boolean }
+  /** 外部语音实现工厂（移动端 WebView 录音 + 语音服务转写）；传入时取代内置桌面语音链路 */
+  voiceInputFactory?: VoiceInputFactory
   /** 底部安全区 / 键盘遮挡高度（px）：移动端整页据此让出空间，桌面缺省 0 */
   bottomInset?: number
   /** 供应商配置导入 / 分享面板（桌面分享、移动扫码导入）；缺省不渲染 */
@@ -244,11 +250,10 @@ async function onPickAttachments(): Promise<void> {
   }
 }
 
-// 语音控制器只在桌面增强开启时创建：移动端既不渲染入口，也不发任何语音命令
-const voiceInput = props.features?.voice
-  ? useVoiceInput({
-      invoke: props.invoke,
-      events: { on: props.subscribe },
+// 语音实现按端注入：移动端传工厂走 WebView 录音 + 语音服务转写；桌面保留内置链路。
+// 只在挂载点显式开启语音时创建控制器，未开启时既不渲染入口也不发语音命令。
+const injectedVoiceInput = props.voiceInputFactory
+  ? props.voiceInputFactory({
       onError: (code, message, errorKind) => {
         composerError.value = formatVoiceError(code, message, errorKind, props.t)
       },
@@ -257,6 +262,20 @@ const voiceInput = props.features?.voice
       },
     })
   : null
+const voiceInput =
+  injectedVoiceInput ??
+  (props.features?.voice
+    ? useVoiceInput({
+        invoke: props.invoke,
+        events: { on: props.subscribe },
+        onError: (code, message, errorKind) => {
+          composerError.value = formatVoiceError(code, message, errorKind, props.t)
+        },
+        onNoSpeech: () => {
+          composerError.value = props.t('assistant.voice.error.noSpeech')
+        },
+      })
+    : null)
 
 const voiceState = computed(() => {
   if (!voiceInput) return null
