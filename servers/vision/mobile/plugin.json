@@ -1,0 +1,125 @@
+{
+  "id": "com.wasmnest.vision",
+  "name": "图像识别",
+  "nameI18n": {
+    "zh-CN": "图像识别",
+    "en": "Image Recognition"
+  },
+  "version": "0.0.1",
+  "platform": "mobile",
+  "update": {
+    "provider": "github-release"
+  },
+  "description": "移动端图像识别服务：面向国内视觉供应商（阿里云百炼通义千问 VL、智谱 GLM 视觉、火山方舟豆包视觉、腾讯混元视觉）。移动宿主没有本地视觉服务，请求本地通道会得到显性拒绝而不是静默上传。其他应用经跨应用调用面提交图片 base64 与提示词；供应商路由、请求构造、响应归一与记录全部在本插件 Rust 层完成。服务页负责配置、凭据存在性、就绪探测、页内测试识别与不落图片 / 文本的元数据记录。",
+  "author": "WasmNest",
+  "main": "index.js",
+  "pluginType": "full",
+  "type": "internal-business",
+  "icon": "icon.svg",
+  "rustLibrary": "wasmnest_plugin_vision",
+  "permissions": ["network:http", "storage"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "vision.settings-get",
+        "title": "Vision: Get Settings"
+      },
+      {
+        "id": "vision.settings-set",
+        "title": "Vision: Update Settings"
+      },
+      {
+        "id": "vision.crypto-init",
+        "title": "Vision: Initialize Credential Key"
+      },
+      {
+        "id": "vision.channels-probe",
+        "title": "Vision: Probe Channels"
+      },
+      {
+        "id": "vision.records-list",
+        "title": "Vision: List Records"
+      },
+      {
+        "id": "vision.recognize-remote",
+        "title": "Vision: Recognize via Remote Provider"
+      },
+      {
+        "id": "vision.job-result",
+        "title": "Vision: Poll Recognition Result"
+      },
+      {
+        "id": "vision.service-status",
+        "title": "Vision: Service Status"
+      }
+    ],
+    "assistantTools": [
+      {
+        "id": "vision.recognize-remote",
+        "title": "远端图像识别",
+        "description": "把调用方传入的图片与提示词交给当前配置的国内视觉供应商，同步返回识别文本（任务已完成）。失败时返回稳定的错误分类。",
+        "command": "vision.recognize-remote",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["image"],
+          "properties": {
+            "image": {
+              "type": "object",
+              "required": ["dataBase64"],
+              "properties": {
+                "mime": {
+                  "type": "string",
+                  "enum": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+                },
+                "dataBase64": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "callerTag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "vision.recognize-result",
+        "title": "读取图像识别结果",
+        "description": "按 jobId 读取识别结果；同步调用下任务在返回时已终态，本工具用于重取或补查。",
+        "command": "vision.job-result",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["jobId"],
+          "properties": {
+            "jobId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "vision.service-status",
+        "title": "图像识别服务状态",
+        "description": "读取当前供应商、端点、模型、启用状态与就绪判定（含凭据缺失 / 不可读）。",
+        "command": "vision.service-status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}
