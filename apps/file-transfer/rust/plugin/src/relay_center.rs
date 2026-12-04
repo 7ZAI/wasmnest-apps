@@ -18,8 +18,8 @@
 //!   缓存（用户可能是主动清空的，复活旧值等于静默撤销）；
 //! - 中心不可用（超时 / 未登记 / 被禁用 / 载荷损坏）→ 用本地缓存，并把中心错误
 //!   带出，由界面显性提示；
-//! - 移动端没有配置中心（`net-config` 只有桌面端；移动宿主的 `host-api-call` 是
-//!   显性 unsupported 桩）→ 直接用本地缓存，不报错。
+//! - 移动端与桌面共用同一配置中心（`servers/net-config` 双端单产物）→ 失败语义
+//!   与桌面一致，不再按端走「只用本地缓存」的旧分支。
 //!
 //! 测试策略：纯解析 / 降级编排经 [`RelayCenter`] 注入假实现 native 直测；wasm
 //! 侧真正的互调闭环由构建期 `#[plugin_api]` 的 manifest 比对 + 宿主测试覆盖。
@@ -71,14 +71,11 @@ pub(crate) trait RelayCenter {
 /// 把本业务自注册进中心 WAN 注册表（激活期 best-effort，幂等）。
 ///
 /// 注册语义 = 缺则建、有则不覆盖：中心只在条目缺失时写入（缺省允许），用户已显式
-/// 开关过的业务不会被重注册撤销。桌面宿主有配置中心，注册生效；移动宿主没有中心
-/// （互调是显性 unsupported 桩），直接跳过——移动端不消费这张注册表，跳过不影响
-/// 任何功能。注册失败只留痕，由调用方决定提示，不翻成激活失败。
+/// 开关过的业务不会被重注册撤销。双端都有配置中心（移动端为
+/// `servers/net-config/mobile`），因此两端都真实登记；注册失败只留痕，由调用方决定
+/// 提示，不翻成激活失败。
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn register_wan(platform: Platform) -> Result<Value, String> {
-    if !matches!(platform, Platform::Desktop) {
-        return Ok(serde_json::json!({ "registered": false, "reason": "no-centre" }));
-    }
+pub(crate) fn register_wan(_platform: Platform) -> Result<Value, String> {
     NetConfigApiClient::new(NET_CONFIG_ID)
         .with_timeout(CALL_TIMEOUT_MS)
         .wan_register(crate::peer::PLUGIN_ID.to_string(), None)
@@ -153,7 +150,8 @@ pub(crate) struct RelayView {
 }
 
 impl RelayView {
-    /// 仅用本机缓存（移动端 / native 测试）
+    /// 仅用本机缓存（native 构建 / 单测）
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn from_cache(cache: &[String], error: Option<String>) -> Self {
         Self {
             addrs: cache.to_vec(),
@@ -227,23 +225,16 @@ pub(crate) fn resolve(center: &dyn RelayCenter, cache: &[String], origin: &str) 
     }
 }
 
-/// 按端解析生效 relay 地址：桌面读中心（失败回退缓存），移动直接用本地缓存。
+/// 按端解析生效 relay 地址：双端都读中心（失败回退缓存）。
 ///
 /// 单产物双端共用：`activate` 与 `get-my-device` 都经这里，避免两处口径漂移。
-pub(crate) fn effective(platform: Platform, cache: &[String], origin: &str) -> RelayView {
-    match platform {
-        Platform::Desktop => center_relay_view(cache, origin),
-        // 移动端没有配置中心：导入来源只影响提示 / 溯源，地址直接用本地缓存
-        Platform::Mobile if !cache.is_empty() => RelayView::from_source(
-            cache,
-            origin_source(origin).unwrap_or(RelaySource::Cache),
-            None,
-        ),
-        Platform::Mobile => RelayView::from_cache(cache, None),
-    }
+/// `_platform` 保留入参只为调用点签名稳定；真正的端差异由宿主是否提供互调能力
+/// 表达（移动宿主已接入 `host-api-call`）。
+pub(crate) fn effective(_platform: Platform, cache: &[String], origin: &str) -> RelayView {
+    center_relay_view(cache, origin)
 }
 
-/// 桌面：中心优先、缓存兜底。native 构建（cargo test）不触达互调，只用缓存。
+/// 中心优先、缓存兜底。native 构建（cargo test）不触达互调，只用缓存。
 #[cfg(target_arch = "wasm32")]
 fn center_relay_view(cache: &[String], origin: &str) -> RelayView {
     resolve(&WasmRelayCenter, cache, origin)
