@@ -16,7 +16,8 @@
 //! - **桥接回环**（4 条）：`run-attach` / `run-events` / `run-commands` /
 //!   `run-commands-ack`（只挂内部路径，auth:none——agent 进程内的扩展拿不到 JWT；
 //!   暴露面由 `run::bridge` 的本机调用方门禁收口，issue #25 H3）；
-//! - **terminal-bg**（1 条）：内部段 + `/static/terminal-bg`（auth:none）。
+//! - **terminal-bg**（1 条）：内部段 + `/static/terminal-bg`（auth:none +
+//!   `fileServe` 静态文件伺服声明——传输面按声明伺服应用数据目录内的背景图）。
 //!
 //! **认证链七端点不在本表**（issue #6 切换）：`/api/auth/*` 随认证中心迁到
 //! `com.wasmnest.auth-center`，由它在注册成功后自行登记。本插件再登记会与
@@ -31,6 +32,25 @@
 use crate::WasmHost;
 use wasmnest_plugin_api::host::{HostHttp, HostLog};
 
+/// 静态文件伺服声明（传输面通用伺服：应用数据目录内 `<filePrefix>.<ext>`，
+///
+/// 字节上限按声明执行，超限宿主回 413；参数随声明走，宿主零业务语义）
+pub struct FileServeDecl {
+    /// 文件名前缀（伺服 `<前缀>.<ext>`）
+    pub file_prefix: &'static str,
+    /// 允许的扩展名（小写）
+    pub extensions: &'static [&'static str],
+    /// 单文件字节上限
+    pub max_bytes: u64,
+}
+
+/// 终端背景图伺服声明（壁纸参数随声明下沉，宿主不再持业务常量）
+pub(crate) static FILE_SERVE_TERMINAL_BG: FileServeDecl = FileServeDecl {
+    file_prefix: "terminal_bg",
+    extensions: &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico"],
+    max_bytes: 20 * 1024 * 1024,
+};
+
 /// 一条路由注册声明（`_http_endpoint` 的 `path` 字段 = 内部端点段）
 pub struct HttpRouteDecl {
     /// 内部端点段（宿主拼出 `/api/plugin/<plugin-id>/<path>`；`_http_endpoint`
@@ -42,6 +62,8 @@ pub struct HttpRouteDecl {
     pub methods: &'static [&'static str],
     /// 认证档位（"jwt" | "none"；HTTP 面未声明即最严 jwt）
     pub auth: &'static str,
+    /// 静态文件伺服声明（None = 普通插件端点转发；Some = 传输面按声明伺服静态文件）
+    pub file_serve: Option<&'static FileServeDecl>,
 }
 
 const JWT: &str = "jwt";
@@ -57,60 +79,70 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: Some("/api/configs"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "quick-actions",
         host: Some("/api/quick-actions"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "file-tree",
         host: Some("/api/file-tree"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "file-tree-children",
         host: Some("/api/file-tree-children"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "file-content",
         host: Some("/api/file-content"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "diff-tree",
         host: Some("/api/diff-tree"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "file-diff",
         host: Some("/api/file-diff"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "git/branches",
         host: Some("/api/git/branches"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "git/status",
         host: Some("/api/git/status"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "git/checkout",
         host: Some("/api/git/checkout"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     // ==================== 任务域内部路径（/api/plugin/<id>/<path> 可达） ====================
     // task-status / session-mode 免凭证（hook 脚本拿不到 JWT），但**不是 LAN 公开**：
@@ -121,12 +153,14 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: None,
         methods: &["GET"],
         auth: NONE,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "session-mode",
         host: None,
         methods: &["GET", "POST"],
         auth: NONE,
+        file_serve: None,
     },
     // 桥接回环路由（ADR 0004，4 条）：agent 进程内的扩展拿不到 JWT，只能匿名回环
     // 调用；run-attach 是共享服务架构下的运行身份握手（同环回先例）。auth:none 只
@@ -136,114 +170,133 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: None,
         methods: &["POST"],
         auth: NONE,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "run-events",
         host: None,
         methods: &["POST"],
         auth: NONE,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "run-commands",
         host: None,
         methods: &["POST"],
         auth: NONE,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "run-commands-ack",
         host: None,
         methods: &["POST"],
         auth: NONE,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "session-settings",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-history/current",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-history/list",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "supported-agents",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/add",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/remove",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/list",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/clear",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/update",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/reorder",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "task-queue/cancel",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "scheduled-jobs/create",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "scheduled-jobs/list",
         host: None,
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "scheduled-jobs/remove",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "scheduled-jobs/reset",
         host: None,
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     // ==================== sessions REST（模板别名 /api/sessions/{id}/…，票 11 下沉收尾） ====================
     HttpRouteDecl {
@@ -251,42 +304,49 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: Some("/api/sessions"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/start",
         host: Some("/api/sessions/start"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/stop",
         host: Some("/api/sessions/{id}/stop"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/resize",
         host: Some("/api/sessions/{id}/resize"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/input",
         host: Some("/api/sessions/{id}/input"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/history",
         host: Some("/api/sessions/{id}/history"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "sessions/remove",
         host: Some("/api/sessions/{id}/remove"),
         methods: &["DELETE"],
         auth: JWT,
+        file_serve: None,
     },
     // ==================== 项目 / 运行 / Agent（移动端项目视角，ADR 0003） ====================
     // 桌面以项目为一级容器后，移动端需要项目列表与项目内运行；写面（建/改名/删除/
@@ -297,24 +357,28 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: Some("/api/projects"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "runs",
         host: Some("/api/runs"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "runs/start",
         host: Some("/api/runs/start"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "agents",
         host: Some("/api/agents"),
         methods: &["GET"],
         auth: JWT,
+        file_serve: None,
     },
     // ==================== 语音输入（移动端经桌面网关探测 / 提交 / 查询） ====================
     // 移动端没有跨应用互调面与本地音频推理，录完的音经已认证的桌面网关提交，
@@ -324,18 +388,21 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: Some("/api/voice/probe"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "voice/transcribe",
         host: Some("/api/voice/transcribe"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     HttpRouteDecl {
         path: "voice/result",
         host: Some("/api/voice/result"),
         methods: &["POST"],
         auth: JWT,
+        file_serve: None,
     },
     // ==================== terminal-bg（/static/terminal-bg，auth:none——CSS 无法携带凭证） ====================
     HttpRouteDecl {
@@ -343,18 +410,26 @@ pub const ROUTES: &[HttpRouteDecl] = &[
         host: Some("/static/terminal-bg"),
         methods: &["GET"],
         auth: NONE,
+        file_serve: Some(&FILE_SERVE_TERMINAL_BG),
     },
 ];
 
 /// 单条注册失败是否阻断激活？否——路由不可达是 fail-visible 的（404），
 /// 一条注册失败不该把整个插件打成 Error（D7 故障隔离口径）
 fn register_one(host: &WasmHost, decl: &HttpRouteDecl) {
-    let config = serde_json::json!({
+    let mut config = serde_json::json!({
         "path": decl.path,
         "host": decl.host,
         "methods": decl.methods,
         "auth": decl.auth,
     });
+    if let Some(fs) = decl.file_serve {
+        config["fileServe"] = serde_json::json!({
+            "filePrefix": fs.file_prefix,
+            "extensions": fs.extensions,
+            "maxBytes": fs.max_bytes,
+        });
+    }
     match host.http_register_endpoint(&config.to_string()) {
         Ok(id) => host.log_debug(&format!(
             "http route registered: {} -> {} ({})",

@@ -389,8 +389,21 @@ fn register_all_http_routes() -> usize {
             .unwrap_or_else(|e| panic!("{} 的 auth 档位非法：{e}", decl.path));
         let methods: Vec<String> = decl.methods.iter().map(|m| m.to_string()).collect();
         // 端点注册不携带 encryption：链路加密策略按应用由宿主执行（应用设置页决定）。
+        // fileServe 声明与生产 register_one 同口径透传（静态文件伺服的参数真源）。
+        let file_serve = decl
+            .file_serve
+            .map(|fs| wasmnest_server_http::registry::FileServeDecl {
+                file_prefix: fs.file_prefix.to_string(),
+                extensions: fs.extensions.iter().map(|s| s.to_string()).collect(),
+                max_bytes: fs.max_bytes,
+            });
         let entry = wasmnest_server_http::registry::register(
-            PLUGIN_ID, decl.path, decl.host, &methods, auth,
+            PLUGIN_ID,
+            decl.path,
+            decl.host,
+            &methods,
+            auth,
+            file_serve.as_ref(),
         )
         .unwrap_or_else(|e| {
             panic!(
@@ -1019,7 +1032,7 @@ async fn http_routes_reach_the_plugin_edge_with_declared_method_and_auth_tier() 
     let bg_url = format!("{base}{bg_alias}");
     let bg_file = data_dir.join(format!(
         "{}.png",
-        wasmnest_server_base::constants::TERMINAL_BG_FILE_PREFIX
+        crate::http_routes::FILE_SERVE_TERMINAL_BG.file_prefix
     ));
     // 先证档位：无凭证必须**不是 401**（none 档生效；jwt 档在这里会是 401）
     let anonymous = send_until(client.get(&bg_url), deadline)
