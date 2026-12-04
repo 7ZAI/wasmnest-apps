@@ -62,6 +62,7 @@
  * 2026-11-11 unslop：去掉「彩色图标底 + 彩色状态胶囊」两层色块，改成
  * 左列一个状态点 + 副行一句状态文字。两处同时上色时，颜色既不是状态色也不是
  * 分类色，只是装饰；现在绿 = 在跑、琥珀 = 等输入、红 = 出错、灰 = 过渡 / 终态。
+ * 停止按钮同样用红，但属危险动作语义，与状态点的「红 = 出错」是两套含义。
  */
 import { computed } from 'vue'
 import { useHostPage } from '../../host/useHostPage'
@@ -176,14 +177,13 @@ function onOpen(): void {
   width: 2.75rem;
   height: 2.75rem;
   border-radius: var(--bc-radius-control);
-  color: var(--mobile-text-muted);
-  border: 1px solid var(--mobile-border);
+  color: var(--mobile-error);
+  border: 1px solid var(--mobile-error);
   background: transparent;
 }
 
 .run-stop:active {
-  color: var(--mobile-error);
-  border-color: color-mix(in srgb, var(--mobile-error) 35%, transparent);
+  background: var(--mobile-error-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

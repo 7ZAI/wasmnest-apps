@@ -167,13 +167,13 @@
                     {{ currentDevice.address }}:{{ currentDevice.port }}
                   </p>
                 </div>
-                <!-- 断开：中性按钮。红色留给确认弹窗里的那一下，不挂在常驻入口上 -->
+                <!-- 断开是危险动作：常驻入口就用红字红描边，点击后再走 danger 确认弹窗 -->
                 <button
                   class="flex-shrink-0 h-11 px-3 rounded-[var(--bc-radius-control)] flex items-center gap-1.5 text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
                   style="
-                    color: var(--mobile-text-secondary);
-                    background: var(--mobile-bg-primary);
-                    border: 1px solid var(--mobile-border);
+                    color: var(--mobile-error);
+                    background: transparent;
+                    border: 1px solid var(--mobile-error);
                   "
                   @click="handleDisconnect"
                 >

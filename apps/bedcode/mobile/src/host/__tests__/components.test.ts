@@ -172,6 +172,11 @@ describe('C-C1/C-C2/C-C3/C-C7/C-C8 连接页形态与流程契约', () => {
     expect(wrapper.text()).toContain('desk-9')
     expect(wrapper.text()).toContain('10.0.0.9:8765')
     expect(wrapper.text()).toContain('hub.disconnect')
+    const disconnect = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('hub.disconnect'))
+    expect(disconnect?.attributes('style')).toContain('color: var(--mobile-error)')
+    expect(disconnect?.attributes('style')).toContain('border-color: var(--mobile-error)')
     // 已连接卡片只报设备事实 + 断开；去项目页走底部导航，不再给就近入口（用户 2026-11-11 口径）
     expect(wrapper.text()).not.toContain('hub.projects')
     wrapper.unmount()
