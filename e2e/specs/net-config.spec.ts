@@ -1,5 +1,5 @@
 /**
- * Network Config 桌面端 E2E —— 系统服务面（T18）
+ * Remote Services 桌面端 E2E —— 系统服务面
  *
  * 跑法（应用仓根）：
  *   node scripts/e2e.mjs --app net-config
@@ -10,7 +10,7 @@
  * 2. 当前配置只有两种合法呈现：已配置（PeerId / 地址有值）或未配置（空态）；
  *    二者之外必须出现显性错误（不允许「空白页面」冒充未配置）。
  * 3. 业务注册表随 staging 装载哪些应用变化：只断言取值域，不写死行数。
- * 4. 探测（T19）只读：未配置时按钮必须禁用；已配置时按钮必须可点。不点它——
+ * 4. 探测只读：未配置时按钮必须禁用；已配置时按钮必须可点。不点它——
  *    点击会真的拨 relay，而本用例不写真实配置（见第 1 条）。
  * 5. 移除确认框由组件单测覆盖（netConfigView.test.ts：确认 / 取消 / 失败三路径）。
  *    本套件不写配置，未配置时没有移除入口，故不安排「入口不存在就提前 return、
@@ -65,14 +65,14 @@ import {
   deployMode,
 } from '../pages/netConfig'
 
-/** 经「服务管理」页打开网络配置（服务入口已从主屏宫格收敛到该页） */
+/** 经「服务管理」页打开远程服务（服务入口已从主屏宫格收敛到该页） */
 async function openNetConfig(): Promise<void> {
   await goHome()
   await openServiceApp(PLUGIN_ID, '/network')
   await waitFor(PAGE)
 }
 
-describe('Network Config（桌面端 · 系统服务面）', () => {
+describe('Remote Services（远程服务 · 桌面端 · 系统服务面）', () => {
   beforeEach(async () => {
     await waitForHostReady()
     await openNetConfig()
@@ -84,7 +84,7 @@ describe('Network Config（桌面端 · 系统服务面）', () => {
     expectEqual(
       appCards.some((card) => card.name === APP_NAME),
       false,
-      '主屏应用网格不含系统服务 Network Config',
+      '主屏应用网格不含系统服务 Remote Services',
     )
 
     // 服务入口 2026-11-20 起从主屏宫格收敛到「服务管理」系统页：openNetConfig

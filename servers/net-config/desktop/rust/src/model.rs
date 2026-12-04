@@ -1,8 +1,8 @@
-//! 网络配置中心的数据结构（wire 与 T14 落盘形态逐字一致）
+//! 远程服务的数据结构（wire 与既有落盘形态逐字一致）
 //!
 //! 两份版本化配置都住本插件私有 KV：
 //!
-//! - `network.relay`（[`RELAY_KEY`]）：relay 寻址，**唯一真源**；字段与 T14
+//! - `network.relay`（[`RELAY_KEY`]）：relay 寻址，**唯一真源**；字段与既有
 //!   `useRelaySettings` 的落盘形态同名（camelCase），消费方读法不变。
 //! - `network.wanPolicy`（[`WAN_POLICY_KEY`]）：按插件 id 的「是否允许外网」策略；
 //!   端口与暴露规则是运行期事实，仍由各业务自己 `expose`，本表不存。

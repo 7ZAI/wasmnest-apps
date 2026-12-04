@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
 
-/** 网络配置中心独立测试（依赖经 pnpm workspace hoisting） */
+/** 远程服务独立测试（依赖经 pnpm workspace hoisting） */
 export default defineConfig({
   plugins: [vue()],
   test: {

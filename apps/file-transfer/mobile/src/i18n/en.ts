@@ -315,12 +315,12 @@ export default {
   'transfer.relayConfig.refresh': 'Reload',
   'transfer.relayConfig.emptyTitle': 'No external access yet',
   'transfer.relayConfig.empty':
-    'Scan a relay configuration shared by another device; skip this for LAN-only use.',
+    'Open Services → Remote Services to import relay addresses; skip this for LAN-only use.',
   'transfer.relayConfig.addresses': 'Relay addresses',
   'transfer.relayConfig.showAddr': 'Show full address',
   'transfer.relayConfig.hideAddr': 'Hide address',
   'transfer.relayConfig.source': 'Source',
-  'transfer.relayConfig.sourceCenter': 'Network center',
+  'transfer.relayConfig.sourceCenter': 'Remote Services',
   'transfer.relayConfig.sourceCache': 'Local cache',
   'transfer.relayConfig.sourceInvite': 'Imported invite',
   'transfer.relayConfig.sourceQr': 'Imported QR',
@@ -335,6 +335,8 @@ export default {
   'transfer.relayConfig.room': 'Room code',
   'transfer.relayConfig.syncedAt': 'Fetched at',
   'transfer.relayConfig.centerError': 'Could not read relay configuration: {message}',
+  'transfer.relayConfig.managedInService':
+    'Relay configuration now lives in Services → Remote Services. This page only shows the effective config; import, removal and connectivity checks happen there.',
   'transfer.relayConfig.scanImport': 'Scan configuration',
   'transfer.relayConfig.scanTitle': 'Scan relay configuration',
   'transfer.relayConfig.scanHint':
@@ -399,7 +401,7 @@ export default {
   'transfer.relayCard.stale': 'Status may be stale; refresh to retry.',
   'transfer.relayCard.actionShareConfig': 'Share configuration',
   'transfer.relayCard.actionRefresh': 'Refresh',
-  'transfer.relayCard.actionCenter': 'Open Network',
+  'transfer.relayCard.actionCenter': 'Open Remote Services',
   'transfer.relayCard.actionSettings': 'Open settings',
   'transfer.relayCard.openCenterUnavailable':
     'This host cannot navigate; open Network from the sidebar.',

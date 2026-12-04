@@ -1,5 +1,5 @@
 /**
- * 网络配置中心服务型 wasm 统一构建脚本
+ * 远程服务型 wasm 统一构建脚本
  *
  * 串联：vite build → cargo build (WASM) → 复制产物到本工程默认产物目录 `.build/plugins`
  * （与 apps/ 下各桌面应用同构，仅插件 ID / crate 名不同；`servers/` 只是分组，

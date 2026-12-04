@@ -317,6 +317,7 @@ export type MessageSchema = {
   'transfer.relayConfig.room': string
   'transfer.relayConfig.syncedAt': string
   'transfer.relayConfig.centerError': string
+  'transfer.relayConfig.managedInService': string
   'transfer.relayConfig.scanImport': string
   'transfer.relayConfig.scanTitle': string
   'transfer.relayConfig.scanHint': string

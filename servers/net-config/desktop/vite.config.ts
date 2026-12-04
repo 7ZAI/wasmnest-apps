@@ -5,7 +5,7 @@ import cssInjectedByJsPlugin from 'vite-plugin-css-injected-by-js'
 import { i18nPrecompile } from '../../../scripts/lib/i18n-precompile.mjs'
 
 /**
- * 网络配置中心前端构建（桌面挂载包形态）
+ * 远程服务前端构建（桌面挂载包形态）
  *
  * 入口 = `src/entry.ts`（mountApp 契约）；产物 = 单文件 `dist/index.js`（inline
  * CSS），复制到宿主 resources 由宿主运行时装载。**无外部化**，独立包自足。

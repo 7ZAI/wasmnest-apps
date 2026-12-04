@@ -1,12 +1,13 @@
-# Network Config（内网穿透配置中心）端到端功能验证模板
+# Remote Services（远程服务）端到端功能验证模板
 
-> **模板版本**：v1（2026-11-10）
-> **适用对象**：`com.wasmnest.net-config`（`servers/net-config/desktop`）
+> **模板版本**：v2（2026-12-04；v1 2026-11-10）
+> **适用对象**：`com.wasmnest.net-config`（`servers/net-config/desktop` + `servers/net-config/mobile`）
 > **报告用法**：复制到 `docs/verification/reports/<YYYY-MM-DD>-net-config-v<版本>.md`，
 > 按 §3 执行；标记口径见 [README.md](README.md) §3.3。
-> **定位**：穿透配置的**跨应用唯一真源**——一处导入自建 relay 地址与业务 WAN 注册表。
-> 本中心**不**代任何业务 `expose` / `connect` / 签发票据；拨号与模式判定仍由各业务的
-> `tunnel:serve` / `tunnel:connect` 权限在宿主侧执行。
+> **定位**：远程服务配置的**唯一入口**——当前提供内网穿透（自建 relay 地址导入、
+> 部署文本、连通性探测）与远程访问注册表；后续部署在云服务器上的服务接入与本地
+> 调用在同一入口扩展。本服务**不**代任何业务 `expose` / `connect` / 签发票据；拨号与
+> 模式判定仍由各业务的 `tunnel:serve` / `tunnel:connect` 权限在宿主侧执行。
 
 ---
 
@@ -14,14 +15,15 @@
 
 | 项 | 值 |
 | --- | --- |
-| 应用 / 插件 id | 内网穿透 / `com.wasmnest.net-config` |
-| 支持端 | 桌面（服务型 wasm，`type: internal-business`，L2 只借装配顺序） |
-| 桌面入口 | 宿主主屏「服务」宫格（显示清单 `name`，当前「内网穿透」）→ `/network`；应用管理 `/sys/apps` 系统服务区可见 |
+| 应用 / 插件 id | 远程服务 / `com.wasmnest.net-config` |
+| 支持端 | 桌面 + 移动（服务型 wasm，`type: internal-business`，L2 只借装配顺序；Rust 双端单产物） |
+| 桌面入口 | 宿主「服务管理」系统页（显示清单 `name` / `nameI18n`，当前「远程服务」）→ `/network`；应用管理 `/sys/apps` 系统服务区可见 |
+| 移动入口 | 移动壳「服务」页 →「远程服务」；file-transfer 设置页「内网穿透」区块只读展示并提示到该服务管理 |
 | 权限 | `storage` + `tunnel:probe`（只读探测；**不含** `network:http` / `tunnel:serve` / `tunnel:connect` / `host-process`） |
 | 页面数据面 | `net-config.status`、`net-config.relay.get\|save\|clear\|adopt\|probe`、`net-config.wan-policy.get\|set\|prune`；宿主 `plugin_list_loaded` |
 | 互调 API | `com.wasmnest.net-config.relay-config`（只读）、`.wan-policy`（只读）、`.relay-adopt`（幂等补空，唯一写例外） |
 | 存储键 | `network.relay`（`version: 1`，`relayAddrs` 为地址真源）、`network.wanPolicy`（按插件 id 的 `allowWan` / `note` / `updatedAt`） |
-| 自动化基线 | 桌面 `node scripts/e2e.mjs --app net-config`（`e2e/specs/net-config.spec.ts`，7 例） |
+| 自动化基线 | 桌面 `node scripts/e2e.mjs --app net-config`（`e2e/specs/net-config.spec.ts`，7 例）；移动 `servers/net-config/mobile` 单测（导入 / 扫码分享 / WAN / 探测错误码） |
 | 自动化覆盖边界 | 入口与服务面、三态可判读、部署文本三形态 + 非法输入、非法导入不改配置、探测未配置禁用 / 已配置可点（**不点击**）、注册表取值域、刷新无残留；**成功导入 / 显式移除 / 真实探测点击 / 真实宿主消费链路不在 E2E 内** |
 | 主要消费者 | BedCode 桌面（`relay_center.rs` 读中心 + WAN 闸门 + 首启 `relay-adopt` 迁移） |
 
@@ -74,8 +76,8 @@
 
 ### F-01 入口与服务属性（核心）
 
-- [ ] **S-01-01** 回到宿主主屏，查看「服务」区。期望：存在「内网穿透」入口；应用网格中不出现该服务。
-- [ ] **S-01-02** 点击入口。期望：落在 `/network`，页面标题与四张卡（当前配置 / 部署 / 导入 / 连通性）+ WAN 注册表渲染完整。
+- [ ] **S-01-01** 打开宿主「服务管理」系统页。期望：存在「远程服务」入口；应用网格中不出现该服务。
+- [ ] **S-01-02** 点击入口。期望：落在 `/network`，页面标题为「远程服务」，四张卡（内网穿透配置 / 部署 / 导入 / 探测）+ 远程访问注册表渲染完整。
 - [ ] **S-01-03** 打开应用管理 `/sys/apps`。期望：出现在系统服务区；无卸载按钮；自启开关可持久化。
 - [ ] **S-01-04** 检查是否弹权限审批。期望：仅 `storage`，按内部业务随包信任域处理，不弹网络 / 隧道类审批。
 
@@ -171,6 +173,6 @@
 
 ## 5. 模板维护
 
-- **触发**：卡片增删 / 锚点改名 / 导入格式或校验口径变化 / 注册表语义变化（含安装态过滤与失效清理）/ 消费方接入变化 / 探测能力落地。
+- **触发**：卡片增删 / 锚点改名 / 导入格式或校验口径变化 / 注册表语义变化（含安装态过滤与失效清理）/ 消费方接入变化 / 探测能力落地 / 服务显示名变化。
 - **同批更新**：本文件 §1 / §3 / §4、`servers/net-config/desktop/src/components/NetConfigView.vue`、`e2e/pages/netConfig.ts`、`e2e/specs/net-config.spec.ts`、`docs/design/nat-traversal/tickets/T18-net-config-service.md`。
-- **改名纪律**：页面与服务宫格的显示名逐字取自 `plugin.json` 的 `name`（net-config 不在宿主 `SERVICE_NAME_KEYS` 本地化表里）；改 `name` 必须同步 `e2e/pages/netConfig.ts` 的 `APP_NAME` 与 `SYS_ENTRY_NAMES`，否则 E2E 定位失败。
+- **改名纪律**：服务管理页显示名逐字取自 `plugin.json` 的 `name` / `nameI18n`（当前「远程服务」）；改显示名必须同步 `e2e/pages/netConfig.ts` 的 `APP_NAME`，否则 E2E 定位失败。
