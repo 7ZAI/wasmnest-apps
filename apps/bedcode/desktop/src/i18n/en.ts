@@ -490,6 +490,13 @@ const en: MessageSchema = {
   'session.notification.deviceDisconnected': '"{name}" disconnected',
   'session.notification.mobileDevice': 'Mobile device',
 
+  // ==================== Run reminders (system notifications) ====================
+  'task.notification.waitingTitle': 'BedCode needs your input',
+  'task.notification.waitingBody': 'A run is waiting for you: {detail}',
+  'task.notification.completedTitle': 'BedCode run completed',
+  'task.notification.completedBody': 'A run finished: {detail}',
+  'task.notification.noDetail': 'Open BedCode for details',
+
   // ==================== Settings section "Voice input" ====================
   'voice.settings.title': 'Voice input',
   'voice.settings.enable': 'Enable terminal voice input',

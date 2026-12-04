@@ -497,6 +497,13 @@ export type MessageSchema = {
   'session.notification.deviceDisconnected': string
   'session.notification.mobileDevice': string
 
+  // ==================== 运行提醒（系统通知） ====================
+  'task.notification.waitingTitle': string
+  'task.notification.waitingBody': string
+  'task.notification.completedTitle': string
+  'task.notification.completedBody': string
+  'task.notification.noDetail': string
+
   // ==================== 设置页「语音输入」分组 ====================
   'voice.settings.title': string
   'voice.settings.enable': string

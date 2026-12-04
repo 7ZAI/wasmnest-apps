@@ -26,6 +26,7 @@ import { initFrontendLogger, logger } from './utils/frontendLogger'
 import { createAppContext } from './appContext'
 import { useToast } from './composables/useToast'
 import { registerAppBack, requestAppBack } from './backRequest'
+import { startTaskNotifications } from './taskNotifications'
 
 // ==================== 挂载契约（宿主 useAppMount 同形声明） ====================
 
@@ -164,6 +165,9 @@ let routerHooked = false
 let routeReporter: ((path: string) => void) | null = null
 let routeReporting = false
 
+/** 运行提醒订阅：与挂载实例同生命周期，重挂载先摘旧再建新 */
+let taskNotifications: { dispose(): void } | null = null
+
 /**
  * 挂载本 app 独立界面到宿主挂载槽元素
  *
@@ -196,6 +200,10 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
   // app 直连上下文：页面经 inject('pluginContext') 消费（env 适配层）
   const appCtx = createAppContext(env)
   app.provide('pluginContext', appCtx)
+
+  // 运行提醒常驻订阅：挂在工作台 / 独立终端窗之外，避免多窗口重复弹同一条通知
+  taskNotifications?.dispose()
+  taskNotifications = startTaskNotifications(appCtx)
   // 宿主面通道原样提供：业务设置里需要调宿主平台原语（链路加密配置 / 指纹）的
   // 组件经 inject('appEnv') 取 env.invoke —— 不经 pluginContext 转手，避免把宿主
   // 命令混进「本 app 命令通道」语义（appInvoke 是插件面，令牌已绑定本 app）
@@ -236,6 +244,8 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
     async unmount() {
       unregisterBack()
       routeReporting = false
+      taskNotifications?.dispose()
+      taskNotifications = null
       try {
         await router.push(DEFAULT_ROUTE).catch(() => undefined)
       } catch {

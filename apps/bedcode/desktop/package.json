@@ -21,6 +21,7 @@
     "@shikijs/themes": "4.5.0",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-dialog": "^2.7.0",
+    "@tauri-apps/plugin-notification": "^2.0.0",
     "@tauri-apps/plugin-os": "^2.3.2",
     "@vuepic/vue-datepicker": "^9.0.3",
     "@xterm/addon-fit": "^0.11.0",

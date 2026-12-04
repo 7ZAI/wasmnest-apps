@@ -47,6 +47,9 @@ function makeFakeContext() {
       }),
     },
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    // 运行提醒在域激活期订阅系统状态广播；替身只需提供可注销的监听面
+    events: { on: vi.fn(() => ({ dispose: vi.fn() })) },
+    notifications: { notify: vi.fn(async () => undefined) },
   } as unknown as PluginContext
   return { ctx, counters, calls }
 }

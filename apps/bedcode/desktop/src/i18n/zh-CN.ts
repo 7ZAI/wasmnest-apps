@@ -474,6 +474,13 @@ const zhCN: MessageSchema = {
   'session.notification.deviceDisconnected': '"{name}" 已断开连接',
   'session.notification.mobileDevice': '移动设备',
 
+  // ==================== 运行提醒（系统通知） ====================
+  'task.notification.waitingTitle': 'BedCode 需要你输入',
+  'task.notification.waitingBody': '有运行正在等待你处理：{detail}',
+  'task.notification.completedTitle': 'BedCode 运行完成',
+  'task.notification.completedBody': '一条运行已完成：{detail}',
+  'task.notification.noDetail': '打开 BedCode 查看详情',
+
   // ==================== 设置页「语音输入」分组 ====================
   'voice.settings.title': '语音输入',
   'voice.settings.enable': '启用终端语音输入',

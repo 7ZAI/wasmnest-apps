@@ -20,6 +20,7 @@ import { bindPresetTasks, unbindPresetTasks } from './presetApi'
 import AutoTaskPanelHost from './components/AutoTaskPanelHost.vue'
 import AutoTaskToolboxView from './components/AutoTaskToolboxView.vue'
 import { messages } from './i18n'
+import { startTaskNotifications } from './taskNotifications'
 import panelCss from './panel.css?inline'
 import toolboxCss from './toolbox.css?inline'
 // 开源 Vue3 日期/时间选择组件（替代原生 datetime-local 控件，样式可随主题定制）
@@ -214,6 +215,8 @@ let routeDisposable: { dispose(): void } | null = null
 /** 壳内胶囊菜单项：从应用菜单直达任务页 */
 let capsuleDisposable: { dispose(): void } | null = null
 let stopConnectionWatch: (() => void) | null = null
+/** 运行提醒订阅（系统通知）：任务域停用 / 重激活时回收重建 */
+let taskNotifications: { dispose(): void } | null = null
 /** 适配 agent 白名单缓存（权威来源桌面端 AGENT_PROFILES；连接认证后拉取） */
 const supportedAgents = ref<string[]>([])
 
@@ -247,6 +250,10 @@ export async function activateTaskDomain(context: PluginContext): Promise<void> 
   for (const [locale, msgs] of Object.entries(messages)) {
     context.i18n.registerMessages(locale, msgs)
   }
+
+  // 运行提醒在终端页卸载后仍需工作，订阅挂在域激活期而不是页面组件
+  taskNotifications?.dispose()
+  taskNotifications = startTaskNotifications(context)
 
   // 从后端获取适配 agent 白名单（权威来源桌面端 Rust AGENT_PROFILES），
   // 供终端工具栏「自动任务」入口判定可见性
@@ -319,6 +326,8 @@ export async function activateTaskDomain(context: PluginContext): Promise<void> 
 
 /** 任务域停用（注册项回收；面板与样式一并摘除） */
 export function deactivateTaskDomain(): void {
+  taskNotifications?.dispose()
+  taskNotifications = null
   stopConnectionWatch?.()
   stopConnectionWatch = null
   supportedAgents.value = []
