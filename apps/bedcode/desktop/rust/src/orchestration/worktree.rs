@@ -45,7 +45,12 @@ pub(crate) trait WorktreePort {
     fn diff_stat(&self, worktree_path: &str) -> Result<String, String>;
     fn commit_all(&self, worktree_path: &str, message: &str) -> Result<String, String>;
     /// 显式合并 writer 分支到主树（不使用 `--force`，冲突由 git 返回失败）。
-    fn merge_branch(&self, project_root: &str, branch: &str, message: &str) -> Result<String, String>;
+    fn merge_branch(
+        &self,
+        project_root: &str,
+        branch: &str,
+        message: &str,
+    ) -> Result<String, String>;
     /// 删除编排创建的本地分支；实现方必须拒绝 `bedcode/orch/` 之外的名称。
     fn delete_branch(&self, project_root: &str, branch: &str) -> Result<(), String>;
 }
@@ -83,7 +88,11 @@ pub(crate) fn short_orchestration_id(orchestration_id: &str) -> String {
 }
 
 /// 分支名：writer 具名、readonly detached。
-pub(crate) fn branch_name(orchestration_id: &str, node_key: &str, readonly: bool) -> Option<String> {
+pub(crate) fn branch_name(
+    orchestration_id: &str,
+    node_key: &str,
+    readonly: bool,
+) -> Option<String> {
     if readonly {
         return None;
     }
@@ -100,16 +109,15 @@ fn validate_segment(value: &str, label: &str) -> Result<(), String> {
         return Err(format!("worktree {label} is empty"));
     }
     if value == "." || value == ".." || value.contains('/') || value.contains('\\') {
-        return Err(format!("worktree {label} contains a path separator: {value}"));
+        return Err(format!(
+            "worktree {label} contains a path separator: {value}"
+        ));
     }
     Ok(())
 }
 
 /// 相对项目根的 worktree 路径。
-pub(crate) fn worktree_path(
-    orchestration_id: &str,
-    node_key: &str,
-) -> Result<String, String> {
+pub(crate) fn worktree_path(orchestration_id: &str, node_key: &str) -> Result<String, String> {
     validate_segment(orchestration_id, "orchestration id")?;
     validate_segment(node_key, "node key")?;
     Ok(format!("{WORKTREE_ROOT}/{orchestration_id}/{node_key}"))

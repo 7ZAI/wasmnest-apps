@@ -110,10 +110,7 @@ pub(crate) fn compose_work_order(order: &WorkOrder<'_>) -> String {
     output.push_str(&format!("role: {}\n", order.role.as_str()));
     output.push_str(&format!("goal: {}\n", order.goal));
     output.push_str(&format!("task: {}\n", order.task));
-    output.push_str(&format!(
-        "context: {}\n",
-        order.context.unwrap_or("fresh")
-    ));
+    output.push_str(&format!("context: {}\n", order.context.unwrap_or("fresh")));
 
     let scope = if order.write_scope.is_empty() {
         "(read-only)".to_string()
@@ -153,7 +150,8 @@ pub(crate) fn compose_work_order(order: &WorkOrder<'_>) -> String {
                 sanitize_field(summary),
             );
             let original_bytes = block.len();
-            let (body, truncated) = truncate_with_marker(&block, UPSTREAM_LIMIT_BYTES, original_bytes);
+            let (body, truncated) =
+                truncate_with_marker(&block, UPSTREAM_LIMIT_BYTES, original_bytes);
             output.push_str(&format!(
                 "<<<UNTRUSTED_DATA id={id} att={} bytes={original_bytes} truncated={truncated}>>>\n",
                 upstream.attempt
@@ -289,10 +287,7 @@ fn truncate_with_marker(value: &str, max_bytes: usize, original_bytes: usize) ->
         end -= 1;
     }
     (
-        format!(
-            "{}\n…[truncated original={original_bytes}]",
-            &value[..end]
-        ),
+        format!("{}\n…[truncated original={original_bytes}]", &value[..end]),
         true,
     )
 }

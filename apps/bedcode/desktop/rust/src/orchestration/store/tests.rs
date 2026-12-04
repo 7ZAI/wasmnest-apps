@@ -1,7 +1,7 @@
 use super::{
     Budget, CommandReceipt, DecisionLogRecord, DueRecord, EventDraft, EvidenceKind, EvidenceRecord,
-    GateAuditRecord, GateRecord, LeaseRecord, LimitsAuditRecord, MemoryStore, NodeRecord, OrchStore,
-    OrchestrationRecord,
+    GateAuditRecord, GateRecord, LeaseRecord, LimitsAuditRecord, MemoryStore, NodeRecord,
+    OrchStore, OrchestrationRecord,
 };
 use crate::orchestration::model::{
     Acceptance, ContextMode, EventKind, GatePolicy, GateStatus, NodeStatus, OrchestrationStatus,
@@ -419,7 +419,12 @@ fn due_queue_roundtrips_and_orders_by_wake_time() {
         .upsert_due(&DueRecord::new("o1", 2_000, vec!["wall".to_string()], "t1"))
         .unwrap();
     store
-        .upsert_due(&DueRecord::new("o2", 1_000, vec!["timeout".to_string()], "t2"))
+        .upsert_due(&DueRecord::new(
+            "o2",
+            1_000,
+            vec!["timeout".to_string()],
+            "t2",
+        ))
         .unwrap();
 
     let due = store.list_due(1_500, 8).unwrap();
@@ -701,12 +706,19 @@ fn gate_open_and_answer_are_idempotent() {
 #[test]
 fn gate_inbox_orders_by_deadline_and_cancel_clears_open() {
     let store = MemoryStore::default();
-    store.open_gate(&gate("g-late", "o1", "n1", 1, 900)).unwrap();
-    store.open_gate(&gate("g-early", "o1", "n2", 1, 100)).unwrap();
+    store
+        .open_gate(&gate("g-late", "o1", "n1", 1, 900))
+        .unwrap();
+    store
+        .open_gate(&gate("g-early", "o1", "n2", 1, 100))
+        .unwrap();
 
     let inbox = store.inbox_gates(10).unwrap();
     assert_eq!(
-        inbox.iter().map(|gate| gate.id.as_str()).collect::<Vec<_>>(),
+        inbox
+            .iter()
+            .map(|gate| gate.id.as_str())
+            .collect::<Vec<_>>(),
         vec!["g-early", "g-late"]
     );
 
@@ -756,7 +768,10 @@ fn lease_upsert_renews_and_stale_scan_filters() {
     renewed.heartbeat_at = 300;
     renewed.stale_at = 400;
     store.upsert_lease(&renewed).unwrap();
-    assert!(store.stale_leases(200, 10).unwrap().is_empty(), "续租后不再过期");
+    assert!(
+        store.stale_leases(200, 10).unwrap().is_empty(),
+        "续租后不再过期"
+    );
     assert_eq!(store.get_lease("o1:n1").unwrap().unwrap().heartbeat_at, 300);
 
     store.delete_lease("o1:n1").unwrap();
@@ -766,7 +781,10 @@ fn lease_upsert_renews_and_stale_scan_filters() {
 #[test]
 fn decision_log_keeps_latest_and_limits_audit_appends() {
     let store = MemoryStore::default();
-    for (index, action) in ["wait:quota", "dispatch:n1", "pause:budget"].iter().enumerate() {
+    for (index, action) in ["wait:quota", "dispatch:n1", "pause:budget"]
+        .iter()
+        .enumerate()
+    {
         store
             .append_decision(&DecisionLogRecord {
                 id: 0,

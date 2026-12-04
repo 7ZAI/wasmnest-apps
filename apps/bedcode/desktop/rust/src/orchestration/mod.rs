@@ -183,9 +183,7 @@ mod wasm_commands {
     pub(crate) fn tick_due_via_host(now: &str) -> Result<Value, String> {
         let report = service::tick_due(&WasmHost, &WasmHost, now)?;
         for (id, error) in &report.errors {
-            WasmHost.log_error(&format!(
-                "orchestration due tick failed (id={id}): {error}"
-            ));
+            WasmHost.log_error(&format!("orchestration due tick failed (id={id}): {error}"));
         }
         Ok(json!({ "ticked": report.ticked, "errors": report.errors }))
     }
@@ -326,10 +324,7 @@ mod wasm_commands {
                     .ok_or_else(|| "orchestration.retry-node: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.retry-node: nodeKey required".to_string())?;
-                let force = args
-                    .get("force")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
                 let acknowledge = arg_str(&args, "acknowledge");
                 with_receipt(&args, "retry-node", id, &now, || {
                     service::retry_node(
@@ -399,12 +394,16 @@ mod wasm_commands {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.set-limits: id required".to_string())?;
                 let limits: super::model::PlanLimits = serde_json::from_value(
-                    args.get("limits").cloned().ok_or_else(|| {
-                        "orchestration.set-limits: limits required".to_string()
-                    })?,
+                    args.get("limits")
+                        .cloned()
+                        .ok_or_else(|| "orchestration.set-limits: limits required".to_string())?,
                 )
                 .map_err(|e| format!("limits-invalid: {e}"))?;
-                let digest_parts = ["set-limits", id, &serde_json::to_string(&limits).unwrap_or_default()];
+                let digest_parts = [
+                    "set-limits",
+                    id,
+                    &serde_json::to_string(&limits).unwrap_or_default(),
+                ];
                 with_receipt_parts(&args, "set-limits", id, &digest_parts, &now, || {
                     service::set_limits(&WasmHost, id, &limits, &now)
                 })
@@ -412,8 +411,14 @@ mod wasm_commands {
             crate::command_surface::orchestration::ORCHESTRATION_SET_SCHEDULING => {
                 let id = arg_str(&args, "id")
                     .ok_or_else(|| "orchestration.set-scheduling: id required".to_string())?;
-                let priority = args.get("priority").and_then(Value::as_i64).map(|value| value as i32);
-                let weight = args.get("weight").and_then(Value::as_u64).map(|value| value as u32);
+                let priority = args
+                    .get("priority")
+                    .and_then(Value::as_i64)
+                    .map(|value| value as i32);
+                let weight = args
+                    .get("weight")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as u32);
                 let digest_parts = [
                     "set-scheduling",
                     id,
@@ -452,10 +457,7 @@ mod wasm_commands {
                     .ok_or_else(|| "orchestration.worktree-clean: id required".to_string())?;
                 let node_key = arg_str(&args, "nodeKey")
                     .ok_or_else(|| "orchestration.worktree-clean: nodeKey required".to_string())?;
-                let force = args
-                    .get("force")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
                 let digest_parts = [
                     "worktree-clean",
                     id,
@@ -522,9 +524,18 @@ mod wasm_commands {
                     &attempt.map(|value| value.to_string()).unwrap_or_default(),
                     if confirm { "confirmed" } else { "unconfirmed" },
                 ];
-                with_receipt_parts(&args, "checkpoint-rollback", id, &digest_parts, &now, || {
-                    service::checkpoint_rollback(&WasmHost, &WasmHost, id, node_key, attempt, confirm)
-                })
+                with_receipt_parts(
+                    &args,
+                    "checkpoint-rollback",
+                    id,
+                    &digest_parts,
+                    &now,
+                    || {
+                        service::checkpoint_rollback(
+                            &WasmHost, &WasmHost, id, node_key, attempt, confirm,
+                        )
+                    },
+                )
             }
             crate::command_surface::orchestration::ORCHESTRATION_PLAN => {
                 let id = arg_str(&args, "id")
@@ -982,10 +993,7 @@ mod wasm_commands {
             .map(|stdout| stdout.trim().to_string())
         }
 
-        fn git_version(
-            &self,
-            project_root: &str,
-        ) -> Result<super::worktree::GitVersion, String> {
+        fn git_version(&self, project_root: &str) -> Result<super::worktree::GitVersion, String> {
             let stdout = run_git(
                 project_root,
                 &["--version".to_string()],
@@ -999,14 +1007,10 @@ mod wasm_commands {
             &self,
             spec: &super::worktree::WorktreeSpec<'_>,
         ) -> Result<super::worktree::WorktreeRef, String> {
-            let relative =
-                super::worktree::worktree_path(spec.orchestration_id, spec.node_key)?;
+            let relative = super::worktree::worktree_path(spec.orchestration_id, spec.node_key)?;
             let absolute = super::worktree::join_project(spec.project_root, &relative);
-            let branch = super::worktree::branch_name(
-                spec.orchestration_id,
-                spec.node_key,
-                spec.readonly,
-            );
+            let branch =
+                super::worktree::branch_name(spec.orchestration_id, spec.node_key, spec.readonly);
             let mut args = vec!["worktree".to_string(), "add".to_string()];
             match &branch {
                 Some(branch) => {
@@ -1075,11 +1079,7 @@ mod wasm_commands {
             }
         }
 
-        fn merge_snapshot(
-            &self,
-            project_root: &str,
-            commits: &[String],
-        ) -> Result<String, String> {
+        fn merge_snapshot(&self, project_root: &str, commits: &[String]) -> Result<String, String> {
             if commits.len() < 2 {
                 return Err("merge snapshot requires at least two commits".to_string());
             }
@@ -1130,11 +1130,7 @@ mod wasm_commands {
             )?;
             run_git(
                 worktree_path,
-                &[
-                    "commit".to_string(),
-                    "-m".to_string(),
-                    message.to_string(),
-                ],
+                &["commit".to_string(), "-m".to_string(), message.to_string()],
                 super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
             )?;
             run_git(
@@ -1178,11 +1174,7 @@ mod wasm_commands {
             }
             run_git(
                 project_root,
-                &[
-                    "branch".to_string(),
-                    "-D".to_string(),
-                    branch.to_string(),
-                ],
+                &["branch".to_string(), "-D".to_string(), branch.to_string()],
                 super::worktree::GIT_CALL_TIMEOUT_MS / 1000,
             )
             .map(|_| ())
@@ -1191,7 +1183,9 @@ mod wasm_commands {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use wasm_commands::{ensure_schema, invoke_command, recover_on_activate, tick_due_via_host};
+pub(crate) use wasm_commands::{
+    ensure_schema, invoke_command, recover_on_activate, tick_due_via_host,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn ensure_schema() -> Result<(), String> {

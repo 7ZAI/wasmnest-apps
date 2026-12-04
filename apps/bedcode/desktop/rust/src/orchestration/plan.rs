@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::capability::{capabilities_for, orchestratable, Capability};
 use super::model::{
-    Acceptance, ContextMode, Plan, PlanError, PlanErrorCode, PlanLimits, PlanMode, Role, Scheduling,
-    MAX_ATTEMPTS, MAX_NODES, MAX_PARALLEL, PLAN_VERSION,
+    Acceptance, ContextMode, Plan, PlanError, PlanErrorCode, PlanLimits, PlanMode, Role,
+    Scheduling, MAX_ATTEMPTS, MAX_NODES, MAX_PARALLEL, PLAN_VERSION,
 };
 use crate::agent_pool::model::AgentProfile;
 
@@ -248,14 +248,16 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
                     snapshot.profile_id, node.agent_ref
                 ),
             }),
-            Some(snapshot) if !orchestratable(capabilities_for(&snapshot.cli)) => errors.push(PlanError {
-                code: PlanErrorCode::AgentUnsupported.as_str().into(),
-                node_key: Some(node.key.clone()),
-                message: format!(
-                    "agent `{}` (cli={}) lacks capability: bridge",
-                    snapshot.profile_id, snapshot.cli
-                ),
-            }),
+            Some(snapshot) if !orchestratable(capabilities_for(&snapshot.cli)) => {
+                errors.push(PlanError {
+                    code: PlanErrorCode::AgentUnsupported.as_str().into(),
+                    node_key: Some(node.key.clone()),
+                    message: format!(
+                        "agent `{}` (cli={}) lacks capability: bridge",
+                        snapshot.profile_id, snapshot.cli
+                    ),
+                })
+            }
             Some(_) => {}
         }
     }

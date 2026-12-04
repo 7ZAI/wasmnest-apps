@@ -267,6 +267,16 @@ impl ServerLifecyclePort for PilotLifecycle {
     }
 }
 
+/// `ServerStatusPort`：只读状态；本测试不经过 supervisor，返回保守默认值
+struct PilotServerStatus;
+
+#[async_trait::async_trait]
+impl wasmnest_server_base::ports::ServerStatusPort for PilotServerStatus {
+    async fn status_info(&self) -> wasmnest_server_base::status::ServerStatusInfo {
+        wasmnest_server_base::status::ServerStatusInfo::default()
+    }
+}
+
 impl ConfigPort for PilotConfigPort {
     fn network(&self) -> NetworkConfig {
         // **不是「本测试不触及」**：WS 面的 `ws_frame_limit()`（帧/消息上限真源）
@@ -606,6 +616,7 @@ fn ports_once() -> (Arc<PilotBus>, Arc<ForwardLog>, PathBuf) {
             power: Arc::new(PilotPowerPort),
             mdns_advertiser: Arc::new(PilotMdnsAdvertiser),
             lifecycle: Arc::new(PilotLifecycle),
+            status: Arc::new(PilotServerStatus),
             runtime: Arc::new(RuntimePortProbe),
             config: Arc::new(PilotConfigPort),
             mdns: Arc::new(PilotMdns),

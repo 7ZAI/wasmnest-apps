@@ -567,11 +567,8 @@ pub(crate) trait OrchStore {
     /// 一次性授予超限 attempt：仅 `attempt_overrun=0` 时置 1。
     ///
     /// 返回 `false` 表示已授予过（或节点不存在），调用方必须显性拒绝。
-    fn grant_attempt_overrun(
-        &self,
-        orchestration_id: &str,
-        node_key: &str,
-    ) -> Result<bool, String>;
+    fn grant_attempt_overrun(&self, orchestration_id: &str, node_key: &str)
+        -> Result<bool, String>;
     fn events(
         &self,
         orchestration_id: &str,
@@ -1008,9 +1005,7 @@ impl OrchStore for MemoryStore {
 
     fn upsert_due(&self, due: &DueRecord) -> Result<(), String> {
         self.with_state(|state| {
-            state
-                .due
-                .insert(due.orchestration_id.clone(), due.clone());
+            state.due.insert(due.orchestration_id.clone(), due.clone());
             Ok(())
         })
     }
@@ -1100,13 +1095,7 @@ impl OrchStore for MemoryStore {
     }
 
     fn get_gate(&self, gate_id: &str) -> Result<Option<GateRecord>, String> {
-        self.with_state(|state| {
-            Ok(state
-                .gates
-                .iter()
-                .find(|gate| gate.id == gate_id)
-                .cloned())
-        })
+        self.with_state(|state| Ok(state.gates.iter().find(|gate| gate.id == gate_id).cloned()))
     }
 
     fn open_gates(&self, orchestration_id: &str) -> Result<Vec<GateRecord>, String> {
@@ -2419,9 +2408,7 @@ mod wasm_impl {
                          WHERE id = ?1",
                         &sql_params![orchestration_id],
                     )
-                    .map_err(|e| {
-                        format!("bump orchestration dispatches failed: {}", e.message)
-                    })?;
+                    .map_err(|e| format!("bump orchestration dispatches failed: {}", e.message))?;
                     let used = self
                         .plugin_db_query_params(
                             "SELECT dispatches_used FROM orchestrations WHERE id = ?1",
@@ -2429,15 +2416,8 @@ mod wasm_impl {
                         )
                         .ok()
                         .flatten()
-                        .and_then(|value| {
-                            value
-                                .as_array()
-                                .and_then(|rows| rows.first().cloned())
-                        })
-                        .and_then(|row| {
-                            row.get("dispatches_used")
-                                .and_then(|value| value.as_u64())
-                        })
+                        .and_then(|value| value.as_array().and_then(|rows| rows.first().cloned()))
+                        .and_then(|row| row.get("dispatches_used").and_then(|value| value.as_u64()))
                         .unwrap_or(0) as u32;
                     Ok(Some(ClaimOutcome {
                         seq,
@@ -2764,13 +2744,7 @@ mod wasm_impl {
                     "UPDATE orchestration_gates SET status = 'answered', \
                      decision_json = ?2, decided_by = ?3, answer_digest = ?4, decided_at = ?5 \
                      WHERE id = ?1 AND status IN ('open', 'expired') AND answer_digest IS NULL",
-                    &sql_params![
-                        gate_id,
-                        json_text(decision)?,
-                        decided_by,
-                        answer_digest,
-                        at,
-                    ],
+                    &sql_params![gate_id, json_text(decision)?, decided_by, answer_digest, at,],
                 )
                 .map_err(|e| format!("answer orchestration gate failed: {}", e.message))?;
             Ok(affected > 0)
@@ -2926,10 +2900,7 @@ mod wasm_impl {
                     &sql_params![orchestration_id],
                 )
                 .map_err(|e| format!("query limits audit failed: {}", e.message))?;
-            parse_rows(rows)?
-                .iter()
-                .map(row_to_limits_audit)
-                .collect()
+            parse_rows(rows)?.iter().map(row_to_limits_audit).collect()
         }
 
         fn upsert_lease(&self, lease: &LeaseRecord) -> Result<(), String> {

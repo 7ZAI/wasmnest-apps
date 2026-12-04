@@ -143,10 +143,6 @@ mod tests {
             120_000,
             "超出 maxAttempts 沿用末档"
         );
-        assert_eq!(
-            backoff_with_jitter(1, 0, &mut full),
-            0,
-            "零上限不产生退避"
-        );
+        assert_eq!(backoff_with_jitter(1, 0, &mut full), 0, "零上限不产生退避");
     }
 }

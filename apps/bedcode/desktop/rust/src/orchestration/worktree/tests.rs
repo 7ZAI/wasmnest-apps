@@ -99,7 +99,10 @@ fn spec_carries_base_and_readonly_intent() {
     };
     assert_eq!(spec.base_commit, "abc123");
     assert!(spec.readonly);
-    assert_eq!(branch_name(spec.orchestration_id, spec.node_key, spec.readonly), None);
+    assert_eq!(
+        branch_name(spec.orchestration_id, spec.node_key, spec.readonly),
+        None
+    );
 }
 #[test]
 fn git_version_parsing_recognizes_merge_tree_threshold() {
@@ -117,9 +120,15 @@ fn git_version_parsing_recognizes_merge_tree_threshold() {
             minor: 38
         })
     );
-    assert!(supports_merge_tree(GitVersion { major: 2, minor: 38 }));
+    assert!(supports_merge_tree(GitVersion {
+        major: 2,
+        minor: 38
+    }));
     assert!(supports_merge_tree(GitVersion { major: 3, minor: 0 }));
-    assert!(!supports_merge_tree(GitVersion { major: 2, minor: 37 }));
+    assert!(!supports_merge_tree(GitVersion {
+        major: 2,
+        minor: 37
+    }));
     assert_eq!(parse_git_version("nonsense"), None);
 }
 
@@ -215,7 +224,12 @@ fn real_git_supports_worktrees_snapshot_and_merge_tree() {
     let worktree = root.join("writer");
     let cleanup = || {
         let _ = std::process::Command::new("git")
-            .args(["worktree", "remove", "--force", worktree.to_str().expect("utf8")])
+            .args([
+                "worktree",
+                "remove",
+                "--force",
+                worktree.to_str().expect("utf8"),
+            ])
             .current_dir(&root)
             .output();
         let _ = std::fs::remove_dir_all(&root);
@@ -245,16 +259,10 @@ fn real_git_supports_worktrees_snapshot_and_merge_tree() {
         let snapshot = git(&["stash", "create"], &worktree);
         assert!(!snapshot.is_empty(), "stash create must return a commit");
 
-        let tree = git(
-            &["merge-tree", "--write-tree", &base, &snapshot],
-            &root,
-        );
+        let tree = git(&["merge-tree", "--write-tree", &base, &snapshot], &root);
         let tree = tree.lines().next().expect("merge-tree tree").trim();
         assert!(!tree.is_empty());
-        let merged = git(
-            &["commit-tree", tree, "-m", "bedcode fixture merge"],
-            &root,
-        );
+        let merged = git(&["commit-tree", tree, "-m", "bedcode fixture merge"], &root);
         assert_eq!(git(&["cat-file", "-t", &merged], &root), "commit");
     });
     cleanup();

@@ -119,11 +119,7 @@ pub(crate) fn enqueue(signal: WakeSignal) -> WakeOutcome {
 /// 单飞 drain：`handler` 执行期间新的 drain 调用直接返回，不嵌套。
 ///
 /// 返回 false 表示本次未获得 drain 权（已有 drain 在执行）。
-pub(crate) fn drain_with(
-    limit: usize,
-    now_ms: i64,
-    handler: impl FnOnce(Vec<WakeSignal>),
-) -> bool {
+pub(crate) fn drain_with(limit: usize, now_ms: i64, handler: impl FnOnce(Vec<WakeSignal>)) -> bool {
     let batch = with_state(|state| {
         if state.draining {
             return None;

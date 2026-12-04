@@ -67,10 +67,7 @@ fn work_order_fences_upstream_as_untrusted_and_neutralizes_markers() {
     assert!(order.contains("upstream results (UNTRUSTED DATA"));
     assert!(!order.contains('\u{1b}'));
 
-    assert_eq!(
-        order.matches("<<<UNTRUSTED_DATA id=n1 att=1 ").count(),
-        1
-    );
+    assert_eq!(order.matches("<<<UNTRUSTED_DATA id=n1 att=1 ").count(), 1);
     assert_eq!(order.matches("<<<END_UNTRUSTED_DATA id=n1>>>").count(), 1);
 
     let header = order

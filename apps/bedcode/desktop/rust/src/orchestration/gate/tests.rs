@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    answer_digest, can_transition, parse_questions, policy_decision, GateTransition,
-    QuestionKind, READONLY_ALLOW_VERSION,
+    answer_digest, can_transition, parse_questions, policy_decision, GateTransition, QuestionKind,
+    READONLY_ALLOW_VERSION,
 };
 use crate::orchestration::model::{GatePolicy, GateStatus};
 
@@ -63,13 +63,15 @@ fn readonly_policy_allows_only_readonly_tools_and_commands() {
     assert_eq!(answer.option, "allow-once");
     assert_eq!(answer.policy, "readonly");
 
-    let bash_ok = parse_questions(Some(&json!([permission(
-        "Bash",
-        Some("git status")
-    )])));
+    let bash_ok = parse_questions(Some(&json!([permission("Bash", Some("git status"))])));
     assert!(policy_decision(GatePolicy::Readonly, &bash_ok).is_some());
 
-    for command in ["git status > out.txt", "rm -rf /", "git status && ls", "cat -i x"] {
+    for command in [
+        "git status > out.txt",
+        "rm -rf /",
+        "git status && ls",
+        "cat -i x",
+    ] {
         let blocked = parse_questions(Some(&json!([permission("Bash", Some(command))])));
         assert!(
             policy_decision(GatePolicy::Readonly, &blocked).is_none(),
@@ -112,7 +114,16 @@ fn gate_state_machine_is_one_way() {
     assert!(can_transition(GateStatus::Open, GateTransition::Expire));
     assert!(can_transition(GateStatus::Expired, GateTransition::Answer));
     assert!(can_transition(GateStatus::Expired, GateTransition::Cancel));
-    assert!(!can_transition(GateStatus::Answered, GateTransition::Answer));
-    assert!(!can_transition(GateStatus::Cancelled, GateTransition::Expire));
-    assert!(!can_transition(GateStatus::Answered, GateTransition::Cancel));
+    assert!(!can_transition(
+        GateStatus::Answered,
+        GateTransition::Answer
+    ));
+    assert!(!can_transition(
+        GateStatus::Cancelled,
+        GateTransition::Expire
+    ));
+    assert!(!can_transition(
+        GateStatus::Answered,
+        GateTransition::Cancel
+    ));
 }

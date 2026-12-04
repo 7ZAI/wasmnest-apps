@@ -98,7 +98,9 @@ impl Serialize for CapabilitySet {
 /// CLI 能力声明表：未接入或未确认的能力保持 false，不做乐观假设。
 pub(crate) fn capabilities_for(cli: &str) -> CapabilitySet {
     match cli {
-        "pi" => CapabilitySet::empty().with(Capability::Bridge).with(Capability::Worktree),
+        "pi" => CapabilitySet::empty()
+            .with(Capability::Bridge)
+            .with(Capability::Worktree),
         "opencode" => CapabilitySet::empty()
             .with(Capability::Bridge)
             .with(Capability::Questions)
@@ -113,7 +115,10 @@ pub(crate) fn orchestratable(set: CapabilitySet) -> bool {
 }
 
 /// 计划校验所需的完整能力描述；`missingCapabilities` 直接下发，文案由前端组装。
-pub(crate) fn require(cli: &str, required: &[Capability]) -> Result<CapabilitySet, Vec<&'static str>> {
+pub(crate) fn require(
+    cli: &str,
+    required: &[Capability],
+) -> Result<CapabilitySet, Vec<&'static str>> {
     let set = capabilities_for(cli);
     let missing = set.missing(required);
     if missing.is_empty() {
@@ -164,11 +169,7 @@ pub(crate) enum Arbitration {
 }
 
 /// 冲突裁决：最近一条 hook 事实永远优先；新 hook 到达即夺回权威。
-pub(crate) fn arbitrate(
-    facts: &[StatusFact],
-    hook_silence_ms: i64,
-    now_ms: i64,
-) -> Arbitration {
+pub(crate) fn arbitrate(facts: &[StatusFact], hook_silence_ms: i64, now_ms: i64) -> Arbitration {
     let latest_hook = facts
         .iter()
         .filter(|fact| fact.source == StatusSource::Hook)

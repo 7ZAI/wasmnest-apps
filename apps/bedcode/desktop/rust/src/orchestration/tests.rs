@@ -92,7 +92,10 @@ fn command_error_leaves_non_reason_errors_plain() {
 #[test]
 fn worktree_port_never_pushes_and_never_auto_resolves_conflicts() {
     let source = include_str!("worktree.rs");
-    assert!(!source.contains("\"push\""), "worktree port must never push");
+    assert!(
+        !source.contains("\"push\""),
+        "worktree port must never push"
+    );
     assert!(!source.contains("merge --continue"));
     assert!(!source.contains("merge --abort"));
     assert!(!source.contains("checkout"));
@@ -104,10 +107,9 @@ fn worktree_port_never_pushes_and_never_auto_resolves_conflicts() {
 fn default_context_mode_is_fresh() {
     let fresh = super::model::ContextMode::default();
     assert_eq!(fresh, super::model::ContextMode::Fresh);
-    let plan: super::model::Plan = serde_json::from_str(include_str!(
-        "../../fixtures/orchestration-plan.v2.json"
-    ))
-    .expect("fixture parses");
+    let plan: super::model::Plan =
+        serde_json::from_str(include_str!("../../fixtures/orchestration-plan.v2.json"))
+            .expect("fixture parses");
     assert!(plan.nodes.iter().all(|node| node.context_mode.is_none()));
 }
 

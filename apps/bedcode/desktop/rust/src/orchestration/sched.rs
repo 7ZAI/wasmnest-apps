@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use super::clock::backoff_with_series;
 use super::evidence::Verdict;
-use super::model::{NodeStatus, OrchestrationStatus, ReasonCode, RetryClass, TaskStatus, WaitReason};
+use super::model::{
+    NodeStatus, OrchestrationStatus, ReasonCode, RetryClass, TaskStatus, WaitReason,
+};
 use super::plan::scopes_overlap;
 
 /// 节点隔离形态；分类修正只看 SharedTree 的并发写者。
@@ -238,9 +240,7 @@ fn decide_failure(
 ) -> FailureAction {
     // 超限 attempt 已用尽：force 失败统一记 force-attempt-failed，不复用
     // attempts-exhausted，避免用户误以为还有额度。
-    if node.attempt_overrun
-        && node.attempt >= node.max_attempts.saturating_add(1)
-    {
+    if node.attempt_overrun && node.attempt >= node.max_attempts.saturating_add(1) {
         return FailureAction::Fail {
             reason: ReasonCode::ForceAttemptFailed,
         };
@@ -394,14 +394,7 @@ pub(crate) fn plan_tick_with_jitter(
                     continue;
                 }
                 Some(Verdict::Failed { reason, retryable }) => {
-                    push_failure(
-                        &mut decisions,
-                        snapshot,
-                        node,
-                        *reason,
-                        *retryable,
-                        jitter,
-                    );
+                    push_failure(&mut decisions, snapshot, node, *reason, *retryable, jitter);
                     continue;
                 }
                 None => {
@@ -662,10 +655,7 @@ pub(crate) fn plan_tick_with_jitter(
             continue;
         }
         // 退避期间节点保持 Ready 但不派发：不占活跃槽，也不抢抢先于到期点。
-        if node
-            .next_due_at_ms
-            .is_some_and(|due| due > snapshot.now_ms)
-        {
+        if node.next_due_at_ms.is_some_and(|due| due > snapshot.now_ms) {
             if node.status == NodeStatus::Ready {
                 decisions.push(Decision::Wait {
                     node_key: node.key.clone(),

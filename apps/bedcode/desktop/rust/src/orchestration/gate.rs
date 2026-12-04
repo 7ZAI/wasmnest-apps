@@ -232,10 +232,7 @@ pub(crate) struct AutoAnswer {
 }
 
 /// 三档策略的唯一入口：`off` 不自动答复；匹配失败一律交回用户（fail-closed）。
-pub(crate) fn policy_decision(
-    policy: GatePolicy,
-    questions: &TaskQuestions,
-) -> Option<AutoAnswer> {
+pub(crate) fn policy_decision(policy: GatePolicy, questions: &TaskQuestions) -> Option<AutoAnswer> {
     if questions.items.is_empty() {
         return None;
     }
@@ -275,12 +272,9 @@ fn allow_once_option(item: &QuestionItem) -> Option<String> {
     });
     preferred
         .or_else(|| {
-            item.options.iter().find(|option| {
-                option
-                    .value
-                    .to_ascii_lowercase()
-                    .contains("allow")
-            })
+            item.options
+                .iter()
+                .find(|option| option.value.to_ascii_lowercase().contains("allow"))
         })
         .map(|option| option.value.clone())
 }
@@ -300,8 +294,17 @@ fn default_or_deny(item: &QuestionItem) -> Option<String> {
 
 const READONLY_TOOLS: [&str; 5] = ["Read", "Glob", "Grep", "LS", "NotebookRead"];
 const READONLY_COMMANDS: [&str; 11] = [
-    "git status", "git diff", "git log", "git show", "ls", "cat", "head", "tail", "rg",
-    "grep", "find",
+    "git status",
+    "git diff",
+    "git log",
+    "git show",
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "rg",
+    "grep",
+    "find",
 ];
 
 fn readonly_allowed(item: &QuestionItem) -> bool {
@@ -333,9 +336,9 @@ fn bash_is_readonly(command: &str) -> bool {
         || lowered.contains("&&")
         || lowered.contains(';')
         || lowered.contains("||")
-        || lowered.split_whitespace().any(|token| {
-            token == "-i" || token == "--interactive" || token == "tee"
-        })
+        || lowered
+            .split_whitespace()
+            .any(|token| token == "-i" || token == "--interactive" || token == "tee")
     {
         return false;
     }
@@ -358,10 +361,7 @@ pub(crate) enum GateTransition {
 }
 
 /// 状态机：open(expired) 可答复；open 可过期；open/expired 可取消。
-pub(crate) fn can_transition(
-    from: super::model::GateStatus,
-    action: GateTransition,
-) -> bool {
+pub(crate) fn can_transition(from: super::model::GateStatus, action: GateTransition) -> bool {
     use super::model::GateStatus;
     match (from, action) {
         (GateStatus::Open, GateTransition::Answer) => true,

@@ -33,7 +33,9 @@ pub(crate) struct RecoverySnapshot {
 pub(crate) enum RecoveryDecision {
     KeepRunning,
     /// 可接管：run 存活，保持当前节点状态，不重发 prompt。
-    Resume { node_key: String },
+    Resume {
+        node_key: String,
+    },
     /// 无法接管：节点按可重试失败收敛。
     Interrupted {
         node_key: String,

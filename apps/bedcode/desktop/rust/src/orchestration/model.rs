@@ -694,7 +694,7 @@ pub(crate) enum EventKind {
     NodeCancelled,
     NodeSkipped,
     NodeBlocked,
-Retried,
+    Retried,
     RetryScheduled,
     RetryOf,
     AttemptsExceededByUser,

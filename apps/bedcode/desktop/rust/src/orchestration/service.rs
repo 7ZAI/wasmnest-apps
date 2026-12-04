@@ -104,7 +104,9 @@ pub(crate) fn effective_limits(record: &OrchestrationRecord) -> EffectiveLimits 
 }
 
 /// 编排运行时端口：项目 / 运行观察 + 派发 + 证据 + worktree。
-pub(crate) trait RuntimePort: DispatchPort + EvidencePort + super::worktree::WorktreePort {
+pub(crate) trait RuntimePort:
+    DispatchPort + EvidencePort + super::worktree::WorktreePort
+{
     fn project(&self, project_id: &str) -> Result<Option<ProjectInfo>, String>;
     fn is_git_repo(&self, working_dir: &str) -> Result<bool, String>;
     /// 返回被 git 跟踪的文件（`git ls-files -- <path>`）；用于拒绝 `.bedcode` 入库。
@@ -995,9 +997,7 @@ pub(crate) fn retry_node(
                 ReasonCode::NotRetryable,
                 format!(
                     "force requires acknowledge `{}`",
-                    expected
-                        .as_deref()
-                        .unwrap_or("retry-despite-<reason-code>")
+                    expected.as_deref().unwrap_or("retry-despite-<reason-code>")
                 ),
             ));
         }
@@ -1618,7 +1618,9 @@ pub(crate) fn set_gate_policy(
 ) -> Result<Value, String> {
     let mut record = load(store, id)?;
     if is_terminal(record.status) {
-        return Err(format!("gate-policy-invalid: orchestration `{id}` is terminal"));
+        return Err(format!(
+            "gate-policy-invalid: orchestration `{id}` is terminal"
+        ));
     }
     let policy = GatePolicy::from_wire(policy)
         .ok_or_else(|| format!("gate-policy-invalid: unknown policy `{policy}`"))?;
@@ -1708,9 +1710,12 @@ pub(crate) fn answer_gate(
         node_key: gate.node_key.clone(),
         attempt: gate.attempt,
         kind: gate.kind.clone(),
-        tool_name: node
-            .as_ref()
-            .and_then(|_| super::gate::parse_questions(Some(&gate.questions)).items.first().and_then(|item| item.tool.clone())),
+        tool_name: node.as_ref().and_then(|_| {
+            super::gate::parse_questions(Some(&gate.questions))
+                .items
+                .first()
+                .and_then(|item| item.tool.clone())
+        }),
         request_digest: Some(super::gate::parse_questions(Some(&gate.questions)).digest),
         decision: option.to_string(),
         policy: "user".to_string(),
@@ -2006,12 +2011,8 @@ pub(crate) fn rollup(store: &impl OrchStore, project_id: Option<&str>) -> Result
     let mut items = Vec::new();
     for record in store.list(project_id)? {
         let nodes = store.nodes(&record.id)?;
-        let count = |status: NodeStatus| {
-            nodes
-                .iter()
-                .filter(|node| node.status == status)
-                .count() as u64
-        };
+        let count =
+            |status: NodeStatus| nodes.iter().filter(|node| node.status == status).count() as u64;
         let budget_exhausted = nodes
             .iter()
             .filter(|node| node.failure_reason == Some(ReasonCode::BudgetExceeded))
@@ -2325,10 +2326,7 @@ pub(crate) fn worktree_merge(
         .cloned()
         .collect();
     if !dirty.is_empty() {
-        return Err(format!(
-            "working-tree-dirty: {}",
-            dirty.join(", ")
-        ));
+        return Err(format!("working-tree-dirty: {}", dirty.join(", ")));
     }
     let absolute = worktree::join_project(&project.working_dir, path);
     let message = format!("bedcode: merge {node_key}");
@@ -3032,10 +3030,7 @@ fn admit_all(
     now_ms: i64,
 ) -> Vec<AdmitOutcome> {
     if facts.len() <= 1 {
-        return facts
-            .iter()
-            .map(|facts| admit(facts, jitter))
-            .collect();
+        return facts.iter().map(|facts| admit(facts, jitter)).collect();
     }
     let admissions: Vec<sched::OrchAdmission> = facts
         .iter()
@@ -3062,8 +3057,7 @@ fn admit_all(
         .lock()
         .expect("orchestration credits lock poisoned") = credits;
 
-    let mut outcomes: Vec<Option<AdmitOutcome>> =
-        (0..facts.len()).map(|_| None).collect();
+    let mut outcomes: Vec<Option<AdmitOutcome>> = (0..facts.len()).map(|_| None).collect();
     let mut remaining = pty_slots;
     for id in order {
         let index = facts
@@ -3250,24 +3244,12 @@ fn apply_decisions(
             Decision::CancelNode { node_key } => {
                 touched = true;
                 let position = position_of(&node_key)?;
-                cancel_node(
-                    store,
-                    ports,
-                    &facts.record,
-                    &mut facts.nodes[position],
-                    now,
-                )?;
+                cancel_node(store, ports, &facts.record, &mut facts.nodes[position], now)?;
             }
             Decision::ResumeDispatch { node_key } => {
                 touched = true;
                 let position = position_of(&node_key)?;
-                resume_dispatch(
-                    store,
-                    ports,
-                    &facts.record,
-                    &mut facts.nodes[position],
-                    now,
-                )?;
+                resume_dispatch(store, ports, &facts.record, &mut facts.nodes[position], now)?;
             }
             Decision::EnsureEvidence { node_key } => {
                 touched = true;
@@ -3333,7 +3315,10 @@ fn apply_decisions(
     for node in &facts.nodes {
         if node_is_active(node.status) {
             ensure_lease(store, &facts.record.id, node, now)?;
-        } else if store.get_lease(&lease_id(&facts.record.id, &node.key))?.is_some() {
+        } else if store
+            .get_lease(&lease_id(&facts.record.id, &node.key))?
+            .is_some()
+        {
             store.delete_lease(&lease_id(&facts.record.id, &node.key))?;
             append_event(
                 store,
@@ -3626,7 +3611,8 @@ fn apply_auto_answer(
     if !store.answer_gate(&gate.id, &decision, "policy", &digest, now)? {
         return Ok(());
     }
-    let (command_id, reply_state, reply_error) = deliver_gate_reply(ports, node, &answer.option, "");
+    let (command_id, reply_state, reply_error) =
+        deliver_gate_reply(ports, node, &answer.option, "");
     store.set_gate_reply(&gate.id, command_id, &reply_state, reply_error.as_deref())?;
     store.insert_gate_audit(&GateAuditRecord {
         id: format!("{}:audit:{}", gate.id, now_ms(now)?),
@@ -3865,9 +3851,9 @@ fn build_snapshot(
         // legacy 共享树节点上，并发写者存在时的越界结论仍有归属歧义；
         // 新节点进入 worktree 后恒为确定性越界。
         let isolation = match node.worktree_state {
-            Some(WorktreeState::Ready | WorktreeState::Retained | WorktreeState::CleanupPending) => {
-                WorktreeIsolation::Worktree
-            }
+            Some(
+                WorktreeState::Ready | WorktreeState::Retained | WorktreeState::CleanupPending,
+            ) => WorktreeIsolation::Worktree,
             Some(WorktreeState::LegacySharedTree) | None => WorktreeIsolation::SharedTree {
                 concurrent_writers: matches!(
                     &evidence,
@@ -4333,10 +4319,7 @@ fn append_handoff_event(
 }
 
 /// 把已落库证据转成验收标签；只产标签与原因，不复读正文。
-fn acceptance_outcome(
-    acceptance: &Acceptance,
-    evidence: &[EvidenceRecord],
-) -> AcceptanceOutcome {
+fn acceptance_outcome(acceptance: &Acceptance, evidence: &[EvidenceRecord]) -> AcceptanceOutcome {
     match acceptance {
         Acceptance::None => AcceptanceOutcome::Passed {
             detail: "write-set diff only".to_string(),
@@ -4486,10 +4469,16 @@ fn ensure_node_worktree(
     ) {
         return Ok(true);
     }
-    let Some(base) = record.base_commit.as_deref().filter(|value| !value.is_empty()) else {
+    let Some(base) = record
+        .base_commit
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    else {
         // 老编排没有钉 base，只能沿用共享树；这是迁移兼容，不是新节点的回退路径。
         node.worktree_state = Some(WorktreeState::LegacySharedTree);
-        store.put_node(node).map_err(|error| (ReasonCode::WorktreeCreateFailed, error))?;
+        store
+            .put_node(node)
+            .map_err(|error| (ReasonCode::WorktreeCreateFailed, error))?;
         append_event(
             store,
             &record.id,
@@ -4505,9 +4494,8 @@ fn ensure_node_worktree(
         .map_err(|error| (ReasonCode::WorktreeCreateFailed, error))?;
         return Ok(false);
     };
-    let relative =
-        worktree::worktree_path(&record.id, &node.key)
-            .map_err(|detail| (ReasonCode::WorktreeCreateFailed, detail))?;
+    let relative = worktree::worktree_path(&record.id, &node.key)
+        .map_err(|detail| (ReasonCode::WorktreeCreateFailed, detail))?;
     let readonly = matches!(node.role, Role::Reviewer | Role::Observer);
     let listed = ports
         .list(project_root)
@@ -4531,15 +4519,14 @@ fn ensure_node_worktree(
         let mut snapshots = Vec::new();
         for dependency in &node.depends_on {
             let snapshot = match store.get_node(&record.id, dependency) {
-                Ok(Some(dep)) if dep.status == NodeStatus::Succeeded => match dep
-                    .worktree_path
-                    .as_deref()
-                {
-                    Some(path) => ports
-                        .snapshot_commit(&worktree::join_project(project_root, path))
-                        .map_err(|detail| (ReasonCode::WorktreeCreateFailed, detail))?,
-                    None => None,
-                },
+                Ok(Some(dep)) if dep.status == NodeStatus::Succeeded => {
+                    match dep.worktree_path.as_deref() {
+                        Some(path) => ports
+                            .snapshot_commit(&worktree::join_project(project_root, path))
+                            .map_err(|detail| (ReasonCode::WorktreeCreateFailed, detail))?,
+                        None => None,
+                    }
+                }
                 Ok(_) => None,
                 Err(detail) => return Err((ReasonCode::WorktreeCreateFailed, detail)),
             };
@@ -4665,20 +4652,20 @@ fn dispatch_node(
             )?;
             return Ok(());
         }
-    if context_mode == ContextMode::Fork
-        && !super::capability::capabilities_for(&node.agent_id)
-            .contains(super::capability::Capability::Fork)
-    {
-        return fail_fork(
-            store,
-            ports,
-            &record.id,
-            node,
-            ReasonCode::ForkUnavailable,
-            "agent has no fork capability; falling back to fresh is not allowed",
-            now,
-        );
-    }
+        if context_mode == ContextMode::Fork
+            && !super::capability::capabilities_for(&node.agent_id)
+                .contains(super::capability::Capability::Fork)
+        {
+            return fail_fork(
+                store,
+                ports,
+                &record.id,
+                node,
+                ReasonCode::ForkUnavailable,
+                "agent has no fork capability; falling back to fresh is not allowed",
+                now,
+            );
+        }
         let Some(parent_session) = parent_session else {
             return fail_fork(
                 store,
@@ -4739,28 +4726,22 @@ fn dispatch_node(
             return Ok(());
         }
     }
-    let use_worktree = match ensure_node_worktree(
-        store,
-        ports,
-        record,
-        node,
-        &project.working_dir,
-        now,
-    ) {
-        Ok(use_worktree) => use_worktree,
-        Err((reason, detail)) => {
-            append_event(
-                store,
-                &record.id,
-                EventKind::Note,
-                Some(&node.key),
-                Some(node.attempt),
-                json!({ "reason": reason.as_str(), "detail": detail }),
-                now,
-            )?;
-            return fail_node(store, ports, &record.id, node, reason, true, now);
-        }
-    };
+    let use_worktree =
+        match ensure_node_worktree(store, ports, record, node, &project.working_dir, now) {
+            Ok(use_worktree) => use_worktree,
+            Err((reason, detail)) => {
+                append_event(
+                    store,
+                    &record.id,
+                    EventKind::Note,
+                    Some(&node.key),
+                    Some(node.attempt),
+                    json!({ "reason": reason.as_str(), "detail": detail }),
+                    now,
+                )?;
+                return fail_node(store, ports, &record.id, node, reason, true, now);
+            }
+        };
     let working_dir = if use_worktree {
         node_working_dir(&project.working_dir, node)
     } else {
