@@ -67,6 +67,30 @@ _Avoid_: 适配器、adapter、profile、agent 类型（用于泛指）
 跨 agent 统一的事件形状（`kind` + `payload`），前端只认它，不认任何一家的原始格式。
 _Avoid_: 消息、message、日志行
 
+## 工程文件阅读面（bedcode 桌面）
+
+**工程文件阅读面（Code reading surface）**：
+项目工作台「工程文件」主视图的全部内容——文件树、标签页、只读代码视图，以及长在其上的导航能力。
+永久只读：不含任何修改用户源码的路径，改代码是 agent 的事。
+_Avoid_: 编辑器、代码编辑器、IDE、viewer
+
+**符号大纲（Outline）**：
+当前文件按语言语法组织出的结构视图（Rust 的 impl / trait / fn、TS 的 class 与方法、HTML 的 DOM 层级）。
+只描述**单文件**结构，不是跨文件的调用层级。
+_Avoid_: 结构树、目录树、方法列表、outline view
+
+**定义跳转（Go to definition）**：
+从一处符号引用走到它的声明位置。同文件精确，跨文件按符号名 best-effort；出现多个命中时给候选让人选，不猜。
+_Avoid_: 调用跳转、跳转、navigation（泛指时）
+
+**阅读索引（Reading index）**：
+由工程文件内容派生出的符号表，可随时丢弃重建。**不是任何内容的真源**，也不是「缓存了就算数」的副本。
+_Avoid_: 索引数据库、符号库、catalog
+
+**改动标记（Change mark）**：
+文件树 / 标签上的状态，表示该文件相对基线发生了变化；基线是最近一次提交，因此 agent 的未提交改动天然全部可见。
+_Avoid_: 脏标记、diff 标记、修改状态
+
 ## 烂笔头（lanbitou 应用）
 
 **笔记（Note）**：
