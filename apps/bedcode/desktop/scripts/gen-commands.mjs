@@ -2,7 +2,7 @@
 /**
  * bedcode 前端命令表生成器
  *
- * 真源是 `rust/src/command_surface/` 里的 Rust 常量表：每个命令 id 只写一次，
+ * 真源是 `rust/src/entry/command_surface/` 里的 Rust 常量表：每个命令 id 只写一次，
  * 运行时分派、一致性锁与前端生成物都从同一处读取。本脚本负责最后一步——把
  * Rust 常量翻译成前端可用的 TS 对象与联合类型：
  *
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const appRoot = path.resolve(scriptDir, '..')
-const rustDir = path.join(appRoot, 'rust', 'src', 'command_surface')
+const rustDir = path.join(appRoot, 'rust', 'src', 'entry', 'command_surface')
 const outFile = path.join(appRoot, 'src', 'commands', 'index.ts')
 
 /** 匹配 `const NAME: &str = "id";`，兼容 `pub` / `pub(crate)` 前缀 */
@@ -154,7 +154,7 @@ function render(commands) {
   const lines = commands.map(({ name, id }) => `  ${name}: '${id}',`).join('\n')
 
   return `// 本文件为生成物，禁止手改。
-// 真源：rust/src/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
+// 真源：rust/src/entry/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
 // 重新生成：pnpm run gen:commands；漂移校验：pnpm run check:commands。
 // 键名 = Rust 常量名；改名只改常量值，键名与前端调用点保持稳定。
 

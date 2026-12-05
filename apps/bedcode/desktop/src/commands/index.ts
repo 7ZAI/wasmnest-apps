@@ -1,5 +1,5 @@
 // 本文件为生成物，禁止手改。
-// 真源：rust/src/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
+// 真源：rust/src/entry/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
 // 重新生成：pnpm run gen:commands；漂移校验：pnpm run check:commands。
 // 键名 = Rust 常量名；改名只改常量值，键名与前端调用点保持稳定。
 
