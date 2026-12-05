@@ -8,6 +8,9 @@
  *
  * 卸载（本次新增）：卡片上的「卸载」经 `uninstall` 事件上抛，父层执行
  * 命令并回传结果；本分区只负责把 busy / uninstalling / 失败信号下传给卡。
+ *
+ * 安装：卡片上的「安装」经 `install` 事件上抛（与「安装」页同一条链式路径，
+ * 缺 node 时父层转引导并自动重入）；在途由 `installing` 下传。
  */
 import { computed, inject } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -43,6 +46,7 @@ const emit = defineEmits<{
   'speed-test': []
   'goto-install': []
   launch: [cli: CliId]
+  install: [cli: CliId]
   uninstall: [cli: CliId]
   'bootstrap-start': []
   'bootstrap-cancel': []
@@ -131,6 +135,12 @@ const busy = computed(() => !!props.installState?.active)
 const uninstalling = computed<CliId | null>(() => {
   const a = props.installState?.active
   return a?.action === 'uninstall' ? (a.cli as CliId) : null
+})
+
+/** 正在被安装/更新的 CLI（active run 属主；卡片按钮变「进行中…」） */
+const installing = computed<CliId | null>(() => {
+  const a = props.installState?.active
+  return a && a.action !== 'uninstall' ? (a.cli as CliId) : null
 })
 
 /** node 环境是否就绪（npm-global 卸载依赖） */
@@ -318,9 +328,11 @@ const recommendMirror = computed(() => speed.value?.recommend === 'npmmirror')
         :session-state="props.sessionStates?.[agent.id]"
         :busy="busy"
         :uninstalling="uninstalling === agent.id"
+        :installing="installing === agent.id"
         :uninstall-failed="props.uninstallFailed?.cli === agent.id ? props.uninstallFailed.error : undefined"
         :node-ready="nodeReady"
         @launch="(cli) => emit('launch', cli)"
+        @install="(cli) => emit('install', cli)"
         @uninstall="(cli) => emit('uninstall', cli)"
         @retry="emit('detect')"
       />

@@ -51,8 +51,12 @@ const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key,
 const agentList = computed(() => props.agents ?? BUILTIN_AGENTS)
 
 /**
- * 目录授权结果：fs 类动作（安装/换源/还原）依赖授权过的宿主 fs 通道；
- * 拒绝时置灰降级（避免逐次弹窗），测速/检查更新走 host-http 不受限
+ * 目录授权结果：换源 / 还原（改写 `~/.npmrc`）等 fs 类动作依赖授权过的宿主
+ * 通道，拒绝时置灰降级（避免逐次弹窗）。
+ *
+ * 安装 / 更新 / 卸载**不**依赖它：只跑子进程，产物落在插件自持 runs 目录
+ * （宿主第一方免审）。干净机器上八个 CLI 目录都不存在，批量授权整体失败是
+ * 常态——安装入口不得随之消失。
  */
 const authGranted = computed(() => props.detection?.authGranted ?? false)
 
@@ -251,10 +255,6 @@ const rows = computed<Row[]>(() =>
       external,
     }
 
-    if (!authGranted.value) {
-      // 页顶已有授权横幅，行内不重复提示
-      return row
-    }
     if (!info || info.status === 'idle' || info.status === 'detecting') {
       row.hint = t('hub.card.detecting')
       return row
@@ -483,7 +483,7 @@ watch(
               v-if="row.action === 'install'"
               type="button"
               class="ah-btn ah-btn-primary ah-btn-sm"
-              :disabled="row.disabled || !authGranted"
+              :disabled="row.disabled"
               @click="emit('install', row.cli, useMirror)"
             >
               {{ t('hub.inst.install') }}
@@ -503,7 +503,7 @@ watch(
               v-else-if="row.action === 'update'"
               type="button"
               class="ah-btn ah-btn-ghost ah-btn-sm"
-              :disabled="row.disabled || !authGranted"
+              :disabled="row.disabled"
               @click="emit('install', row.cli, useMirror)"
             >
               {{ t('hub.inst.update') }}
