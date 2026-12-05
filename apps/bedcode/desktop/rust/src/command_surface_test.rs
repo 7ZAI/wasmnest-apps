@@ -13,11 +13,12 @@ use crate::command_surface::{self, Visibility};
 
 const MANIFEST_JSON: &str = include_str!("../../plugin.json");
 
-const DOMAIN_VOCABULARY: [&str; 6] = [
+const DOMAIN_VOCABULARY: [&str; 7] = [
     "session",
     "task",
     "agent",
     "project",
+    "code",
     "run",
     "orchestration",
 ];
@@ -36,19 +37,21 @@ const LEGACY_ID_ALLOWED_SOURCES: [&str; 3] = [
 /// 豁免必须逐条存在且确实不满足标准形态，否则视为过期豁免而失败。
 const ID_SHAPE_EXCEPTIONS: [&str; 2] = ["session.settings.ttl.get", "session.settings.ttl.set"];
 
-const DOMAIN_RULES: [(&str, command_surface::Domain); 6] = [
+const DOMAIN_RULES: [(&str, command_surface::Domain); 7] = [
     ("session", command_surface::Domain::Session),
     ("task", command_surface::Domain::Task),
     ("agent", command_surface::Domain::Agent),
     ("project", command_surface::Domain::Project),
+    ("code", command_surface::Domain::Code),
     ("run", command_surface::Domain::Run),
     ("orchestration", command_surface::Domain::Orchestration),
 ];
 
-const SHUFFLED_DOMAIN_RULES: [(&str, command_surface::Domain); 6] = [
+const SHUFFLED_DOMAIN_RULES: [(&str, command_surface::Domain); 7] = [
     ("orchestration", command_surface::Domain::Orchestration),
-    ("project", command_surface::Domain::Project),
     ("run", command_surface::Domain::Run),
+    ("code", command_surface::Domain::Code),
+    ("project", command_surface::Domain::Project),
     ("agent", command_surface::Domain::Agent),
     ("task", command_surface::Domain::Task),
     ("session", command_surface::Domain::Session),
@@ -99,7 +102,7 @@ const COMMAND_SURFACE_SOURCES: [(&str, &str); 7] = [
     ),
 ];
 
-const NEW_FILE_SOURCES: [(&str, &str); 36] = [
+const NEW_FILE_SOURCES: [(&str, &str); 37] = [
     (
         "entry/command_surface/mod.rs",
         include_str!("entry/command_surface/mod.rs"),
@@ -171,6 +174,10 @@ const NEW_FILE_SOURCES: [(&str, &str); 36] = [
     (
         "entry/dispatch/project.rs",
         include_str!("entry/dispatch/project.rs"),
+    ),
+    (
+        "entry/dispatch/code.rs",
+        include_str!("entry/dispatch/code.rs"),
     ),
     (
         "entry/dispatch/run.rs",

@@ -42,6 +42,7 @@ pub mod infra;
 // 业务域按功能归入 `domains/`；保留原顶层名 re-export，既有 `crate::<name>` 引用无需改动。
 pub(crate) use domains::agent;
 pub(crate) use domains::agent::{agent_pool, hub, voice};
+pub use domains::code;
 pub use domains::config;
 pub(crate) use domains::device::{device_face, devices, devices_events};
 pub(crate) use domains::identity::{auth_center_client, consent, keys, pairing, policy, trust};

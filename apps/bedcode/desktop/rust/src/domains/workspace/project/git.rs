@@ -162,6 +162,80 @@ pub fn current_branch(git: &impl GitPort, working_dir: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+// ==================== 工作区改动清单（改动标记基线：最近一次提交） ====================
+
+/// 解析 `git status --porcelain -z` 输出为改动文件的相对路径
+///
+/// `-z` 关掉 git 的路径引号转义（默认会把非 ASCII 路径写成 `"\346\226\207"`），
+/// 中文文件名才不会变成乱码。条目以 NUL 分隔，每条为 `XY <path>`；重命名 / 复制
+/// 条目后面紧跟一段旧路径，只取新路径（旧路径已不存在，标它没有意义），因此按
+/// 状态位是否含 `R` / `C` 跳过下一段。
+///
+/// 畸形条目（短于三段）直接跳过：一条坏记录不该让整份改动清单变空。
+pub fn parse_status_paths(output: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut skip_next = false;
+    for entry in output.split('\0') {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if entry.len() < 4 {
+            continue;
+        }
+        let Some(status) = entry.get(..2) else {
+            continue;
+        };
+        let Some(path) = entry.get(3..) else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        paths.push(path.to_string());
+        if status.contains('R') || status.contains('C') {
+            skip_next = true;
+        }
+    }
+    paths
+}
+
+/// 工作区未提交改动：`{isGitRepo, changedPaths}`
+///
+/// 非 git 项目返回 `isGitRepo: false` 与空清单——由界面显性说「改动标记不可用」，
+/// 不能伪装成「没有改动」。git 自身失败（非零退出 / 超时）显性上抛：读不到状态
+/// 与确实没有改动是两件事。
+pub fn working_changes(
+    git: &impl GitPort,
+    fs: &impl FsPort,
+    working_dir: &str,
+) -> Result<serde_json::Value, String> {
+    if !is_git_repo(fs, working_dir) {
+        return Ok(serde_json::json!({
+            "isGitRepo": false,
+            "changedPaths": [],
+        }));
+    }
+    let result = git
+        .run(working_dir, &["status", "--porcelain", "-z"])
+        .map_err(|e| format!("Internal error: Failed to execute git status: {e}"))?;
+    if result.timed_out {
+        return Err("Internal error: git status timed out".to_string());
+    }
+    if result.exit_code != Some(0) {
+        let stderr = result.stderr.trim();
+        return Err(if stderr.is_empty() {
+            "Internal error: git status failed".to_string()
+        } else {
+            format!("Internal error: git status failed: {stderr}")
+        });
+    }
+    Ok(serde_json::json!({
+        "isGitRepo": true,
+        "changedPaths": parse_status_paths(&result.stdout),
+    }))
+}
+
 // ==================== wasm：项目解析 + 授权 + 端口 ====================
 
 /// 项目提交图：`{projectId, limit?}` → `{isGitRepo, currentBranch, commits, truncated}`
@@ -196,12 +270,130 @@ pub fn graph_via_host(
     Err("project git log unavailable outside wasm runtime".to_string())
 }
 
+// ==================== 单文件 diff（改动标记的落地视图） ====================
+
+/// 单次返回的 diff 行上限（一万行量级仍是可交互的上限；超出截断并显性告知）
+pub const MAX_DIFF_LINES: usize = 20_000;
+
+/// 单文件 unified diff：`{isGitRepo, fileName, binary, empty, truncated, lines[]}`
+///
+/// 行结构与既有解析器逐字一致（`{type, content, oldLineNo, newLineNo}`），只是把
+/// 这条能力接到桌面命令面——移动端早已消费它，桌面端一直没接。
+///
+/// 口径：
+/// - 非 git 项目 → `isGitRepo: false`（界面说「不可用」，不是「没有改动」）；
+/// - git 输出为空 → `empty: true`（未跟踪的新文件、被 ignore 的路径，或确实无改动
+///   ——由界面把这三种可能一起说出来，不猜是哪一种）；
+/// - `Binary files … differ` / `GIT binary patch` → `binary: true` 且不产行；
+/// - 超过 [`MAX_DIFF_LINES`] 截断并置 `truncated`，不让一次打开把界面冻住。
+pub fn file_diff_view(
+    git: &impl GitPort,
+    fs: &impl FsPort,
+    working_dir: &str,
+    file_path: &str,
+) -> Result<serde_json::Value, String> {
+    let path = file_path.trim();
+    if path.is_empty() {
+        return Err("Invalid input: filePath must not be empty".to_string());
+    }
+    if !is_git_repo(fs, working_dir) {
+        return Ok(serde_json::json!({
+            "isGitRepo": false,
+            "fileName": ops::file_name_of(path),
+            "binary": false,
+            "empty": true,
+            "truncated": false,
+            "lines": [],
+        }));
+    }
+    // 越界预判与 stat 同口径：diff 只读，但不该因为入参能跑出工作目录而把外部路径
+    // 交给 git（词法归一化挡明显越界，`--` 保证后续参数不会被当成选项）
+    let abs = if ops::is_absolute_path(path) {
+        path.to_string()
+    } else {
+        ops::join_path(working_dir, path)
+    };
+    if !ops::path_starts_with(
+        &super::files::normalize_lexical(&abs),
+        &super::files::normalize_lexical(working_dir),
+    ) {
+        return Err(format!(
+            "Access denied: path is outside working directory: {path}"
+        ));
+    }
+
+    let result = git
+        .run(working_dir, &["diff", "--", path])
+        .map_err(|e| format!("Internal error: Failed to execute git diff: {e}"))?;
+    if result.timed_out {
+        return Err("Internal error: git diff timed out".to_string());
+    }
+    if result.exit_code != Some(0) {
+        let stderr = result.stderr.trim();
+        return Err(if stderr.is_empty() {
+            "Internal error: git diff failed".to_string()
+        } else {
+            format!("Internal error: git diff failed: {stderr}")
+        });
+    }
+
+    let binary = result
+        .stdout
+        .lines()
+        .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
+    let mut lines = if binary {
+        Vec::new()
+    } else {
+        ops::parse_unified_diff(&result.stdout)
+    };
+    let truncated = lines.len() > MAX_DIFF_LINES;
+    if truncated {
+        lines.truncate(MAX_DIFF_LINES);
+    }
+    Ok(serde_json::json!({
+        "isGitRepo": true,
+        "fileName": ops::file_name_of(path),
+        "binary": binary,
+        "empty": !binary && lines.is_empty(),
+        "truncated": truncated,
+        "lines": lines,
+    }))
+}
+
+/// 单文件 diff：`{projectId, filePath}`
+#[cfg(target_arch = "wasm32")]
+pub fn diff_via_host(project_id: &str, file_path: &str) -> Result<serde_json::Value, String> {
+    use wasmnest_plugin_api::wasm_host::WasmHost;
+
+    let root = super::files::authorized_working_dir(project_id)?;
+    file_diff_view(&WasmHost, &WasmHost, &root, file_path)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn diff_via_host(_project_id: &str, _file_path: &str) -> Result<serde_json::Value, String> {
+    Err("project git diff unavailable outside wasm runtime".to_string())
+}
+
+/// 项目工作区改动清单：`{projectId}` → `{isGitRepo, changedPaths}`
+#[cfg(target_arch = "wasm32")]
+pub fn changes_via_host(project_id: &str) -> Result<serde_json::Value, String> {
+    use wasmnest_plugin_api::wasm_host::WasmHost;
+
+    let root = super::files::authorized_working_dir(project_id)?;
+    working_changes(&WasmHost, &WasmHost, &root)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn changes_via_host(_project_id: &str) -> Result<serde_json::Value, String> {
+    Err("project git status unavailable outside wasm runtime".to_string())
+}
+
 // ==================== Tests ====================
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file_browse::source::tests::MockGit;
+    use crate::file_browse::source::tests::{MockFs, MockGit};
     use std::collections::HashMap;
     use wasmnest_plugin_api::host::ProcessSyncResult;
 
@@ -371,12 +563,201 @@ mod tests {
 
     #[test]
     fn is_git_repo_checks_dot_git_entry() {
-        use crate::file_browse::source::tests::MockFs;
-
         let dir = tempfile::tempdir().expect("tempdir");
         assert!(!is_git_repo(&MockFs, &dir.path().to_string_lossy()));
 
         std::fs::create_dir(dir.path().join(".git")).expect("create .git");
         assert!(is_git_repo(&MockFs, &dir.path().to_string_lossy()));
+    }
+
+    #[test]
+    fn parse_status_paths_reads_nul_separated_entries() {
+        // 中文路径不转义（-z 的效果）+ 重命名只取新路径 + 删除与未跟踪都在清单里
+        let output =
+            " M src/main.rs\u{0}?? 新文件.md\u{0}R  src/new.rs\u{0}src/old.rs\u{0}D  gone.txt\u{0}";
+        assert_eq!(
+            parse_status_paths(output),
+            vec![
+                "src/main.rs".to_string(),
+                "新文件.md".to_string(),
+                "src/new.rs".to_string(),
+                "gone.txt".to_string(),
+            ]
+        );
+        assert!(parse_status_paths("").is_empty());
+        // 畸形条目（短于三段）跳过，不吞掉后面的正常条目
+        assert_eq!(
+            parse_status_paths("X\u{0} M ok.txt\u{0}"),
+            vec!["ok.txt".to_string()]
+        );
+    }
+
+    #[test]
+    fn working_changes_reports_paths_for_dirty_repo() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = dir.path().to_string_lossy().to_string();
+        let mut outputs = HashMap::new();
+        outputs.insert(
+            (cwd.clone(), "status --porcelain -z".to_string()),
+            " M a.ts\u{0}?? b.ts\u{0}".to_string(),
+        );
+        let git = MockGit::new(outputs);
+
+        let data = working_changes(&git, &MockFs, &cwd).unwrap();
+        assert_eq!(data["isGitRepo"], true);
+        assert_eq!(data["changedPaths"], serde_json::json!(["a.ts", "b.ts"]));
+    }
+
+    #[test]
+    fn working_changes_reports_empty_list_for_clean_repo() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = dir.path().to_string_lossy().to_string();
+        let mut outputs = HashMap::new();
+        outputs.insert(
+            (cwd.clone(), "status --porcelain -z".to_string()),
+            String::new(),
+        );
+        let git = MockGit::new(outputs);
+
+        let data = working_changes(&git, &MockFs, &cwd).unwrap();
+        assert_eq!(data["isGitRepo"], true);
+        assert_eq!(data["changedPaths"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn working_changes_marks_non_repository_instead_of_clean() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cwd = dir.path().to_string_lossy().to_string();
+        // 未预置任何输出：非仓库时不应发起 git 命令
+        let git = MockGit::new(HashMap::new());
+
+        let data = working_changes(&git, &MockFs, &cwd).unwrap();
+        assert_eq!(data["isGitRepo"], false);
+        assert_eq!(data["changedPaths"], serde_json::json!([]));
+        assert!(git.calls.lock().unwrap().is_empty(), "非仓库不该跑 git");
+    }
+
+    #[test]
+    fn working_changes_surfaces_git_failure() {
+        use wasmnest_plugin_api::host::ProcessSyncResult;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = dir.path().to_string_lossy().to_string();
+        let git = MockGit::fail_with(
+            &cwd,
+            &["status", "--porcelain", "-z"],
+            ProcessSyncResult {
+                exit_code: Some(128),
+                stdout: String::new(),
+                stderr: "fatal: index file corrupt".to_string(),
+                timed_out: false,
+            },
+        );
+
+        let error = working_changes(&git, &MockFs, &cwd).expect_err("git failure must surface");
+        assert!(error.contains("git status failed"), "{error}");
+        assert!(error.contains("index file corrupt"), "{error}");
+    }
+
+    fn repo_dir() -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = dir.path().to_string_lossy().to_string();
+        (dir, cwd)
+    }
+
+    fn diff_output(cwd: &str, file_path: &str, stdout: &str) -> MockGit {
+        let mut outputs = HashMap::new();
+        outputs.insert(
+            (cwd.to_string(), format!("diff -- {file_path}")),
+            stdout.to_string(),
+        );
+        MockGit::new(outputs)
+    }
+
+    #[test]
+    fn file_diff_view_returns_structured_lines() {
+        let (_dir, cwd) = repo_dir();
+        let git = diff_output(
+            &cwd,
+            "src/a.ts",
+            "@@ -1,2 +1,2 @@\n const a = 1\n-const b = 2\n+const b = 3\n",
+        );
+
+        let data = file_diff_view(&git, &MockFs, &cwd, "src/a.ts").unwrap();
+        assert_eq!(data["isGitRepo"], true);
+        assert_eq!(data["fileName"], "a.ts");
+        assert_eq!(data["empty"], false);
+        assert_eq!(data["binary"], false);
+        assert_eq!(data["truncated"], false);
+        let lines = data["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0]["type"], "context");
+        assert_eq!(lines[1]["type"], "removed");
+        assert_eq!(lines[1]["oldLineNo"], 2);
+        assert_eq!(lines[2]["type"], "added");
+        assert_eq!(lines[2]["newLineNo"], 2);
+    }
+
+    #[test]
+    fn file_diff_view_distinguishes_empty_binary_and_non_repo() {
+        let (_dir, cwd) = repo_dir();
+
+        // 空 diff：未跟踪的新文件 / 被 ignore / 确实无改动，都落到 empty
+        let empty = diff_output(&cwd, "new.ts", "");
+        let data = file_diff_view(&empty, &MockFs, &cwd, "new.ts").unwrap();
+        assert_eq!(data["empty"], true);
+        assert_eq!(data["lines"], serde_json::json!([]));
+
+        // 二进制：不产行，显性标 binary
+        let binary = diff_output(
+            &cwd,
+            "logo.png",
+            "diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n",
+        );
+        let data = file_diff_view(&binary, &MockFs, &cwd, "logo.png").unwrap();
+        assert_eq!(data["binary"], true);
+        assert_eq!(data["empty"], false);
+        assert_eq!(data["lines"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn file_diff_view_marks_non_repository_instead_of_empty_diff() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cwd = dir.path().to_string_lossy().to_string();
+        let git = MockGit::new(HashMap::new());
+
+        let data = file_diff_view(&git, &MockFs, &cwd, "a.ts").unwrap();
+        assert_eq!(data["isGitRepo"], false);
+        assert_eq!(data["fileName"], "a.ts");
+        assert!(git.calls.lock().unwrap().is_empty(), "非仓库不该跑 git");
+    }
+
+    #[test]
+    fn file_diff_view_rejects_paths_outside_workspace_and_truncates_long_diffs() {
+        let (_dir, cwd) = repo_dir();
+        let git = MockGit::new(HashMap::new());
+
+        let error = file_diff_view(&git, &MockFs, &cwd, "../outside/a.ts")
+            .expect_err("escaped path must be rejected");
+        assert!(
+            error.starts_with("Access denied: path is outside"),
+            "{error}"
+        );
+
+        // 超长 diff：截断到上限并置 truncated（不一次性把界面冻住）
+        let header = "@@ -1 +1 @@\n";
+        let body = "+line\n".repeat(MAX_DIFF_LINES + 10);
+        let long = diff_output(&cwd, "big.ts", &format!("{header}{body}"));
+        let data = file_diff_view(&long, &MockFs, &cwd, "big.ts").unwrap();
+        assert_eq!(data["truncated"], true);
+        assert_eq!(
+            data["lines"].as_array().unwrap().len(),
+            MAX_DIFF_LINES,
+            "返回行数必须被截到上限"
+        );
     }
 }

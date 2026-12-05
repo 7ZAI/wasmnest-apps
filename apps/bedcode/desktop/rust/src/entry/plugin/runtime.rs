@@ -233,6 +233,15 @@ impl WasmPlugin for SessionPlugin {
         hub::on_process_done(event)
     }
 
+    /// 内嵌 worker 终态回调：落符号索引并把结果推给前端。
+    ///
+    /// 宿主对每个 job 只投递**终态**一条（无排队 / 运行中过程事件），事件 JSON 形如
+    /// `{ jobId, state: "succeeded"|"failed"|"canceled", output?, error? }`。查不到
+    /// 归属的 jobId（插件停用 / 重新激活后的迟到回调）在 code 域内放行。
+    fn on_worker_event(event_json: &str) -> anyhow::Result<()> {
+        crate::code::on_worker_event_via_host(event_json)
+    }
+
     // v27（票 10）：`on_session_lifecycle` / `on_input_submitted` 两个导出已随
     // WIT 面退役（宿主派发源在票 03 就没了）。原先两条回调上的动作在**生产路径**
     // 上早已由本插件自驱覆盖，逐条对应关系：

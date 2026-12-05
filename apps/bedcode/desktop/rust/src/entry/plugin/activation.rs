@@ -9,7 +9,7 @@ use wasmnest_plugin_api::wasm_host::WasmHost;
 use crate::contract::SessionApiDispatcher;
 use crate::plugin::SessionPlugin;
 use crate::{
-    agent_pool, auth_records, config, http_routes, hub, orchestration, pairing, project,
+    agent_pool, auth_records, code, config, http_routes, hub, orchestration, pairing, project,
     quick_actions, relay_center, schema, session, task, tick,
 };
 
@@ -165,6 +165,14 @@ pub(crate) fn activate_storage() -> anyhow::Result<()> {
     // 票 02：快捷指令域（第 4 域）建表（幂等）。与配置面同口径——失败只降级
     // 快捷指令面：配对 / 信任 / 会话 / 任务必须照常工作。迁移数据由宿主侧
     // handoff（quick_actions_migration）经互调 api 推送，不在此拉取。
+    // 代码智能域（符号索引）：纯派生物，建不出来只丢大纲缓存，不阻断激活
+    match code::ensure_schema_via_host() {
+        Ok(()) => host.log_debug("code symbol index ready"),
+        Err(e) => host.log_warn(&format!(
+            "code symbol index schema init failed (outline falls back to parsing each time): {}",
+            e
+        )),
+    }
     match quick_actions::ensure_schema_via_host() {
         Ok(()) => host.log_info("quick action store ready (private table quick_actions)"),
         Err(e) => host.log_warn(&format!(

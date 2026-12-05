@@ -420,6 +420,7 @@ fn every_declared_command_is_routable() {
             "project",
             include_str!("../entry/command_surface/project.rs"),
         ),
+        ("code", include_str!("../entry/command_surface/code.rs")),
         ("run", include_str!("../entry/command_surface/run.rs")),
         ("agent", include_str!("../entry/command_surface/agent.rs")),
         (
@@ -436,6 +437,7 @@ fn every_declared_command_is_routable() {
     for source in [
         include_str!("../entry/dispatch/session.rs"),
         include_str!("../entry/dispatch/project.rs"),
+        include_str!("../entry/dispatch/code.rs"),
         include_str!("../entry/dispatch/run.rs"),
         include_str!("../entry/dispatch/internal.rs"),
         include_str!("../domains/orchestration/mod.rs"),

@@ -95,6 +95,11 @@ fn declares_only_landed_domain_surface() {
             "ui:input".to_string(),
             "ui:settings".to_string(),
             "ui:sidebar".to_string(),
+            // 符号大纲解析搬进内嵌 worker：`worker:run` 管「占用宿主线程资源」
+            // 这件事本身（submit / cancel 同门）。worker 本体是本插件的私属子资源
+            // （manifest `workers` 块 + 包内 `worker/` 目录），零宿主 import，
+            // 故没有第二道域权限门。
+            "worker:run".to_string(),
             // 票 09b：`ws:server` ——声明端点 `session-control` 的 events-ws
             // 回包经 host-websocket send-text-to-client（服务端域判据位）
             "ws:server".to_string(),

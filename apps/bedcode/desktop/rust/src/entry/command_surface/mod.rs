@@ -14,6 +14,7 @@
 )]
 
 pub(crate) mod agent;
+pub(crate) mod code;
 pub(crate) mod orchestration;
 pub(crate) mod project;
 pub(crate) mod run;
@@ -27,6 +28,7 @@ pub(crate) enum Domain {
     Task,
     Agent,
     Project,
+    Code,
     Run,
     Orchestration,
 }
@@ -82,7 +84,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：160 条声明面 + 4 条内部命令。
+/// 全部命令：164 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -183,14 +185,19 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     // project
     declared(project::PROJECT_CREATE, Domain::Project),
     declared(project::PROJECT_FILE_CONTENT, Domain::Project),
+    declared(project::PROJECT_FILE_DIFF, Domain::Project),
+    declared(project::PROJECT_FILE_STAT, Domain::Project),
     declared(project::PROJECT_FILE_TREE, Domain::Project),
     declared(project::PROJECT_GET, Domain::Project),
     declared(project::PROJECT_GIT_LOG, Domain::Project),
+    declared(project::PROJECT_GIT_STATUS, Domain::Project),
     declared(project::PROJECT_LIST, Domain::Project),
     declared(project::PROJECT_OPEN, Domain::Project),
     declared(project::PROJECT_PICK_DIR, Domain::Project),
     declared(project::PROJECT_REMOVE, Domain::Project),
     declared(project::PROJECT_RENAME, Domain::Project),
+    // code
+    declared(code::CODE_OUTLINE, Domain::Code),
     // run
     declared(run::RUN_AGENT_OPTIONS, Domain::Run),
     declared(run::RUN_AGENT_SET, Domain::Run),
@@ -411,6 +418,7 @@ pub(crate) fn domain_of(name: &str) -> Option<Domain> {
         "task" => Some(Domain::Task),
         "agent" => Some(Domain::Agent),
         "project" => Some(Domain::Project),
+        "code" => Some(Domain::Code),
         "run" => Some(Domain::Run),
         "orchestration" => Some(Domain::Orchestration),
         _ => None,
@@ -441,6 +449,7 @@ mod tests {
         assert_eq!(domain_of("task.queue-add"), Some(Domain::Task));
         assert_eq!(domain_of("agent.detect"), Some(Domain::Agent));
         assert_eq!(domain_of("project.list"), Some(Domain::Project));
+        assert_eq!(domain_of("code.outline"), Some(Domain::Code));
         assert_eq!(domain_of("run.start"), Some(Domain::Run));
         assert_eq!(domain_of("orchestration.plan"), Some(Domain::Orchestration));
 

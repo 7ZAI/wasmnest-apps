@@ -1,0 +1,28 @@
+[package]
+name = "bedcode-outline-worker"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "bedcode 符号大纲的内嵌 worker（wasip2，一 job 一 Store、用完即弃）"
+
+[lib]
+# 只 cdylib：worker 是宿主实例化的独立组件，不被任何 crate 链接。
+crate-type = ["cdylib"]
+
+[dependencies]
+# worker 契约面（`worker-guest` world：零宿主 import、唯一导出 `worker.run`）
+wit-bindgen = { version = "=0.60.0", features = ["macros"] }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 与主插件 `rust/Cargo.toml` 逐项同版本、同 feature：worker 经 #[path] 直接编
+# 主插件的解析器源文件，版本或 feature 不一致会让同一份源码在两处行为不同
+# （`span-locations` 不开就没有真实行列，行号只能靠数花括号）。
+syn = { version = "3", features = ["full"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+oxc_parser = "0.161"
+oxc_ast = "0.161"
+oxc_span = "0.161"
+oxc_allocator = "0.161"
+html5ever = "0.39"

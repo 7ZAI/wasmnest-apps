@@ -42,6 +42,26 @@ base64 = "0.21"
 hex = "0.4"
 getrandom = "0.4"
 
+# 代码智能域（ADR 0014）：Rust 符号提取用 syn（语法树级）。
+# `proc-macro2` 必须显式开 `span-locations`：符号行号取自 token span 的真实行列，
+# 不开这个 feature 时 span 不带位置，行号只能靠数大括号（字符串/注释里的花括号会算错）。
+# 版本选择见 issue 04 实测：syn 3 比 syn 2 产物小 28KB、燃料 -21%、512KB 解析快 29%。
+syn = { version = "3", features = ["full"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+
+# TypeScript / JavaScript 符号提取用 oxc（语法树级）。只引解析必需的四个 crate，不引
+# 语义分析、AST 遍历器与序列化：遍历器是递归实现，插件 512KiB 的 wasm 栈扛不住深嵌套，
+# 提取代码自己用显式栈走树。四个 crate 必须同版本（内部布局互相耦合）；版本锚定在
+# 与解析器实测同一版，升级需复测 wasm 体积增量与 512KB 文件的解析耗时、峰值内存。
+oxc_parser = "0.161"
+oxc_ast = "0.161"
+oxc_span = "0.161"
+oxc_allocator = "0.161"
+
+# HTML 符号提取只跑 tokenizer（层级靠显式开标签栈维护，不建 DOM、不引 tree_builder）。
+# 版本锚定在与解析器实测同一版（issue 04：+423KB、512KB 燃料 1.4×10⁸）。
+html5ever = "0.39"
+
 # B-downsink（2026-09-30）：生物凭证公钥托管 + P-256 ECDSA 验签从宿主迁入
 # （宿主 host-auth `biometric-*` 三原语同日退役）。纯 Rust 纯软件实现，
 # wasm32-wasip3 可编译（探针验证）。ecdsa = 验签 / pkcs8 = SPKI 公钥解析。

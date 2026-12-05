@@ -1,6 +1,7 @@
 //! 顶层命令分派：别名 → 内部命令 → 域路由。
 
 mod agent;
+mod code;
 mod internal;
 mod legacy;
 mod project;
@@ -30,6 +31,7 @@ pub(crate) fn dispatch_command(
         Some(Domain::Task) => task::command::dispatch(name, args),
         Some(Domain::Agent) => agent::dispatch(name, args),
         Some(Domain::Project) => project::dispatch(name, args),
+        Some(Domain::Code) => code::dispatch(name, args),
         Some(Domain::Run) => run::dispatch(name, args),
         Some(Domain::Orchestration) => {
             orchestration::invoke_command(name, args).map_err(anyhow::Error::msg)
