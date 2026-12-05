@@ -384,7 +384,7 @@ fn running_sessions_for_agent(cli: &str) -> Option<Vec<String>> {
         .filter_map(|s| {
             let config_id = s.get("configId")?.as_str()?;
             let command = command_of(config_id)?;
-            (crate::task::agent::detect_agent(command) == cli).then(|| {
+            (crate::agent::detect::detect_agent(command) == cli).then(|| {
                 s.get("name")
                     .and_then(|v| v.as_str())
                     .unwrap_or(config_id)
@@ -505,11 +505,15 @@ pub(crate) fn run_output(h: &WasmHost) -> anyhow::Result<Value> {
     let state = read_state(h);
     if let Some(active) = state["active"].as_object() {
         let path = active["outputPath"].as_str().unwrap_or("");
-        let output = h
-            .fs_read(path)
-            .map_err(|e| anyhow::anyhow!("run-output: read failed: {e}"))?
-            .as_deref()
-            .map(output_tail);
+        let output = match h.fs_read(path) {
+            Ok(raw) => raw.as_deref().map(output_tail),
+            // 轮询期读取失败（编码 / 尚未落盘 / 已被清理）不是错误：面板照常
+            // 展示运行态，输出留空
+            Err(e) => {
+                h.log_warn(&format!("run-output: read failed: {e}"));
+                None
+            }
+        };
         return Ok(json!({
             "status": "running",
             "cli": active["cli"],
@@ -581,11 +585,15 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()
     let ok = event.exit_code == Some(0) && !event.timed_out;
     let log_line = format!("{kind} run finished (cli = {cli}, ok = {ok}, cancelled = {cancelled})");
 
-    let output = h
-        .fs_read(&entry.output_path)
-        .map_err(|e| anyhow::anyhow!("process-done: read output failed: {e}"))?
-        .as_deref()
-        .map(output_tail);
+    // 输出读取失败（编码 / 权限 / 文件已被清理）不得中断终态落盘：active 已
+    // 从状态里摘走，此刻返回会让卡片永远停在「运行中」
+    let output = match h.fs_read(&entry.output_path) {
+        Ok(raw) => raw.as_deref().map(output_tail),
+        Err(e) => {
+            h.log_warn(&format!("process-done: read output failed: {e}"));
+            None
+        }
+    };
     state["last"] = json!({
         "cli": cli,
         "action": active["action"],
