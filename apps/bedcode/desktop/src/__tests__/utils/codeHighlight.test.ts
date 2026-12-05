@@ -90,10 +90,10 @@ describe('highlightFileContent 降级判据', () => {
   })
 
   it('签名随主题变化，内容相同签名稳定', () => {
-    const a = highlightSignature('abc', 'auto')
-    const b = highlightSignature('abc', 'auto')
+    const a = highlightSignature('abc', 'vscode')
+    const b = highlightSignature('abc', 'vscode')
     const c = highlightSignature('abc', 'nord')
-    const d = highlightSignature('abcd', 'auto')
+    const d = highlightSignature('abcd', 'vscode')
     expect(a).toBe(b)
     expect(a).not.toBe(c)
     expect(a).not.toBe(d)

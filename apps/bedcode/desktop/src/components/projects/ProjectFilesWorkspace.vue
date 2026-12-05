@@ -17,6 +17,7 @@
         @open="onTreeOpen"
         @settings-toggle="toggleSettings"
         @copy-path="onCopyPath"
+        @open-diff="openDiff"
       />
     </div>
 
@@ -44,6 +45,7 @@
           :split="state.split"
           :can-split="canSplit"
           :cache="cache"
+          :changed-paths="changes.changedPaths.value"
           @activate="activate"
           @close="close"
           @close-others="closeOthers"
@@ -54,6 +56,7 @@
           @split-toggle="toggleSplit"
           @merge-split="mergeSplit"
           @focus-pane="focusPane"
+          @open-diff="openDiff"
         />
 
         <ProjectFilePane
@@ -69,6 +72,7 @@
           :split="state.split"
           :can-split="canSplit"
           :cache="cache"
+          :changed-paths="changes.changedPaths.value"
           @activate="activate"
           @close="close"
           @close-others="closeOthers"
@@ -79,9 +83,19 @@
           @split-toggle="toggleSplit"
           @merge-split="mergeSplit"
           @focus-pane="focusPane"
+          @open-diff="openDiff"
         />
       </div>
     </div>
+
+    <ProjectFileDiffDialog
+      v-if="projectId"
+      :project-id="projectId"
+      :path="diffPath"
+      :theme-id="codeSettings.settings.value.themeId"
+      :appearance="codeSettings.settings.value.appearance"
+      @close="diffPath = ''"
+    />
 
     <CodeSettingsPanel
       :open="settingsOpen"
@@ -114,7 +128,7 @@
  * 持有；复制路径与菜单关闭统一在本组件收口。主视图切换时由父级 `v-show` 保活，
  * 不卸载已加载的目录与标签。
  */
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
@@ -123,10 +137,18 @@ import { useContextMenu } from '@/composables/useContextMenu'
 import { useCodeViewerSettings } from '@/composables/useCodeViewerSettings'
 import { useFileContentCache } from '@/composables/useFileContentCache'
 import { useFileTabPanes } from '@/composables/useFileTabPanes'
+import { PROJECT_FILE_WATCH_KEY, useProjectFileWatch } from '@/composables/useProjectFileWatch'
+import { PROJECT_CHANGES_KEY, useProjectChanges } from '@/composables/useProjectChanges'
+import {
+  FILE_NAVIGATION_KEY,
+  useFileNavigation,
+  type FileNavigation,
+} from '@/composables/useFileNavigation'
 import { joinAbsolutePath } from '@/utils/projects/absolutePath'
 import { resolveThemeColors } from '@/utils/projects/codeThemes'
 import ProjectFileTree from './ProjectFileTree.vue'
 import ProjectFilePane from './ProjectFilePane.vue'
+import ProjectFileDiffDialog from './ProjectFileDiffDialog.vue'
 
 const props = defineProps<{
   projectId: string
@@ -159,8 +181,82 @@ const cache = useFileContentCache(
   computed(() => props.projectId),
 )
 
+/**
+ * 变更感知与改动标记在**工作区**这一层建：文件树（已展开目录）与两侧代码区
+ * （打开的标签）各自登记关注路径，统一一条 stat 命令按 1.5 秒轮询；改动标记
+ * 的 git 基线由元数据变化触发防抖刷新，避免 agent 批量写入时打出一串 git。
+ */
+const fileWatch = useProjectFileWatch(
+  context,
+  computed(() => props.projectId),
+  computed(() => props.active),
+)
+const changes = useProjectChanges(
+  context,
+  computed(() => props.projectId),
+)
+provide(PROJECT_FILE_WATCH_KEY, fileWatch)
+provide(PROJECT_CHANGES_KEY, changes)
+
+const stopWatchChanges = fileWatch.onStatChange(() => changes.refreshSoon())
+
+/**
+ * 跳转通道：大纲 / 跳行的落点统一走它。这里只负责「把目标文件摆到当前侧」，
+ * 真正的滚动与高亮由代码区在正文就绪后执行（见 `ProjectFileTabPane`）。
+ */
+const navigation: FileNavigation = useFileNavigation({
+  onJump: (entry) => {
+    const current =
+      state.value.split && state.value.activePane === 'right'
+        ? state.value.right.activePath
+        : state.value.left.activePath
+    if (entry.path && entry.path !== current) {
+      open({ path: entry.path, name: entry.path.split('/').pop() || entry.path })
+    }
+  },
+})
+provide(FILE_NAVIGATION_KEY, navigation)
+
+/** `Alt+←` / `Alt+→` 沿跳转栈回退 / 前进 */
+function onNavigationKeydown(event: KeyboardEvent): void {
+  if (!props.active || !event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  const target = event.target as HTMLElement | null
+  const tag = target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return
+  const handled = event.key === 'ArrowLeft' ? navigation.back() : navigation.forward()
+  if (handled) event.preventDefault()
+}
+
+onMounted(() => window.addEventListener('keydown', onNavigationKeydown))
+
+/** 所有已打开标签的路径（两侧标签都算：没显示的那侧切回来也要看到新内容） */
+const openTabPaths = computed(() => {
+  const paths = new Set<string>()
+  for (const tab of state.value.left.tabs) paths.add(tab.path)
+  for (const tab of state.value.right.tabs) paths.add(tab.path)
+  return [...paths]
+})
+
+const stopWatchTabs = fileWatch.registerSource(() => openTabPaths.value)
+const stopWatchCache = fileWatch.onStatChange((changed) => {
+  for (const path of changed) {
+    if (openTabPaths.value.includes(path)) cache.invalidate(path)
+  }
+})
+
 function onTreeOpen(name: string, path: string): void {
   open({ name: name || path.split('/').pop() || path, path })
+}
+
+/**
+ * 改动点的落地：点标签 / 树上的改动点直接看该文件相对最近一次提交的 diff。
+ * 用一个全屏弹窗承载，不改标签状态机（diff 不是文件，不该占一个「文件标签」）。
+ */
+const diffPath = ref('')
+
+function openDiff(path: string): void {
+  diffPath.value = path
 }
 
 const menu = useContextMenu()
@@ -175,14 +271,21 @@ const treeActivePath = computed(() =>
     : state.value.left.activePath,
 )
 
-/** 代码区底色 / 行号色随高亮主题走，标签栏与代码容器共用同一组变量 */
+/**
+ * 代码面板（标签栏 / 代码区 / 状态栏）共用一组由主题派生的颜色。
+ *
+ * 代码区是自成一体的面板：外观（深 / 浅）由设置决定，不跟随宿主明暗。所有派生色
+ * 都从同一套背景 / 前景混出来，保证标签文字、边框在任意主题下都与底色成对。
+ */
 const codeThemeVars = computed(() => {
-  const colors = resolveThemeColors(codeSettings.settings.value.themeId)
+  const { themeId, appearance } = codeSettings.settings.value
+  const colors = resolveThemeColors(themeId, appearance)
   return {
-    '--code-bg-light': colors.light.background,
-    '--code-bg-dark': colors.dark.background,
-    '--code-fg-light': colors.light.foreground,
-    '--code-fg-dark': colors.dark.foreground,
+    '--code-bg': colors.background,
+    '--code-fg': colors.foreground,
+    '--code-bg-elevated': `color-mix(in srgb, ${colors.foreground} 8%, ${colors.background})`,
+    '--code-border': `color-mix(in srgb, ${colors.foreground} 18%, transparent)`,
+    '--code-fg-muted': `color-mix(in srgb, ${colors.foreground} 58%, transparent)`,
   }
 })
 
@@ -242,6 +345,10 @@ onBeforeUnmount(() => {
   resizeObserver = null
   menu.close()
   cache.clear()
+  stopWatchChanges()
+  stopWatchTabs()
+  stopWatchCache()
+  window.removeEventListener('keydown', onNavigationKeydown)
   void codeSettings.flush()
 })
 
@@ -253,6 +360,7 @@ watch(
   () => props.projectId,
   () => {
     reset()
+    navigation.reset()
     cache.clear()
     menu.close()
     settingsOpen.value = false
@@ -262,12 +370,7 @@ watch(
 
 <style scoped>
 .wb-files-root {
-  --code-bg: var(--code-bg-light, var(--bg-page));
   --tree-indent-guide: color-mix(in srgb, var(--text-primary) 12%, transparent);
-}
-
-html.dark .wb-files-root {
-  --code-bg: var(--code-bg-dark, var(--code-bg-light, var(--bg-page)));
 }
 
 .wb-files-tree {

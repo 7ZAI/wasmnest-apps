@@ -1,7 +1,7 @@
 <template>
   <div
     class="wb-code-surface"
-    :class="variant === 'panel' ? 'h-full min-h-0' : ''"
+    :class="[`wb-code-surface--${appearance}`, variant === 'panel' ? 'h-full min-h-0' : '']"
     :style="codeStyle"
   >
     <div
@@ -10,11 +10,7 @@
       :class="variant === 'panel' ? 'h-full' : 'py-16'"
       :data-testid="`${testIdPrefix}-loading`"
     >
-      <svg
-        class="w-4 h-4 animate-spin text-[var(--text-secondary)]"
-        fill="none"
-        viewBox="0 0 24 24"
-      >
+      <svg class="w-4 h-4 animate-spin wb-code-muted" fill="none" viewBox="0 0 24 24">
         <circle
           class="opacity-25"
           cx="12"
@@ -25,7 +21,7 @@
         ></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v2a6 6 0 00-6 6H4z"></path>
       </svg>
-      <span class="text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)]">
+      <span class="text-[calc(12px*var(--ui-scale))] wb-code-muted">
         {{ t('project.fileViewer.loading') }}
       </span>
     </div>
@@ -36,11 +32,11 @@
       :class="variant === 'panel' ? 'h-full flex flex-col items-center justify-center' : 'py-10'"
       :data-testid="`${testIdPrefix}-error`"
     >
-      <p class="text-[calc(12.5px*var(--ui-scale))] text-[var(--text-primary)]">
+      <p class="text-[calc(12.5px*var(--ui-scale))] wb-code-strong">
         {{ errorText }}
       </p>
       <button
-        class="wb-btn-ghost mt-3"
+        class="wb-btn-ghost wb-code-retry mt-3"
         :data-testid="`${testIdPrefix}-retry`"
         @click="emit('retry')"
       >
@@ -50,7 +46,7 @@
 
     <div
       v-else-if="content === ''"
-      class="text-center text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)]"
+      class="text-center text-[calc(12px*var(--ui-scale))] wb-code-muted"
       :class="variant === 'panel' ? 'h-full flex items-center justify-center' : 'py-16'"
       :data-testid="`${testIdPrefix}-empty`"
     >
@@ -75,36 +71,49 @@
       >
         {{ highlightNotice }}
       </div>
-      <div class="flex min-w-max items-stretch">
+      <!-- 不换行时行宽取 max-content（长行横向滚动）；换行时必须让代码列能收缩，
+           否则父级的 max-content 宽度会让 pre-wrap 没有可折的边界。 -->
+      <div class="flex items-stretch" :class="wordWrap ? 'w-full' : 'min-w-max'">
         <pre
           v-if="showLineNumbers"
+          ref="gutterEl"
           class="wb-code wb-code-gutter shrink-0 select-none"
           :style="{ width: gutterWidth }"
           aria-hidden="true"
-          >{{ lineNumbers }}</pre>
+          v-html="gutterHtml"
+        ></pre>>
         <div
-          v-if="highlightedHtml"
-          class="wb-code wb-code-host"
-          :class="wordWrap && 'wb-code--wrap'"
-          :data-testid="`${testIdPrefix}-highlighted`"
-          v-html="highlightedHtml"
+          ref="bodyEl"
+          class="wb-code wb-code-host wb-code-lines"
+          :class="wordWrap && 'wb-code--wrap min-w-0 flex-1'"
+          :data-testid="isHighlighted ? `${testIdPrefix}-highlighted` : undefined"
+          v-html="bodyHtml"
         ></div>
-        <pre
-          v-else
-          class="wb-code wb-code-body"
-          :class="wordWrap && 'wb-code--wrap'"
-        ><code>{{ content }}</code></pre>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, inject } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { HighlightState } from '@/composables/useFileContentCache'
-import { resolveThemeColors, type CodeThemeId } from '@/utils/projects/codeThemes'
+import {
+  DEFAULT_CODE_APPEARANCE,
+  DEFAULT_CODE_THEME_ID,
+  resolveThemeColors,
+  type CodeAppearance,
+  type CodeThemeId,
+} from '@/utils/projects/codeThemes'
 import type { CodeFontFamily } from '@/utils/projects/codeViewerSettings'
+import {
+  clampLine,
+  gutterLinesHtml,
+  linkHighlightedLines,
+  plainLinesHtml,
+  splitLines,
+  TARGET_LINE_CLASS,
+} from '@/utils/projects/codeLines'
 
 const props = withDefaults(
   defineProps<{
@@ -123,6 +132,7 @@ const props = withDefaults(
     fontFamily?: CodeFontFamily
     tabSize?: 2 | 4 | 8
     themeId?: CodeThemeId
+    appearance?: CodeAppearance
     highlightState?: HighlightState
     highlightNotice?: string
   }>(),
@@ -134,7 +144,8 @@ const props = withDefaults(
     fontSize: 13,
     fontFamily: 'vscode',
     tabSize: 4,
-    themeId: 'auto',
+    themeId: DEFAULT_CODE_THEME_ID,
+    appearance: DEFAULT_CODE_APPEARANCE,
     highlightState: 'on',
     highlightNotice: '',
   },
@@ -149,17 +160,20 @@ const FONT_STACKS: Record<CodeFontFamily, string> = {
     "'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, Consolas, 'Courier New', monospace",
 }
 
-const themeColors = computed(() => resolveThemeColors(props.themeId))
+const themeColors = computed(() => resolveThemeColors(props.themeId, props.appearance))
 
+/**
+ * 代码区是一块自成一体的面板：底色 / 前景成对取自同一套主题色，
+ * 不跟随宿主明暗。`color-scheme` 让面板内的滚动条等原生 UI 跟着一起变。
+ */
 const codeStyle = computed(() => ({
   '--code-font-size': `${props.fontSize}px`,
   '--code-tab-size': `${props.tabSize}`,
   '--code-font-family': FONT_STACKS[props.fontFamily],
   '--code-ligatures': props.fontFamily === 'ligatures' ? 'contextual' : 'none',
-  '--code-bg-light': themeColors.value.light.background,
-  '--code-bg-dark': themeColors.value.dark.background,
-  '--code-fg-light': themeColors.value.light.foreground,
-  '--code-fg-dark': themeColors.value.dark.foreground,
+  '--code-bg': themeColors.value.background,
+  '--code-fg': themeColors.value.foreground,
+  colorScheme: props.appearance,
 }))
 
 const emit = defineEmits<{
@@ -168,15 +182,114 @@ const emit = defineEmits<{
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
+
+// ==================== 行可寻址 ====================
+
+const bodyEl = ref<HTMLElement | null>(null)
+const gutterEl = ref<HTMLElement | null>(null)
+
+const lineTotal = computed(() => splitLines(props.content).length)
+const isHighlighted = computed(() => props.highlightedHtml.length > 0)
+
+/**
+ * 正文 HTML：高亮与纯文本两条分支都落成逐行元素（`data-line`），因此跳行、查找
+ * 高亮与后续折叠都只依赖同一套行标识，不为降级分支另写一套定位逻辑。
+ */
+const bodyHtml = computed(() =>
+  isHighlighted.value ? linkHighlightedLines(props.highlightedHtml) : plainLinesHtml(props.content),
+)
+
+/** 行号列与正文同一套行结构（折叠要两边一起藏） */
+const gutterHtml = computed(() => gutterLinesHtml(props.lineNumbers))
+
+/**
+ * 当前高亮行。高亮是 DOM 上的视图态，而正文会在「高亮着色就绪」时整块重建
+ * （纯文本 → shiki HTML），所以要把目标行记住、在重建后补一次——
+ * 否则「先跳行、后着色」会把高亮吃掉。
+ */
+const targetLine = ref(0)
+
+function lineElementAt(line: number): HTMLElement | null {
+  const root = bodyEl.value
+  if (!root) return null
+  return root.querySelector<HTMLElement>(`[data-line="${line}"]`)
+}
+
+/** 清除当前行高亮（无残留：只认本组件加的那个类） */
+function clearTarget(): void {
+  targetLine.value = 0
+  const root = bodyEl.value
+  if (!root) return
+  for (const el of root.querySelectorAll(`.${TARGET_LINE_CLASS}`)) {
+    el.classList.remove(TARGET_LINE_CLASS)
+  }
+}
+
+/**
+ * 跳到第 `line` 行：越界钳制到有效范围（不报错），滚动到视区中部并高亮该行。
+ *
+ * 返回真正落到的行号——调用方据此更新自己的「当前行」记录，不必再算一遍钳制。
+ */
+function gotoLine(line: number): number {
+  const target = clampLine(line, lineTotal.value)
+  clearTarget()
+  // 先记目标行再找元素：正文可能还没渲染出来（刚切标签 / 着色重建中），
+  // 记下来后由 bodyHtml 的 watch 在渲染完补一次高亮
+  targetLine.value = target
+  const el = lineElementAt(target)
+  if (!el) return target
+  el.classList.add(TARGET_LINE_CLASS)
+  if (typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }
+  return target
+}
+
+/** 正文容器（查找标记与跳转都作用在它内部的行元素上） */
+function bodyElement(): HTMLElement | null {
+  return bodyEl.value
+}
+
+/** 行号列容器（折叠要同时藏两边的行） */
+function gutterElement(): HTMLElement | null {
+  return gutterEl.value
+}
+
+// 正文重建（着色就绪 / 自动更新 / 切折行）后补回目标行高亮
+watch(bodyHtml, async () => {
+  const line = targetLine.value
+  if (!line) return
+  await nextTick()
+  lineElementAt(line)?.classList.add(TARGET_LINE_CLASS)
+})
+
+defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement, gutterElement })
 </script>
 
 <style scoped>
 .wb-code-surface {
-  background: var(--code-bg-light, var(--bg-page));
+  background: var(--code-bg, var(--bg-page));
+  color: var(--code-fg, var(--text-primary));
 }
 
-html.dark .wb-code-surface {
-  background: var(--code-bg-dark, var(--code-bg-light, var(--bg-page)));
+/* 空态 / 加载 / 错误都落在代码区底色上，文字必须取代码主题前景，
+   否则浅色应用主题 + 深色代码区时会出现深底深字。 */
+.wb-code-muted {
+  color: color-mix(in srgb, var(--code-fg, var(--text-secondary)) 62%, transparent);
+}
+
+.wb-code-strong {
+  color: var(--code-fg, var(--text-primary));
+}
+
+.wb-code-retry {
+  color: var(--code-fg, var(--text-secondary));
+  border-color: color-mix(in srgb, var(--code-fg, currentColor) 30%, transparent);
+}
+
+.wb-code-retry:hover {
+  background: color-mix(in srgb, var(--code-fg, currentColor) 10%, transparent);
+  color: var(--code-fg, var(--text-primary));
 }
 
 .wb-code {
@@ -188,25 +301,14 @@ html.dark .wb-code-surface {
   tab-size: var(--code-tab-size, 4);
 }
 
-.wb-code--wrap,
-.wb-code--wrap :deep(.shiki),
-.wb-code--wrap :deep(code) {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .wb-code-notice {
   position: sticky;
   left: 0;
   padding: 4px 12px;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  color: color-mix(in srgb, var(--code-fg-light, var(--text-tertiary)) 70%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--code-fg, currentColor) 14%, transparent);
+  background: color-mix(in srgb, var(--code-fg, currentColor) 7%, transparent);
+  color: color-mix(in srgb, var(--code-fg, currentColor) 70%, transparent);
   font-size: calc(11px * var(--ui-scale));
-}
-
-html.dark .wb-code-notice {
-  color: color-mix(in srgb, var(--code-fg-dark, var(--text-tertiary)) 70%, transparent);
 }
 
 .wb-code-gutter {
@@ -215,67 +317,144 @@ html.dark .wb-code-notice {
   z-index: 1;
   padding: 8px 14px 8px 8px;
   text-align: right;
-  color: color-mix(in srgb, var(--code-fg-light, var(--text-tertiary)) 52%, transparent);
-  background: var(--code-bg-light, var(--bg-page));
+  color: color-mix(in srgb, var(--code-fg, currentColor) 45%, transparent);
+  background: var(--code-bg, var(--bg-page));
 }
 
-html.dark .wb-code-gutter {
-  color: color-mix(in srgb, var(--code-fg-dark, var(--text-tertiary)) 52%, transparent);
-  background: var(--code-bg-dark, var(--code-bg-light, var(--bg-page)));
-}
-
-.wb-code-body,
-.wb-code-host :deep(.shiki) {
-  padding: 8px 14px 8px 12px;
-  color: var(--code-fg-light, var(--text-primary));
-  background-color: transparent !important;
-  background-image: repeating-linear-gradient(
-    to right,
-    var(--code-indent-guide) 0 1px,
-    transparent 1px calc(var(--code-tab-size, 4) * 1ch)
-  );
-  background-position: 12px 0;
-  background-repeat: repeat-x;
-}
-
-html.dark .wb-code-body,
-html.dark .wb-code-host :deep(.shiki) {
-  color: var(--code-fg-dark, var(--text-primary));
-}
-
-.wb-code-body code {
-  font: inherit;
-  white-space: pre;
-}
-
-.wb-code-host :deep(.shiki) {
+/* 正文由 `v-html` 注入，命中这些选择器必须走 :deep（注入的子节点没有 scope 属性）；
+   高亮分支是 shiki 的 `<pre class="shiki">`，纯文本分支是我们自建的
+   `<pre class="wb-code-body"><code>`，两者共用同一套内边距与前景色。 */
+.wb-code-lines :deep(.shiki),
+.wb-code-lines :deep(.wb-code-body) {
   margin: 0;
+  padding: 8px 14px 8px 12px;
+  color: var(--code-fg, var(--text-primary));
+  background-color: transparent !important;
+}
+
+/* 正文容器自身不再是一段文本：行由内部的 `.wb-code-line` 承担断行，
+   容器只负责「整体是一个 pre 语义」。 */
+.wb-code-lines {
+  white-space: pre;
+}
+
+/* 逐行元素：块级断行（行间不保留换行符，否则 pre 会再顶出一行），
+   空行用与行高一致的最小高度撑住，行号列才不会与代码体错位。
+   `position: relative` 是折叠开关的定位基准（开关绝对定位在左内边距里，
+   不挤动代码）。 */
+.wb-code-lines :deep(.wb-code-line) {
+  display: block;
+  position: relative;
+  min-height: calc(var(--code-font-size, 13px) * var(--ui-scale) * 1.5);
+}
+
+/* 行号列与正文同一套行结构：折叠时两边一起藏，行号才不会与代码错位 */
+.wb-code-gutter :deep(.wb-code-line),
+.wb-code-gutter :deep(.wb-code-fold-gutter-row) {
+  display: block;
+  min-height: calc(var(--code-font-size, 13px) * var(--ui-scale) * 1.5);
+}
+
+/* 折叠隐藏的行。`.wb-code-line` 的 `display: block` 会盖掉 UA 的 `[hidden]`，
+   必须显式再压一层，否则 `hidden` 属性等于没写。 */
+.wb-code-lines :deep(.wb-code-line[hidden]),
+.wb-code-gutter :deep(.wb-code-line[hidden]) {
+  display: none;
+}
+
+/* 折叠开关：绝对定位在正文左内边距里（行号与代码之间），不占行内空间 */
+.wb-code-lines :deep(.wb-code-fold-toggle) {
+  position: absolute;
+  left: -11px;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--code-fg-muted, var(--text-tertiary));
+  cursor: pointer;
+  opacity: 0.55;
+  transform: translateY(-50%);
+}
+
+.wb-code-lines :deep(.wb-code-fold-toggle[aria-expanded='false']) {
+  transform: translateY(-50%) rotate(-90deg);
+}
+
+.wb-code-lines :deep(.wb-code-fold-toggle:hover),
+.wb-code-lines :deep(.wb-code-fold-toggle:focus-visible) {
+  color: var(--code-fg, var(--text-primary));
+  opacity: 1;
+}
+
+/* 折叠占位行：占住被藏起来那些行的位置，点它展开 */
+.wb-code-lines :deep(.wb-code-fold-placeholder) {
+  display: block;
+  width: 100%;
+  min-height: calc(var(--code-font-size, 13px) * var(--ui-scale) * 1.5);
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--code-fg, currentColor) 6%, transparent);
+  color: var(--code-fg-muted, var(--text-tertiary));
+  font-family: inherit;
+  font-size: calc(11px * var(--ui-scale));
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-code-lines :deep(.wb-code-fold-placeholder:hover),
+.wb-code-lines :deep(.wb-code-fold-placeholder:focus-visible) {
+  color: var(--code-fg, var(--text-primary));
+}
+
+/* 跳转目标行：整行底色 + 左侧标记，滚动离开后仍保留（读到这里才清除或跳去别处） */
+.wb-code-lines :deep(.wb-code-line--target) {
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  box-shadow: inset 2px 0 0 var(--color-primary);
+}
+
+/* 查找：非当前命中按行弱高亮（回答「这行有没有」），当前命中精确到字符。
+   两种标记都由查找层在 DOM 上挂/摘，不写进高亮结果。 */
+.wb-code-lines :deep(.wb-code-line--match) {
+  background: color-mix(in srgb, var(--code-fg, currentColor) 9%, transparent);
+}
+
+.wb-code-lines :deep(mark.wb-code-find-hit) {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-primary) 48%, transparent);
+  color: inherit;
+}
+
+.wb-code-lines :deep(pre) {
   font: inherit;
 }
 
-.wb-code-host :deep(code) {
+.wb-code-lines :deep(code) {
   font: inherit;
   white-space: pre;
 }
 
-.wb-code-host :deep(.shiki span) {
+.wb-code-surface--light :deep(.shiki span) {
   color: var(--shiki-light);
 }
 
-.wb-code ::selection,
-.wb-code-body ::selection,
-.wb-code-host :deep(.shiki) ::selection {
-  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
-}
-
-.wb-code-surface {
-  --code-indent-guide: color-mix(in srgb, var(--text-primary) 10%, transparent);
-}
-</style>
-
-<style>
-html.dark .wb-code-host .shiki,
-html.dark .wb-code-host .shiki span {
+.wb-code-surface--dark :deep(.shiki span) {
   color: var(--shiki-dark);
+}
+
+/* 换行规则放在基础规则之后并抬高特异性：shiki 与纯文本分支都给 code 设了
+   `white-space: pre`，同特异性下后写的 pre 会覆盖掉换行开关。 */
+.wb-code.wb-code--wrap,
+.wb-code.wb-code--wrap :deep(.shiki),
+.wb-code.wb-code--wrap :deep(code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wb-code ::selection,
+.wb-code :deep(.shiki) ::selection {
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 </style>

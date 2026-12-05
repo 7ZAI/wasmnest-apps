@@ -17,6 +17,7 @@
       :can-split="canSplit"
       :split="split"
       :working-dir="workingDir"
+      :changed-paths="changedPaths"
       @activate="(targetPane, path) => emit('activate', targetPane, path)"
       @close="(targetPane, path) => emit('close', targetPane, path)"
       @close-others="(targetPane, path) => emit('close-others', targetPane, path)"
@@ -26,6 +27,7 @@
       @open-right="(path) => emit('open-right', path)"
       @split-toggle="emit('split-toggle')"
       @merge-split="emit('merge-split')"
+      @open-diff="(path) => emit('open-diff', path)"
     />
 
     <div
@@ -63,6 +65,7 @@
         :project-id="projectId"
         :path="activePath"
         :active="visible"
+        :keyboard-target="visible && active"
         :cache="cache"
         @ready="restoreScroll"
       />
@@ -97,6 +100,8 @@ const props = defineProps<{
   split: boolean
   canSplit: boolean
   cache: FileContentCache
+  /** 相对最近一次提交有改动的路径集合（标签改动点） */
+  changedPaths?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -110,6 +115,7 @@ const emit = defineEmits<{
   'split-toggle': []
   'merge-split': []
   'focus-pane': [pane: PaneId]
+  'open-diff': [path: string]
 }>()
 
 const context = inject<PluginContext>('pluginContext')!

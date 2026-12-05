@@ -128,6 +128,46 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
     walk(tree.value)
   }
 
+  /** 按路径找已加载的目录节点（`''` = 根；未展开 / 未加载的目录不在树里） */
+  function findFolder(dirPath: string): ProjectFileNode | null {
+    if (dirPath === '') return null
+    const walk = (nodes: ProjectFileNode[]): ProjectFileNode | null => {
+      for (const node of nodes) {
+        if (node.type !== 'folder') continue
+        if (node.path === dirPath) return node
+        const hit = node.children ? walk(node.children) : null
+        if (hit) return hit
+      }
+      return null
+    }
+    return walk(tree.value)
+  }
+
+  /**
+   * 重取某一层目录的子项（`''` = 根），不动其它已展开目录。
+   *
+   * 外部删除文件后只有这一层需要换：整棵树重读会把用户的展开态与滚动位置一起
+   * 清掉，为了一个消失的条目付这个代价不值得。目录本身也已不在时退回它父层。
+   */
+  async function refreshFolder(dirPath: string): Promise<void> {
+    if (dirPath === '') {
+      await loadRoot(true)
+      return
+    }
+    const folder = findFolder(dirPath)
+    if (!folder) {
+      const parent = dirPath.lastIndexOf('/')
+      await refreshFolder(parent <= 0 ? '' : dirPath.slice(0, parent))
+      return
+    }
+    folder.loading = true
+    try {
+      folder.children = await requestChildren(dirPath)
+    } finally {
+      folder.loading = false
+    }
+  }
+
   /** 读取文件内容（二进制 / 超大文件由后端显性拒绝） */
   async function readFile(filePath: string): Promise<{ content: string; fileName: string }> {
     const raw = (await invokeCommand(context, COMMANDS.PROJECT_FILE_CONTENT, {
@@ -163,6 +203,7 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
     loadRoot,
     toggleNode,
     collapseAll,
+    refreshFolder,
     readFile,
     reset,
   }

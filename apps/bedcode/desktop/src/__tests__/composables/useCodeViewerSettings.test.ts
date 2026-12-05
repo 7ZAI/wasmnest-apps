@@ -69,7 +69,12 @@ describe('useCodeViewerSettings', () => {
     expect(storageSet).toHaveBeenCalledTimes(1)
     expect(storageSet).toHaveBeenCalledWith(
       CODE_SETTINGS_KEY,
-      expect.objectContaining({ fontSize: 18, wordWrap: true, schemaVersion: 2 }),
+      expect.objectContaining({
+        fontSize: 18,
+        wordWrap: true,
+        appearance: 'dark',
+        schemaVersion: 3,
+      }),
     )
   })
 
@@ -93,10 +98,17 @@ describe('useCodeViewerSettings', () => {
     const { settings, ensureLoaded, patch, resetToDefaults } = useCodeViewerSettings(makeContext())
     await ensureLoaded()
 
-    patch({ themeId: 'monokai', fontFamily: 'ligatures', fontSize: 20, lineNumbers: false })
+    patch({
+      appearance: 'light',
+      themeId: 'monokai',
+      fontFamily: 'ligatures',
+      fontSize: 20,
+      lineNumbers: false,
+    })
     resetToDefaults()
     expect(settings.value).toMatchObject({
-      themeId: 'auto',
+      appearance: 'dark',
+      themeId: 'vscode',
       fontFamily: 'vscode',
       fontSize: 13,
       tabSize: 4,
