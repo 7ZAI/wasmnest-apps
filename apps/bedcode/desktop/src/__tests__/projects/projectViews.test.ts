@@ -515,7 +515,7 @@ describe('ProjectListView（项目列表）', () => {
 // ==================== 工作台 ====================
 
 describe('ProjectWorkbenchView（项目工作台）', () => {
-  it('渲染运行列表：标题 / agent / 状态文案；终端页签默认把该运行喂给终端组件', async () => {
+  it('渲染运行列表：标题 / agent 品牌标 / 状态文案；终端页签默认把该运行喂给终端组件', async () => {
     const wrapper = mountView(ProjectWorkbenchView)
     await flushPromises()
 
@@ -523,8 +523,12 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     const items = wrapper.findAll('[data-testid="run-item"]')
     expect(items).toHaveLength(1)
     expect(items[0].text()).toContain('支付重构')
-    expect(items[0].text()).toContain('opencode')
     expect(items[0].text()).toContain('session.status.running')
+    // agent 类型不再以文字重复标注，行首用品牌标（aria-label 仍是适配器名）
+    expect(items[0].find('[data-testid="run-item-agent"]').attributes('aria-label')).toBe(
+      'opencode',
+    )
+    expect(items[0].find('[data-testid="run-stop"]').exists()).toBe(true)
 
     const terminal = wrapper.findComponent(TerminalStub)
     expect(terminal.exists()).toBe(true)

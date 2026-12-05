@@ -208,7 +208,7 @@
             <ul v-if="liveRuns.length > 0" class="space-y-0.5 px-1.5">
               <li v-for="run in liveRuns" :key="run.id">
                 <div
-                  class="relative rounded-[6px] pl-2.5 pr-2 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
+                  class="relative rounded-[6px] pl-2 pr-1 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
                   :class="isActiveRun(run) && 'bg-[var(--bg-hover)]'"
                   role="button"
                   tabindex="0"
@@ -226,46 +226,72 @@
                     aria-hidden="true"
                   ></span>
                   <div class="flex items-center gap-2 min-w-0">
-                    <span
-                      :class="['w-1.5 h-1.5 rounded-full shrink-0', statusDot(run.status)]"
-                    ></span>
-                    <span
-                      class="text-[calc(12px*var(--ui-scale))] text-[var(--text-primary)] truncate flex-1"
-                      :class="isActiveRun(run) && 'font-medium'"
+                    <!-- 行首放 agent 品牌标：这条运行是哪个 CLI 一眼可辨，不必再读一遍文字；
+                         纯终端运行没有 agent，给终端图标占同一格 -->
+                    <AgentIcon
+                      v-if="run.agentId"
+                      :adapter="run.agentId"
+                      :size="16"
+                      class="shrink-0"
+                      data-testid="run-item-agent"
+                    />
+                    <svg
+                      v-else
+                      class="w-4 h-4 shrink-0 text-[var(--text-tertiary)]"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      role="img"
+                      :aria-label="t('project.run.agentTerminal')"
+                      data-testid="run-item-terminal"
                     >
-                      {{ run.title || run.name }}
-                    </span>
-                    <!-- 无标题时 agent 名会与主标题重复（run.name 就是 agent 名），此时不再重复标注 -->
-                    <span
-                      v-if="run.agentId && run.agentId !== (run.title || run.name)"
-                      class="wb-mono text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)] shrink-0"
-                      >{{ run.agentId }}</span
-                    >
-                  </div>
-                  <div class="mt-0.5 flex items-center gap-2 pl-3.5">
-                    <!-- 跨项目拼屏：行上标归属项目，否则同名运行无法区分是谁的 -->
-                    <span
-                      v-if="crossProject"
-                      class="wb-mono min-w-0 max-w-[8rem] truncate text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
-                      data-testid="run-item-project"
-                    >
-                      {{ projectLabel(run) }}
-                    </span>
-                    <span
-                      class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)]"
-                    >
-                      {{ statusText(run.status) }}
-                    </span>
-                    <span
-                      class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
-                    >
-                      {{ relativeText(run.updatedAt) }}
-                    </span>
-                    <span class="flex-1"></span>
-                    <!-- 停止：破坏性动作走 danger ghost（与会话页同口径） -->
+                      <rect x="3.5" y="5" width="17" height="14" rx="2" stroke-width="1.5" />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.5"
+                        d="M7.5 10l2 2-2 2M12.5 14.5H16"
+                      />
+                    </svg>
+
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span
+                          :class="['w-1.5 h-1.5 rounded-full shrink-0', statusDot(run.status)]"
+                        ></span>
+                        <span
+                          class="min-w-0 flex-1 truncate text-[calc(12px*var(--ui-scale))] text-[var(--text-primary)]"
+                          :class="isActiveRun(run) && 'font-medium'"
+                        >
+                          {{ run.title || run.name }}
+                        </span>
+                      </div>
+                      <div class="mt-0.5 flex items-center gap-2 pl-3 min-w-0">
+                        <!-- 跨项目拼屏：行上标归属项目，否则同名运行无法区分是谁的 -->
+                        <span
+                          v-if="crossProject"
+                          class="wb-mono min-w-0 max-w-[8rem] truncate text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+                          data-testid="run-item-project"
+                        >
+                          {{ projectLabel(run) }}
+                        </span>
+                        <span
+                          class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)]"
+                        >
+                          {{ statusText(run.status) }}
+                        </span>
+                        <span
+                          class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+                        >
+                          {{ relativeText(run.updatedAt) }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- 停止：破坏性动作走 danger ghost（与会话页同口径）；与整行垂直居中 -->
                     <button
                       v-if="run.active"
-                      class="w-5 h-5 shrink-0 rounded-[4px] flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--bg-card)] transition-colors"
+                      class="w-5 h-5 shrink-0 self-center rounded-[4px] flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--bg-card)] transition-colors"
                       :title="t('project.run.stop')"
                       :aria-label="t('project.run.stop')"
                       data-testid="run-stop"
@@ -1097,6 +1123,7 @@ import ProjectFilesWorkspace from '@/components/projects/ProjectFilesWorkspace.v
 import RunAgentSelects from '@/components/projects/RunAgentSelects.vue'
 import RunTileControls from '@/components/projects/RunTileControls.vue'
 import ProjectGitGraph from '@/components/projects/ProjectGitGraph.vue'
+import AgentIcon from '@/agents/components/AgentIcon.vue'
 import TerminalPreview from '@/components/terminal/TerminalPreview.vue'
 import TerminalSettingsPanel from '@/components/terminal/TerminalSettingsPanel.vue'
 import VoiceInputButton from '@/components/terminal/VoiceInputButton.vue'
