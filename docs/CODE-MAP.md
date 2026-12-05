@@ -95,6 +95,8 @@ wasmnest-apps/
                                    / verification/（按 app 的端到端功能验证模板与报告口径）
 ```
 
+bedcode 桌面 Rust 后端按三层组织：`src/entry/`（宿主入口与适配：命令面 / 互调契约 / 分派 / 生命周期 / HTTP）、`src/domains/`（按产品功能划分的业务域）、`src/infra/`（锁 / schema / 定时回调）；`lib.rs` 保留顶层同名 re-export，历史 `crate::<name>` 路径继续可用。
+
 **每个 app 保留独立 pnpm workspace**（各有 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml`，不合并）；根 `package.json` 只做编排，根 `node_modules` 只服务 lint / husky。
 
 ---
