@@ -146,6 +146,7 @@ export function useCodeFold(options: {
       const toggle = document.createElement('button')
       toggle.type = 'button'
       toggle.className = TOGGLE_CLASS
+      toggle.setAttribute('data-testid', 'file-fold-toggle')
       toggle.setAttribute('data-fold-key', region.key)
       toggle.setAttribute('aria-expanded', current.has(region.key) ? 'false' : 'true')
       toggle.setAttribute(
@@ -174,6 +175,7 @@ export function useCodeFold(options: {
         const row = document.createElement('button')
         row.type = 'button'
         row.className = PLACEHOLDER_CLASS
+        row.setAttribute('data-testid', 'file-fold-placeholder')
         row.setAttribute('data-fold-key', placeholder.key)
         row.setAttribute('data-fold-expand', 'true')
         row.setAttribute(

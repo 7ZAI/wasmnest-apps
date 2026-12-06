@@ -29,7 +29,11 @@ export type JumpTarget = (line: number) => void
 export interface FileNavigation {
   canBack: ComputedRef<boolean>
   canForward: ComputedRef<boolean>
-  requestJump(path: string, line: number): void
+  /**
+   * 记录一次跳转。`origin` 是跳转前用户所在的位置：定义跳转是点击点，传入后
+   * 跨文件跳转也能沿历史回到原处（打开文件本身不产生历史，不能靠它兜底）。
+   */
+  requestJump(path: string, line: number, origin?: JumpEntry): void
   back(): boolean
   forward(): boolean
   /** 代码区注册自己的落点（按文件路径）；返回注销函数 */
@@ -62,8 +66,11 @@ export function useFileNavigation(options: {
     for (const jump of handlers) jump(entry.line)
   }
 
-  function requestJump(path: string, line: number): void {
+  function requestJump(path: string, line: number, origin?: JumpEntry): void {
     if (!path) return
+    if (origin && (origin.path !== path || origin.line !== line)) {
+      history.value = pushJump(history.value, origin)
+    }
     history.value = pushJump(history.value, { path, line })
     void fire({ path, line })
   }

@@ -1561,6 +1561,10 @@ export type MessageSchema = {
   'project.fileViewer.highlightOff': string
   'project.fileViewer.highlightFailed': string
   'project.fileViewer.deleted': string
+  'project.fileViewer.breadcrumb': string
+  'project.fold.expand': string
+  'project.fold.collapse': string
+  'project.fold.placeholder': string
   'project.fileFind.placeholder': string
   'project.fileFind.gotoPlaceholder': string
   'project.fileFind.count': string
@@ -1588,6 +1592,13 @@ export type MessageSchema = {
   'project.outline.parseFailed': string
   'project.outline.loadFailed': string
   'project.outline.close': string
+  'project.definition.title': string
+  'project.definition.loading': string
+  'project.definition.notFound': string
+  'project.definition.noCursor': string
+  'project.definition.truncated': string
+  'project.definition.loadFailed': string
+  'project.definition.close': string
   'project.files.viewDiff': string
   'project.fileViewer.close': string
 

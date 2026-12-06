@@ -85,6 +85,7 @@ pub fn outline_source(
                 file_path,
                 &content_hash(source),
                 lang.as_str(),
+                size,
                 &symbols,
             );
             OutlineResult {
@@ -138,10 +139,11 @@ pub fn write_index(
     file_path: &str,
     content_hash: &str,
     lang: &str,
+    size: u64,
     symbols: &[Symbol],
 ) -> Option<String> {
     index
-        .write(project_id, file_path, content_hash, lang, symbols)
+        .write(project_id, file_path, content_hash, lang, size, symbols)
         .err()
 }
 
@@ -315,6 +317,7 @@ mod tests {
                 "src/a.ts",
                 &content_hash(TS_SOURCE),
                 "javascript",
+                TS_SOURCE.len() as u64,
                 &[],
             )
             .unwrap();

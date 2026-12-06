@@ -71,7 +71,7 @@ describe('查找条', () => {
     expect(count(wrapper).attributes('data-current')).toBe('1')
     expect(count(wrapper).attributes('data-total')).toBe('2')
 
-    const target = wrapper.get('[data-line="1"]')
+    const target = wrapper.get('.wb-code-lines [data-line="1"]')
     expect(target.classes()).toContain('wb-code-line--target')
     expect(target.find(`mark.${SEARCH_HIT_CLASS}`).text()).toBe('const')
   })
@@ -85,7 +85,7 @@ describe('查找条', () => {
 
     await findInput(wrapper).trigger('keydown', { key: 'Enter' })
     expect(count(wrapper).attributes('data-current')).toBe('2')
-    expect(wrapper.get('[data-line="2"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="2"]').classes()).toContain('wb-code-line--target')
 
     await findInput(wrapper).trigger('keydown', { key: 'Enter' })
     expect(count(wrapper).attributes('data-current')).toBe('1')
@@ -130,7 +130,7 @@ describe('跳转到行', () => {
     await input.setValue('3')
     await input.trigger('keydown', { key: 'Enter' })
 
-    expect(wrapper.get('[data-line="3"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="3"]').classes()).toContain('wb-code-line--target')
     expect(wrapper.find('[data-testid="file-find-bar"]').exists()).toBe(false)
   })
 
@@ -142,7 +142,7 @@ describe('跳转到行', () => {
     const input = findInput(wrapper)
     await input.setValue('999')
     await input.trigger('keydown', { key: 'Enter' })
-    expect(wrapper.get('[data-line="3"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="3"]').classes()).toContain('wb-code-line--target')
   })
 
   it('输入框里不抢快捷键：焦点在别处输入框时 Ctrl+F 不打开查找', async () => {

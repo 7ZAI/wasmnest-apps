@@ -35,6 +35,8 @@ pub(crate) struct PendingOutline {
     /// 再读一次盘只为算哈希等于把重计算搬回主插件
     pub content_hash: String,
     pub lang: String,
+    /// 源文件字节数：写索引时 `code_files.size` 的真实语义
+    pub size: u64,
 }
 
 static PENDING: OnceLock<Mutex<HashMap<String, PendingOutline>>> = OnceLock::new();
@@ -83,6 +85,7 @@ pub(crate) fn submit(
     source: &str,
     content_hash: &str,
     lang: &str,
+    size: u64,
 ) -> Result<String, String> {
     use wasmnest_plugin_api::host::HostWorker;
     use wasmnest_plugin_api::wasm_host::WasmHost;
@@ -104,6 +107,7 @@ pub(crate) fn submit(
                 file_path: file_path.to_string(),
                 content_hash: content_hash.to_string(),
                 lang: lang.to_string(),
+                size,
             },
         );
     Ok(job_id)
@@ -132,9 +136,8 @@ pub(crate) fn on_worker_event(index: &impl CodeIndex, event_json: &str) -> anyho
                 .output
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("outline worker: succeeded without output"))?;
-            let outline: Outline = serde_json::from_str(output).map_err(|e| {
-                anyhow::anyhow!("outline worker: output is not an Outline: {e}")
-            })?;
+            let outline: Outline = serde_json::from_str(output)
+                .map_err(|e| anyhow::anyhow!("outline worker: output is not an Outline: {e}"))?;
             // 索引是派生物：写不进去只丢缓存，不影响这一次的大纲
             if let Some(error) = ops::write_index(
                 index,
@@ -142,6 +145,7 @@ pub(crate) fn on_worker_event(index: &impl CodeIndex, event_json: &str) -> anyho
                 &entry.file_path,
                 &entry.content_hash,
                 &entry.lang,
+                entry.size,
                 &outline.symbols,
             ) {
                 WasmHost.log_warn(&format!(
@@ -223,18 +227,16 @@ mod tests {
     #[test]
     fn pending_registry_round_trips_by_job_id() {
         let job = "job-test-round-trip";
-        pending()
-            .lock()
-            .expect("pending map")
-            .insert(
-                job.to_string(),
-                PendingOutline {
-                    project_id: "p-1".to_string(),
-                    file_path: "src/a.rs".to_string(),
-                    content_hash: "abc".to_string(),
-                    lang: "rust".to_string(),
-                },
-            );
+        pending().lock().expect("pending map").insert(
+            job.to_string(),
+            PendingOutline {
+                project_id: "p-1".to_string(),
+                file_path: "src/a.rs".to_string(),
+                content_hash: "abc".to_string(),
+                lang: "rust".to_string(),
+                size: 42,
+            },
+        );
         let entry = pending().lock().expect("pending map").remove(job);
         let entry = entry.expect("entry should be present");
         assert_eq!(entry.file_path, "src/a.rs");

@@ -9,6 +9,7 @@
       data-testid="workspace-file-tree"
     >
       <ProjectFileTree
+        ref="treeRef"
         :project-id="projectId"
         :working-dir="workingDir"
         :active="active"
@@ -137,8 +138,13 @@ import { useContextMenu } from '@/composables/useContextMenu'
 import { useCodeViewerSettings } from '@/composables/useCodeViewerSettings'
 import { useFileContentCache } from '@/composables/useFileContentCache'
 import { useFileTabPanes } from '@/composables/useFileTabPanes'
+import { CODE_FOLD_KEY, useCodeFoldStore } from '@/composables/useCodeFold'
 import { PROJECT_FILE_WATCH_KEY, useProjectFileWatch } from '@/composables/useProjectFileWatch'
 import { PROJECT_CHANGES_KEY, useProjectChanges } from '@/composables/useProjectChanges'
+import {
+  PROJECT_FILE_TREE_KEY,
+  type ProjectFileTreeReveal,
+} from '@/composables/useProjectFiles'
 import {
   FILE_NAVIGATION_KEY,
   useFileNavigation,
@@ -194,9 +200,26 @@ const fileWatch = useProjectFileWatch(
 const changes = useProjectChanges(
   context,
   computed(() => props.projectId),
+  computed(() => props.active),
 )
 provide(PROJECT_FILE_WATCH_KEY, fileWatch)
 provide(PROJECT_CHANGES_KEY, changes)
+
+/**
+ * 折叠状态按「项目 + 文件」记在工作区：标签切换会重建代码区，状态不能放
+ * 组件内部；两个项目之间也不能串味，所以由工作区持有、切项目时清空。
+ */
+const foldStore = useCodeFoldStore()
+provide(CODE_FOLD_KEY, foldStore)
+
+/**
+ * 文件树在兄弟子树里：通过组件实例把「展开并定位」能力提到工作区，
+ * 面包屑（代码区）与其它子级都经这一个 provider 使用，不复制树状态。
+ */
+const treeRef = ref<InstanceType<typeof ProjectFileTree> | null>(null)
+provide<ProjectFileTreeReveal>(PROJECT_FILE_TREE_KEY, {
+  reveal: (path) => treeRef.value?.reveal(path) ?? Promise.resolve(),
+})
 
 const stopWatchChanges = fileWatch.onStatChange(() => changes.refreshSoon())
 
@@ -364,6 +387,7 @@ watch(
     cache.clear()
     menu.close()
     settingsOpen.value = false
+    foldStore.reset()
   },
 )
 </script>

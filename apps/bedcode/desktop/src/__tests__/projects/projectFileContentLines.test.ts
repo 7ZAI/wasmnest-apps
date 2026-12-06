@@ -43,7 +43,7 @@ beforeEach(() => {
 describe('逐行渲染', () => {
   it('纯文本正文按行切成可寻址元素', () => {
     const wrapper = mountContent()
-    const lines = wrapper.findAll('[data-line]')
+    const lines = wrapper.findAll('.wb-code-lines [data-line]')
     expect(lines.map((line) => line.attributes('data-line'))).toEqual(['1', '2', '3', '4'])
     expect(lines[0].text()).toBe('a')
   })
@@ -53,7 +53,7 @@ describe('逐行渲染', () => {
       highlightedHtml:
         '<pre class="shiki"><code><span class="line">one</span>\n<span class="line">two</span></code></pre>',
     })
-    expect(wrapper.findAll('[data-line]').map((line) => line.attributes('data-line'))).toEqual([
+    expect(wrapper.findAll('.wb-code-lines [data-line]').map((line) => line.attributes('data-line'))).toEqual([
       '1',
       '2',
     ])
@@ -66,7 +66,7 @@ describe('跳行', () => {
     const wrapper = mountContent()
     const reached = (wrapper.vm as any).gotoLine(3)
     expect(reached).toBe(3)
-    const target = wrapper.find('[data-line="3"]')
+    const target = wrapper.find('.wb-code-lines [data-line="3"]')
     expect(target.classes()).toContain(TARGET_LINE_CLASS)
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
   })
@@ -82,7 +82,7 @@ describe('跳行', () => {
     ;(wrapper.vm as any).gotoLine(1)
     ;(wrapper.vm as any).gotoLine(4)
     expect(wrapper.findAll(`.${TARGET_LINE_CLASS}`).length).toBe(1)
-    expect(wrapper.find('[data-line="4"]').classes()).toContain(TARGET_LINE_CLASS)
+    expect(wrapper.find('.wb-code-lines [data-line="4"]').classes()).toContain(TARGET_LINE_CLASS)
 
     ;(wrapper.vm as any).clearTarget()
     expect(wrapper.findAll(`.${TARGET_LINE_CLASS}`).length).toBe(0)

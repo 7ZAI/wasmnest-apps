@@ -136,8 +136,12 @@ impl Outline {
         }
     }
 
-    pub fn ready(lang: Lang, symbols: Vec<Symbol>) -> Self {
-        let truncated = symbols.len() >= MAX_SYMBOLS;
+    pub fn ready(lang: Lang, mut symbols: Vec<Symbol>) -> Self {
+        // 解析器最多多收一个用于判断是否真的超出上限；恰好 4000 个不算截断
+        let truncated = symbols.len() > MAX_SYMBOLS;
+        if truncated {
+            symbols.truncate(MAX_SYMBOLS);
+        }
         Self {
             lang: lang.as_str().to_string(),
             supported: true,

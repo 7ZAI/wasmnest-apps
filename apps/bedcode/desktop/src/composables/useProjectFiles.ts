@@ -28,6 +28,18 @@ export interface ProjectFileNode {
 /** 默认排除目录（与移动端 `DEFAULT_SETTINGS.filterPatterns` 同口径） */
 export const PROJECT_FILE_EXCLUDES: string[] = ['node_modules', 'target', '.git', 'dist', 'build']
 
+/**
+ * 文件树对外暴露的定位能力。
+ *
+ * 面包屑与代码区只关心「把某个路径在树里摆出来」：逐层展开父目录并滚动到目标行，
+ * 不打开文件、不改变标签状态。实现住在 `ProjectFileTree`，由工作区统一 provide。
+ */
+export interface ProjectFileTreeReveal {
+  reveal(path: string): Promise<void>
+}
+
+export const PROJECT_FILE_TREE_KEY = 'projectFileTree'
+
 /** 后端节点（`{name, nodeType, path, children?}`；字段来自 file_browse 的宿主契约） */
 interface RawFileNode {
   name?: unknown
@@ -60,6 +72,8 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
 
   /** 防止旧请求覆盖新请求（刷新 / 项目切换时可能出现竞态） */
   let loadSeq = 0
+  /** 在途的根目录读取：reveal 等调用方需要等它落地，而不是看到「加载中」就放弃 */
+  let inflightLoad: Promise<void> | null = null
 
   async function requestChildren(dirPath?: string): Promise<ProjectFileNode[]> {
     const id = projectId.value
@@ -74,28 +88,35 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
   }
 
   /** 读取根目录（`force` = 刷新：丢弃已缓存的整棵树） */
-  async function loadRoot(force = false): Promise<void> {
+  function loadRoot(force = false): Promise<void> {
     // force 刷新必须能覆盖进行中的请求（旧响应由 loadSeq 丢弃）；
     // 否则刷新按钮在加载期间点击会被静默忽略。
-    if (isLoading.value && !force) return
-    if (isLoaded.value && !force) return
+    if (isLoading.value && !force) return inflightLoad ?? Promise.resolve()
+    if (isLoaded.value && !force) return Promise.resolve()
     const seq = ++loadSeq
     isLoading.value = true
     error.value = null
-    try {
-      const children = await requestChildren()
-      if (seq !== loadSeq) return
-      tree.value = children
-      isLoaded.value = true
-    } catch (e) {
-      if (seq !== loadSeq) return
-      console.error('[Project Files] load tree failed:', e)
-      error.value = e
-      tree.value = []
-      isLoaded.value = false
-    } finally {
-      if (seq === loadSeq) isLoading.value = false
-    }
+    const request = (async () => {
+      try {
+        const children = await requestChildren()
+        if (seq !== loadSeq) return
+        tree.value = children
+        isLoaded.value = true
+      } catch (e) {
+        if (seq !== loadSeq) return
+        console.error('[Project Files] load tree failed:', e)
+        error.value = e
+        tree.value = []
+        isLoaded.value = false
+      } finally {
+        if (seq === loadSeq) {
+          isLoading.value = false
+          inflightLoad = null
+        }
+      }
+    })()
+    inflightLoad = request
+    return request
   }
 
   /** 展开 / 收起文件夹；首次展开时读取该层子节点（失败上抛给视图层提示） */
@@ -186,9 +207,28 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
     }
   }
 
+  /**
+   * 把某个路径在树里展开到可见：逐层打开父目录（首次展开会取该层子项）。
+   *
+   * 只负责树的展开状态，不滚动、不打开文件——滚动由视图层在 DOM 更新后完成。
+   * 根目录未读过时先等根加载完，避免面包屑点在「树还没回来」时静默失效。
+   */
+  async function revealPath(path: string): Promise<void> {
+    await loadRoot()
+    const segments = path.split('/').filter(Boolean)
+    let currentPath = ''
+    for (const segment of segments) {
+      currentPath = currentPath ? `${currentPath}/${segment}` : segment
+      const folder = findFolder(currentPath)
+      // 面包屑的中间段一定是目录；最后一段可能是文件（找不到目录就跳过）。
+      if (folder && !folder.expanded) await toggleNode(folder)
+    }
+  }
+
   /** 项目切换：清空上一棵树的全部状态 */
   function reset(): void {
     loadSeq += 1
+    inflightLoad = null
     tree.value = []
     isLoading.value = false
     error.value = null
@@ -205,6 +245,7 @@ export function useProjectFiles(context: PluginContext, projectId: Ref<string>) 
     collapseAll,
     refreshFolder,
     readFile,
+    revealPath,
     reset,
   }
 }

@@ -84,7 +84,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：164 条声明面 + 4 条内部命令。
+/// 全部命令：165 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -198,6 +198,7 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(project::PROJECT_RENAME, Domain::Project),
     // code
     declared(code::CODE_OUTLINE, Domain::Code),
+    declared(code::CODE_DEFINITION, Domain::Code),
     // run
     declared(run::RUN_AGENT_OPTIONS, Domain::Run),
     declared(run::RUN_AGENT_SET, Domain::Run),

@@ -137,6 +137,8 @@ describe('C1 工程身份五处一致', () => {
       'ui:input',
       'ui:settings',
       'ui:sidebar',
+      // 内嵌 worker（符号大纲）提交 job
+      'worker:run',
       'ws:server',
     ])
     expect(manifest.api).toEqual([
@@ -300,6 +302,7 @@ describe('C1 工程身份五处一致', () => {
       'project.remove',
       'project.rename',
       'code.outline',
+      'code.definition',
       'run.agent.options',
       'run.agent.set',
       'run.events',

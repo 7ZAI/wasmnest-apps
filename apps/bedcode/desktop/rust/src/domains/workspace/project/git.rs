@@ -217,7 +217,10 @@ pub fn working_changes(
         }));
     }
     let result = git
-        .run(working_dir, &["status", "--porcelain", "-z"])
+        .run(
+            working_dir,
+            &["status", "--porcelain", "-z", "--untracked-files=all"],
+        )
         .map_err(|e| format!("Internal error: Failed to execute git status: {e}"))?;
     if result.timed_out {
         return Err("Internal error: git status timed out".to_string());
@@ -322,8 +325,22 @@ pub fn file_diff_view(
         ));
     }
 
+    // 基线 = HEAD：`git diff -- path` 只比较工作区 vs 暂存区，已暂存的文件会显示
+    // 「有改动点但 diff 为空」；`HEAD` 把已暂存 / 未暂存都算进同一条基线。
+    // 关掉颜色、外部 diff 驱动与 textconv，保证输出是 parser 能吃的纯 unified diff。
     let result = git
-        .run(working_dir, &["diff", "--", path])
+        .run(
+            working_dir,
+            &[
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "HEAD",
+                "--",
+                path,
+            ],
+        )
         .map_err(|e| format!("Internal error: Failed to execute git diff: {e}"))?;
     if result.timed_out {
         return Err("Internal error: git diff timed out".to_string());
@@ -599,7 +616,10 @@ mod tests {
         let cwd = dir.path().to_string_lossy().to_string();
         let mut outputs = HashMap::new();
         outputs.insert(
-            (cwd.clone(), "status --porcelain -z".to_string()),
+            (
+                cwd.clone(),
+                "status --porcelain -z --untracked-files=all".to_string(),
+            ),
             " M a.ts\u{0}?? b.ts\u{0}".to_string(),
         );
         let git = MockGit::new(outputs);
@@ -616,7 +636,10 @@ mod tests {
         let cwd = dir.path().to_string_lossy().to_string();
         let mut outputs = HashMap::new();
         outputs.insert(
-            (cwd.clone(), "status --porcelain -z".to_string()),
+            (
+                cwd.clone(),
+                "status --porcelain -z --untracked-files=all".to_string(),
+            ),
             String::new(),
         );
         let git = MockGit::new(outputs);
@@ -648,7 +671,7 @@ mod tests {
         let cwd = dir.path().to_string_lossy().to_string();
         let git = MockGit::fail_with(
             &cwd,
-            &["status", "--porcelain", "-z"],
+            &["status", "--porcelain", "-z", "--untracked-files=all"],
             ProcessSyncResult {
                 exit_code: Some(128),
                 stdout: String::new(),
@@ -672,7 +695,10 @@ mod tests {
     fn diff_output(cwd: &str, file_path: &str, stdout: &str) -> MockGit {
         let mut outputs = HashMap::new();
         outputs.insert(
-            (cwd.to_string(), format!("diff -- {file_path}")),
+            (
+                cwd.to_string(),
+                format!("diff --no-color --no-ext-diff --no-textconv HEAD -- {file_path}"),
+            ),
             stdout.to_string(),
         );
         MockGit::new(outputs)

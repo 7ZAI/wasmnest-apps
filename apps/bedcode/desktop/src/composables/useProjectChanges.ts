@@ -10,7 +10,7 @@
  */
 import { COMMANDS } from '@/commands'
 import { invokeCommand } from '@/commands/invoke'
-import { onScopeDispose, shallowRef, watch, type Ref } from 'vue'
+import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { logger } from '@/utils/frontendLogger'
 
@@ -28,7 +28,11 @@ export interface ProjectChanges {
   refreshSoon(delay?: number): void
 }
 
-export function useProjectChanges(context: PluginContext, projectId: Ref<string>): ProjectChanges {
+export function useProjectChanges(
+  context: PluginContext,
+  projectId: Ref<string>,
+  active: Ref<boolean> = ref(true),
+): ProjectChanges {
   const changedPaths = shallowRef<ReadonlySet<string>>(new Set<string>())
   const isGitRepo = shallowRef<boolean | null>(null)
   const unavailable = shallowRef<ChangesUnavailableReason | null>(null)
@@ -37,7 +41,7 @@ export function useProjectChanges(context: PluginContext, projectId: Ref<string>
 
   async function refresh(): Promise<void> {
     const id = projectId.value
-    if (!id) return
+    if (!id || !active.value) return
     const mine = ++seq
     try {
       const raw = (await invokeCommand(context, COMMANDS.PROJECT_GIT_STATUS, {
@@ -62,6 +66,7 @@ export function useProjectChanges(context: PluginContext, projectId: Ref<string>
 
   /** 防抖刷新：外部变化可能成批到达，合并成一次 git 调用 */
   function refreshSoon(delay = 600): void {
+    if (!active.value) return
     if (debounceTimer !== null) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {
       debounceTimer = null
@@ -70,12 +75,13 @@ export function useProjectChanges(context: PluginContext, projectId: Ref<string>
   }
 
   const stopProject = watch(
-    projectId,
-    () => {
+    [projectId, active] as const,
+    ([, isActive]) => {
       seq += 1
       changedPaths.value = new Set()
       isGitRepo.value = null
       unavailable.value = null
+      if (!isActive) return
       void refresh()
     },
     { immediate: true },

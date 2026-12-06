@@ -233,8 +233,9 @@ impl<'a> Collector<'a> {
     fn walk(&mut self, program: &'a Program<'a>) {
         self.push_statements(&program.body, TOP);
         while let Some((node, frame)) = self.stack.pop() {
-            // 父符号总在子符号之前入列，所以到上限即停不会留下指向被裁掉节点的父下标
-            if self.out.len() >= MAX_SYMBOLS {
+            // 父符号总在子符号之前入列，所以到上限即停不会留下指向被裁掉节点的父下标；
+            // 多收一个用于区分「恰好 4000」与「确实超限」。
+            if self.out.len() > MAX_SYMBOLS {
                 break;
             }
             self.visit(node, frame);
@@ -284,6 +285,13 @@ impl<'a> Collector<'a> {
 
     /// 入列一个符号，返回「它内部」的遍历坐标
     fn emit(&mut self, name: String, kind: &str, span: Span, frame: Frame) -> Frame {
+        // 兜底：接口成员等一次 visit 内批量 emit 的路径不能把上限顶穿
+        if self.out.len() > MAX_SYMBOLS {
+            return Frame {
+                parent: None,
+                depth: frame.depth,
+            };
+        }
         let index = self.out.len() as u32;
         let (start_line, end_line) = self.lines.lines(span);
         self.out.push(Symbol::new(
@@ -1157,7 +1165,7 @@ const Klass = class {
     }
 
     #[test]
-    #[test]
+
     fn line_ranges_follow_the_source_lines() {
         let symbols = symbols_of(SAMPLE);
         let lines = |name: &str, kind: &str| {
@@ -1497,7 +1505,7 @@ export class Decorated {
             .map(|index| format!("class C{index} {{\n  run(): void {{}}\n}}\n"))
             .collect();
         let symbols = symbols_of(&source);
-        assert_eq!(symbols.len(), MAX_SYMBOLS);
+        assert_eq!(symbols.len(), MAX_SYMBOLS + 1);
         for (index, symbol) in symbols.iter().enumerate() {
             match symbol.kind.as_str() {
                 KIND_CLASS => assert_eq!(symbol.parent_index, None),

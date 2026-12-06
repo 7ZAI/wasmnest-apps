@@ -1,5 +1,5 @@
 <template>
-  <div class="wb-file-tree flex flex-col h-full min-h-0" data-testid="project-files">
+  <div ref="treeRoot" class="wb-file-tree flex flex-col h-full min-h-0" data-testid="project-files">
     <!-- 动作区：树上方不显示工作目录路径，目录信息收进代码显示设置 -->
     <div
       class="wb-tree-toolbar shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
@@ -155,7 +155,7 @@
  * 取数——也就不在用户没看到文件树时弹 fs 授权框。树状态留在本组件：页签切换
  * 用 `v-show` 保活，不因一次切走就丢掉展开态与已加载的子目录。
  */
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ProjectFileTreeNode from './ProjectFileTreeNode.vue'
@@ -188,7 +188,7 @@ const emit = defineEmits<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const { tree, isLoading, error, loadRoot, toggleNode, collapseAll, refreshFolder, reset } =
+const { tree, isLoading, error, loadRoot, toggleNode, collapseAll, refreshFolder, revealPath, reset } =
   useProjectFiles(
     context,
     computed(() => props.projectId),
@@ -336,6 +336,23 @@ async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {
     toast.error(resolvePluginErrorText(context, e, 'project.files.loadFailed'))
   }
 }
+
+// ==================== 树定位（面包屑 / 外部跳转） ====================
+
+const treeRoot = ref<HTMLElement | null>(null)
+
+/** 展开父目录后把目标行滚进视区；找不到节点时静默结束（路径可能已不在磁盘上） */
+async function reveal(path: string): Promise<void> {
+  await revealPath(path)
+  await nextTick()
+  const rows = treeRoot.value?.querySelectorAll<HTMLElement>('[data-path]') ?? []
+  const target = Array.from(rows).find((row) => row.dataset.path === path)
+  if (typeof target?.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+defineExpose({ reveal })
 </script>
 
 <style scoped>

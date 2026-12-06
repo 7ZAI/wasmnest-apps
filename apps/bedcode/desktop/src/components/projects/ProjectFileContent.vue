@@ -81,7 +81,7 @@
           :style="{ width: gutterWidth }"
           aria-hidden="true"
           v-html="gutterHtml"
-        ></pre>>
+        ></pre>
         <div
           ref="bodyEl"
           class="wb-code wb-code-host wb-code-lines"

@@ -27,14 +27,18 @@ function makeContext(): PluginContext {
   } as unknown as PluginContext
 }
 
-function setup(projectId = 'p-1') {
+function setup(projectId = 'p-1', active = ref(true)) {
   const scope = effectScope()
   const id = ref(projectId)
   let api!: ProjectChanges
   scope.run(() => {
-    api = useProjectChanges(makeContext(), id)
+    api = useProjectChanges(makeContext(), id, active)
   })
   return { api, scope, id }
+}
+
+function gitStatusCalls(): number {
+  return execute.mock.calls.filter((call) => call[0] === COMMANDS.PROJECT_GIT_STATUS).length
 }
 
 beforeEach(() => {
@@ -102,6 +106,22 @@ describe('改动集合', () => {
     await api.refresh()
     expect(api.changedPaths.value.size).toBe(0)
     expect(api.unavailable.value).toBe('not-repo')
+    scope.stop()
+  })
+
+  it('文件页不可见时不请求 git status，可见后才取数', async () => {
+    const active = ref(false)
+    const { api, scope } = setup('p-1', active)
+    await nextTick()
+    expect(gitStatusCalls()).toBe(0)
+
+    api.refreshSoon(0)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(gitStatusCalls()).toBe(0)
+
+    active.value = true
+    await nextTick()
+    expect(gitStatusCalls()).toBe(1)
     scope.stop()
   })
 })

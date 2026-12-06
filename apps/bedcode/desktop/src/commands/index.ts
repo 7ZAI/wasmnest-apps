@@ -100,6 +100,7 @@ export const COMMANDS = {
   PROJECT_REMOVE: 'project.remove',
   PROJECT_RENAME: 'project.rename',
   CODE_OUTLINE: 'code.outline',
+  CODE_DEFINITION: 'code.definition',
   RUN_AGENT_OPTIONS: 'run.agent.options',
   RUN_AGENT_SET: 'run.agent.set',
   RUN_EVENTS: 'run.events',

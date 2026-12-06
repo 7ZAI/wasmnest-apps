@@ -53,7 +53,7 @@ impl Collector {
     }
 
     fn start_tag(&mut self, tag: &html5ever::tokenizer::Tag, line: u32) {
-        if self.symbols.len() >= MAX_SYMBOLS {
+        if self.symbols.len() > MAX_SYMBOLS {
             return;
         }
         let name = tag.name.as_ref().to_string();
@@ -234,10 +234,15 @@ mod tests {
     fn duplicate_ids_are_all_listed() {
         let source = "<div id=\"row\"></div>\n<div id=\"row\"></div>\n<span id=\"row\"></span>\n";
         let list = symbols(source);
-        let rows: Vec<&Symbol> = list.iter().filter(|symbol| symbol.name.ends_with("#row")).collect();
+        let rows: Vec<&Symbol> = list
+            .iter()
+            .filter(|symbol| symbol.name.ends_with("#row"))
+            .collect();
         assert_eq!(rows.len(), 3, "重复 id 必须全部列出: {list:?}");
         assert_eq!(
-            rows.iter().map(|symbol| symbol.start_line).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|symbol| symbol.start_line)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
     }
@@ -258,7 +263,8 @@ mod tests {
 
     #[test]
     fn self_closing_and_void_elements_end_on_their_own_line() {
-        let source = "<div>\n  <img src=\"a.png\" />\n  <br>\n  <input type=\"text\">\n  <span />\n</div>\n";
+        let source =
+            "<div>\n  <img src=\"a.png\" />\n  <br>\n  <input type=\"text\">\n  <span />\n</div>\n";
         let list = symbols(source);
         let by_name = |name: &str| {
             list.iter()
@@ -271,7 +277,10 @@ mod tests {
             (by_name("input").start_line, by_name("input").end_line),
             (4, 4)
         );
-        assert_eq!((by_name("span").start_line, by_name("span").end_line), (5, 5));
+        assert_eq!(
+            (by_name("span").start_line, by_name("span").end_line),
+            (5, 5)
+        );
         // 空元素不进栈：`</div>` 只收 div 自己，子元素早已收尾
         assert_eq!(by_name("div").end_line, 6);
         assert_eq!(by_name("img").parent_index, Some(0));
@@ -334,7 +343,7 @@ mod tests {
         let ParseOutcome::Ok(list) = parse_html(&source) else {
             panic!("HTML parsing never fails");
         };
-        assert_eq!(list.len(), MAX_SYMBOLS);
+        assert_eq!(list.len(), MAX_SYMBOLS + 1);
         assert!(list.iter().all(|symbol| symbol.parent_index.is_none()));
     }
 }

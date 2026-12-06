@@ -32,13 +32,14 @@ pub trait CodeIndex {
     fn ensure_schema(&self) -> Result<(), String>;
     /// 读缓存：`None` = 未索引；`Err` = 读失败（调用方按未命中处理并重写）
     fn read(&self, project_id: &str, path: &str) -> Result<Option<CachedSymbols>, String>;
-    /// 覆盖写（先删该文件的行，再写文件行与符号行）
+    /// 覆盖写（先删该文件的行，再写符号行，最后写文件行）
     fn write(
         &self,
         project_id: &str,
         path: &str,
         content_hash: &str,
         lang: &str,
+        size: u64,
         symbols: &[Symbol],
     ) -> Result<(), String>;
     /// 清空全部索引（结构升级 / 维护）
@@ -170,6 +171,7 @@ mod wasm_impl {
             path: &str,
             content_hash: &str,
             lang: &str,
+            size: u64,
             symbols: &[Symbol],
         ) -> Result<(), String> {
             self.plugin_db_execute_params(
@@ -182,6 +184,38 @@ mod wasm_impl {
                 &sql_params![project_id, path],
             )
             .map_err(|e| format!("code_files delete failed: {}", e.message))?;
+            // 先写符号行，最后写文件行：`code_files` 是缓存命中的唯一判据，只有
+            // 符号集完整落库后才写它。中途失败时符号行可能残留，这里顺手清掉，
+            // 避免下一次读取把「文件行存在、符号不完整」当成有效缓存。
+            let write_symbols = (|| -> Result<(), String> {
+                for (index, symbol) in symbols.iter().enumerate() {
+                    self.plugin_db_execute_params(
+                        "INSERT INTO code_symbols \
+                         (project_id, file_path, idx, name, kind, start_line, end_line, depth, parent_index) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        &sql_params![
+                            project_id,
+                            path,
+                            index as i64,
+                            symbol.name.clone(),
+                            symbol.kind.clone(),
+                            symbol.start_line as i64,
+                            symbol.end_line as i64,
+                            symbol.depth as i64,
+                            symbol.parent_index.map(|value| value as i64)
+                        ],
+                    )
+                    .map_err(|e| format!("code_symbols insert failed: {}", e.message))?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = write_symbols {
+                let _ = self.plugin_db_execute_params(
+                    "DELETE FROM code_symbols WHERE project_id = ?1 AND file_path = ?2",
+                    &sql_params![project_id, path],
+                );
+                return Err(error);
+            }
             self.plugin_db_execute_params(
                 "INSERT INTO code_files (project_id, path, content_hash, lang, size, parsed_at) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -190,30 +224,11 @@ mod wasm_impl {
                     path,
                     content_hash,
                     lang,
-                    symbols.len() as i64,
+                    size as i64,
                     crate::config::model::now_rfc3339()
                 ],
             )
             .map_err(|e| format!("code_files insert failed: {}", e.message))?;
-            for (index, symbol) in symbols.iter().enumerate() {
-                self.plugin_db_execute_params(
-                    "INSERT INTO code_symbols \
-                     (project_id, file_path, idx, name, kind, start_line, end_line, depth, parent_index) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    &sql_params![
-                        project_id,
-                        path,
-                        index as i64,
-                        symbol.name.clone(),
-                        symbol.kind.clone(),
-                        symbol.start_line as i64,
-                        symbol.end_line as i64,
-                        symbol.depth as i64,
-                        symbol.parent_index.map(|value| value as i64)
-                    ],
-                )
-                .map_err(|e| format!("code_symbols insert failed: {}", e.message))?;
-            }
             Ok(())
         }
 
@@ -288,6 +303,7 @@ pub(crate) mod tests {
             path: &str,
             content_hash: &str,
             lang: &str,
+            _size: u64,
             symbols: &[Symbol],
         ) -> Result<(), String> {
             if *self.reject_write.borrow() {

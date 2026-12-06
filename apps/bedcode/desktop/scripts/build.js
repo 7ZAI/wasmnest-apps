@@ -24,7 +24,9 @@ import { fileURLToPath } from 'url'
 import {
   WASM_TARGET,
   WASM_TARGET_DIR,
+  WORKER_WASM_TARGET,
   wasip3CargoEnv,
+  workerCargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
 import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 
@@ -41,7 +43,7 @@ const RUST_LIB_NAME = 'bedcode_plugin_terminal_session'
 // 契约面是 `worker-guest` world（一期 wasip2 only），而主插件是 wasip3。
 // **两条工具链轴因此不同**：pinned nightly 只带 wasip3，wasip2 在 stable 上——
 // 故 worker 用 stable 编，不能套用主插件的 `wasip3CargoEnv()`。
-const WORKER_TARGET = 'wasm32-wasip2'
+const WORKER_TARGET = WORKER_WASM_TARGET
 const WORKER_LIB_NAME = 'bedcode_outline_worker'
 /** 产物内的 worker 子目录（宿主按 `plugin_dir/worker/<file>` 定位） */
 const WORKER_DIR = 'worker'
@@ -128,7 +130,7 @@ function buildWorkers() {
     `cargo build --target ${WORKER_TARGET} --target-dir ${WASM_TARGET_DIR} --manifest-path worker/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     // worker 契约一期 wasip2：pinned nightly 没有该 target，必须用 stable。
     // 目标三元组与主插件不同，共用 target-dir 不会撞产物。
-    { env: { ...process.env, RUSTUP_TOOLCHAIN: 'stable' } },
+    { env: workerCargoEnv() },
   )
 }
 

@@ -153,7 +153,7 @@ describe('大纲取数', () => {
     await wrapper.get('[data-testid="file-outline-filter"]').trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(wrapper.find('[data-testid="file-outline-panel"]').exists()).toBe(false)
-    expect(wrapper.get('[data-line="7"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="7"]').classes()).toContain('wb-code-line--target')
   })
 
   it('不支持的语言 / 超限 / 解析失败各有显性文案', async () => {
@@ -259,7 +259,7 @@ describe('大纲按语言渲染（TypeScript / HTML）', () => {
 
     await items[2].trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-line="5"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="5"]').classes()).toContain('wb-code-line--target')
   })
 
   it('种类列宽跟最长种类名走（interface 撑宽，Rust 的短种类不浪费宽度）', async () => {
@@ -414,21 +414,21 @@ describe('跳转栈（alt+← / alt+→）', () => {
     await openRow(wrapper, 'src/a.rs')
 
     await jumpTo(wrapper, 0)
-    expect(wrapper.get('[data-line="2"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="2"]').classes()).toContain('wb-code-line--target')
     await jumpTo(wrapper, 2)
-    expect(wrapper.get('[data-line="7"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="7"]').classes()).toContain('wb-code-line--target')
 
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }),
     )
     await flushPromises()
-    expect(wrapper.get('[data-line="2"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="2"]').classes()).toContain('wb-code-line--target')
 
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }),
     )
     await flushPromises()
-    expect(wrapper.get('[data-line="7"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="7"]').classes()).toContain('wb-code-line--target')
   })
 
   it('跨标签：回退会切回上一个文件并定位', async () => {
@@ -446,6 +446,6 @@ describe('跳转栈（alt+← / alt+→）', () => {
     )
     await flushPromises()
     expect(activeTab(wrapper)).toBe('src/a.rs')
-    expect(wrapper.get('[data-line="2"]').classes()).toContain('wb-code-line--target')
+    expect(wrapper.get('.wb-code-lines [data-line="2"]').classes()).toContain('wb-code-line--target')
   })
 })

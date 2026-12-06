@@ -39,3 +39,13 @@ export const WASM_TARGET_DIR = '../../../target/wasm-apps'
 export function wasip3CargoEnv() {
   return { ...process.env, RUSTUP_TOOLCHAIN: WASIP3_NIGHTLY }
 }
+/** 内嵌 worker 的 wasm target（worker 契约一期 wasip2，与主插件不同轴） */
+export const WORKER_WASM_TARGET = 'wasm32-wasip2'
+
+/** worker 使用的 Rust 工具链：wasip2 在 stable 上，pinned nightly 只带 wasip3 */
+export const WORKER_RUSTUP_TOOLCHAIN = 'stable'
+
+/** worker 构建 env 片段（与主插件的 wasip3CargoEnv 分开，避免两条工具链轴串用） */
+export function workerCargoEnv() {
+  return { ...process.env, RUSTUP_TOOLCHAIN: WORKER_RUSTUP_TOOLCHAIN }
+}

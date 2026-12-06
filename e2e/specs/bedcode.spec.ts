@@ -80,9 +80,19 @@ const E2E_PROJECT_FILE = 'bedcode-e2e.txt'
 const E2E_PROJECT_FILE_TEXT = 'bedcode e2e file tree'
 writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_FILE), `${E2E_PROJECT_FILE_TEXT}\n`)
 
-/** 第二个文件：标签 / 分屏用例需要至少两个可打开文件，且源码文件走类型图标 */
+/** 第二个文件：标签 / 分屏 / 符号折叠用例需要可解析的多行源码 */
 const E2E_PROJECT_SOURCE = 'bedcode-e2e-source.ts'
-const E2E_PROJECT_SOURCE_TEXT = 'export const e2eValue = 1'
+const E2E_PROJECT_SOURCE_TEXT = [
+  'export class E2ESource {',
+  '  first(): number {',
+  '    return 1',
+  '  }',
+  '',
+  '  second(): number {',
+  '    return 2',
+  '  }',
+  '}',
+].join('\n')
 writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_SOURCE), `${E2E_PROJECT_SOURCE_TEXT}\n`)
 
 /**
@@ -418,6 +428,35 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       '打开源码文件',
     )
     await waitForCount('file-tab', 2)
+
+    // 工程文件阅读面：大纲符号就绪后按符号折叠；折叠开关与占位行都是正文 DOM。
+    await browser.execute(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'O',
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      )
+    })
+    await waitFor('file-outline-panel')
+    await waitForCount('file-fold-toggle', 1)
+    await click('file-fold-toggle')
+    await waitFor('file-fold-placeholder')
+    expectEqual(await exists('file-fold-placeholder'), true, '折叠后出现占位行')
+    await click('file-fold-placeholder')
+    await waitGone('file-fold-placeholder')
+    expectEqual(await exists('file-fold-toggle'), true, '展开后折叠开关仍在')
+
+    // 面包屑：每段可点击；点文件段把树定位到该文件（无 JS 错误即通过）
+    await waitFor('file-breadcrumb')
+    expectEqual(await exists('file-breadcrumb-segment'), true, '面包屑段可见')
+    expectEqual(
+      await clickByData('file-breadcrumb-segment', 'data-path', E2E_PROJECT_SOURCE),
+      true,
+      '面包屑可点击定位',
+    )
 
     // 文件树右键：复制相对路径；剪贴板成功或失败都必须给出显式 toast
     expectEqual(

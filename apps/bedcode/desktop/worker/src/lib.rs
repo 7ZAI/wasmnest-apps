@@ -27,9 +27,7 @@ mod parse_html;
 #[path = "../../rust/src/domains/code/parse_ts.rs"]
 mod parse_ts;
 
-use model::{
-    detect_lang, Lang, Outline, REASON_PARSE_FAILED, REASON_UNSUPPORTED_LANGUAGE,
-};
+use model::{detect_lang, Lang, Outline, REASON_PARSE_FAILED, REASON_UNSUPPORTED_LANGUAGE};
 use parse::ParseOutcome;
 
 wit_bindgen::generate!({

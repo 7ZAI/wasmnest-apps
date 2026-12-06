@@ -30,8 +30,9 @@ pub fn parse_rust(source: &str) -> ParseOutcome {
     let mut out = Vec::new();
     for item in &file.items {
         collect_item(item, 0, None, &mut out);
-        if out.len() >= MAX_SYMBOLS {
-            out.truncate(MAX_SYMBOLS);
+        // 多收一个符号用于判断「是否真的超过上限」；`Outline::ready` 负责截到
+        // MAX_SYMBOLS 并置 truncated，恰好 4000 个不会被误报。
+        if out.len() > MAX_SYMBOLS {
             break;
         }
     }
@@ -47,7 +48,7 @@ fn token_lines<T: Spanned>(node: &T) -> (u32, u32) {
 }
 
 fn collect_item(item: &Item, depth: u32, parent: Option<u32>, out: &mut Vec<Symbol>) {
-    if out.len() >= MAX_SYMBOLS {
+    if out.len() > MAX_SYMBOLS {
         return;
     }
     match item {
@@ -199,8 +200,8 @@ fn type_label(ty: &syn::Type) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::model::{KIND_ENUM, KIND_MOD, KIND_STRUCT, KIND_TRAIT};
     use super::*;
-    use crate::code::model::{KIND_ENUM, KIND_MOD, KIND_STRUCT, KIND_TRAIT};
 
     fn symbols(source: &str) -> Vec<Symbol> {
         match parse_rust(source) {
@@ -343,6 +344,6 @@ mod nested {
         let ParseOutcome::Ok(list) = parse_rust(&source) else {
             panic!("should parse");
         };
-        assert_eq!(list.len(), MAX_SYMBOLS);
+        assert_eq!(list.len(), MAX_SYMBOLS + 1);
     }
 }

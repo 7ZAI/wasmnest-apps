@@ -472,6 +472,10 @@
         "title": "Code: Symbol Outline"
       },
       {
+        "id": "code.definition",
+        "title": "Code: Go to Definition"
+      },
+      {
         "id": "run.agent.options",
         "title": "Run: Agent Control Options"
       },
