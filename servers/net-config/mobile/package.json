@@ -19,6 +19,7 @@
     "html5-qrcode": "2.3.8"
   },
   "devDependencies": {
+    "@intlify/bundle-utils": "^7.5.1",
     "@vitejs/plugin-vue": "^6.0.0",
     "@vue/test-utils": "^2.4.5",
     "happy-dom": "^13.6.0",
