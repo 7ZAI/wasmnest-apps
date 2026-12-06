@@ -1,7 +1,7 @@
 {
   "id": "com.wasmnest.assistant",
   "name": "Nest AI 助手",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "platform": "mobile",
   "update": {
     "provider": "github-release"

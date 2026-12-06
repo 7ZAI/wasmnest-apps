@@ -5,7 +5,7 @@
     "zh-CN": "远程服务",
     "en": "Remote Services"
   },
-  "version": "0.0.1",
+  "version": "0.0.3",
   "platform": "mobile",
   "update": {
     "provider": "github-release"

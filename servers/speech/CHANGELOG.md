@@ -7,6 +7,13 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [0.0.2] - 2026-12-06
+
+### 变更
+
+- 移动端页内测试面重构（`useSpeechTest`）：探测 / 识别轮询统一收口，测试状态与错误分流更清晰；PCM 工具独立成 `utils/pcm.ts`。
+- 共享核音频与移动端 RTASR 增强：音频重采样 / 编码路径调整，RTASR 流式状态机细化；插件清单随依赖同步。
+
 ## [0.0.1] - 2026-12-03
 
 ### 新增

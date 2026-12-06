@@ -7,6 +7,12 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [0.0.4] - 2026-12-06
+
+### 变更
+
+- 内网穿透配置统一收敛到「远程服务」服务（`com.wasmnest.net-config`）：双端设置页的 relay 地址编辑器移除，改为只读展示当前生效配置（来源 / 状态 / 空间码 / 获取时间）并给出「去远程服务管理」出路；拨号策略（中继开关 / 提示阈值）仍留在本应用设置页。`relay_center.rs` 随收敛面调整。
+
 ## [0.0.3] - 2026-12-03
 
 ### 新增

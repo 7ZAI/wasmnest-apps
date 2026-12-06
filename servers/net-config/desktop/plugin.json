@@ -5,7 +5,7 @@
     "zh-CN": "远程服务",
     "en": "Remote Services"
   },
-  "version": "0.0.1",
+  "version": "0.0.3",
   "platform": "desktop",
   "description": "远程服务：本机远程能力配置的唯一入口。当前支持内网穿透（自建 relay）——一处导入 relay 地址（print-addrs JSON / 文本 / multiaddr），按插件 id 维护「是否允许远程访问」注册表，并承载部署文本生成与地址校验页面；后续部署在云服务器上的服务接入与本地调用在同一入口扩展。\n边界：本中心只统一**配置来源**，不代任何业务拨号 / 暴露 / 签发配对票据；业务仍按自己的 tunnel:serve / tunnel:connect 权限与时机调宿主隧道原语。唯一例外是只读连通性探测（tunnel:probe）：只对**已保存**的中继地址做一次 TCP + Noise + PeerId 校验 + ping，不建 reservation、不开暴露面、不写信任。\n装配角色为 L2（internal-business），只为借用「先于业务应用就绪」的装配顺序，不注册任何网关裁决。",
   "author": "WasmNest",

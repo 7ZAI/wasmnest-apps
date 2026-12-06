@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/plugin-file-transfer-mobile",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "license": "MIT",
   "private": true,
   "type": "module",
