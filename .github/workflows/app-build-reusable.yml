@@ -130,10 +130,10 @@ jobs:
           toolchain: ${{ steps.wasip3.outputs.nightly }}
           targets: wasm32-wasip3
 
-      - name: 安装 Rust stable（wasm32-unknown-unknown）
+      - name: 安装 Rust stable（wasm32-unknown-unknown + wasm32-wasip2：bedcode 内嵌 worker）
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, wasm32-wasip2
 
       - name: 安装应用仓根依赖
         run: pnpm install --frozen-lockfile
