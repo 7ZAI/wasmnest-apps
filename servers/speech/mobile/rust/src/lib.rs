@@ -71,6 +71,11 @@ impl WasmPlugin for SpeechPlugin {
             "speech.records-list" => Ok(service::records_list(&host, &args)),
             "speech.transcribe-remote" => Ok(service::transcribe(&host, &args)),
             "speech.job-result" => Ok(service::job_result(&host, &args)),
+            "speech.capture-start" => Ok(service::capture_start(&host, &args)),
+            "speech.capture-push" => Ok(service::capture_push(&host, &args)),
+            "speech.capture-stop" => Ok(service::capture_stop(&host, &args)),
+            "speech.capture-status" => Ok(service::capture_status(&host, &args)),
+            "speech.capture-cancel" => Ok(service::capture_cancel(&host, &args)),
             other => Err(anyhow::anyhow!("Unknown command: {other}")),
         }
     }

@@ -15,7 +15,9 @@ import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import ChatView from '@nest-shared/components/ChatView.vue'
 import type { AppInvokeBridge, AssistantInvoke } from '@nest-shared/types'
+import type { VoiceInputFactory } from '@nest-shared/composables/useVoiceInput'
 import { useKeyboardAvoidance } from '../composables/useKeyboardAvoidance'
+import { useMobileVoiceInput } from '../composables/useMobileVoiceInput'
 import ProviderImportPanel from './ProviderImportPanel.vue'
 
 /** 插件 ID 命名空间（与宿主注册消息时的前缀一致） */
@@ -59,6 +61,11 @@ const { bottomInset } = useKeyboardAvoidance({
   safeArea: safeArea ?? undefined,
   keyboardInfo: keyboardInfo ?? undefined,
 })
+
+/** 语音入口依赖应用调用桥（跨应用调语音服务）；无桥时显性降级为不渲染入口 */
+const voiceAvailable = Boolean(appBridge)
+const createVoiceInput: VoiceInputFactory = (handlers) =>
+  useMobileVoiceInput({ apps: appBridge, ...handlers })
 </script>
 
 <template>
@@ -69,6 +76,8 @@ const { bottomInset } = useKeyboardAvoidance({
     :lang="lang"
     :apps="appBridge"
     :bottom-inset="bottomInset"
+    :features="voiceAvailable ? { voice: true } : undefined"
+    :voice-input-factory="voiceAvailable ? createVoiceInput : undefined"
     :provider-transfer="ProviderImportPanel"
   />
 </template>

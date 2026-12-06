@@ -38,10 +38,17 @@
     "ui:input",
     "ui:settings",
     "ui:sidebar",
+    "worker:run",
     "ws:server"
   ],
   "dependencies": ["host-pty"],
   "ptyQuota": 8,
+  "workers": [
+    {
+      "name": "outline",
+      "file": "outline.wasm"
+    }
+  ],
   "api": [
     "com.wasmnest.bedcode.pairing-code-generate",
     "com.wasmnest.bedcode.pairing-code-status",
@@ -417,6 +424,14 @@
         "title": "Project: File Content"
       },
       {
+        "id": "project.file-diff",
+        "title": "Project: File Diff"
+      },
+      {
+        "id": "project.file-stat",
+        "title": "Project: File Stat"
+      },
+      {
         "id": "project.file-tree",
         "title": "Project: File Tree"
       },
@@ -427,6 +442,10 @@
       {
         "id": "project.git-log",
         "title": "Project: Git Log"
+      },
+      {
+        "id": "project.git-status",
+        "title": "Project: Git Status"
       },
       {
         "id": "project.list",
@@ -447,6 +466,14 @@
       {
         "id": "project.rename",
         "title": "Project: Rename"
+      },
+      {
+        "id": "code.outline",
+        "title": "Code: Symbol Outline"
+      },
+      {
+        "id": "code.definition",
+        "title": "Code: Go to Definition"
       },
       {
         "id": "run.agent.options",

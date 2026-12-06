@@ -1,5 +1,9 @@
 <template>
-  <div class="terminal-input-bar z-10" :style="inputBarStyle" data-testid="mobile-terminal-input-bar">
+  <div
+    class="terminal-input-bar z-10"
+    :style="inputBarStyle"
+    data-testid="mobile-terminal-input-bar"
+  >
     <!-- 快捷键面板（覆盖层 + 轮播 + 页码点）：高度经 height 事件同步给终端偏移 -->
     <ShortcutsPanel
       :visible="showShortcutsPanel"
@@ -234,6 +238,8 @@ const appSettings = pluginContext ? useAppSettings(pluginContext) : null
 const voiceEnabled = computed(() => !appSettings || appSettings.values.voiceInputEnabled !== false)
 
 const voice = useVoiceInput({
+  apps: pluginContext?.apps ?? null,
+  onPartialText: handleVoicePartial,
   onText: handleVoiceText,
   onError: handleVoiceError,
 })
@@ -486,16 +492,50 @@ function handleExecute() {
 
 // ==================== 语音输入 ====================
 
+/** 开始录音时输入框已有内容；实时识别文本追加在其后 */
+const voiceBaseText = ref('')
+
+const voiceLiveRendered = ref('')
+
+function joinVoiceText(base: string, piece: string): string {
+  if (!piece) return base
+  return base && !/\s$/.test(base) ? `${base} ${piece}` : `${base}${piece}`
+}
+
 function toggleVoice() {
+  if (voice.phase.value === 'idle') {
+    voiceBaseText.value = inputText.value.trimEnd()
+
+    voiceLiveRendered.value = ''
+  }
   void voice.toggle()
 }
 
-/** 识别结果追加进输入框（不自动发送；已有内容时用空格分隔） */
+/** 录音中的实时识别文本直接显示在输入框里（不自动发送） */
+function handleVoicePartial(text: string): void {
+  const piece = text.trim()
+
+  const rendered = joinVoiceText(voiceBaseText.value, piece)
+  voiceLiveRendered.value = rendered
+  inputText.value = rendered
+  nextTick(() => {
+    adjustTextareaHeight()
+    inputRef.value?.focus()
+  })
+}
+
+/** 识别完成后确定最终文本（录音期间手动编辑过则追加到当前内容） */
 function handleVoiceText(text: string): void {
   const piece = text.trim()
   if (!piece) return
-  const current = inputText.value
-  inputText.value = current && !/\s$/.test(current) ? `${current} ${piece}` : `${current}${piece}`
+  const expected = voiceLiveRendered.value
+  const editedDuringRecording = expected !== '' && inputText.value !== expected
+  inputText.value = editedDuringRecording
+    ? joinVoiceText(inputText.value, piece)
+    : joinVoiceText(voiceBaseText.value, piece)
+  voiceBaseText.value = ''
+
+  voiceLiveRendered.value = ''
   nextTick(() => {
     adjustTextareaHeight()
     inputRef.value?.focus()
@@ -504,6 +544,12 @@ function handleVoiceText(text: string): void {
 
 /** 语音错误 → 应用文案（不把技术栈 / 原始英文错误直接塞给用户） */
 function handleVoiceError(raw: string): void {
+  if (voiceLiveRendered.value && inputText.value === voiceLiveRendered.value) {
+    inputText.value = voiceBaseText.value
+  }
+  voiceBaseText.value = ''
+
+  voiceLiveRendered.value = ''
   let key = 'input.voiceFailed'
   if (raw.includes('mobile-voice-permission')) key = 'input.voicePermissionDenied'
   else if (raw.includes('mobile-voice-unavailable')) key = 'input.voiceUnavailable'

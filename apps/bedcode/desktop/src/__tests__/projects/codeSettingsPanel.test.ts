@@ -134,6 +134,29 @@ describe('CodeSettingsPanel', () => {
     const group = document.querySelector('[data-testid="code-settings-theme"]') as HTMLElement
     group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     await nextTick()
-    expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ themeId: 'vscode' }])
+    expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ themeId: 'vitesse' }])
+  })
+
+  it('代码外观默认深色，切换浅色发出 patch', async () => {
+    mountPanel()
+    await flushPromises()
+
+    const dark = document.querySelector(
+      '[data-testid="code-settings-appearance-dark"]',
+    ) as HTMLElement
+    expect(dark.getAttribute('aria-checked')).toBe('true')
+
+    const light = document.querySelector(
+      '[data-testid="code-settings-appearance-light"]',
+    ) as HTMLElement
+    light.click()
+    expect(wrapper!.emitted('patch')?.[0]).toEqual([{ appearance: 'light' }])
+  })
+
+  it('开启自动换行时提示行号列会隐藏', async () => {
+    mountPanel({ ...DEFAULT_CODE_VIEWER_SETTINGS, wordWrap: true })
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('project.codeSettings.wrapHint')
   })
 })

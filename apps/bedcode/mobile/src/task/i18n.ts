@@ -165,6 +165,12 @@ const zhCN: Record<string, string> = {
   'scheduled.create.targetRequired': '请选择项目与 Agent',
   'scheduled.create.timeRequired': '请选择触发时间',
   'scheduled.create.promptRequired': '请至少填写一条指令',
+  // ==================== 运行提醒 ====================
+  'notify.waitingTitle': 'BedCode 需要你输入',
+  'notify.waitingBody': '有运行正在等待你处理：{detail}',
+  'notify.completedTitle': 'BedCode 运行完成',
+  'notify.completedBody': '一条运行已完成：{detail}',
+  'notify.noDetail': '打开 BedCode 查看详情',
   // ==================== 通用 ====================
   'common.pullRefresh': '下拉刷新',
   'common.releaseRefresh': '释放刷新',
@@ -333,6 +339,12 @@ const en: Record<string, string> = {
   'scheduled.create.targetRequired': 'Please select a project and agent',
   'scheduled.create.timeRequired': 'Please pick a trigger time',
   'scheduled.create.promptRequired': 'Please provide at least one prompt',
+  // ==================== Run reminders ====================
+  'notify.waitingTitle': 'BedCode needs your input',
+  'notify.waitingBody': 'A run is waiting for you: {detail}',
+  'notify.completedTitle': 'BedCode run completed',
+  'notify.completedBody': 'A run finished: {detail}',
+  'notify.noDetail': 'Open BedCode for details',
   // ==================== Common ====================
   'common.pullRefresh': 'Pull to refresh',
   'common.releaseRefresh': 'Release to refresh',

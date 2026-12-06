@@ -1,21 +1,21 @@
 import type { MessageSchema } from './messages'
 
-/** Network Config (English; keys mirror `MessageSchema`) */
+/** Remote Services (English; keys mirror `MessageSchema`) */
 const en: MessageSchema = {
-  title: 'Network',
+  title: 'Remote Services',
   refresh: 'Refresh',
   'error.body': 'Operation failed: {message}',
 
-  'overview.relay': 'Relay',
-  'overview.wan': 'WAN apps',
-  'overview.probe': 'Connectivity',
+  'overview.relay': 'NAT traversal (relay)',
+  'overview.wan': 'Remote access apps',
+  'overview.probe': 'Relay connectivity',
   'overview.notTested': 'Not tested',
   'overview.emptyHint':
-    'No relay address yet. Set one up under “Generate deploy command”, then paste the print-addrs output into “Import relay address”.',
+    'No NAT-traversal relay address yet. Set one up under “Generate NAT-traversal relay deploy commands”, then paste the print-addrs output into “Import relay addresses”.',
 
   'relay.state.configured': '{count} address(es) configured',
-  'relay.state.empty': 'No relay address imported yet',
-  'relay.current.title': 'Current relay configuration',
+  'relay.state.empty': 'No NAT-traversal relay address imported yet',
+  'relay.current.title': 'Current NAT-traversal configuration',
   'relay.current.addrs': 'Dialable addresses',
   'relay.current.peerId': 'PeerId',
   'relay.current.fingerprint': 'Fingerprint',
@@ -38,12 +38,12 @@ const en: MessageSchema = {
     'This device will stop storing this relay address and cross-network connections that rely on it will drop. Re-import to restore it.',
   'relay.import.removeConfirmCancel': 'Cancel',
   'relay.import.removeConfirmOk': 'Remove',
-  'relay.import.cleared': 'Relay address removed',
+  'relay.import.cleared': 'NAT-traversal relay address removed',
   'relay.import.clearFailed': 'Remove failed: please retry',
   'relay.import.loadFailed':
-    'The stored relay configuration cannot be parsed (old version or manual edit). It was not cleared automatically; import again or remove it explicitly.',
+    'The stored NAT-traversal configuration cannot be parsed (old version or manual edit). It was not cleared automatically; import again or remove it explicitly.',
 
-  'relay.deploy.title': 'Generate deploy commands',
+  'relay.deploy.title': 'Generate NAT-traversal relay deploy commands',
   'relay.deploy.advertise': 'Public host / IP',
   'relay.deploy.advertisePlaceholder': 'relay.example.com',
   'relay.deploy.port': 'Public port',
@@ -64,11 +64,11 @@ const en: MessageSchema = {
   'relay.deploy.invalidTag':
     'Invalid image version: only Docker tag characters (letters / digits / _ . -)',
 
-  'relay.import.title': 'Import relay addresses',
+  'relay.import.title': 'Import NAT-traversal relay addresses',
   'relay.import.placeholder':
     'Paste print-addrs --json output, or one multiaddr per line (e.g. /dns4/relay.example.com/tcp/4001/p2p/12D3KooW…)',
   'relay.import.submit': 'Import and save',
-  'relay.import.success': 'Relay address saved',
+  'relay.import.success': 'NAT-traversal relay address saved',
   'relay.import.saveFailed':
     'Address parsed, but saving failed: check host storage permission and retry',
 
@@ -96,11 +96,11 @@ const en: MessageSchema = {
   'relay.error.line': 'Unrecognized line: not a relay address or known metadata',
   'relay.error.crypto': 'WebCrypto is unavailable here; the PeerId fingerprint cannot be recomputed',
 
-  'relay.probe.title': 'Connectivity check',
-  'relay.probe.action': 'Check connectivity',
+  'relay.probe.title': 'Check relay connectivity',
+  'relay.probe.action': 'Check relay connectivity',
   'relay.probe.running': 'Checking…',
   'relay.probe.ok': 'Handshake succeeded',
-  'relay.probe.empty': 'Import a relay address before checking.',
+  'relay.probe.empty': 'Import a NAT-traversal relay address before checking.',
   'relay.probe.unsupported':
     'This host does not expose the relay probe primitive (older host / not rebuilt). The page will not fake it; use the server-side self-check below.',
   'relay.probe.resultAddr': 'Probed address',
@@ -116,20 +116,21 @@ const en: MessageSchema = {
   'relay.probe.errorAddress':
     'Invalid address: expected saved addresses shaped `.../tcp/<port>/p2p/<relay PeerId>`.',
   'relay.probe.errorRateLimited': 'Probing too often: wait for the previous run (2s cooldown).',
-  'relay.probe.errorNotConfigured': 'No relay address to probe: import the `print-addrs` output first.',
+  'relay.probe.errorNotConfigured':
+    'No NAT-traversal relay address to probe: import the `print-addrs` output first.',
   'relay.probe.errorPermission': 'This app was not granted tunnel:probe, so it cannot probe.',
   'relay.probe.errorUnknown': 'Probe failed (unrecognized error code — see detail below).',
 
-  'wan.title': 'App WAN registry',
-  'wan.empty': 'No app has registered for WAN access yet; apps appear here after they self-register.',
-  'wan.switchLabel': 'WAN access',
+  'wan.title': 'Remote access registry',
+  'wan.empty': 'No app has registered for remote access yet; apps appear here after they self-register.',
+  'wan.switchLabel': 'Remote access',
   'wan.state.allowed': 'Allowed',
   'wan.state.blocked': 'Blocked',
   'wan.noneAllowed':
-    'A relay address is configured, but no app currently allows WAN: apps stay reachable on the LAN and the cross-network entry stays closed.',
+    'A NAT-traversal relay is configured, but no app currently allows remote access: apps stay reachable on the LAN and the remote entry stays closed.',
   'wan.orphanTitle': 'Stale entries',
   'wan.orphanHint':
-    '{count} app(s) left a WAN policy in the registry but are no longer installed. They no longer affect any app; you can remove these entries.',
+    '{count} app(s) left a remote-access policy in the registry but are no longer installed. They no longer affect any app; you can remove these entries.',
   'wan.orphanClear': 'Clear stale entries',
   'wan.orphanCleared': 'Cleared {count} stale registry entries',
   'wan.orphanConfirmTitle': 'Clear stale entries?',
@@ -140,9 +141,9 @@ const en: MessageSchema = {
   'wan.hostsUnavailable':
     'The host app list is unavailable, so all registry entries are shown; installed status cannot be determined.',
 
-  'preview.title': 'Network',
-  'preview.configured': '{count} relay address(es)',
-  'preview.empty': 'No relay address imported yet',
+  'preview.title': 'Remote Services',
+  'preview.configured': '{count} NAT-traversal relay address(es)',
+  'preview.empty': 'No NAT-traversal relay address imported yet',
   'preview.unavailable': 'Configuration unavailable',
 }
 

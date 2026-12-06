@@ -2258,8 +2258,8 @@ fn host_capabilities() -> serde_json::Value {
 ///
 /// 身份 / 地址由宿主 peer 节点的 node-info 提供（真实 nodeId + 可拨 addrs；
 /// 只有本插件 relay 预留生效时 addrs 才含 circuit）。relay 地址真源 =
-/// 网络配置中心（`com.wasmnest.net-config`）：桌面读中心，不可用时回退本插件 KV
-/// 缓存并把错误上抛；移动端没有中心，直接用本地缓存。
+/// 远程服务配置中心（`com.wasmnest.net-config`）：双端读中心，不可用时回退本插件 KV
+/// 缓存并把错误上抛。移动端自 2026-12 起与桌面共用同一配置中心。
 pub(crate) fn get_my_device(h: &WasmHost) -> Result<serde_json::Value> {
     let s = settings_store::load_or_migrate(h)?;
     let platform = platform::current();
@@ -2355,8 +2355,8 @@ fn publish_relay_config_snapshot(
 
 /// 把当前生效的 relay 配置推给宿主（幂等 reconcile；失败只记日志，不翻命令失败）。
 ///
-/// 地址口径与 `get-my-device` 同源（`relay_center::effective`）：桌面读配置中心，
-/// 移动读本地设置。`allowWan` 关闭或地址为空 = 释放本插件份额（其他 owner 不受影响）。
+/// 地址口径与 `get-my-device` 同源（`relay_center::effective`）：双端读配置中心，
+/// 中心不可用时回退本地缓存。`allowWan` 关闭或地址为空 = 释放本插件份额（其他 owner 不受影响）。
 pub(crate) fn apply_relay_reservation(
     h: &WasmHost,
     platform: Platform,

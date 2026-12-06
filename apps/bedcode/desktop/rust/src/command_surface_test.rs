@@ -13,11 +13,12 @@ use crate::command_surface::{self, Visibility};
 
 const MANIFEST_JSON: &str = include_str!("../../plugin.json");
 
-const DOMAIN_VOCABULARY: [&str; 6] = [
+const DOMAIN_VOCABULARY: [&str; 7] = [
     "session",
     "task",
     "agent",
     "project",
+    "code",
     "run",
     "orchestration",
 ];
@@ -27,7 +28,7 @@ const LEGACY_ID_PREFIXES: [&str; 2] = ["session.task.", "session.orchestration.t
 
 /// 允许出现旧 id 字面量的源文件：别名表真源与旧 id 兼容测试。
 const LEGACY_ID_ALLOWED_SOURCES: [&str; 3] = [
-    "command_surface/mod.rs",
+    "entry/command_surface/mod.rs",
     "command_surface_test.rs",
     "tests/dispatch.rs",
 ];
@@ -36,19 +37,21 @@ const LEGACY_ID_ALLOWED_SOURCES: [&str; 3] = [
 /// 豁免必须逐条存在且确实不满足标准形态，否则视为过期豁免而失败。
 const ID_SHAPE_EXCEPTIONS: [&str; 2] = ["session.settings.ttl.get", "session.settings.ttl.set"];
 
-const DOMAIN_RULES: [(&str, command_surface::Domain); 6] = [
+const DOMAIN_RULES: [(&str, command_surface::Domain); 7] = [
     ("session", command_surface::Domain::Session),
     ("task", command_surface::Domain::Task),
     ("agent", command_surface::Domain::Agent),
     ("project", command_surface::Domain::Project),
+    ("code", command_surface::Domain::Code),
     ("run", command_surface::Domain::Run),
     ("orchestration", command_surface::Domain::Orchestration),
 ];
 
-const SHUFFLED_DOMAIN_RULES: [(&str, command_surface::Domain); 6] = [
+const SHUFFLED_DOMAIN_RULES: [(&str, command_surface::Domain); 7] = [
     ("orchestration", command_surface::Domain::Orchestration),
-    ("project", command_surface::Domain::Project),
     ("run", command_surface::Domain::Run),
+    ("code", command_surface::Domain::Code),
+    ("project", command_surface::Domain::Project),
     ("agent", command_surface::Domain::Agent),
     ("task", command_surface::Domain::Task),
     ("session", command_surface::Domain::Session),
@@ -70,131 +73,171 @@ const DOMAIN_FALLBACKS: [(&str, DomainFallback); 2] = [
 
 const COMMAND_SURFACE_SOURCES: [(&str, &str); 7] = [
     (
-        "command_surface/mod.rs",
-        include_str!("command_surface/mod.rs"),
+        "entry/command_surface/mod.rs",
+        include_str!("entry/command_surface/mod.rs"),
     ),
     (
-        "command_surface/session.rs",
-        include_str!("command_surface/session.rs"),
+        "entry/command_surface/session.rs",
+        include_str!("entry/command_surface/session.rs"),
     ),
     (
-        "command_surface/task.rs",
-        include_str!("command_surface/task.rs"),
+        "entry/command_surface/task.rs",
+        include_str!("entry/command_surface/task.rs"),
     ),
     (
-        "command_surface/agent.rs",
-        include_str!("command_surface/agent.rs"),
+        "entry/command_surface/agent.rs",
+        include_str!("entry/command_surface/agent.rs"),
     ),
     (
-        "command_surface/project.rs",
-        include_str!("command_surface/project.rs"),
+        "entry/command_surface/project.rs",
+        include_str!("entry/command_surface/project.rs"),
     ),
     (
-        "command_surface/run.rs",
-        include_str!("command_surface/run.rs"),
+        "entry/command_surface/run.rs",
+        include_str!("entry/command_surface/run.rs"),
     ),
     (
-        "command_surface/orchestration.rs",
-        include_str!("command_surface/orchestration.rs"),
+        "entry/command_surface/orchestration.rs",
+        include_str!("entry/command_surface/orchestration.rs"),
     ),
 ];
 
-const NEW_FILE_SOURCES: [(&str, &str); 36] = [
+const NEW_FILE_SOURCES: [(&str, &str); 37] = [
     (
-        "command_surface/mod.rs",
-        include_str!("command_surface/mod.rs"),
+        "entry/command_surface/mod.rs",
+        include_str!("entry/command_surface/mod.rs"),
     ),
     (
-        "command_surface/session.rs",
-        include_str!("command_surface/session.rs"),
+        "entry/command_surface/session.rs",
+        include_str!("entry/command_surface/session.rs"),
     ),
     (
-        "command_surface/task.rs",
-        include_str!("command_surface/task.rs"),
+        "entry/command_surface/task.rs",
+        include_str!("entry/command_surface/task.rs"),
     ),
     (
-        "command_surface/agent.rs",
-        include_str!("command_surface/agent.rs"),
+        "entry/command_surface/agent.rs",
+        include_str!("entry/command_surface/agent.rs"),
     ),
     (
-        "command_surface/project.rs",
-        include_str!("command_surface/project.rs"),
+        "entry/command_surface/project.rs",
+        include_str!("entry/command_surface/project.rs"),
     ),
     (
-        "command_surface/run.rs",
-        include_str!("command_surface/run.rs"),
+        "entry/command_surface/run.rs",
+        include_str!("entry/command_surface/run.rs"),
     ),
     (
-        "command_surface/orchestration.rs",
-        include_str!("command_surface/orchestration.rs"),
+        "entry/command_surface/orchestration.rs",
+        include_str!("entry/command_surface/orchestration.rs"),
     ),
     (
         "command_surface_test.rs",
         include_str!("command_surface_test.rs"),
     ),
-    ("task/command/mod.rs", include_str!("task/command/mod.rs")),
     (
-        "task/command/queue.rs",
-        include_str!("task/command/queue.rs"),
+        "domains/task/command/mod.rs",
+        include_str!("domains/task/command/mod.rs"),
     ),
     (
-        "task/command/preset.rs",
-        include_str!("task/command/preset.rs"),
+        "domains/task/command/queue.rs",
+        include_str!("domains/task/command/queue.rs"),
     ),
     (
-        "task/command/scheduled.rs",
-        include_str!("task/command/scheduled.rs"),
+        "domains/task/command/preset.rs",
+        include_str!("domains/task/command/preset.rs"),
     ),
     (
-        "task/command/history.rs",
-        include_str!("task/command/history.rs"),
+        "domains/task/command/scheduled.rs",
+        include_str!("domains/task/command/scheduled.rs"),
     ),
     (
-        "task/command/settings.rs",
-        include_str!("task/command/settings.rs"),
+        "domains/task/command/history.rs",
+        include_str!("domains/task/command/history.rs"),
     ),
-    ("dispatch/mod.rs", include_str!("dispatch/mod.rs")),
-    ("dispatch/session.rs", include_str!("dispatch/session.rs")),
-    ("dispatch/agent.rs", include_str!("dispatch/agent.rs")),
-    ("dispatch/project.rs", include_str!("dispatch/project.rs")),
-    ("dispatch/run.rs", include_str!("dispatch/run.rs")),
-    ("dispatch/internal.rs", include_str!("dispatch/internal.rs")),
-    ("dispatch/legacy.rs", include_str!("dispatch/legacy.rs")),
-    ("plugin/activation.rs", include_str!("plugin/activation.rs")),
+    (
+        "domains/task/command/settings.rs",
+        include_str!("domains/task/command/settings.rs"),
+    ),
+    (
+        "entry/dispatch/mod.rs",
+        include_str!("entry/dispatch/mod.rs"),
+    ),
+    (
+        "entry/dispatch/session.rs",
+        include_str!("entry/dispatch/session.rs"),
+    ),
+    (
+        "entry/dispatch/agent.rs",
+        include_str!("entry/dispatch/agent.rs"),
+    ),
+    (
+        "entry/dispatch/project.rs",
+        include_str!("entry/dispatch/project.rs"),
+    ),
+    (
+        "entry/dispatch/code.rs",
+        include_str!("entry/dispatch/code.rs"),
+    ),
+    (
+        "entry/dispatch/run.rs",
+        include_str!("entry/dispatch/run.rs"),
+    ),
+    (
+        "entry/dispatch/internal.rs",
+        include_str!("entry/dispatch/internal.rs"),
+    ),
+    (
+        "entry/dispatch/legacy.rs",
+        include_str!("entry/dispatch/legacy.rs"),
+    ),
+    (
+        "entry/plugin/activation.rs",
+        include_str!("entry/plugin/activation.rs"),
+    ),
     ("tests/mod.rs", include_str!("tests/mod.rs")),
     ("tests/manifest.rs", include_str!("tests/manifest.rs")),
     ("tests/structure.rs", include_str!("tests/structure.rs")),
     ("tests/dispatch.rs", include_str!("tests/dispatch.rs")),
-    ("ws_terminal/mod.rs", include_str!("ws_terminal/mod.rs")),
     (
-        "ws_terminal/watermark.rs",
-        include_str!("ws_terminal/watermark.rs"),
+        "domains/terminal/ws_terminal/mod.rs",
+        include_str!("domains/terminal/ws_terminal/mod.rs"),
     ),
     (
-        "ws_terminal/connection.rs",
-        include_str!("ws_terminal/connection.rs"),
-    ),
-    ("ws_terminal/frame.rs", include_str!("ws_terminal/frame.rs")),
-    ("ws_terminal/drain.rs", include_str!("ws_terminal/drain.rs")),
-    (
-        "ws_terminal/tests/mod.rs",
-        include_str!("ws_terminal/tests/mod.rs"),
+        "domains/terminal/ws_terminal/watermark.rs",
+        include_str!("domains/terminal/ws_terminal/watermark.rs"),
     ),
     (
-        "ws_terminal/tests/watermark.rs",
-        include_str!("ws_terminal/tests/watermark.rs"),
+        "domains/terminal/ws_terminal/connection.rs",
+        include_str!("domains/terminal/ws_terminal/connection.rs"),
     ),
     (
-        "ws_terminal/tests/drain.rs",
-        include_str!("ws_terminal/tests/drain.rs"),
+        "domains/terminal/ws_terminal/frame.rs",
+        include_str!("domains/terminal/ws_terminal/frame.rs"),
     ),
     (
-        "ws_terminal/tests/frames.rs",
-        include_str!("ws_terminal/tests/frames.rs"),
+        "domains/terminal/ws_terminal/drain.rs",
+        include_str!("domains/terminal/ws_terminal/drain.rs"),
     ),
     (
-        "ws_terminal/tests/structure.rs",
-        include_str!("ws_terminal/tests/structure.rs"),
+        "domains/terminal/ws_terminal/tests/mod.rs",
+        include_str!("domains/terminal/ws_terminal/tests/mod.rs"),
+    ),
+    (
+        "domains/terminal/ws_terminal/tests/watermark.rs",
+        include_str!("domains/terminal/ws_terminal/tests/watermark.rs"),
+    ),
+    (
+        "domains/terminal/ws_terminal/tests/drain.rs",
+        include_str!("domains/terminal/ws_terminal/tests/drain.rs"),
+    ),
+    (
+        "domains/terminal/ws_terminal/tests/frames.rs",
+        include_str!("domains/terminal/ws_terminal/tests/frames.rs"),
+    ),
+    (
+        "domains/terminal/ws_terminal/tests/structure.rs",
+        include_str!("domains/terminal/ws_terminal/tests/structure.rs"),
     ),
 ];
 
@@ -820,7 +863,7 @@ fn lock_05_new_files_stay_within_line_budget() {
 
 #[test]
 fn lock_05_lib_and_runtime_stay_within_line_budget() {
-    for name in ["src/lib.rs", "src/plugin/runtime.rs"] {
+    for name in ["src/lib.rs", "src/entry/plugin/runtime.rs"] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
@@ -832,53 +875,53 @@ fn lock_05_lib_and_runtime_stay_within_line_budget() {
 fn lock_05_ws_terminal_stay_within_budget() {
     let files = [
         (
-            "ws_terminal/mod.rs",
-            include_str!("ws_terminal/mod.rs"),
+            "domains/terminal/ws_terminal/mod.rs",
+            include_str!("domains/terminal/ws_terminal/mod.rs"),
             800,
         ),
         (
-            "ws_terminal/watermark.rs",
-            include_str!("ws_terminal/watermark.rs"),
+            "domains/terminal/ws_terminal/watermark.rs",
+            include_str!("domains/terminal/ws_terminal/watermark.rs"),
             800,
         ),
         (
-            "ws_terminal/connection.rs",
-            include_str!("ws_terminal/connection.rs"),
+            "domains/terminal/ws_terminal/connection.rs",
+            include_str!("domains/terminal/ws_terminal/connection.rs"),
             800,
         ),
         (
-            "ws_terminal/frame.rs",
-            include_str!("ws_terminal/frame.rs"),
+            "domains/terminal/ws_terminal/frame.rs",
+            include_str!("domains/terminal/ws_terminal/frame.rs"),
             800,
         ),
         (
-            "ws_terminal/drain.rs",
-            include_str!("ws_terminal/drain.rs"),
+            "domains/terminal/ws_terminal/drain.rs",
+            include_str!("domains/terminal/ws_terminal/drain.rs"),
             800,
         ),
         (
-            "ws_terminal/tests/mod.rs",
-            include_str!("ws_terminal/tests/mod.rs"),
+            "domains/terminal/ws_terminal/tests/mod.rs",
+            include_str!("domains/terminal/ws_terminal/tests/mod.rs"),
             800,
         ),
         (
-            "ws_terminal/tests/watermark.rs",
-            include_str!("ws_terminal/tests/watermark.rs"),
+            "domains/terminal/ws_terminal/tests/watermark.rs",
+            include_str!("domains/terminal/ws_terminal/tests/watermark.rs"),
             400,
         ),
         (
-            "ws_terminal/tests/drain.rs",
-            include_str!("ws_terminal/tests/drain.rs"),
+            "domains/terminal/ws_terminal/tests/drain.rs",
+            include_str!("domains/terminal/ws_terminal/tests/drain.rs"),
             400,
         ),
         (
-            "ws_terminal/tests/frames.rs",
-            include_str!("ws_terminal/tests/frames.rs"),
+            "domains/terminal/ws_terminal/tests/frames.rs",
+            include_str!("domains/terminal/ws_terminal/tests/frames.rs"),
             400,
         ),
         (
-            "ws_terminal/tests/structure.rs",
-            include_str!("ws_terminal/tests/structure.rs"),
+            "domains/terminal/ws_terminal/tests/structure.rs",
+            include_str!("domains/terminal/ws_terminal/tests/structure.rs"),
             400,
         ),
     ];
@@ -917,7 +960,11 @@ fn lock_05_command_surface_has_no_domain_dependencies() {
     for (name, source) in COMMAND_SURFACE_SOURCES {
         check_domain_imports(name, source).unwrap_or_else(|error| panic!("{error}"));
     }
-    for name in ["task/queue.rs", "task/hooks.rs", "task/state.rs"] {
+    for name in [
+        "domains/task/queue.rs",
+        "domains/task/hooks.rs",
+        "domains/task/state.rs",
+    ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name);
         if !path.is_file() {
             continue;

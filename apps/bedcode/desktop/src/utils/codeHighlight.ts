@@ -12,8 +12,8 @@
  *   不拖慢 app 启动。
  *
  * 双主题（`defaultColor: false`）：HTML 里每个 token 同时带 `--shiki-light` /
- * `--shiki-dark`，由查看器的 CSS 按宿主 `<html class="dark">` 切换，无需 JS 观
- * 察主题变化。浅色用 vitesse-light、深色用 vitesse-dark（与移动端默认主题一致）。
+ * `--shiki-dark`，由查看器的 CSS 按代码区外观（深 / 浅）取值，切换外观不需要
+ * 重新 tokenize，也不需要 JS 观察宿主主题变化。
  *
  * 版本钉死 4.5.0（package.json 精确版本）：4.6 起 `wasm-inlined` 改为
  * `Blob.stream() + DecompressionStream + Response.bytes()` 加载 wasm，这些 API
@@ -81,6 +81,7 @@ import langClojure from '@shikijs/langs/clojure'
 import langSvelte from '@shikijs/langs/svelte'
 import langLess from '@shikijs/langs/less'
 import {
+  DEFAULT_CODE_THEME_ID,
   isCodeThemeId,
   resolveThemeModules,
   resolveThemePair,
@@ -104,12 +105,12 @@ const LANG_MODULES = [
 // ==================== 高亮器单例 ====================
 
 let highlighterPromise: Promise<HighlighterCore> | null = null
-/** 已注册进单例的主题选项；auto / vitesse 在创建时注册 */
-const loadedThemeOptions = new Set<CodeThemeId>(['auto', 'vitesse'])
+/** 已注册进单例的主题选项；默认主题在创建时注册 */
+const loadedThemeOptions = new Set<CodeThemeId>([DEFAULT_CODE_THEME_ID])
 
 function ensureHighlighter(): Promise<HighlighterCore> {
   if (!highlighterPromise) {
-    const defaultThemes = resolveThemeModules('auto')
+    const defaultThemes = resolveThemeModules(DEFAULT_CODE_THEME_ID)
     highlighterPromise = createHighlighterCore({
       themes: [defaultThemes.light, defaultThemes.dark],
       langs: LANG_MODULES.map((mod: any) => mod.default ?? mod),
@@ -177,7 +178,7 @@ export async function highlightFileContent(
   filename: string,
   options: Partial<HighlightOptions> = {},
 ): Promise<HighlightResult> {
-  const themeId = isCodeThemeId(options.themeId) ? options.themeId : 'auto'
+  const themeId = isCodeThemeId(options.themeId) ? options.themeId : DEFAULT_CODE_THEME_ID
   const maxChars = options.maxChars ?? MAX_HIGHLIGHT_CHARS
   const signature = highlightSignature(content, themeId)
 

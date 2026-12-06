@@ -1,11 +1,20 @@
 <template>
-  <div class="wb-file-tree flex flex-col h-full min-h-0" data-testid="project-files">
+  <div ref="treeRoot" class="wb-file-tree flex flex-col h-full min-h-0" data-testid="project-files">
     <!-- 动作区：树上方不显示工作目录路径，目录信息收进代码显示设置 -->
     <div
       class="wb-tree-toolbar shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
       data-testid="project-files-toolbar"
     >
       <span class="wb-tree-title">{{ t('project.files.explorerTitle') }}</span>
+      <span
+        v-if="changesNote"
+        class="wb-tree-note"
+        role="status"
+        data-testid="files-changes-unavailable"
+        :title="t('project.files.changesUnavailableHint')"
+      >
+        {{ changesNote }}
+      </span>
       <span class="flex-1"></span>
       <button
         class="wb-tree-action"
@@ -128,9 +137,11 @@
         :depth="0"
         :active-path="activePath"
         :context-target-path="menuTargetPath"
+        :changed-paths="changedPaths"
         @toggle="onToggle"
         @open="(name, path) => emit('open', name, path)"
         @menu="onNodeMenu"
+        @open-diff="(path) => emit('open-diff', path)"
       />
     </div>
   </div>
@@ -144,13 +155,16 @@
  * 取数——也就不在用户没看到文件树时弹 fs 授权框。树状态留在本组件：页签切换
  * 用 `v-show` 保活，不因一次切走就丢掉展开态与已加载的子目录。
  */
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ProjectFileTreeNode from './ProjectFileTreeNode.vue'
 import { useProjectFiles, type ProjectFileNode } from '@/composables/useProjectFiles'
 import { useContextMenu, type ContextMenuItem } from '@/composables/useContextMenu'
+import { PROJECT_FILE_WATCH_KEY, type ProjectFileWatch } from '@/composables/useProjectFileWatch'
+import { PROJECT_CHANGES_KEY, type ProjectChanges } from '@/composables/useProjectChanges'
 import { joinAbsolutePath } from '@/utils/projects/absolutePath'
+import { parentDirOf } from '@/utils/projects/changeMarks'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 
 const props = defineProps<{
@@ -168,15 +182,29 @@ const emit = defineEmits<{
   open: [name: string, path: string]
   'settings-toggle': []
   'copy-path': [kind: 'relative' | 'absolute', path: string]
+  'open-diff': [path: string]
 }>()
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const { tree, isLoading, error, loadRoot, toggleNode, collapseAll, reset } = useProjectFiles(
-  context,
-  computed(() => props.projectId),
-)
+const { tree, isLoading, error, loadRoot, toggleNode, collapseAll, refreshFolder, revealPath, reset } =
+  useProjectFiles(
+    context,
+    computed(() => props.projectId),
+  )
+
+const fileWatch = inject<ProjectFileWatch | null>(PROJECT_FILE_WATCH_KEY, null)
+const changes = inject<ProjectChanges | null>(PROJECT_CHANGES_KEY, null)
+
+/** 改动标记：非 git / 读取失败都要显性说出来，不能让「没有点」被读成「没有改动」 */
+const changesNote = computed(() => {
+  if (!changes) return ''
+  if (changes.unavailable.value === 'not-repo') return t('project.files.changesUnavailable')
+  if (changes.unavailable.value === 'failed') return t('project.files.changesFailed')
+  return ''
+})
+const changedPaths = computed(() => changes?.changedPaths.value ?? new Set<string>())
 
 /** 错误文案：优先错误信封业务码，兜底本域文案（技术细节只进 console，不进界面） */
 const errorText = computed(() =>
@@ -201,7 +229,52 @@ watch(
 )
 
 function reload(): void {
+  // 手刷 = 全量失效：树重读、改动标记重取、已打开标签的内容下一轮都重新校验
   void loadRoot(true)
+  void changes?.refresh()
+  fileWatch?.invalidateAll()
+}
+
+/**
+ * 登记「已展开目录的直接子项」作为轮询关注路径：树只关心条目还在不在，
+ * 内容是否变化由代码区的标签各自处理。
+ */
+function watchedTreePaths(): string[] {
+  const paths: string[] = []
+  const walk = (nodes: ProjectFileNode[]): void => {
+    for (const node of nodes) {
+      if (node.type !== 'folder') continue
+      if (!node.expanded) continue
+      paths.push(node.path)
+      for (const child of node.children ?? []) paths.push(child.path)
+      walk(node.children ?? [])
+    }
+  }
+  walk(tree.value)
+  return paths
+}
+
+let stopStatChange: (() => void) | null = null
+
+if (fileWatch) {
+  const unregister = fileWatch.registerSource(watchedTreePaths)
+  stopStatChange = fileWatch.onStatChange((changed, entries) => {
+    // 只对「消失的条目」重取所属层：新增文件没有元数据可循，靠手刷或重新展开
+    const dirs = new Set<string>()
+    for (const path of changed) {
+      if (entries.get(path)?.size !== null) continue
+      dirs.add(parentDirOf(path))
+    }
+    for (const dir of dirs) {
+      void refreshFolder(dir).catch((e) => {
+        console.error('[Project Files] refresh folder failed:', e)
+      })
+    }
+  })
+  onBeforeUnmount(() => {
+    unregister()
+    stopStatChange?.()
+  })
 }
 
 // ==================== 右键菜单 ====================
@@ -263,6 +336,23 @@ async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {
     toast.error(resolvePluginErrorText(context, e, 'project.files.loadFailed'))
   }
 }
+
+// ==================== 树定位（面包屑 / 外部跳转） ====================
+
+const treeRoot = ref<HTMLElement | null>(null)
+
+/** 展开父目录后把目标行滚进视区；找不到节点时静默结束（路径可能已不在磁盘上） */
+async function reveal(path: string): Promise<void> {
+  await revealPath(path)
+  await nextTick()
+  const rows = treeRoot.value?.querySelectorAll<HTMLElement>('[data-path]') ?? []
+  const target = Array.from(rows).find((row) => row.dataset.path === path)
+  if (typeof target?.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+defineExpose({ reveal })
 </script>
 
 <style scoped>
@@ -282,6 +372,17 @@ async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* 能力缺失提示：小字、紧跟在标题后，不占工具栏动作位 */
+.wb-tree-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 6px;
+  color: var(--text-tertiary);
+  font-size: calc(10.5px * var(--ui-scale));
 }
 
 .wb-tree-action {

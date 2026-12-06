@@ -1,0 +1,578 @@
+/* Vision 服务页基础样式（独立挂载包）
+ *
+ * Tailwind 工具类由本工程自编译；设计 token 由宿主文档根提供。本文件不写
+ * :root token 兜底（避免覆盖宿主浅色主题）。
+ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.vision-page {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1.55;
+  overscroll-behavior: contain;
+}
+
+.vision-page :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.vision-wrap {
+  width: min(100%, 1180px);
+  margin-inline: auto;
+  padding: calc(22px * var(--ui-scale)) calc(22px * var(--ui-scale)) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vision-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+}
+
+.vision-card h2 {
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 650;
+  margin-bottom: 4px;
+}
+
+.vision-muted {
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.vision-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: var(--radius-button);
+  border: 1px solid var(--border-input);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(13px * var(--ui-scale));
+}
+
+.vision-input:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.vision-input:is(:user-invalid, .vision-invalid) {
+  border-color: var(--color-danger-ink);
+  background: color-mix(in srgb, var(--color-danger-ink) 8%, var(--bg-input));
+}
+
+.vision-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--radius-button);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(12px * var(--ui-scale));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vision-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--bg-hover);
+}
+
+.vision-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.vision-btn-primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-contrast, #fff);
+  font-weight: 600;
+}
+
+.vision-btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.vision-btn-danger {
+  color: var(--color-danger-ink);
+  border-color: color-mix(in srgb, var(--color-danger-ink) 35%, var(--border-strong));
+}
+
+.vision-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: calc(11px * var(--ui-scale));
+  color: var(--text-secondary);
+  background: var(--bg-card);
+}
+
+.vision-badge-ok {
+  color: var(--color-success-ink);
+  border-color: color-mix(in srgb, var(--color-success-ink) 40%, var(--border));
+}
+
+.vision-badge-bad {
+  color: var(--color-danger-ink);
+  border-color: color-mix(in srgb, var(--color-danger-ink) 40%, var(--border));
+}
+
+.vision-badge-muted {
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+}
+
+.vision-radio-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.vision-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg-card);
+  cursor: pointer;
+}
+
+.vision-choice:has(input:checked) {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--bg-card));
+}
+
+.vision-choice input {
+  margin-top: 3px;
+  accent-color: var(--color-primary);
+}
+
+.vision-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vision-switch {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
+.vision-progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--color-primary);
+}
+
+.vision-level {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.vision-level > span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 120ms linear;
+}
+
+.vision-result {
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--bg-page);
+}
+
+/* 未定稿尾串：文本仍可能被下一次结果帧整体替换，弱化但保持可读 */
+.vision-tentative {
+  opacity: 0.62;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.vision-alert {
+  padding: 9px 12px;
+  border-radius: var(--radius-button);
+  border: 1px solid color-mix(in srgb, var(--color-danger-ink) 40%, var(--border));
+  color: var(--color-danger-ink);
+  background: color-mix(in srgb, var(--color-danger-ink) 8%, var(--bg-card));
+  font-size: calc(12px * var(--ui-scale));
+  overflow-wrap: anywhere;
+}
+
+.vision-alert-muted {
+  border-color: var(--border);
+  color: var(--text-secondary);
+  background: var(--bg-page);
+}
+
+.vision-ok {
+  color: var(--color-success-ink);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.vision-form-error {
+  margin: 0;
+}
+
+.vision-records-wrap {
+  overflow-x: auto;
+  container-type: inline-size;
+}
+
+.vision-records {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.vision-records th {
+  padding: 0 9px 6px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.vision-records td {
+  padding: 7px 9px;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.vision-records tbody tr:hover td {
+  background: var(--bg-page);
+}
+
+.vision-records td:nth-child(1),
+.vision-records td:nth-child(2),
+.vision-records td:nth-child(4),
+.vision-records td:nth-child(5),
+.vision-records td:nth-child(6) {
+  white-space: nowrap;
+}
+
+.vision-cell-value {
+  display: block;
+  min-width: 0;
+}
+
+.vision-record-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24ch;
+}
+
+.vision-record-error {
+  color: var(--color-danger-ink);
+}
+
+.vision-record-muted {
+  color: var(--text-secondary);
+}
+
+.vision-record-error-kind {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-danger-ink);
+  font-size: calc(11px * var(--ui-scale));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.vision-record-muted-kind {
+  color: var(--text-secondary);
+}
+
+.vision-record-error .vision-cell-label {
+  color: var(--text-secondary);
+}
+
+.vision-cell-label {
+  display: none;
+}
+
+@container (max-width: 640px) {
+  .vision-records thead {
+    display: none;
+  }
+
+  .vision-records,
+  .vision-records tbody,
+  .vision-records tr,
+  .vision-records td {
+    display: block;
+    width: 100%;
+  }
+
+  .vision-records tr {
+    margin-bottom: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-button);
+    background: var(--bg-page);
+  }
+
+  .vision-records tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .vision-records td {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 8px;
+    padding: 4px 10px;
+    border: 0;
+  }
+
+  .vision-records td:first-child {
+    padding-top: 8px;
+  }
+
+  .vision-records td:last-child {
+    padding-bottom: 8px;
+  }
+
+  .vision-records td:nth-child(n) {
+    white-space: normal;
+  }
+
+  .vision-cell-label {
+    display: block;
+    color: var(--text-secondary);
+    font-size: calc(11px * var(--ui-scale));
+  }
+
+  .vision-record-model {
+    max-width: none;
+  }
+
+  .vision-records tbody tr:hover td {
+    background: transparent;
+  }
+}
+
+.vision-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vision-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  appearance: none;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  background: transparent;
+  animation: vision-spin 0.8s linear infinite;
+}
+
+.vision-spinner::-webkit-progress-bar,
+.vision-spinner::-webkit-progress-value {
+  background: transparent;
+}
+
+@keyframes vision-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vision-spinner {
+    animation-duration: 3s;
+  }
+}
+
+.vision-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.vision-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.vision-field label {
+  font-size: calc(12px * var(--ui-scale));
+  color: var(--text-secondary);
+}
+
+.vision-field-error {
+  color: var(--color-danger-ink);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.vision-required {
+  margin-inline-start: 2px;
+  color: var(--color-danger-ink);
+}
+.vision-share {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.vision-share-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vision-share-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vision-share-canvas {
+  display: block;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.vision-share-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  max-width: 100%;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.vision-share-meta dt {
+  color: var(--text-secondary);
+}
+
+.vision-share-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 图像识别服务页布局 ---------- */
+
+.vision-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vision-header h1 {
+  font-size: calc(20px * var(--ui-scale));
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.vision-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vision-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.vision-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vision-label {
+  font-size: calc(12px * var(--ui-scale));
+  color: var(--text-secondary);
+}
+
+.vision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vision-subtitle {
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.vision-textarea {
+  min-height: calc(72px * var(--ui-scale));
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.vision-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--bg-page);
+}
+
+.vision-drop-active {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--bg-page));
+}
+
+.vision-preview {
+  max-width: 100%;
+  max-height: calc(260px * var(--ui-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  object-fit: contain;
+}
+
+.vision-hidden {
+  display: none;
+}

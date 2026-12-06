@@ -44,16 +44,23 @@ interface FakeContext {
   id: string
   commands: { execute: (command: string, ...args: unknown[]) => Promise<unknown> }
   events: { on: (event: string, handler: (payload: unknown) => void) => { dispose: () => void } }
+  apps?: {
+    list: () => Promise<unknown[]>
+    invoke: (appId: string, command: string, args?: unknown) => Promise<unknown>
+    open: (appId: string) => Promise<void>
+  }
 }
 
 function mountSurface(
   execute: (command: string, ...args: unknown[]) => Promise<unknown>,
   events?: FakeContext['events'],
+  apps?: FakeContext['apps'],
 ) {
   const context: FakeContext = {
     id: NAMESPACE,
     commands: { execute },
     events: events ?? { on: () => ({ dispose: () => {} }) },
+    apps,
   }
   const wrapper = mount(AssistantSurface, {
     global: {
@@ -88,6 +95,18 @@ describe('AssistantSurface（移动运行面接线）', () => {
     expect(wrapper.find('[data-testid="nest-chat"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="nest-vault"]').exists()).toBe(false)
     expect(execute.mock.calls.map((c) => c[0])).toContain('assistant.providers-list')
+  })
+
+  it('宿主注入应用调用桥时渲染语音入口（移动端语音由语音服务跨应用转写）', async () => {
+    const execute = okExecute()
+    const wrapper = mountSurface(execute, undefined, {
+      list: async () => [],
+      invoke: async () => ({}),
+      open: async () => undefined,
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="nest-composer-mic"]').exists()).toBe(true)
   })
 
   it('密钥初始化失败：显性报错，点名原因', async () => {

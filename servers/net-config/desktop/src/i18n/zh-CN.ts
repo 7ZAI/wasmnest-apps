@@ -1,21 +1,21 @@
 import type { MessageSchema } from './messages'
 
-/** 网络配置中心（简体中文；key 与 `MessageSchema` 一一对应） */
+/** 远程服务（简体中文；key 与 `MessageSchema` 一一对应） */
 const zhCN: MessageSchema = {
-  title: '网络配置',
+  title: '远程服务',
   refresh: '刷新',
   'error.body': '操作失败：{message}',
 
-  'overview.relay': '中继配置',
-  'overview.wan': '外网业务',
-  'overview.probe': '连通性',
+  'overview.relay': '内网穿透（中继）',
+  'overview.wan': '远程访问业务',
+  'overview.probe': '中继连通性',
   'overview.notTested': '未检测',
   'overview.emptyHint':
-    '还没有导入中继地址。先在「生成部署命令」里搭好中继，再把 print-addrs 的输出粘贴到「导入 relay 地址」。',
+    '还没有导入内网穿透中继地址。先在「生成内网穿透中继部署命令」里搭好中继，再把 print-addrs 的输出粘贴到「导入内网穿透中继地址」。',
 
   'relay.state.configured': '已配置 {count} 个地址',
-  'relay.state.empty': '尚未导入中转地址',
-  'relay.current.title': '当前中转配置',
+  'relay.state.empty': '尚未导入内网穿透中继地址',
+  'relay.current.title': '当前内网穿透配置',
   'relay.current.addrs': '可拨地址',
   'relay.current.peerId': 'PeerId',
   'relay.current.fingerprint': '指纹',
@@ -38,12 +38,12 @@ const zhCN: MessageSchema = {
     '移除后本机不再保存这套中继地址，依赖它的跨网连接会断开；如需恢复请重新导入。',
   'relay.import.removeConfirmCancel': '取消',
   'relay.import.removeConfirmOk': '确认移除',
-  'relay.import.cleared': '已移除中转地址',
+  'relay.import.cleared': '已移除内网穿透中继地址',
   'relay.import.clearFailed': '移除失败：请重试',
   'relay.import.loadFailed':
-    '已保存的中转配置无法解析（可能来自旧版本或被手工改坏）；未自动清除，请重新导入或显式移除。',
+    '已保存的内网穿透配置无法解析（可能来自旧版本或被手工改坏）；未自动清除，请重新导入或显式移除。',
 
-  'relay.deploy.title': '生成部署命令',
+  'relay.deploy.title': '生成内网穿透中继部署命令',
   'relay.deploy.advertise': '对外域名 / IP',
   'relay.deploy.advertisePlaceholder': 'relay.example.com',
   'relay.deploy.port': '对外端口',
@@ -61,11 +61,11 @@ const zhCN: MessageSchema = {
   'relay.deploy.invalidPort': '端口不合法：必须是 1–65535 的整数',
   'relay.deploy.invalidTag': '镜像版本不合法：只接受 Docker 标签字符（字母 / 数字 / _ . -）',
 
-  'relay.import.title': '导入 relay 地址',
+  'relay.import.title': '导入内网穿透中继地址',
   'relay.import.placeholder':
     '粘贴 print-addrs --json 的 JSON，或每行一个 multiaddr（如 /dns4/relay.example.com/tcp/4001/p2p/12D3KooW…）',
   'relay.import.submit': '导入并保存',
-  'relay.import.success': '中转地址已保存',
+  'relay.import.success': '内网穿透中继地址已保存',
   'relay.import.saveFailed': '地址解析通过，但保存失败：请检查宿主存储权限后重试',
 
   'relay.error.empty': '没有可导入的内容：请粘贴 print-addrs 的 JSON 或地址文本',
@@ -87,11 +87,11 @@ const zhCN: MessageSchema = {
   'relay.error.line': '无法识别的行：既不是 relay 地址、也不是已知元数据',
   'relay.error.crypto': '当前环境不支持 WebCrypto，无法本地复算 PeerId 指纹',
 
-  'relay.probe.title': '检测连通性',
-  'relay.probe.action': '检测连通性',
+  'relay.probe.title': '检测中继连通性',
+  'relay.probe.action': '检测中继连通性',
   'relay.probe.running': '正在检测…',
   'relay.probe.ok': '握手成功',
-  'relay.probe.empty': '先导入中转地址再检测。',
+  'relay.probe.empty': '先导入内网穿透中继地址再检测。',
   'relay.probe.unsupported':
     '当前宿主未装配 relay 探测原语（旧宿主 / 未重新打包），本页不伪造可用；下面的服务器侧自检是替代路径。',
   'relay.probe.resultAddr': '实际探测地址',
@@ -105,20 +105,20 @@ const zhCN: MessageSchema = {
     '身份不符：握手实测 PeerId 与地址里钉住的不一致——不要继续使用这套地址（可能被顶替）。',
   'relay.probe.errorAddress': '地址不合法：需要 `.../tcp/<端口>/p2p/<relay PeerId>` 形状的已保存地址。',
   'relay.probe.errorRateLimited': '探测过于频繁：等上一次结束后再试（2 秒冷却）。',
-  'relay.probe.errorNotConfigured': '还没有可探测的中转地址：先导入 `print-addrs` 输出。',
+  'relay.probe.errorNotConfigured': '还没有可探测的内网穿透中继地址：先导入 `print-addrs` 输出。',
   'relay.probe.errorPermission': '本应用未被授予 tunnel:probe 权限，无法探测。',
   'relay.probe.errorUnknown': '探测失败（未识别的错误码，明细见下）。',
 
-  'wan.title': '业务外网注册表',
-  'wan.empty': '还没有应用注册外网接入；应用自注册后会出现在这里。',
-  'wan.switchLabel': '外网访问',
+  'wan.title': '远程访问注册表',
+  'wan.empty': '还没有应用注册远程访问；应用自注册后会出现在这里。',
+  'wan.switchLabel': '远程访问',
   'wan.state.allowed': '允许',
   'wan.state.blocked': '禁止',
   'wan.noneAllowed':
-    '已配置中转地址，但当前没有业务允许走外网：业务仍可局域网访问，跨网入口保持关闭。',
+    '已配置内网穿透中继，但当前没有业务允许远程访问：业务仍可局域网访问，远程入口保持关闭。',
   'wan.orphanTitle': '失效条目',
   'wan.orphanHint':
-    '有 {count} 个应用曾在注册表留下外网策略，但当前不在本机。它们不再影响业务；可清除这些条目。',
+    '有 {count} 个应用曾在注册表留下远程访问策略，但当前不在本机。它们不再影响业务；可清除这些条目。',
   'wan.orphanClear': '清除失效条目',
   'wan.orphanCleared': '已清除 {count} 条失效条目',
   'wan.orphanConfirmTitle': '确认清除失效条目？',
@@ -128,9 +128,9 @@ const zhCN: MessageSchema = {
   'wan.hostsUnavailable':
     '无法读取宿主应用清单，暂按注册表全部展示；无法判断条目是否仍有效。',
 
-  'preview.title': '网络配置',
-  'preview.configured': '{count} 个中转地址',
-  'preview.empty': '尚未导入中转地址',
+  'preview.title': '远程服务',
+  'preview.configured': '{count} 个内网穿透中继地址',
+  'preview.empty': '尚未导入内网穿透中继地址',
   'preview.unavailable': '配置读取失败',
 }
 

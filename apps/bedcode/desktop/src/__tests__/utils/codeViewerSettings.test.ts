@@ -10,7 +10,8 @@ import {
 describe('sanitizeCodeViewerSettings', () => {
   it('合法值原样保留', () => {
     const result = sanitizeCodeViewerSettings({
-      schemaVersion: 2,
+      schemaVersion: 3,
+      appearance: 'light',
       themeId: 'github',
       fontFamily: 'ligatures',
       fontSize: 16,
@@ -20,7 +21,8 @@ describe('sanitizeCodeViewerSettings', () => {
       highlight: false,
     })
     expect(result.settings).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
+      appearance: 'light',
       themeId: 'github',
       fontFamily: 'ligatures',
       fontSize: 16,
@@ -40,6 +42,7 @@ describe('sanitizeCodeViewerSettings', () => {
 
   it('非法类型与越界值收敛，并记录字段名', () => {
     const result = sanitizeCodeViewerSettings({
+      appearance: 'dim',
       themeId: 'unknown',
       fontFamily: 'mono',
       fontSize: 999,
@@ -50,6 +53,7 @@ describe('sanitizeCodeViewerSettings', () => {
     })
     expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
     expect(result.repaired).toEqual([
+      'appearance',
       'themeId',
       'fontFamily',
       'fontSize',
@@ -58,6 +62,12 @@ describe('sanitizeCodeViewerSettings', () => {
       'lineNumbers',
       'highlight',
     ])
+  })
+
+  it('旧版「跟随应用深浅色」主题迁移为 VS Code，不算脏值', () => {
+    const result = sanitizeCodeViewerSettings({ schemaVersion: 2, themeId: 'auto' })
+    expect(result.settings.themeId).toBe('vscode')
+    expect(result.repaired).toEqual([])
   })
 
   it('字号允许边界 10 与 20', () => {
@@ -71,6 +81,12 @@ describe('sanitizeCodeViewerSettings', () => {
     expect(sanitizeCodeViewerSettings({ fontFamily: 'ligatures' }).settings.fontFamily).toBe(
       'ligatures',
     )
+  })
+
+  it('KV 里没有记录时静默用默认，不记脏值', () => {
+    const result = sanitizeCodeViewerSettings(undefined)
+    expect(result.settings).toEqual({ ...DEFAULT_CODE_VIEWER_SETTINGS })
+    expect(result.repaired).toEqual([])
   })
 
   it('非对象 / null / 解析失败的字符串返回全默认', () => {
@@ -98,9 +114,10 @@ describe('sanitizeCodeViewerSettings', () => {
     expect(result.repaired).toEqual(['schemaVersion'])
   })
 
-  it('默认设置被冻结，不会被调用方改写', () => {
+  it('默认设置被冻结，代码区默认深色', () => {
     expect(Object.isFrozen(DEFAULT_CODE_VIEWER_SETTINGS)).toBe(true)
-    expect(DEFAULT_CODE_VIEWER_SETTINGS.themeId).toBe('auto')
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.appearance).toBe('dark')
+    expect(DEFAULT_CODE_VIEWER_SETTINGS.themeId).toBe('vscode')
     expect(DEFAULT_CODE_VIEWER_SETTINGS.fontFamily).toBe('vscode')
     expect(DEFAULT_CODE_VIEWER_SETTINGS.fontSize).toBe(13)
     expect(DEFAULT_CODE_VIEWER_SETTINGS.tabSize).toBe(4)

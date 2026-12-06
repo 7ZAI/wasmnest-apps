@@ -3,7 +3,8 @@
  *
  * 数据源 = 插件命令 `get-my-device`：宿主 `host-peer` 提供 nodeId / 可拨地址 /
  * relay 状态时返回 supported，否则显性 unsupported（**不伪造** nodeId / addrs）。
- * 本 composable 只做读面 + relay 端点保存；拨号 / 预留仍在宿主。
+ * 本 composable 只做读面（relay 配置真源在「远程服务」服务）；拨号 / 预留仍在宿主。
+ * `saveRelayAddrs` 仅为旧调用方 / 测试保留，设置页已不再调用。
  *
  * 本 composable 服务设置页「我的设备」区块（设备名 / 指纹）与「内网穿透」区块；
  * `link` / `canShare` 的 v3 配对载荷保留兼容（扫码添加入口已于 2026-11-16 下线，

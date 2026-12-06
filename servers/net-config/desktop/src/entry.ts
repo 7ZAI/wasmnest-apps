@@ -1,5 +1,5 @@
 /**
- * 网络配置中心前端挂载入口（桌面挂载包形态）
+ * 远程服务前端挂载入口（桌面挂载包形态）
  *
  * 契约与宿主 `src/shell/mount/useAppMount.ts` 逐字同形：`mountApp(root, env)` 由
  * 宿主壳装载后挂载本服务页面。本包自带全部依赖（无 `__WASMNEST_SHARED__` 外部化），

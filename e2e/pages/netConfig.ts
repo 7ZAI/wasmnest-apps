@@ -1,13 +1,13 @@
 /**
- * Network Config 页面对象（桌面端 · 系统服务面，T18）
+ * Remote Services 页面对象（桌面端 · 系统服务面）
  *
- * 网络配置中心与 auth-center 同为 L2 服务型 wasm：服务入口 2026-11-20 起从
+ * 远程服务与 auth-center 同为 L2 服务型 wasm：服务入口 2026-11-20 起从
  * 主屏宫格收敛到「服务管理」系统页（壳层 ShellHome.vue），不进应用网格。页面
- * 承载 relay 配置（当前值 / 部署文本 / 导入 / 探测出路）与业务 WAN 注册表。
+ * 承载内网穿透（relay 配置：当前值 / 部署文本 / 导入 / 探测）与远程访问注册表。
  */
 
-/** 应用显示名（= plugin.json `name`；服务管理页服务卡逐字显示清单 `name`） */
-export const APP_NAME = '内网穿透'
+/** 应用显示名（= plugin.json `name` / `nameI18n`；服务管理页服务卡逐字显示清单名） */
+export const APP_NAME = '远程服务'
 
 /** 插件 id（= 产物目录名 / 服务卡 testid 键；导航封装见 harness/shell.ts#openServiceApp） */
 export const PLUGIN_ID = 'com.wasmnest.net-config'

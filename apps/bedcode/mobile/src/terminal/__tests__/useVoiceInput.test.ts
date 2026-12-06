@@ -1,14 +1,7 @@
-/**
- * 移动端语音输入状态机契约
- *
- * 用可控的 MediaRecorder / getUserMedia 替身走完整链路：录音 → 停录 → 上传 →
- * 轮询 → 文本回填；另覆盖权限拒绝、无媒体 API、60 秒自动停止与卸载停轨。
- */
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { effectScope } from 'vue'
-import { installMockMobileApi, uninstallMockMobileApi } from './testKit'
-import { MAX_RECORDING_MS, containerFromMime, useVoiceInput } from '../composables/useVoiceInput'
+import type { AppControlAPI } from '@binblink/wasmnest-plugin-sdk-mobile'
+import { MAX_RECORDING_MS, useVoiceInput } from '../composables/useVoiceInput'
 
 class FakeTrack {
   stopped = false
@@ -24,159 +17,278 @@ class FakeStream {
   }
 }
 
-class FakeMediaRecorder {
-  static isTypeSupported = (mime: string) => mime.startsWith('audio/webm')
-  static instances: FakeMediaRecorder[] = []
-  static deferStop = false
-  static stopError: Error | null = null
-  private static pendingStops: FakeMediaRecorder[] = []
+class FakeProcessor {
+  onaudioprocess: ((event: AudioProcessingEvent) => void) | null = null
+  connect = vi.fn()
+  disconnect = vi.fn()
+}
 
-  state: 'inactive' | 'recording' = 'inactive'
-  mimeType: string
-  ondataavailable: ((event: { data: Blob }) => void) | null = null
-  onstop: (() => void) | null = null
-  onerror: (() => void) | null = null
+class FakeGain {
+  gain = { value: 1 }
+  connect = vi.fn()
+  disconnect = vi.fn()
+}
 
-  constructor(
-    readonly stream: FakeStream,
-    options?: { mimeType?: string },
-  ) {
-    this.mimeType = options?.mimeType ?? 'audio/webm;codecs=opus'
-    FakeMediaRecorder.instances.push(this)
+class FakeSource {
+  connect = vi.fn()
+  disconnect = vi.fn()
+}
+
+class FakeAudioContext {
+  destination = {}
+  processor = new FakeProcessor()
+  gain = new FakeGain()
+  source = new FakeSource()
+  resume = vi.fn(async () => undefined)
+  close = vi.fn(async () => undefined)
+  sampleRate = 48_000
+
+  createMediaStreamSource() {
+    return this.source
   }
 
-  start(): void {
-    this.state = 'recording'
+  createScriptProcessor() {
+    return this.processor
   }
 
-  stop(): void {
-    this.state = 'inactive'
-    if (FakeMediaRecorder.stopError) throw FakeMediaRecorder.stopError
-    if (FakeMediaRecorder.deferStop) {
-      FakeMediaRecorder.pendingStops.push(this)
-      return
-    }
-    this.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3, 4])], { type: this.mimeType }) })
-    queueMicrotask(() => this.onstop?.())
-  }
-
-  static flushStops(): void {
-    const pending = FakeMediaRecorder.pendingStops.splice(0)
-    for (const recorder of pending) {
-      recorder.ondataavailable?.({
-        data: new Blob([new Uint8Array([1, 2, 3, 4])], { type: recorder.mimeType }),
-      })
-      recorder.onstop?.()
-    }
+  createGain() {
+    return this.gain
   }
 }
 
-interface HttpStep {
-  code?: number
-  message?: string
-  data?: unknown
+interface HarnessOptions {
+  mode?: 'stream' | 'batch'
+  streamTexts?: string[]
+  finalText?: string
+  start?: unknown
+  invoke?: (command: string, args?: unknown) => unknown
 }
 
-function makeHarness(options: { steps?: HttpStep[] } = {}) {
-  const steps = [...(options.steps ?? [])]
-  const httpRequest = vi.fn(async () => {
-    const step = steps.shift()
-    if (!step) return { code: 0, message: 'ok', data: { ok: true } }
-    return { code: step.code ?? 0, message: step.message ?? 'ok', data: step.data }
+function makeHarness(options: HarnessOptions = {}) {
+  const streamTexts = [...(options.streamTexts ?? [])]
+  const invoke = vi.fn(async (appId: string, command: string, args?: unknown) => {
+    if (appId !== 'com.wasmnest.speech') return undefined
+    if (options.invoke) {
+      const result = options.invoke(command, args)
+      if (result !== undefined) return result
+    }
+    switch (command) {
+      case 'speech.capture-start':
+        return (
+          options.start ?? {
+            ok: true,
+            sessionId: 'cap-1',
+            state: 'recording',
+            mode: options.mode ?? 'stream',
+          }
+        )
+      case 'speech.capture-push': {
+        const text = streamTexts.shift() ?? options.finalText ?? '你好'
+        return {
+          ok: true,
+          sessionId: 'cap-1',
+          state: 'recording',
+          text,
+          committedText: text,
+          tentativeText: '',
+        }
+      }
+      case 'speech.capture-stop':
+        return {
+          ok: true,
+          sessionId: 'cap-1',
+          state: options.mode === 'batch' ? 'completed' : 'running',
+          text: options.finalText ?? '你好',
+          elapsedMs: 900,
+        }
+      case 'speech.capture-status':
+        return {
+          ok: true,
+          sessionId: 'cap-1',
+          state: 'completed',
+          text: options.finalText ?? '你好',
+          elapsedMs: 1200,
+        }
+      case 'speech.capture-cancel':
+        return { ok: true }
+      default:
+        return undefined
+    }
   })
-  installMockMobileApi({ httpRequest: httpRequest as never })
+  const apps = { invoke } as unknown as AppControlAPI
   const onText = vi.fn()
+  const onPartialText = vi.fn()
   const onError = vi.fn()
+  const contexts: FakeAudioContext[] = []
+  const getUserMedia = vi.fn(async () => new FakeStream() as unknown as MediaStream)
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia },
+  })
+  vi.stubGlobal(
+    'AudioContext',
+    class extends FakeAudioContext {
+      constructor() {
+        super()
+        contexts.push(this)
+      }
+    },
+  )
   const scope = effectScope()
-  const voice = scope.run(() => useVoiceInput({ onText, onError }))!
-  return { voice, onText, onError, httpRequest, scope }
+  const voice = scope.run(() => useVoiceInput({ apps, onPartialText, onText, onError }))!
+  return { voice, onText, onPartialText, onError, invoke, contexts, getUserMedia, scope }
+}
+
+function feed(context: FakeAudioContext, samples: Float32Array): void {
+  context.processor.onaudioprocess?.({
+    inputBuffer: { getChannelData: () => samples },
+  } as unknown as AudioProcessingEvent)
 }
 
 describe('useVoiceInput（移动端）', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-11-27T00:00:00Z'))
-    FakeMediaRecorder.instances = []
-    FakeMediaRecorder.deferStop = false
-    FakeMediaRecorder.stopError = null
-    FakeMediaRecorder.flushStops()
-    vi.stubGlobal('MediaRecorder', FakeMediaRecorder)
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn(async () => new FakeStream()) },
-    })
+    vi.setSystemTime(new Date('2026-12-04T00:00:00Z'))
   })
 
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
-    uninstallMockMobileApi()
   })
 
-  it('录音 → 停止 → 上传 → 轮询完成，文本交给 onText', async () => {
+  it('讯飞通道：录音中实时回填文本，停止后交最终文本', async () => {
     const harness = makeHarness({
-      steps: [
-        { data: { ok: true, jobId: 'sp-1', state: 'running' } },
-        { data: { ok: true, jobId: 'sp-1', state: 'completed', text: ' 你好 ' } },
-      ],
+      mode: 'stream',
+      streamTexts: ['今天', '今天天气'],
+      finalText: '今天天气',
     })
-
     await harness.voice.toggle()
     expect(harness.voice.phase.value).toBe('recording')
-    expect(FakeMediaRecorder.instances).toHaveLength(1)
+
+    feed(harness.contexts[0], new Float32Array(4096).fill(0.25))
+    await vi.advanceTimersByTimeAsync(210)
+    expect(harness.onPartialText).toHaveBeenCalledWith('今天')
+
+    feed(harness.contexts[0], new Float32Array(4096).fill(0.25))
+    await vi.advanceTimersByTimeAsync(210)
+    expect(harness.onPartialText).toHaveBeenCalledWith('今天天气')
 
     const stopping = harness.voice.toggle()
-    await vi.advanceTimersByTimeAsync(800)
+    await vi.advanceTimersByTimeAsync(600)
     await stopping
 
     expect(harness.voice.phase.value).toBe('idle')
-    expect(harness.onText).toHaveBeenCalledWith('你好')
+    expect(harness.onText).toHaveBeenCalledWith('今天天气')
     expect(harness.onError).not.toHaveBeenCalled()
-    expect(harness.httpRequest).toHaveBeenNthCalledWith(1, '/api/voice/transcribe', {
-      method: 'POST',
-      body: {
-        audio: { container: 'webm', dataBase64: expect.any(String) },
-        language: 'auto',
-      },
-    })
-    expect(harness.httpRequest).toHaveBeenNthCalledWith(2, '/api/voice/result', {
-      method: 'POST',
-      body: { jobId: 'sp-1' },
+    expect(harness.invoke).toHaveBeenCalledWith(
+      'com.wasmnest.speech',
+      'speech.capture-start',
+      expect.objectContaining({ callerTag: 'bedcode-mobile' }),
+    )
+    expect(harness.invoke).toHaveBeenCalledWith(
+      'com.wasmnest.speech',
+      'speech.capture-push',
+      expect.objectContaining({ sessionId: 'cap-1' }),
+    )
+    expect(harness.invoke).toHaveBeenCalledWith('com.wasmnest.speech', 'speech.capture-stop', {
+      sessionId: 'cap-1',
     })
     harness.scope.stop()
   })
 
-  it('权限拒绝给出可分类错误，不进入录音态', async () => {
-    const error = new Error('denied')
-    error.name = 'NotAllowedError'
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn(async () => Promise.reject(error)) },
+  it('OpenAI 兼容通道：由后端在 capture-stop 返回终态', async () => {
+    const harness = makeHarness({ mode: 'batch', finalText: '批量结果' })
+    await harness.voice.toggle()
+    feed(harness.contexts[0], new Float32Array(1024).fill(0.1))
+
+    await harness.voice.toggle()
+
+    expect(harness.voice.phase.value).toBe('idle')
+    expect(harness.onText).toHaveBeenCalledWith('批量结果')
+    expect(harness.invoke).not.toHaveBeenCalledWith(
+      'com.wasmnest.speech',
+      'speech.settings-get',
+      expect.anything(),
+    )
+    expect(harness.invoke).not.toHaveBeenCalledWith(
+      'com.wasmnest.speech',
+      'speech.transcribe-remote',
+      expect.anything(),
+    )
+    const call = harness.invoke.mock.calls.find(
+      ([, command]) => command === 'speech.capture-push',
+    )
+    const payload = call?.[2] as {
+      samples: { sampleRate: number; dataF32Base64: string }
+    }
+    expect(payload.samples.sampleRate).toBe(48_000)
+    expect(typeof payload.samples.dataF32Base64).toBe('string')
+    harness.scope.stop()
+  })
+
+  it('通道未就绪时不开麦并提示先配置服务', async () => {
+    const harness = makeHarness({
+      start: {
+        ok: false,
+        error: { kind: 'provider-not-configured', message: 'not-enabled, no-credential' },
+      },
     })
+    await harness.voice.toggle()
+    expect(harness.getUserMedia).not.toHaveBeenCalled()
+    expect(harness.voice.phase.value).toBe('idle')
+    expect(harness.onError).toHaveBeenCalledWith(expect.stringContaining('voice-service-not-ready'))
+    harness.scope.stop()
+  })
+
+  it('语音服务未运行时给出可行动错误', async () => {
+    const harness = makeHarness({
+      invoke: () => {
+        throw Object.assign(new Error('target not running'), { code: 'app.not_running' })
+      },
+    })
+    await harness.voice.toggle()
+    expect(harness.getUserMedia).not.toHaveBeenCalled()
+    expect(harness.onError).toHaveBeenCalledWith(expect.stringContaining('voice-service-not-ready'))
+    harness.scope.stop()
+  })
+
+  it('没有 apps:control 调用桥时显性不可用', async () => {
+    const scope = effectScope()
+    const onError = vi.fn()
+    const voice = scope.run(() => useVoiceInput({ apps: null, onText: vi.fn(), onError }))!
+    await voice.toggle()
+    expect(voice.phase.value).toBe('idle')
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('voice-service-unavailable'))
+    scope.stop()
+  })
+
+  it('权限拒绝给出可分类错误，不进入录音态并关闭采集会话', async () => {
     const harness = makeHarness()
+    harness.getUserMedia.mockRejectedValueOnce(
+      Object.assign(new Error('denied'), { name: 'NotAllowedError' }),
+    )
     await harness.voice.toggle()
     expect(harness.voice.phase.value).toBe('idle')
     expect(harness.onError).toHaveBeenCalledWith(expect.stringContaining('mobile-voice-permission'))
+    expect(harness.invoke).toHaveBeenCalledWith('com.wasmnest.speech', 'speech.capture-cancel', {
+      sessionId: 'cap-1',
+    })
     harness.scope.stop()
   })
 
   it('无 getUserMedia 时显性报不支持', async () => {
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
     const harness = makeHarness()
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
     await harness.voice.toggle()
     expect(harness.onError).toHaveBeenCalledWith(expect.stringContaining('mobile-voice-unsupported'))
     harness.scope.stop()
   })
 
   it('60 秒自动停止并继续识别', async () => {
-    const harness = makeHarness({
-      steps: [
-        { data: { ok: true, jobId: 'sp-2', state: 'completed', text: '自动停止' } },
-      ],
-    })
+    const harness = makeHarness({ mode: 'batch', finalText: '自动停止' })
     await harness.voice.toggle()
-    await vi.advanceTimersByTimeAsync(MAX_RECORDING_MS)
-    await vi.advanceTimersByTimeAsync(10)
+    feed(harness.contexts[0], new Float32Array(1024).fill(0.1))
+    await vi.advanceTimersByTimeAsync(MAX_RECORDING_MS + 20)
     expect(harness.onText).toHaveBeenCalledWith('自动停止')
     expect(harness.voice.phase.value).toBe('idle')
     harness.scope.stop()
@@ -185,59 +297,20 @@ describe('useVoiceInput（移动端）', () => {
   it('卸载时停轨（不把麦克风留在占用状态）', async () => {
     const harness = makeHarness()
     await harness.voice.toggle()
-    const stream = FakeMediaRecorder.instances[0].stream
+    const stream = harness.getUserMedia.mock.results[0].value as Promise<FakeStream>
+    const tracks = (await stream).tracks
     harness.scope.stop()
-    expect(stream.tracks[0].stopped).toBe(true)
+    expect(tracks[0].stopped).toBe(true)
   })
 
-  it('stop 同步抛错时结束识别流程并上报错误', async () => {
+  it('取消录音会关闭采集会话', async () => {
     const harness = makeHarness()
     await harness.voice.toggle()
-    FakeMediaRecorder.stopError = new Error('recorder stop failed')
-
-    await harness.voice.toggle()
-
-    expect(harness.voice.phase.value).toBe('idle')
-    expect(harness.onError).toHaveBeenCalledWith('recorder stop failed')
-    expect(harness.httpRequest).not.toHaveBeenCalled()
-    harness.scope.stop()
-  })
-
-  it('停止中取消会结束旧流程，且迟到停止事件不破坏下一次录音', async () => {
-    FakeMediaRecorder.deferStop = true
-    const harness = makeHarness({
-      steps: [{ data: { ok: true, jobId: 'sp-cancel', state: 'completed', text: '第二次录音' } }],
-    })
-
-    await harness.voice.toggle()
-    const stopping = harness.voice.toggle()
-    expect(harness.voice.phase.value).toBe('transcribing')
-
     await harness.voice.cancel()
-    await stopping
     expect(harness.voice.phase.value).toBe('idle')
-    expect(harness.onError).not.toHaveBeenCalled()
-    expect(harness.httpRequest).not.toHaveBeenCalled()
-
-    await harness.voice.toggle()
-    const currentRecorder = FakeMediaRecorder.instances[1]
-    FakeMediaRecorder.flushStops()
-    expect(harness.voice.phase.value).toBe('recording')
-    expect(currentRecorder.stream.tracks[0].stopped).toBe(false)
-
-    FakeMediaRecorder.deferStop = false
-    await harness.voice.toggle()
-    expect(harness.voice.phase.value).toBe('idle')
-    expect(harness.onText).toHaveBeenCalledWith('第二次录音')
-    expect(harness.onError).not.toHaveBeenCalled()
+    expect(harness.invoke).toHaveBeenCalledWith('com.wasmnest.speech', 'speech.capture-cancel', {
+      sessionId: 'cap-1',
+    })
     harness.scope.stop()
-  })
-
-  it('containerFromMime 覆盖 MediaRecorder 常见输出', () => {
-    expect(containerFromMime('audio/webm;codecs=opus')).toBe('webm')
-    expect(containerFromMime('audio/ogg;codecs=opus')).toBe('ogg')
-    expect(containerFromMime('audio/mp4')).toBe('m4a')
-    expect(containerFromMime('audio/mpeg')).toBe('mp3')
-    expect(containerFromMime('video/unknown')).toBeNull()
   })
 })

@@ -1,0 +1,62 @@
+{
+  "id": "com.wasmnest.vision",
+  "name": "图像识别",
+  "nameI18n": {
+    "zh-CN": "图像识别",
+    "en": "Image Recognition"
+  },
+  "version": "0.0.1",
+  "platform": "desktop",
+  "update": {
+    "provider": "github-release"
+  },
+  "description": "图像识别服务：给平台内其他应用提供「图片 + 提示词 → 文本」的图像理解能力。桌面本地通道对接自建 Ollama 服务（原生 /api/chat，图片只在本机流转）；远端通道内置阿里云百炼（通义千问 VL）、智谱 GLM 视觉、火山方舟豆包视觉、腾讯混元视觉四家国内供应商预设，凭据存宿主 secret-store。自动模式本地优先，本地失败绝不静默上传云端。",
+  "author": "WasmNest",
+  "main": "index.js",
+  "pluginType": "full",
+  "type": "internal-business",
+  "rustLibrary": "wasmnest_plugin_vision",
+  "icon": "icon.svg",
+  "permissions": ["auth", "network:http", "storage"],
+  "api": [
+    "com.wasmnest.vision.recognize-submit",
+    "com.wasmnest.vision.recognize-result",
+    "com.wasmnest.vision.recognize-cancel",
+    "com.wasmnest.vision.settings-get",
+    "com.wasmnest.vision.settings-set",
+    "com.wasmnest.vision.channels-probe",
+    "com.wasmnest.vision.records-list"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "vision.settings-get",
+        "title": "Vision: Get Settings"
+      },
+      {
+        "id": "vision.settings-set",
+        "title": "Vision: Update Settings"
+      },
+      {
+        "id": "vision.channels-probe",
+        "title": "Vision: Probe Channels"
+      },
+      {
+        "id": "vision.records-list",
+        "title": "Vision: List Records"
+      },
+      {
+        "id": "vision.recognize-submit",
+        "title": "Vision: Submit Recognition"
+      },
+      {
+        "id": "vision.recognize-result",
+        "title": "Vision: Recognition Result"
+      },
+      {
+        "id": "vision.recognize-cancel",
+        "title": "Vision: Cancel Recognition"
+      }
+    ]
+  }
+}

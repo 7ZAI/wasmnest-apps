@@ -149,6 +149,11 @@ async function handleInstall(cli: CliId, useMirror: boolean) {
   installError.value = r.error ?? context.i18n.t('hub.inst.failed')
 }
 
+/** 概览卡片「安装」：与安装页同一条链式路径；镜像取安装页默认（临时 npmmirror） */
+function handleCardInstall(cli: CliId) {
+  void handleInstall(cli, true)
+}
+
 // 引导完成 → 自动重入原安装（单次确认、串行，不并发）
 watch(
   () => bootstrap.state.value?.phase,
@@ -293,6 +298,7 @@ const sessionStates = computed(() => {
         @speed-test="install.speedTest"
         @goto-install="gotoInstall"
         @launch="handleLaunch"
+        @install="handleCardInstall"
         @uninstall="handleUninstall"
         @bootstrap-start="handleBootstrapStart"
         @bootstrap-cancel="cancelBootstrap"

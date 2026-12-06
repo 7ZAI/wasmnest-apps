@@ -23,6 +23,17 @@
         <FileTypeIcon :name="tab.name" />
         <span class="wb-file-tab-name">{{ tab.name }}</span>
         <button
+          v-if="isChanged(tab.path)"
+          type="button"
+          class="wb-file-tab-changed"
+          :title="t('project.files.viewDiff')"
+          :aria-label="t('project.files.viewDiff')"
+          :data-path="tab.path"
+          data-testid="file-tab-changed"
+          @click.stop="emit('open-diff', tab.path)"
+          @keydown.stop
+        ></button>
+        <button
           type="button"
           class="wb-file-tab-close"
           :title="t('project.files.closeTab', { name: tab.name })"
@@ -80,6 +91,7 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import FileTypeIcon from './FileTypeIcon.vue'
 import { useContextMenu, type ContextMenuItem } from '@/composables/useContextMenu'
 import { joinAbsolutePath } from '@/utils/projects/absolutePath'
+import { isPathChanged } from '@/utils/projects/changeMarks'
 import type { FileTab, PaneId } from '@/utils/projects/workspaceState'
 
 const props = defineProps<{
@@ -89,6 +101,8 @@ const props = defineProps<{
   canSplit: boolean
   split: boolean
   workingDir: string
+  /** 相对最近一次提交有改动的路径集合（缺省 = 不显示改动点） */
+  changedPaths?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -101,6 +115,7 @@ const emit = defineEmits<{
   'open-right': [path: string]
   'split-toggle': []
   'merge-split': []
+  'open-diff': [path: string]
 }>()
 
 const context = inject<PluginContext>('pluginContext')!
@@ -112,6 +127,10 @@ const menu = useContextMenu()
 
 function tabId(index: number): string {
   return `wb-tab-${props.pane}-${index}`
+}
+
+function isChanged(path: string): boolean {
+  return props.changedPaths ? isPathChanged(path, props.changedPaths) : false
 }
 
 watch(
@@ -268,13 +287,15 @@ function openMenuAt(
 </script>
 
 <style scoped>
+/* 标签栏属于代码面板：底色 / 文字全部取代码主题那一套（见 ProjectFilesWorkspace
+   的 --code-* 变量），否则深色代码区上会压着一条浅色标签栏、或深底配深字。 */
 .wb-file-tabbar {
   height: calc(35px * var(--ui-scale));
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-card);
+  border-bottom: 1px solid var(--code-border, var(--border));
+  background: var(--code-bg-elevated, var(--bg-card));
 }
 
 .wb-file-tabs {
@@ -296,20 +317,21 @@ function openMenuAt(
   min-width: calc(90px * var(--ui-scale));
   max-width: calc(240px * var(--ui-scale));
   padding: 0 calc(8px * var(--ui-scale)) 0 calc(10px * var(--ui-scale));
-  color: var(--text-secondary);
+  color: var(--code-fg-muted, var(--text-secondary));
   background: transparent;
-  box-shadow: inset -1px 0 0 var(--border);
+  box-shadow: inset -1px 0 0 var(--code-border, var(--border));
   cursor: pointer;
   user-select: none;
 }
 
 .wb-file-tab:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--code-fg, currentColor) 8%, transparent);
+  color: var(--code-fg, var(--text-primary));
 }
 
 .wb-file-tab--active {
   background: var(--code-bg, var(--bg-page));
-  color: var(--text-primary);
+  color: var(--code-fg, var(--text-primary));
   box-shadow: none;
 }
 
@@ -337,6 +359,23 @@ function openMenuAt(
   font-size: calc(13px * var(--ui-scale));
 }
 
+/* 改动点：与文件树同一口径的小圆点，常显（隐藏起来就失去「一眼看出改过」的意义） */
+.wb-file-tab-changed {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.wb-file-tab-changed:hover,
+.wb-file-tab-changed:focus-visible {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .wb-file-tab-close {
   width: calc(16px * var(--ui-scale));
   height: calc(16px * var(--ui-scale));
@@ -347,7 +386,7 @@ function openMenuAt(
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--code-fg-muted, var(--text-tertiary));
   opacity: 0;
   transition:
     opacity 100ms ease,
@@ -363,8 +402,8 @@ function openMenuAt(
 
 .wb-file-tab-close:hover,
 .wb-file-tab-close:focus-visible {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: color-mix(in srgb, var(--code-fg, currentColor) 14%, transparent);
+  color: var(--code-fg, var(--text-primary));
   outline: none;
 }
 
@@ -380,12 +419,12 @@ function openMenuAt(
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--code-fg-muted, var(--text-secondary));
 }
 
 .wb-file-tabbar-split:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: color-mix(in srgb, var(--code-fg, currentColor) 10%, transparent);
+  color: var(--code-fg, var(--text-primary));
 }
 
 .wb-file-tabbar-split:focus-visible {
@@ -394,7 +433,7 @@ function openMenuAt(
 }
 
 .wb-file-tabbar-split--active {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--code-fg, currentColor) 10%, transparent);
   color: var(--color-primary);
 }
 

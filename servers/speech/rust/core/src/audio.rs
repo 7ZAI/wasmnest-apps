@@ -219,6 +219,103 @@ pub fn wrap_pcm_as_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     out
 }
 
+/// 解码 WebView 采集的 32-bit 小端浮点样本
+pub fn decode_f32_le(bytes: &[u8]) -> Result<Vec<f32>> {
+    if bytes.is_empty() {
+        return Err(SpeechError::AudioInvalid(
+            "captured audio chunk is empty".to_string(),
+        ));
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err(SpeechError::AudioInvalid(
+            "captured audio chunk must be 32-bit float samples".to_string(),
+        ));
+    }
+    Ok(bytes
+        .chunks(4)
+        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+        .collect())
+}
+
+/// Float32 [-1, 1] 样本转 16-bit 小端 PCM
+pub fn encode_pcm16_le(samples: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(samples.len() * 2);
+    for sample in samples {
+        let value = sample.clamp(-1.0, 1.0);
+        let scaled = if value < 0.0 {
+            (value * 0x8000 as f32).round() as i16
+        } else {
+            (value * 0x7fff as f32).round() as i16
+        };
+        out.extend_from_slice(&scaled.to_le_bytes());
+    }
+    out
+}
+
+/// 线性插值重采样；目标与源相同时原样返回
+pub fn resample_linear(input: &[f32], source_rate: u32, target_rate: u32) -> Vec<f32> {
+    if source_rate == target_rate || input.is_empty() || source_rate == 0 || target_rate == 0 {
+        return input.to_vec();
+    }
+    let ratio = source_rate as f64 / target_rate as f64;
+    let length = ((input.len() as f64) / ratio).round().max(1.0) as usize;
+    let mut output = Vec::with_capacity(length);
+    for index in 0..length {
+        let position = index as f64 * ratio;
+        let left = position.floor() as usize;
+        let right = (left + 1).min(input.len() - 1);
+        let weight = (position - left as f64) as f32;
+        output.push(input[left] * (1.0 - weight) + input[right] * weight);
+    }
+    output
+}
+
+/// 跨块保持插值位置的流式重采样器
+#[derive(Debug, Clone)]
+pub struct StreamingResampler {
+    ratio: f64,
+    buffer: Vec<f32>,
+    buffer_start: f64,
+    next_position: f64,
+}
+
+impl StreamingResampler {
+    /// 按源与目标采样率创建
+    pub fn new(source_rate: u32, target_rate: u32) -> Self {
+        Self {
+            ratio: source_rate as f64 / target_rate as f64,
+            buffer: Vec::new(),
+            buffer_start: 0.0,
+            next_position: 0.0,
+        }
+    }
+
+    /// 追加一块样本并返回本次可产出的重采样样本
+    pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.ratio == 1.0 || input.is_empty() {
+            return input.to_vec();
+        }
+        self.buffer.extend_from_slice(input);
+        let end = self.buffer_start + self.buffer.len() as f64 - 1.0;
+        let mut output = Vec::new();
+        while self.next_position <= end {
+            let local = self.next_position - self.buffer_start;
+            let left = local.floor() as usize;
+            let right = (left + 1).min(self.buffer.len() - 1);
+            let weight = (local - left as f64) as f32;
+            output.push(self.buffer[left] * (1.0 - weight) + self.buffer[right] * weight);
+            self.next_position += self.ratio;
+        }
+        let drop = (self.next_position.floor() - self.buffer_start).max(0.0) as usize;
+        if drop > 0 {
+            let drop = drop.min(self.buffer.len());
+            self.buffer.drain(..drop);
+            self.buffer_start += drop as f64;
+        }
+        output
+    }
+}
+
 /// 在分配解码缓冲区前，按标准 base64 编码长度拒绝超限音频
 pub fn ensure_decoded_audio_size(value: &str) -> Result<()> {
     let padding = value.bytes().rev().take_while(|byte| *byte == b'=').count();
@@ -356,5 +453,52 @@ mod tests {
         assert_eq!(name, "audio.wav");
         assert_eq!(mime, "audio/wav");
         assert_eq!(&bytes[0..4], b"RIFF");
+    }
+
+    #[test]
+    fn float32_samples_round_trip_and_encode_pcm16() {
+        let samples = [0.0f32, 0.5, -0.5, 1.5, -1.5];
+        let mut bytes = Vec::new();
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        let decoded = decode_f32_le(&bytes).unwrap();
+        assert_eq!(decoded, samples);
+        let pcm = encode_pcm16_le(&decoded);
+        assert_eq!(pcm.len(), samples.len() * 2);
+        let first = i16::from_le_bytes([pcm[0], pcm[1]]);
+        let second = i16::from_le_bytes([pcm[2], pcm[3]]);
+        let fourth = i16::from_le_bytes([pcm[6], pcm[7]]);
+        assert_eq!(first, 0);
+        assert_eq!(second, 16_384);
+        assert_eq!(fourth, i16::MAX);
+    }
+
+    #[test]
+    fn float32_decoder_rejects_malformed_lengths() {
+        assert_eq!(
+            decode_f32_le(&[0, 1, 2]).unwrap_err().kind(),
+            "audio-invalid"
+        );
+        assert_eq!(decode_f32_le(&[]).unwrap_err().kind(), "audio-invalid");
+    }
+
+    #[test]
+    fn resample_linear_matches_expected_length() {
+        let input = vec![0.0f32; 4800];
+        assert_eq!(resample_linear(&input, 48_000, 16_000).len(), 1600);
+        assert_eq!(resample_linear(&input, 16_000, 16_000), input);
+    }
+
+    #[test]
+    fn streaming_resampler_preserves_continuity_across_chunks() {
+        let mut resampler = StreamingResampler::new(48_000, 16_000);
+        let first = resampler.push(&vec![0.0f32; 4096]);
+        let second = resampler.push(&vec![0.0f32; 4096]);
+        let total = first.len() + second.len();
+        assert!(
+            (2730..=2732).contains(&total),
+            "unexpected resampled length: {total}"
+        );
     }
 }

@@ -95,6 +95,8 @@ wasmnest-apps/
                                    / verification/（按 app 的端到端功能验证模板与报告口径）
 ```
 
+bedcode 桌面 Rust 后端按三层组织：`src/entry/`（宿主入口与适配：命令面 / 互调契约 / 分派 / 生命周期 / HTTP）、`src/domains/`（按产品功能划分的业务域）、`src/infra/`（锁 / schema / 定时回调）；`lib.rs` 保留顶层同名 re-export，历史 `crate::<name>` 路径继续可用。
+
 **每个 app 保留独立 pnpm workspace**（各有 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml`，不合并）；根 `package.json` 只做编排，根 `node_modules` 只服务 lint / husky。
 
 ---
@@ -112,8 +114,9 @@ wasmnest-apps/
 | monitor（**`servers/` 分组**） | `com.wasmnest.monitor` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_monitor`（两端同名） | `wasmnest-plugin-monitor` @ `servers/monitor/desktop/rust`；`wasmnest_plugin_monitor` @ `servers/monitor/mobile/rust` |
 | assistant（Nest，**`servers/` 分组**，M1） | `com.wasmnest.assistant` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_assistant`（双端单产物） | 共享 crate `wasmnest-plugin-assistant` @ `servers/assistant/rust/plugin`（sharedRustManifest 模式，同 file-transfer 口径）；TS 共享核 @ `servers/assistant/shared/` |
 | auth-center（**`servers/` 分组**） | `com.wasmnest.auth-center` | desktop | `servers/auth-center/desktop/src/entry.ts` | `full` | `wasmnest_plugin_auth_center` | `wasmnest-plugin-auth-center` @ `servers/auth-center/desktop/rust` |
-| net-config（**`servers/` 分组**，T18） | `com.wasmnest.net-config` | desktop | `servers/net-config/desktop/src/entry.ts` | `full` | `wasmnest_plugin_net_config` | `wasmnest-plugin-net-config` @ `servers/net-config/desktop/rust` |
+| net-config（**`servers/` 分组**；显示名「远程服务」） | `com.wasmnest.net-config` | desktop + mobile | `servers/net-config/desktop/src/entry.ts` / `servers/net-config/mobile/src/index.ts` | `full` | `wasmnest_plugin_net_config`（双端单产物） | `wasmnest-plugin-net-config` @ `servers/net-config/desktop/rust`（移动经 `sharedRustManifest` 指同一 crate；共享纯逻辑 @ `servers/net-config/shared/`） |
 | speech（**`servers/` 分组**） | `com.wasmnest.speech` | desktop | `servers/speech/desktop/src/entry.ts` | `full` | `wasmnest_plugin_speech` | `wasmnest-plugin-speech` @ `servers/speech/rust/plugin`；共享核 `wasmnest-speech-core` @ `servers/speech/rust/core` |
+| vision（**`servers/` 分组**；显示名「图像识别」） | `com.wasmnest.vision` | desktop + mobile | `servers/vision/desktop/src/entry.ts` / `servers/vision/mobile/src/index.ts` | 双端 `full` | `wasmnest_plugin_vision`（两端同名，各一份产物） | `wasmnest-plugin-vision` @ `servers/vision/rust/plugin`；`wasmnest_plugin_vision` @ `servers/vision/mobile/rust`；共享核 `wasmnest-vision-core` @ `servers/vision/rust/core` |
 
 > **assistant（Nest）现状（M1，2026-11-13）**：系统级个人助手，独立于 BedCode。双端单产物（共享 Rust crate）+ TS 共享核（`shared/`：agent 循环、provider 适配、记忆、工具目录、共享 UI 组件）。宿主只提供两个通用机制（应用调用桥 `AppControlAPI` + 全局入口），AI 语义全部在应用内。M1 交付：对话流式（OpenAI 兼容 / Anthropic / Gemini，BYOK 密钥槽 + 本地自动密钥加密）、多会话、人格、记忆（收件箱 + 注入 + 每轮提取）、工具运行时（四档风险确认 + 审计）、应用工具（app.list / app.open / app.invoke.* / monitor.snapshot / system.info / time.now / memory.*）。设计真源 = 平台仓 `.scratch/2026-11-11-personal-assistant/spec.md`，票单 = 同目录 `issues/`。
 
@@ -151,6 +154,15 @@ wasmnest-apps/
 > `pnpm-lock.yaml` 按 registry 解析（带 integrity）、`Cargo.lock` 带 `source` + `checksum`。
 > `file:` / `[patch]` 只属本机 link 态（`pnpm run link:platform` 写入，状态不得提交），`dev`
 > 线才是内部依赖相对路径的联调口径。
+
+> **vision 现状（0.0.1，双端非对称）**：图像识别服务，形态对齐 `servers/speech`。**桌面端双通道**
+> ——本地通道 = 本机 Ollama 原生 `/api/chat`（host 无推理引擎，不做跨仓新增；`127.0.0.1` 走
+> egress 的 `HTTP_DIRECT_CLIENT` 直连），远程通道 = 四家国内 VLM 原生协议（`qwen` DashScope /
+> `zhipu` / `doubao` / `hunyuan` 视觉对话）。**移动端仅远程**：`mode` 被服务层强制
+> `remote-only`，`local-only` 回 `LocalUnavailableOnMobile`。凭据桌面走 `HostAuth` secret-store、
+> 按供应商分键（`vision.remote.key.<provider>`），移动端无 secret 面 → 明文进 storage 但以
+> XChaCha20-Poly1305 加密（密钥由前端 `crypto.getRandomValues` 注入，wasm guest 无随机源）。
+> 共享纯逻辑核 `servers/vision/rust/core`。设计口径与排障见 `servers/vision/README.md`。
 
 ### 命名纪律
 
@@ -241,7 +253,7 @@ apps/<slug>/<end>/ 源码
 
 | 锁 | 钉住什么 |
 | --- | --- |
-| `wasmnest-desktop/src/__tests__/hostAppBoundaryLock.test.ts` | 宿主零 app 源码 import、零 `__WASMNEST_SHARED__`、零旧贡献面；逐字校验**八个**桌面 `entry.ts`（4 个 `apps/` + `servers/{auth-center,net-config,monitor,speech}`）的 `mountApp` 契约；**L5** 预览契约退役锁（宿主源码不得再声明 / 装载 `mountPreview`，多任务卡改用保活实例） |
+| `wasmnest-desktop/src/__tests__/hostAppBoundaryLock.test.ts` | 宿主零 app 源码 import、零 `__WASMNEST_SHARED__`、零旧贡献面；逐字校验 `APP_ENTRIES` 枚举的桌面 `entry.ts`（`apps/{ai-chatbox,file-transfer,bedcode,lanbitou,news}` + `servers/{auth-center,net-config,monitor,speech,vision,assistant}`）的 `mountApp` 契约，另有 `APP_ENTRIES.length` 硬编码计数断言 —— **新增桌面服务须同时加一行并改计数**，否则该应用不受锁保护；**L5** 预览契约退役锁（宿主源码不得再声明 / 装载 `mountPreview`，多任务卡改用保活实例） |
 | `wasmnest-desktop/src/__tests__/shell/appPreviewTile.test.ts` | 多任务预览面行为（缺失 / 成功 / 抛错 / 超时 / 卸载 / 晚到结果 / 不换发令牌 / 装饰层属性） |
 | `wasmnest-desktop/src/__tests__/shell/recentsWiring.test.ts` | 多任务接线：app 卡用 `AppPreviewTile`、system 卡保留 glyph、预览不在动作按钮内 |
 | `wasmnest-desktop/src/__tests__/i18nDriftLock.test.ts` | 宿主 `src/i18n/host-{zh-CN,en}.ts` ↔ `apps/bedcode/desktop/src/i18n/host-{zh-CN,en}.ts` **逐字一致** |

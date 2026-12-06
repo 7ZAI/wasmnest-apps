@@ -1,0 +1,21 @@
+[package]
+name = "wasmnest-plugin-vision"
+version = "0.0.1"
+license = "MIT"
+description = "Vision 服务 — 桌面本地 Ollama + 国内视觉供应商的图像识别服务"
+authors = ["WasmNest"]
+edition = "2021"
+
+[features]
+default = ["wasm"]
+wasm = []
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasmnest-plugin-api = { version = "=0.0.4", features = ["wasm"] }
+wasmnest-vision-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"

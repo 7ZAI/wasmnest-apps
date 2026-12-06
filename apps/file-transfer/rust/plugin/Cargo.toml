@@ -20,7 +20,7 @@ wasm = []
 crate-type = ["cdylib"]
 
 [dependencies]
-wasmnest-plugin-api = { version = "=0.0.3", features = ["wasm"] }
+wasmnest-plugin-api = { version = "=0.0.4", features = ["wasm"] }
 
 # 双端共享业务核：可共享面收敛为一份，双端差异面全部经端口 trait 注入
 wasmnest-file-transfer-core = { path = "../core" }

@@ -1,9 +1,13 @@
 {
   "id": "com.wasmnest.net-config",
-  "name": "内网穿透",
-  "version": "0.0.2",
+  "name": "远程服务",
+  "nameI18n": {
+    "zh-CN": "远程服务",
+    "en": "Remote Services"
+  },
+  "version": "0.0.1",
   "platform": "desktop",
-  "description": "网络配置中心（T18）：穿透配置的跨应用唯一真源。一处导入自建 relay 地址（print-addrs JSON / 文本 / multiaddr），按插件 id 维护「是否允许外网」注册表，并承载部署文本生成与地址校验页面。\n边界：本中心只统一**配置来源**，不代任何业务拨号 / 暴露 / 签发配对票据；业务仍按自己的 tunnel:serve / tunnel:connect 权限与时机调宿主隧道原语。唯一例外是只读连通性探测（tunnel:probe）：只对**已保存**的中继地址做一次 TCP + Noise + PeerId 校验 + ping，不建 reservation、不开暴露面、不写信任。\n装配角色为 L2（internal-business），只为借用「先于业务应用就绪」的装配顺序，不注册任何网关裁决。",
+  "description": "远程服务：本机远程能力配置的唯一入口。当前支持内网穿透（自建 relay）——一处导入 relay 地址（print-addrs JSON / 文本 / multiaddr），按插件 id 维护「是否允许远程访问」注册表，并承载部署文本生成与地址校验页面；后续部署在云服务器上的服务接入与本地调用在同一入口扩展。\n边界：本中心只统一**配置来源**，不代任何业务拨号 / 暴露 / 签发配对票据；业务仍按自己的 tunnel:serve / tunnel:connect 权限与时机调宿主隧道原语。唯一例外是只读连通性探测（tunnel:probe）：只对**已保存**的中继地址做一次 TCP + Noise + PeerId 校验 + ping，不建 reservation、不开暴露面、不写信任。\n装配角色为 L2（internal-business），只为借用「先于业务应用就绪」的装配顺序，不注册任何网关裁决。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
@@ -24,39 +28,39 @@
     "commands": [
       {
         "id": "net-config.status",
-        "title": "Network Config: Center Status"
+        "title": "Remote Services: Center Status"
       },
       {
         "id": "net-config.relay.get",
-        "title": "Network Config: Get Relay Config"
+        "title": "Remote Services: Get Relay Config"
       },
       {
         "id": "net-config.relay.save",
-        "title": "Network Config: Save Relay Config"
+        "title": "Remote Services: Save Relay Config"
       },
       {
         "id": "net-config.relay.clear",
-        "title": "Network Config: Remove Relay Config"
+        "title": "Remote Services: Remove Relay Config"
       },
       {
         "id": "net-config.relay.adopt",
-        "title": "Network Config: Adopt Relay Config"
+        "title": "Remote Services: Adopt Relay Config"
       },
       {
         "id": "net-config.relay.probe",
-        "title": "Network Config: Probe Relay Connectivity"
+        "title": "Remote Services: Probe Relay Connectivity"
       },
       {
         "id": "net-config.wan-policy.get",
-        "title": "Network Config: Get WAN Policy"
+        "title": "Remote Services: Get WAN Policy"
       },
       {
         "id": "net-config.wan-policy.set",
-        "title": "Network Config: Set WAN Policy"
+        "title": "Remote Services: Set WAN Policy"
       },
       {
         "id": "net-config.wan-policy.prune",
-        "title": "Network Config: Prune WAN Policy"
+        "title": "Remote Services: Prune WAN Policy"
       }
     ]
   }

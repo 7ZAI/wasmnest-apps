@@ -74,7 +74,7 @@ export interface ConfigDraft {
  *
  * `session.list` 走的是 `view_json`，它把状态按宿主 externally-tagged 形态原样
  * 出线：`SessionStatus::Error` 是 **对象** `{ "error": "…" }` 而非字符串
- * （`rust/src/session/view.rs` 的 `error_status_keeps_its_payload_shape` 单测钉死了这一点）。
+ * （`rust/src/domains/terminal/session/view.rs` 的 `error_status_keeps_its_payload_shape` 单测钉死了这一点）。
  * 不归一就直接比对字符串，`status !== 'error'` 恒为真 → 每条历史错误会话都被
  * 算成「运行中」（实测桌面端因此虚报出三十余个）。
  *

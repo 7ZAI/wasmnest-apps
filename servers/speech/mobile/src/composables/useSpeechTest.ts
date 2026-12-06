@@ -1,26 +1,23 @@
 /**
  * 移动端语音服务页面内测试录音
  *
- * 页面在宿主 WebView 中请求麦克风，按 16 kHz 单声道 16-bit PCM WAV
- * 采集，再经 `speech.transcribe-remote` 交给当前配置的远端供应商。
- * 讯飞任务需要轮询 `speech.job-result`，OpenAI 兼容供应商同步返回终态。
- * 页面不保存音频；识别元数据由服务后端记录。
+ * 前端只负责 WebView 麦克风采集与把 Float32 样本送到语音服务；供应商选择、
+ * 重采样、PCM16 / WAV 编码、分帧、实时文本合并与超时判定全部在 Rust 层完成。
+ * 页面按后端返回的会话视图展示实时文字与最终结果。
  */
 import { onScopeDispose, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
-import {
-  bytesToBase64,
-  encodeWavPcm16,
-  mergeFloat32,
-  resampleLinear,
-  TARGET_SAMPLE_RATE,
-} from '../utils/pcm'
+import { float32ToBase64, mergeFloat32 } from '../utils/pcm'
 
 /** 单次测试录音上限 */
 export const TEST_MAX_RECORDING_MS = 60_000
 
-const DEFAULT_POLL_MS = 800
-const DEFAULT_RESULT_TIMEOUT_MS = 60_000
+/** 录音中把采集样本推给后端的周期 */
+const PUSH_INTERVAL_MS = 200
+
+/** 结束后轮询识别状态的周期 */
+const STATUS_POLL_MS = 500
+const RESULT_TIMEOUT_MS = 60_000
 
 /** 测试阶段 */
 export type SpeechTestPhase = 'idle' | 'recording' | 'transcribing' | 'completed' | 'failed'
@@ -39,20 +36,25 @@ export interface SpeechTestDeps {
   setInterval?: (handler: () => void, ms: number) => number
   clearInterval?: (id: number) => void
   sleep?: (ms: number) => Promise<void>
-  pollIntervalMs?: number
+  statusPollMs?: number
   resultTimeoutMs?: number
+  pushIntervalMs?: number
 }
 
-/** 远端任务视图（只取测试需要的字段） */
-interface TranscriptView {
+/** 采集会话视图（Rust 层返回） */
+interface CaptureView {
   ok?: boolean
+  sessionId?: string | null
   state?: string | null
-  jobId?: string | null
+  mode?: string | null
+  provider?: string | null
   text?: string | null
+  committedText?: string | null
+  tentativeText?: string | null
   elapsedMs?: number | null
+  error?: { kind?: string; message?: string } | null
   code?: string
   message?: string
-  error?: { kind?: string; message?: string } | null
 }
 
 /** 把 `getUserMedia` 失败归为页面可解释的分类 */
@@ -105,7 +107,7 @@ function resumeWithin(context: AudioContext, timeoutMs: number): Promise<boolean
   })
 }
 
-function viewError(view: TranscriptView | null): SpeechTestError | null {
+function viewError(view: CaptureView | null): SpeechTestError | null {
   if (!view) return { kind: 'internal', message: 'command returned no data' }
   if (view.ok === false) {
     return {
@@ -122,8 +124,8 @@ function viewError(view: TranscriptView | null): SpeechTestError | null {
   return null
 }
 
-function asTranscriptView(value: unknown): TranscriptView | null {
-  return value && typeof value === 'object' ? (value as TranscriptView) : null
+function asCaptureView(value: unknown): CaptureView | null {
+  return value && typeof value === 'object' ? (value as CaptureView) : null
 }
 
 export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: SpeechTestDeps = {}) {
@@ -131,6 +133,8 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
   const elapsedSeconds = ref(0)
   const level = ref(0)
   const text = ref('')
+  const committedText = ref('')
+  const tentativeText = ref('')
   const error = ref<SpeechTestError | null>(null)
   const elapsedMs = ref<number | null>(null)
   const autoStopped = ref(false)
@@ -140,18 +144,23 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
   const stopTimer = deps.clearInterval ?? ((id) => window.clearInterval(id))
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms)))
-  const pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_MS
-  const resultTimeoutMs = deps.resultTimeoutMs ?? DEFAULT_RESULT_TIMEOUT_MS
+  const statusPollMs = deps.statusPollMs ?? STATUS_POLL_MS
+  const resultTimeoutMs = deps.resultTimeoutMs ?? RESULT_TIMEOUT_MS
+  const pushIntervalMs = deps.pushIntervalMs ?? PUSH_INTERVAL_MS
 
   let stream: MediaStream | null = null
   let audioContext: AudioContext | null = null
   let source: MediaStreamAudioSourceNode | null = null
   let processor: ScriptProcessorNode | null = null
   let silentGain: GainNode | null = null
-  let chunks: Float32Array[] = []
+  let pendingSamples: Float32Array[] = []
+  let captureSampleRate = 48_000
   let ticker: number | null = null
+  let pushTicker: number | null = null
+  let pushInFlight: Promise<void> | null = null
   let startedAt = 0
-  let generation = 0
+  let session = 0
+  let captureId: string | null = null
   let disposed = false
   let stopping = false
   let starting = false
@@ -160,6 +169,13 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
     if (ticker !== null) {
       stopTimer(ticker)
       ticker = null
+    }
+  }
+
+  function clearPushTicker(): void {
+    if (pushTicker !== null) {
+      stopTimer(pushTicker)
+      pushTicker = null
     }
   }
 
@@ -190,12 +206,17 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
     elapsedSeconds.value = 0
     level.value = 0
     text.value = ''
+    committedText.value = ''
+    tentativeText.value = ''
     error.value = null
     elapsedMs.value = null
     autoStopped.value = false
   }
 
   function fail(next: SpeechTestError): void {
+    stopTicker()
+    clearPushTicker()
+    releaseCapture()
     phase.value = 'failed'
     elapsedSeconds.value = 0
     level.value = 0
@@ -203,33 +224,150 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
     stopping = false
   }
 
+  function applyView(view: CaptureView | null): void {
+    if (!view) return
+    if (view.text !== undefined) text.value = view.text ?? ''
+    if (view.committedText !== undefined) committedText.value = view.committedText ?? ''
+    if (view.tentativeText !== undefined) tentativeText.value = view.tentativeText ?? ''
+  }
+
+  function cancelCaptureSession(): void {
+    const id = captureId
+    captureId = null
+    if (id) {
+      void context.commands.execute('speech.capture-cancel', { sessionId: id }).catch(() => undefined)
+    }
+  }
+
+  async function flushSamples(current: number, drain = false): Promise<void> {
+    if (!captureId) return
+    if (pushInFlight) {
+      if (!drain) return
+      await pushInFlight
+    }
+    while (pendingSamples.length > 0 && current === session && !disposed) {
+      const samples = mergeFloat32(pendingSamples)
+      pendingSamples = []
+      const sampleRate = captureSampleRate
+      const id = captureId
+      const operation = (async () => {
+        const view = asCaptureView(
+          await context.commands.execute('speech.capture-push', {
+            sessionId: id,
+            samples: {
+              sampleRate,
+              dataF32Base64: float32ToBase64(samples),
+            },
+          }),
+        )
+        if (current !== session || disposed) return
+        const failure = viewError(view)
+        if (failure) throw failure
+        applyView(view)
+      })()
+      pushInFlight = operation
+      try {
+        await operation
+      } catch (cause) {
+        if (current === session && !disposed) {
+          fail(cause as SpeechTestError)
+          cancelCaptureSession()
+        }
+        return
+      } finally {
+        if (pushInFlight === operation) pushInFlight = null
+      }
+      if (!drain) return
+    }
+  }
+
+  async function waitForResult(view: CaptureView | null, current: number): Promise<void> {
+    const deadline = now() + resultTimeoutMs
+    let currentView = view
+    while (
+      currentView?.state === 'running' &&
+      current === session &&
+      !disposed
+    ) {
+      if (now() >= deadline) {
+        fail({ kind: 'test-timeout', message: 'transcription timed out' })
+        return
+      }
+      if (!captureId) {
+        fail({ kind: 'internal', message: 'capture session id missing' })
+        return
+      }
+      await sleep(statusPollMs)
+      if (current !== session || disposed) return
+      currentView = asCaptureView(
+        await context.commands.execute('speech.capture-status', { sessionId: captureId }),
+      )
+      if (current !== session || disposed) return
+      const failure = viewError(currentView)
+      if (failure) {
+        fail(failure)
+        return
+      }
+      applyView(currentView)
+    }
+    if (current !== session || disposed) return
+    if (currentView?.state === 'completed') {
+      text.value = (currentView.text ?? '').trim()
+      elapsedMs.value = typeof currentView.elapsedMs === 'number' ? currentView.elapsedMs : null
+      phase.value = 'completed'
+      return
+    }
+    fail({
+      kind: 'internal',
+      message: `unexpected state: ${currentView?.state ?? 'none'}`,
+    })
+  }
+
   async function start(): Promise<void> {
     if (starting || phase.value === 'recording' || phase.value === 'transcribing' || stopping) {
       return
     }
     starting = true
-    const current = generation
+    const current = ++session
     resetFeedback()
     const media =
       deps.mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined)
 
     try {
       if (!media?.getUserMedia) {
-        fail({
-          kind: 'mic-unsupported',
-          message: 'mediaDevices.getUserMedia is unavailable',
-        })
+        fail({ kind: 'mic-unsupported', message: 'mediaDevices.getUserMedia is unavailable' })
         return
       }
 
+      const view = asCaptureView(
+        await context.commands.execute('speech.capture-start', { callerTag: 'mobile-speech-test' }),
+      )
+      if (current !== session || disposed) {
+        if (view?.sessionId) {
+          void context.commands
+            .execute('speech.capture-cancel', { sessionId: view.sessionId })
+            .catch(() => undefined)
+        }
+        return
+      }
+      const failure = viewError(view)
+      if (failure) {
+        fail(failure)
+        return
+      }
+      if (!view?.sessionId) {
+        fail({ kind: 'internal', message: 'capture session id missing' })
+        return
+      }
+      captureId = view.sessionId
+
       const factory = deps.createAudioContext ?? defaultAudioContext
       try {
-        audioContext = factory({ sampleRate: TARGET_SAMPLE_RATE })
+        audioContext = factory({ sampleRate: 48_000 })
       } catch {
         audioContext = factory()
       }
-      // 在手势调用栈内先触发 AudioContext 恢复，避免等待麦克风后
-      // 自动播放策略让上下文停在 suspended。
+      captureSampleRate = audioContext.sampleRate || 48_000
       const resumed = resumeWithin(audioContext, 2_000)
 
       stream = await media.getUserMedia({
@@ -240,29 +378,30 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
           autoGainControl: true,
         },
       })
-      if (current !== generation || disposed) {
+      if (current !== session || disposed) {
         releaseCapture()
+        cancelCaptureSession()
         return
       }
       if (!(await resumed)) {
         releaseCapture()
+        cancelCaptureSession()
         fail({ kind: 'mic-failed', message: 'AudioContext did not start' })
         return
       }
 
       source = audioContext.createMediaStreamSource(stream)
       processor = audioContext.createScriptProcessor(4096, 1, 1)
-      chunks = []
+      pendingSamples = []
       processor.onaudioprocess = (event: AudioProcessingEvent) => {
         if (phase.value !== 'recording') return
         const input = event.inputBuffer.getChannelData(0)
-        chunks.push(new Float32Array(input))
         let sum = 0
         for (let index = 0; index < input.length; index += 1) {
           sum += input[index] * input[index]
         }
-        const rms = Math.sqrt(sum / input.length)
-        level.value = Math.min(1, rms * 3)
+        level.value = Math.min(1, Math.sqrt(sum / input.length) * 3)
+        pendingSamples.push(new Float32Array(input))
       }
       silentGain = audioContext.createGain()
       silentGain.gain.value = 0
@@ -280,114 +419,64 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
           void stop()
         }
       }, 250)
+      pushTicker = startTimer(() => {
+        void flushSamples(current)
+      }, pushIntervalMs)
     } catch (cause) {
       releaseCapture()
-      chunks = []
+      pendingSamples = []
+      cancelCaptureSession()
       fail(classifyMicError(cause))
     } finally {
       starting = false
     }
   }
 
-  async function transcribe(wav: Uint8Array, sampleRate: number, current: number): Promise<void> {
-    const dataBase64 = bytesToBase64(wav)
-    let view = asTranscriptView(
-      await context.commands.execute('speech.transcribe-remote', {
-        audio: {
-          container: 'wav',
-          dataBase64,
-          sampleRate,
-          channels: 1,
-        },
-        language: 'auto',
-        channel: 'remote',
-        callerTag: 'mobile-speech-test',
-      }),
-    )
-    if (current !== generation || disposed) return
-    const failure = viewError(view)
-    if (failure) {
-      error.value = failure
-      phase.value = 'failed'
-      return
-    }
-    const deadline = now() + resultTimeoutMs
-    while (view?.state === 'running' && current === generation && !disposed) {
-      if (now() >= deadline) {
-        error.value = { kind: 'test-timeout', message: 'transcription timed out' }
-        phase.value = 'failed'
-        return
-      }
-      if (!view.jobId) {
-        error.value = { kind: 'internal', message: 'job id missing' }
-        phase.value = 'failed'
-        return
-      }
-      await sleep(pollIntervalMs)
-      if (current !== generation || disposed) return
-      view = asTranscriptView(
-        await context.commands.execute('speech.job-result', {
-          jobId: view.jobId,
-        }),
-      )
-      if (current !== generation || disposed) return
-      const polledFailure = viewError(view)
-      if (polledFailure) {
-        error.value = polledFailure
-        phase.value = 'failed'
-        return
-      }
-    }
-    if (current !== generation || disposed) return
-    if (view?.state === 'completed') {
-      text.value = (view.text ?? '').trim()
-      elapsedMs.value = typeof view.elapsedMs === 'number' ? view.elapsedMs : null
-      phase.value = 'completed'
-      return
-    }
-    error.value = {
-      kind: 'internal',
-      message: `unexpected state: ${view?.state ?? 'none'}`,
-    }
-    phase.value = 'failed'
-  }
-
   async function stop(): Promise<void> {
     if (phase.value !== 'recording' || stopping) return
     stopping = true
     stopTicker()
+    clearPushTicker()
     phase.value = 'transcribing'
-    const current = ++generation
-    const sampleRate = audioContext?.sampleRate || TARGET_SAMPLE_RATE
-    const samples = mergeFloat32(chunks)
-    chunks = []
+    const current = session
     releaseCapture()
-    if (samples.length === 0) {
-      fail({ kind: 'no-audio', message: 'no audio captured' })
-      return
-    }
-    const resampled = resampleLinear(samples, sampleRate, TARGET_SAMPLE_RATE)
-    const wav = encodeWavPcm16(resampled, TARGET_SAMPLE_RATE)
     try {
-      await transcribe(wav, TARGET_SAMPLE_RATE, current)
+      await flushSamples(current, true)
+      if (current !== session || disposed || error.value) return
+      if (!captureId) {
+        fail({ kind: 'internal', message: 'capture session id missing' })
+        return
+      }
+      const view = asCaptureView(
+        await context.commands.execute('speech.capture-stop', { sessionId: captureId }),
+      )
+      if (current !== session || disposed) return
+      const failure = viewError(view)
+      if (failure) {
+        fail(failure)
+        return
+      }
+      applyView(view)
+      await waitForResult(view, current)
     } catch (cause) {
-      if (current === generation && !disposed) {
-        error.value = {
+      if (current === session && !disposed) {
+        fail({
           kind: 'internal',
           message: cause instanceof Error ? cause.message : String(cause ?? ''),
-        }
-        phase.value = 'failed'
+        })
       }
     } finally {
-      if (current === generation) stopping = false
+      if (current === session) stopping = false
     }
   }
 
   function cancel(): void {
-    generation += 1
+    session += 1
     stopTicker()
+    clearPushTicker()
     releaseCapture()
-    chunks = []
+    pendingSamples = []
+    cancelCaptureSession()
     stopping = false
     phase.value = 'idle'
     elapsedSeconds.value = 0
@@ -398,9 +487,11 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
 
   onScopeDispose(() => {
     disposed = true
-    generation += 1
+    session += 1
     stopTicker()
+    clearPushTicker()
     releaseCapture()
+    cancelCaptureSession()
   })
 
   return {
@@ -408,6 +499,8 @@ export function useSpeechTest(context: Pick<PluginContext, 'commands'>, deps: Sp
     elapsedSeconds,
     level,
     text,
+    committedText,
+    tentativeText,
     error,
     elapsedMs,
     autoStopped,

@@ -19,7 +19,7 @@
 
 - **本地 `host-stt`（仅桌面）**：whisper.cpp 离线识别，16 kHz 单声道 16-bit PCM；模型由宿主管理，服务页提供模型列表、下载、状态轮询与移除。
 - **OpenAI 兼容远端**：`POST /v1/audio/transcriptions`，multipart 上传音频；桌面与移动都把 multipart 音频以 `bodyBase64` 交给宿主 `host.http_fetch` 发送。适配器支持 `openai-compatible` 与 `custom`。
-- **讯飞实时转写 RTASR**：桌面 `wss://` 流式、binary 帧直发、边采边出字；移动端使用官方 `ws://` 端点，采用「提交 + 轮询」两段式任务（`speech.transcribe-remote` 返回 `jobId`，`speech.job-result` 轮询到 completed / failed）。
+- **讯飞实时转写 RTASR**：桌面 `wss://` 流式、binary 帧直发、边采边出字；移动端使用官方 `ws://` 端点，提供 `speech.capture-start` / `push` / `stop` / `status` / `cancel` 采集会话命令。Rust 层按当前供应商选择流式或整段通道，并完成 Float32 → 重采样 → PCM16/WAV、分帧与实时文本合并；也保留 `speech.transcribe-remote` 的整段「提交 + 轮询」两段式任务。
 - **通道路由**：`auto` / `local-only` / `remote-only` 三种模式。`auto` 只在请求开始前选一次：本地已启用且模型已安装 → 本地，否则远端已配置 → 远端，两者都不可用才显性失败；**一旦选中本地，本地失败不回退云端**（静默上传音频是安全红线）。
 - **通道探测与就绪**：返回 `not-enabled` / `not-configured` / `missing-credentials` / `clock-unavailable` / `ready` / `last-failed`，逐项列出缺失条件。
 - **凭据**：桌面远端密钥走宿主 secret-store（`auth` 权限）；移动端 OpenAI API Key 与讯飞 APPID / APIKey 以应用自持随机密钥 + XChaCha20-Poly1305 加密后存插件私有 KV，命令、日志、记录与界面均不回显明文。
@@ -27,7 +27,7 @@
 ### 流式听写与诊断
 
 - **桌面诊断录音**：服务页的录音 / 试识别与调用方正式听写共用同一条 `capture-stream-*` 链路；实时文本包含已定稿段与未定稿尾串，100 ms 拉取周期，首个字符可见目标 800 ms。
-- **移动测试验证**：服务页在宿主 WebView 内请求麦克风，按 16 kHz 单声道 16-bit PCM WAV 录音（上限 60 秒），经 `speech.transcribe-remote` 与 `speech.job-result` 走当前远端供应商识别；音频只留在内存，不落盘。录音权限被拒、无麦克风、无音频与识别失败分别给出显性提示。
+- **移动测试验证**：服务页在宿主 WebView 内请求麦克风，把原始 Float32 样本按 200 ms 分片交给 Rust 采集会话（上限 60 秒）；Rust 层按当前供应商选择讯飞流式或 OpenAI 兼容整段通道，并完成重采样、PCM16 / WAV 编码与文本合并。讯飞录音中实时显示已定稿与未定稿文字，OpenAI 兼容在停止后显示结果。音频只留在内存，不落盘。录音权限被拒、无麦克风、无音频与识别失败分别给出显性提示。
 - **音频缓存重试**：失败会话的 PCM 临时缓存 24 小时 / 64 MB（`.wasmnest/speech/replay`），可按会话 `replay-retry` 或 `replay-clear`；缓存是诊断辅助，不是转写历史库。
 - **不自动发送、不自动重试**：识别结果只回给调用方，是否采用由调用方决定。
 - **记录**：最近 200 条元数据（时间 / 通道 / 供应商 / 模型 / 语种 / 音频字节 / 文本字符数 / 耗时 / 错误分类 / 调用方标签），**不存音频与文本**。
@@ -48,7 +48,7 @@
 
 **桌面**：系统服务页打开「语音输入」→ 选择模式（自动 / 仅本地 / 仅远端）→ 本地模式先下载模型；远端模式填端点、模型与密钥（或讯飞 APPID / APIKey）→ 点通道探测确认就绪 → 用诊断录音验证。其他应用通过互调 API 使用正式听写。
 
-**移动**：宿主「服务」页打开「语音输入」→ 从桌面分享二维码扫码导入，或手动配置远端供应商与凭据 → 就绪探测 → 用「测试验证」录一段话确认识别结果；之后由其他应用经跨应用调用面发起识别。
+**移动**：宿主「服务」页打开「语音输入」→ 从桌面分享二维码扫码导入，或手动配置远端供应商与凭据 → 就绪探测 → 用「测试验证」录一段话，讯飞通道可实时看到识别文字；之后由其他应用经跨应用调用面发起识别。
 
 ## 实现结构
 
@@ -86,8 +86,8 @@
 | ---------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------ |
 | 桌面命令（`contributes.commands`） | 18   | 设置 / 分享 / 模型 / 记录 / 探测 / 任务 / 诊断录音 / 缓存重试                                                            |
 | 桌面互调 api                       | 15   | `speech.transcribe-submit` / `result` / `cancel`、设置、模型、探测、`capture-stream-*`、`records-list`                   |
-| 移动命令                           | 7    | `settings-get` / `settings-set` / `crypto-init` / `channels-probe` / `records-list` / `transcribe-remote` / `job-result` |
-| 移动助手工具                       | 2    | `speech.transcribe-remote`（write）、`speech.transcribe-result`（read，轮询）                                            |
+| 移动命令                           | 12   | `settings-get` / `settings-set` / `crypto-init` / `channels-probe` / `records-list` / `transcribe-remote` / `job-result` / `capture-start` / `capture-push` / `capture-stop` / `capture-status` / `capture-cancel` |
+| 移动助手工具                       | 8    | `speech.transcribe-remote`（write）、`speech.transcribe-result`（read，轮询）、`speech.service-status`（read）、`speech.capture-start` / `push` / `stop` / `cancel`（write）、`speech.capture-status`（read） |
 
 桌面命令按用途分：
 
@@ -99,7 +99,7 @@
 | 流式采集    | `speech.capture-start`、`speech.capture-pull`、`speech.capture-stop`、`speech.capture-abort` |
 | 缓存 / 记录 | `speech.replay-retry`、`speech.replay-clear`、`speech.records-list`                          |
 
-移动端不暴露本地模型与宿主诊断录音命令；页内测试录音在 WebView 内完成，复用 `transcribe-remote` / `job-result`。本地 / 自动通道请求显性返回 `local-unavailable-on-mobile`。
+移动端不暴露本地模型与宿主诊断录音命令；页内测试录音在 WebView 内完成，统一走 `speech.capture-*` 采集会话，Rust 层按供应商选择讯飞流式或 OpenAI 兼容整段通道。本地 / 自动通道请求显性返回 `local-unavailable-on-mobile`。
 
 ## 数据与存储
 

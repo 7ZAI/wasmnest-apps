@@ -13,12 +13,7 @@
   "pluginType": "full",
   "type": "internal-business",
   "rustLibrary": "wasmnest_plugin_assistant",
-  "permissions": [
-    "apps:control",
-    "network:http",
-    "storage",
-    "ui:globalEntry"
-  ],
+  "permissions": ["apps:control", "network:http", "storage", "ui:globalEntry"],
   "contributes": {
     "commands": [
       {
@@ -146,6 +141,14 @@
         "order": 10
       }
     ],
+    "globalOverlay": {
+      "id": "nest",
+      "title": "Nest AI 助手",
+      "glyph": "ai",
+      "icon": "icon.svg",
+      "order": 100,
+      "ballSize": 52
+    },
     "settingsPanel": {
       "id": "nest",
       "title": "Nest AI 助手",

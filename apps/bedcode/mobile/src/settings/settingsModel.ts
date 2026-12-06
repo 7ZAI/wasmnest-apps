@@ -81,6 +81,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
         labelKey: 'settings.notifyOnWaiting',
       },
       {
+        key: 'notifyOnComplete',
+        kind: 'boolean',
+        fallback: true,
+        labelKey: 'settings.notifyOnComplete',
+      },
+      {
         key: 'notifyOnConnection',
         kind: 'boolean',
         fallback: true,

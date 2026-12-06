@@ -5,7 +5,8 @@
         v-if="open"
         id="files-code-settings"
         ref="panelEl"
-        class="wb-code-settings"
+        class="app-theme-root wb-code-settings"
+        :data-palette="palette"
         role="dialog"
         aria-modal="false"
         :aria-label="t('project.codeSettings.title')"
@@ -13,6 +14,29 @@
         data-testid="code-settings-panel"
       >
         <div class="wb-settings-title">{{ t('project.codeSettings.title') }}</div>
+
+        <section class="wb-settings-section">
+          <div class="wb-settings-label">{{ t('project.codeSettings.appearance') }}</div>
+          <div
+            class="wb-segmented"
+            role="radiogroup"
+            :aria-label="t('project.codeSettings.appearance')"
+          >
+            <button
+              v-for="mode in APPEARANCE_CHOICES"
+              :key="mode"
+              type="button"
+              class="wb-segmented-item"
+              :class="{ 'wb-segmented-item--active': settings.appearance === mode }"
+              role="radio"
+              :aria-checked="settings.appearance === mode"
+              :data-testid="`code-settings-appearance-${mode}`"
+              @click="emit('patch', { appearance: mode })"
+            >
+              {{ t(APPEARANCE_LABEL_KEYS[mode]) }}
+            </button>
+          </div>
+        </section>
 
         <section class="wb-settings-section">
           <div class="wb-settings-label">{{ t('project.codeSettings.theme') }}</div>
@@ -35,10 +59,8 @@
               :data-theme-id="option.id"
               @click="emit('patch', { themeId: option.id })"
             >
-              <span class="wb-theme-swatch" aria-hidden="true">
-                <span :style="{ background: option.colors.light.background }"></span>
-                <span :style="{ background: option.colors.dark.background }"></span>
-              </span>
+              <!-- 色块按当前外观预览真实配色：底色 + 前景字，直接看出对比是否够 -->
+              <span class="wb-theme-swatch" :style="swatchStyle(option)" aria-hidden="true"></span>
               <span class="wb-theme-name">{{ t(option.labelKey) }}</span>
             </button>
           </div>
@@ -67,40 +89,42 @@
           </div>
         </section>
 
-        <section class="wb-settings-section">
-          <AppNumberField
-            :model-value="settings.fontSize"
-            :label="t('project.codeSettings.fontSize')"
-            :min="10"
-            :max="20"
-            :step="1"
-            testid="code-settings-font-size"
-            @update:model-value="onFontSize"
-          />
-        </section>
+        <div class="wb-settings-row">
+          <section class="wb-settings-section wb-settings-cell">
+            <AppNumberField
+              :model-value="settings.fontSize"
+              :label="t('project.codeSettings.fontSize')"
+              :min="10"
+              :max="20"
+              :step="1"
+              testid="code-settings-font-size"
+              @update:model-value="onFontSize"
+            />
+          </section>
 
-        <section class="wb-settings-section">
-          <div class="wb-settings-label">{{ t('project.codeSettings.tabSize') }}</div>
-          <div
-            class="wb-segmented"
-            role="radiogroup"
-            :aria-label="t('project.codeSettings.tabSize')"
-          >
-            <button
-              v-for="size in TAB_SIZE_CHOICES"
-              :key="size"
-              type="button"
-              class="wb-segmented-item"
-              :class="{ 'wb-segmented-item--active': settings.tabSize === size }"
-              role="radio"
-              :aria-checked="settings.tabSize === size"
-              :data-testid="`code-settings-tab-${size}`"
-              @click="emit('patch', { tabSize: size })"
+          <section class="wb-settings-section wb-settings-cell">
+            <div class="wb-settings-label">{{ t('project.codeSettings.tabSize') }}</div>
+            <div
+              class="wb-segmented"
+              role="radiogroup"
+              :aria-label="t('project.codeSettings.tabSize')"
             >
-              {{ size }}
-            </button>
-          </div>
-        </section>
+              <button
+                v-for="size in TAB_SIZE_CHOICES"
+                :key="size"
+                type="button"
+                class="wb-segmented-item"
+                :class="{ 'wb-segmented-item--active': settings.tabSize === size }"
+                role="radio"
+                :aria-checked="settings.tabSize === size"
+                :data-testid="`code-settings-tab-${size}`"
+                @click="emit('patch', { tabSize: size })"
+              >
+                {{ size }}
+              </button>
+            </div>
+          </section>
+        </div>
 
         <section class="wb-settings-section wb-settings-toggles">
           <div data-testid="code-settings-wrap">
@@ -117,6 +141,9 @@
               @update:model-value="emit('patch', { lineNumbers: $event })"
             />
           </div>
+          <p v-if="settings.wordWrap" class="wb-settings-hint">
+            {{ t('project.codeSettings.wrapHint') }}
+          </p>
           <div data-testid="code-settings-highlight">
             <Toggle
               :model-value="settings.highlight"
@@ -150,15 +177,25 @@
 /**
  * 代码显示设置浮层
  *
- * 非模态：打开时代码区仍然可见，改字号 / 主题能立即看到效果。主题用色块
- * radiogroup，字号复用自绘数字字段，Tab 宽度用三段按钮组，其余为开关。
+ * 非模态：打开时代码区仍然可见，改外观 / 主题 / 字号能立即看到效果。外观决定代码区
+ * 走深色还是浅色（默认深色，不跟随宿主明暗）；主题用色块 radiogroup，色块按当前
+ * 外观渲染真实底色与前景；字号复用自绘数字字段，Tab 宽度用三段按钮组，其余为开关。
+ *
+ * 面板 Teleport 到 body 后落在应用主题根之外，因此自己挂上 `.app-theme-root` 与
+ * 当前色板，否则非默认色板下这块浮层会用宿主的默认 token。
  */
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import AppNumberField from '@/components/ui/AppNumberField.vue'
 import Toggle from '@/components/Toggle.vue'
+import { useAppPalette } from '@/composables/useAppPalette'
 import { useDismissablePopover } from '@/composables/useDismissablePopover'
-import { CODE_THEME_OPTIONS, type CodeThemeId } from '@/utils/projects/codeThemes'
+import {
+  CODE_THEME_OPTIONS,
+  type CodeAppearance,
+  type CodeThemeId,
+  type CodeThemeOption,
+} from '@/utils/projects/codeThemes'
 import {
   FONT_FAMILY_CHOICES,
   TAB_SIZE_CHOICES,
@@ -183,7 +220,14 @@ const emit = defineEmits<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
+const { palette } = useAppPalette()
+
 const themeOptions = CODE_THEME_OPTIONS
+const APPEARANCE_CHOICES: readonly CodeAppearance[] = ['dark', 'light']
+const APPEARANCE_LABEL_KEYS: Record<CodeAppearance, string> = {
+  dark: 'project.codeSettings.appearanceDark',
+  light: 'project.codeSettings.appearanceLight',
+}
 const FONT_FAMILY_LABEL_KEYS: Record<CodeFontFamily, string> = {
   vscode: 'project.codeSettings.fontFamilyVscode',
   system: 'project.codeSettings.fontFamilySystem',
@@ -192,6 +236,11 @@ const FONT_FAMILY_LABEL_KEYS: Record<CodeFontFamily, string> = {
 const panelEl = ref<HTMLElement | null>(null)
 const position = ref({ left: 8, top: 8 })
 
+function swatchStyle(option: CodeThemeOption): Record<string, string> {
+  const colors = option.colors[props.settings.appearance]
+  return { background: colors.background, color: colors.foreground }
+}
+
 function reposition(): void {
   const rect = props.anchorRect
   if (!rect) {
@@ -199,8 +248,8 @@ function reposition(): void {
     return
   }
   const el = panelEl.value
-  const width = el?.offsetWidth || 300
-  const height = el?.offsetHeight || 420
+  const width = el?.offsetWidth || 320
+  const height = el?.offsetHeight || 460
   const margin = 8
 
   let left = rect.right - width
@@ -265,8 +314,8 @@ function onFontSize(value: number | null): void {
 .wb-code-settings {
   position: fixed;
   z-index: 45;
-  width: min(300px, calc(100vw - 16px));
-  max-height: min(60vh, calc(100vh - 16px));
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(72vh, calc(100vh - 16px));
   overflow-y: auto;
   padding: 10px;
   background: var(--bg-card);
@@ -286,10 +335,27 @@ function onFontSize(value: number | null): void {
   padding: 6px 4px;
 }
 
+.wb-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.wb-settings-cell {
+  min-width: 0;
+}
+
 .wb-settings-label {
   margin-bottom: 6px;
   color: var(--text-secondary);
   font-size: calc(11.5px * var(--ui-scale));
+}
+
+.wb-settings-hint {
+  margin: -2px 0 0;
+  color: var(--text-tertiary);
+  font-size: calc(10.5px * var(--ui-scale));
+  line-height: 1.4;
 }
 
 .wb-theme-grid {
@@ -327,16 +393,21 @@ function onFontSize(value: number | null): void {
 
 .wb-theme-swatch {
   display: flex;
-  width: 24px;
-  height: 12px;
+  width: 26px;
+  height: 16px;
   flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
   border-radius: 3px;
-  overflow: hidden;
   border: 1px solid var(--border);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
-.wb-theme-swatch span {
-  flex: 1;
+.wb-theme-swatch::after {
+  content: 'Aa';
 }
 
 .wb-theme-name {
@@ -356,11 +427,15 @@ function onFontSize(value: number | null): void {
 
 .wb-segmented-item {
   flex: 1;
+  min-width: 0;
   height: calc(26px * var(--ui-scale));
   border: 0;
   background: transparent;
   color: var(--text-secondary);
   font-size: calc(11.5px * var(--ui-scale));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wb-segmented-item + .wb-segmented-item {

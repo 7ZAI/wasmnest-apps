@@ -6,13 +6,7 @@ import {
   useSpeechTest,
   type SpeechTestDeps,
 } from '../composables/useSpeechTest'
-import {
-  bytesToBase64,
-  encodeWavPcm16,
-  mergeFloat32,
-  resampleLinear,
-  TARGET_SAMPLE_RATE,
-} from '../utils/pcm'
+import { float32ToBase64, mergeFloat32 } from '../utils/pcm'
 
 class FakeTrack {
   stop = vi.fn()
@@ -49,8 +43,7 @@ class FakeAudioContext {
   source = new FakeSource()
   resume = vi.fn(async () => undefined)
   close = vi.fn(async () => undefined)
-
-  constructor(public sampleRate: number) {}
+  sampleRate = 48_000
 
   createMediaStreamSource() {
     return this.source
@@ -65,32 +58,27 @@ class FakeAudioContext {
   }
 }
 
-function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
-}
-
-function readAscii(bytes: Uint8Array, offset: number, length: number): string {
-  return String.fromCharCode(...bytes.subarray(offset, offset + length))
-}
-
 interface HarnessOptions {
-  execute?: (command: string) => Promise<unknown> | unknown
+  execute?: (command: string, args?: unknown) => Promise<unknown> | unknown
   getUserMedia?: () => Promise<MediaStream>
   deps?: SpeechTestDeps
 }
 
 function harness(options: HarnessOptions = {}) {
   const stream = new FakeStream()
-  const contexts: FakeAudioContext[] = []
-  const execute = vi.fn(async (command: string) => {
-    if (command === 'speech.transcribe-remote') {
-      return options.execute ? await options.execute(command) : { state: 'completed', text: '你好' }
+  const execute = vi.fn(async (command: string, args?: unknown) => {
+    if (options.execute) return options.execute(command, args)
+    if (command === 'speech.capture-start') {
+      return { ok: true, sessionId: 'cap-1', state: 'recording', mode: 'stream' }
     }
-    if (command === 'speech.job-result') {
-      return options.execute ? await options.execute(command) : { state: 'completed', text: '你好' }
+    if (command === 'speech.capture-push') {
+      return { ok: true, sessionId: 'cap-1', state: 'recording', text: '你好' }
+    }
+    if (command === 'speech.capture-stop') {
+      return { ok: true, sessionId: 'cap-1', state: 'completed', text: '你好世界' }
+    }
+    if (command === 'speech.capture-status') {
+      return { ok: true, sessionId: 'cap-1', state: 'completed', text: '你好世界' }
     }
     return undefined
   })
@@ -98,19 +86,15 @@ function harness(options: HarnessOptions = {}) {
   const getUserMedia = options.getUserMedia ?? vi.fn(async () => stream as unknown as MediaStream)
   const deps: SpeechTestDeps = {
     mediaDevices: { getUserMedia },
-    createAudioContext: (config) => {
-      const created = new FakeAudioContext(config?.sampleRate ?? 48_000)
-      contexts.push(created)
-      return created as unknown as AudioContext
-    },
-    pollIntervalMs: 1,
+    createAudioContext: () => new FakeAudioContext() as unknown as AudioContext,
+    statusPollMs: 1,
     sleep: async () => undefined,
     now: () => Date.now(),
     ...options.deps,
   }
   const scope = effectScope()
   const controller = scope.run(() => useSpeechTest(context, deps))!
-  return { controller, execute, stream, contexts, scope }
+  return { controller, execute, stream, scope }
 }
 
 function feed(context: FakeAudioContext, samples: Float32Array): void {
@@ -119,28 +103,19 @@ function feed(context: FakeAudioContext, samples: Float32Array): void {
   } as unknown as AudioProcessingEvent)
 }
 
-describe('PCM 编码', () => {
-  it('合并与重采样保持目标长度', () => {
+function capturePushCalls(execute: ReturnType<typeof vi.fn>): unknown[][] {
+  return execute.mock.calls.filter(([command]) => command === 'speech.capture-push')
+}
+
+describe('音频传输编码', () => {
+  it('merge 与 Float32 base64 保持原始样本', () => {
     const merged = mergeFloat32([new Float32Array([0, 0.5]), new Float32Array([-0.5, 1])])
     expect(Array.from(merged)).toEqual([0, 0.5, -0.5, 1])
-    const resampled = resampleLinear(new Float32Array(4800), 48_000, TARGET_SAMPLE_RATE)
-    expect(resampled.length).toBe(1600)
-    expect(resampleLinear(new Float32Array([1, 2]), 16_000, 16_000).length).toBe(2)
-  })
-
-  it('输出 16 kHz 单声道 16-bit WAV', () => {
-    const wav = encodeWavPcm16(new Float32Array([0, 0.5, -0.5]), 16_000)
-    expect(readAscii(wav, 0, 4)).toBe('RIFF')
-    expect(readAscii(wav, 8, 4)).toBe('WAVE')
-    expect(readAscii(wav, 12, 4)).toBe('fmt ')
-    expect(readAscii(wav, 36, 4)).toBe('data')
-    const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
-    expect(view.getUint16(20, true)).toBe(1)
-    expect(view.getUint16(22, true)).toBe(1)
-    expect(view.getUint32(24, true)).toBe(16_000)
-    expect(view.getUint16(34, true)).toBe(16)
-    expect(view.getUint32(40, true)).toBe(6)
-    expect(bytesToBase64(wav).length).toBeGreaterThan(0)
+    const encoded = float32ToBase64(new Float32Array([0.25, -0.25]))
+    const binary = atob(encoded)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+    expect(bytes.length).toBe(8)
   })
 })
 
@@ -158,58 +133,123 @@ describe('classifyMicError', () => {
 })
 
 describe('useSpeechTest', () => {
-  it('录音后提交 16 kHz WAV 并展示识别结果', async () => {
-    const { controller, execute, contexts, stream } = harness()
+
+  it('录音中的实时文本通过 capture-push 返回', async () => {
+    vi.useFakeTimers()
+    const texts = ['今天', '今天天气']
+    let context: FakeAudioContext | null = null
+    const { controller, execute } = harness({
+      execute: async (command) => {
+        if (command === 'speech.capture-start') {
+          return { ok: true, sessionId: 'cap-stream', state: 'recording', mode: 'stream' }
+        }
+        if (command === 'speech.capture-push') {
+          const text = texts.shift() ?? '今天天气'
+          return {
+            ok: true,
+            sessionId: 'cap-stream',
+            state: 'recording',
+            text,
+            committedText: text,
+            tentativeText: '',
+          }
+        }
+        if (command === 'speech.capture-stop') {
+          return { ok: true, sessionId: 'cap-stream', state: 'running', text: '今天天气' }
+        }
+        if (command === 'speech.capture-status') {
+          return {
+            ok: true,
+            sessionId: 'cap-stream',
+            state: 'completed',
+            text: '今天天气',
+            elapsedMs: 1200,
+          }
+        }
+        return undefined
+      },
+      deps: {
+        pushIntervalMs: 100,
+        createAudioContext: () => {
+          context = new FakeAudioContext()
+          return context as unknown as AudioContext
+        },
+      },
+    })
+
     await controller.start()
     expect(controller.phase.value).toBe('recording')
-    feed(contexts[0], new Float32Array(4096).fill(0.25))
+    feed(context!, new Float32Array(4096).fill(0.25))
+    await vi.advanceTimersByTimeAsync(110)
+    expect(controller.text.value).toBe('今天')
+
+    feed(context!, new Float32Array(4096).fill(0.25))
+    await vi.advanceTimersByTimeAsync(110)
+    expect(controller.text.value).toBe('今天天气')
 
     await controller.stop()
-
-    expect(stream.tracks.every((track) => track.stop.mock.calls.length === 1)).toBe(true)
-    expect(contexts[0].close).toHaveBeenCalled()
     expect(controller.phase.value).toBe('completed')
-    expect(controller.text.value).toBe('你好')
-
-    const [, payload] = execute.mock.calls[0] as unknown as [string, Record<string, any>]
-    expect(payload.audio.container).toBe('wav')
-    expect(payload.audio.sampleRate).toBe(TARGET_SAMPLE_RATE)
-    expect(payload.audio.channels).toBe(1)
-    expect(payload.channel).toBe('remote')
-    expect(payload.callerTag).toBe('mobile-speech-test')
-    const wav = decodeBase64(payload.audio.dataBase64)
-    expect(readAscii(wav, 0, 4)).toBe('RIFF')
-    const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
-    expect(view.getUint32(24, true)).toBe(TARGET_SAMPLE_RATE)
-    expect(view.getUint32(40, true)).toBe(4096 * 2)
+    expect(controller.text.value).toBe('今天天气')
+    expect(controller.elapsedMs.value).toBe(1200)
+    expect(execute).toHaveBeenCalledWith('speech.capture-stop', { sessionId: 'cap-stream' })
+    vi.useRealTimers()
   })
 
-  it('讯飞 running 任务轮询到 completed', async () => {
-    let polls = 0
-    const { controller, execute, contexts } = harness({
+  it('OpenAI 兼容通道由后端在 capture-stop 返回终态', async () => {
+    let context: FakeAudioContext | null = null
+    const { controller, execute } = harness({
       execute: async (command) => {
-        if (command === 'speech.transcribe-remote') {
-          return { state: 'running', jobId: 'job-1' }
+        if (command === 'speech.capture-start') {
+          return { ok: true, sessionId: 'cap-batch', state: 'recording', mode: 'batch' }
         }
-        polls += 1
-        return polls < 2
-          ? { state: 'running', jobId: 'job-1' }
-          : { state: 'completed', text: '实时文本', elapsedMs: 900 }
+        if (command === 'speech.capture-push') {
+          return { ok: true, sessionId: 'cap-batch', state: 'recording', bytes: 16384 }
+        }
+        if (command === 'speech.capture-stop') {
+          return { ok: true, sessionId: 'cap-batch', state: 'completed', text: '批量结果' }
+        }
+        return undefined
+      },
+      deps: {
+        createAudioContext: () => {
+          context = new FakeAudioContext()
+          return context as unknown as AudioContext
+        },
       },
     })
     await controller.start()
-    feed(contexts[0], new Float32Array(1024).fill(0.1))
+    feed(context!, new Float32Array(1024).fill(0.1))
     await controller.stop()
 
     expect(controller.phase.value).toBe('completed')
-    expect(controller.text.value).toBe('实时文本')
-    expect(controller.elapsedMs.value).toBe(900)
-    expect(execute).toHaveBeenCalledWith('speech.job-result', { jobId: 'job-1' })
-    expect(polls).toBe(2)
+    expect(controller.text.value).toBe('批量结果')
+    const pushCall = capturePushCalls(execute)[0] as [string, Record<string, any>]
+    expect(pushCall[1].samples.sampleRate).toBe(48_000)
+    expect(typeof pushCall[1].samples.dataF32Base64).toBe('string')
   })
 
-  it('权限被拒时给出麦克风权限分类', async () => {
+  it('通道未就绪时不开麦并透出服务分类', async () => {
+    const getUserMedia = vi.fn()
     const { controller } = harness({
+      execute: async (command) => {
+        if (command === 'speech.capture-start') {
+          return {
+            ok: false,
+            error: { kind: 'provider-not-configured', message: 'no-credential' },
+          }
+        }
+        return undefined
+      },
+      getUserMedia,
+    })
+    await controller.start()
+    expect(getUserMedia).not.toHaveBeenCalled()
+    expect(controller.phase.value).toBe('failed')
+    expect(controller.error.value?.kind).toBe('provider-not-configured')
+  })
+
+  it('权限被拒时取消已建立的采集会话', async () => {
+    const { controller, execute } = harness({
       getUserMedia: async () => {
         throw new DOMException('denied', 'NotAllowedError')
       },
@@ -217,39 +257,16 @@ describe('useSpeechTest', () => {
     await controller.start()
     expect(controller.phase.value).toBe('failed')
     expect(controller.error.value?.kind).toBe('mic-permission')
+    expect(execute).toHaveBeenCalledWith('speech.capture-cancel', { sessionId: 'cap-1' })
   })
 
-  it('没有采集到音频时不发请求', async () => {
-    const { controller, execute, contexts } = harness()
-    await controller.start()
-    await controller.stop()
-    expect(controller.phase.value).toBe('failed')
-    expect(controller.error.value?.kind).toBe('no-audio')
-    expect(execute).not.toHaveBeenCalled()
-    expect(contexts[0].close).toHaveBeenCalled()
-  })
-
-  it('取消录音释放麦克风且不提交', async () => {
+  it('取消录音释放麦克风且关闭采集会话', async () => {
     const { controller, execute, stream } = harness()
     await controller.start()
     controller.cancel()
     expect(controller.phase.value).toBe('idle')
     expect(stream.tracks.every((track) => track.stop.mock.calls.length === 1)).toBe(true)
-    expect(execute).not.toHaveBeenCalled()
-  })
-
-  it('识别失败沿用服务分类', async () => {
-    const { controller, contexts } = harness({
-      execute: async () => ({
-        state: 'failed',
-        error: { kind: 'auth-failed', message: 'bad key' },
-      }),
-    })
-    await controller.start()
-    feed(contexts[0], new Float32Array(1024).fill(0.1))
-    await controller.stop()
-    expect(controller.phase.value).toBe('failed')
-    expect(controller.error.value).toEqual({ kind: 'auth-failed', message: 'bad key' })
+    expect(execute).toHaveBeenCalledWith('speech.capture-cancel', { sessionId: 'cap-1' })
   })
 
   it('录音上限为 60 秒', () => {

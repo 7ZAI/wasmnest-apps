@@ -18,6 +18,10 @@
  * 弹窗内确认才发命令）。busy（任意在途 run）禁用；双安装 / 未知安装方式 /
  * npm-global 缺 node 不提供自动卸载（手动）。运行中由父层经 `uninstalling`
  * 标注。
+ *
+ * 安装：仅 `not-installed` 卡片出现（概览即闭环入口，干净机器不必先切到
+ * 「安装」页）。缺 node 时 guest 以业务码拒绝，父层转链式引导（装完 node
+ * 自动重入），本组件不判断 node 是否就绪。
  */
 import { computed, inject, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -38,6 +42,8 @@ const props = defineProps<{
   busy?: boolean
   /** 该 CLI 是否正被卸载（active run 属于本卡；按钮变“卸载中…”） */
   uninstalling?: boolean
+  /** 该 CLI 是否正在安装/更新（active run 属于本卡；按钮变“进行中…”） */
+  installing?: boolean
   /** 卸载失败信号（guest 拒绝/异常；瞬态提示，成功后由父层清除）。
    * 值为友好 i18n 文案（ADR 0030：guest 业务码优先，原文不携带） */
   uninstallFailed?: string | null
@@ -45,7 +51,12 @@ const props = defineProps<{
   nodeReady?: boolean
 }>()
 
-const emit = defineEmits<{ launch: [cli: CliId]; uninstall: [cli: CliId]; retry: [] }>()
+const emit = defineEmits<{
+  launch: [cli: CliId]
+  install: [cli: CliId]
+  uninstall: [cli: CliId]
+  retry: []
+}>()
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
@@ -117,6 +128,17 @@ const uninstallReasonLabel = computed(() => {
 /** 确认弹窗：点「卸载」开弹窗，弹窗内确认后才上抛命令（危险动作先讲后果） */
 const confirmOpen = ref(false)
 
+/** 安装入口只给「探测成功且确认未装」；`unavailable` 是没结论，只给重试 */
+const canInstall = computed(() => props.info?.status === 'not-installed')
+
+/** 动作行是否渲染（安装 / 启动 / 卸载三者之一） */
+const showFoot = computed(
+  () =>
+    canInstall.value ||
+    props.info?.installed === true ||
+    uninstallReason.value !== 'hidden',
+)
+
 function onUninstall() {
   confirmOpen.value = true
 }
@@ -177,8 +199,8 @@ function onConfirmUninstall() {
       </div>
     </div>
 
-    <!-- 动作行：启动会话在左、卸载（危险动作）在右，同一行两端分离 -->
-    <div v-if="props.info?.installed || uninstallReason !== 'hidden'" class="ah-cli-foot">
+    <!-- 动作行：主行动（启动会话 / 安装）在左、卸载（危险动作）在右，同一行两端分离 -->
+    <div v-if="showFoot" class="ah-cli-foot">
       <button
         v-if="props.info?.installed"
         type="button"
@@ -188,6 +210,18 @@ function onConfirmUninstall() {
         @click="emit('launch', props.cliId)"
       >
         {{ t('hub.launch.open') }}
+      </button>
+
+      <!-- 安装入口：仅确认未装时出现；缺 node 由 guest 拒绝后转链式引导 -->
+      <button
+        v-if="canInstall"
+        type="button"
+        class="ah-btn ah-btn-primary ah-btn-sm"
+        :disabled="busy || installing"
+        :data-testid="`cli-install-${cliId}`"
+        @click="emit('install', props.cliId)"
+      >
+        {{ installing ? t('hub.inst.running') : t('hub.inst.install') }}
       </button>
 
       <!-- 卸载动作：仅已装；确认弹窗防误触；busy/双安装/未知安装方式/缺 node 不可用 -->

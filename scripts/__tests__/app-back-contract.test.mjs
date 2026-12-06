@@ -37,6 +37,7 @@ const BACK_APPS = [
 const SINGLE_PAGE_SERVICES = [
   'servers/auth-center/desktop',
   'servers/speech/desktop',
+  'servers/vision/desktop',
   'servers/assistant/desktop',
 ]
 

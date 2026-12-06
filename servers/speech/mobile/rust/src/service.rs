@@ -4,6 +4,10 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::{json, Value};
+use wasmnest_speech_core::audio::{
+    decode_f32_le, encode_pcm16_le, resample_linear, wrap_pcm_as_wav, StreamingResampler,
+    SAMPLE_RATE,
+};
 use wasmnest_speech_core::mobile::request::encode_base64;
 use wasmnest_speech_core::xfyun::auth::{build_connect_url, map_handshake_params};
 
@@ -42,6 +46,67 @@ static RTASR_HANDLES: LazyLock<Mutex<HashMap<String, String>>> =
 
 /// 下一个任务序号
 static NEXT_JOB_NUMBER: LazyLock<Mutex<u64>> = LazyLock::new(|| Mutex::new(1));
+
+/// 当前 WebView 采集会话（同一时刻只允许一个）
+static MOBILE_CAPTURE: LazyLock<Mutex<Option<MobileCaptureSession>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+/// 下一个采集会话序号
+static NEXT_CAPTURE_NUMBER: LazyLock<Mutex<u64>> = LazyLock::new(|| Mutex::new(1));
+
+/// 单次采集会话上限（约 16 MiB 浮点样本，覆盖 60 秒 48 kHz 录音）
+const MAX_CAPTURE_SAMPLES: usize = 4_000_000;
+
+/// 单次推送的浮点样本上限（1 MiB）
+const MAX_CAPTURE_CHUNK_BYTES: usize = 1024 * 1024;
+
+/// 流式采集的 PCM16 上限（60 秒 16 kHz 单声道，约 1.92 MiB）
+const MAX_CAPTURE_PCM_BYTES: usize = SAMPLE_RATE as usize * 2 * 60;
+
+/// 识别通道在采集开始前选定的工作模式
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MobileCaptureMode {
+    /// 讯飞 RTASR 增量流式
+    Stream,
+    /// OpenAI 兼容整段提交
+    Batch,
+}
+
+impl MobileCaptureMode {
+    /// 线协议字符串
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stream => "stream",
+            Self::Batch => "batch",
+        }
+    }
+}
+
+/// 进行中的 WebView 采集会话
+struct MobileCaptureSession {
+    /// 会话 id
+    session_id: String,
+    /// 通道模式
+    mode: MobileCaptureMode,
+    /// 供应商
+    provider: String,
+    /// 开始时的设置快照
+    settings: MobileSettings,
+    /// 流式任务 id
+    job_id: Option<String>,
+    /// 原始 Float32 样本（批量模式使用）
+    samples: Vec<f32>,
+    /// 源采样率；首次推送时确定
+    source_rate: u32,
+    /// 流式重采样器
+    resampler: Option<StreamingResampler>,
+    /// 创建时刻
+    started_at: u64,
+    /// 调用方标签
+    caller: Option<String>,
+    /// 会话阶段：recording / transcribing / completed / failed
+    state: &'static str,
+}
 
 /// 设置与就绪视图
 pub fn settings_view(host: &dyn ServiceHost) -> Value {
@@ -347,6 +412,425 @@ pub fn job_result(host: &dyn ServiceHost, args: &Value) -> Value {
     transcribe(host, args)
 }
 
+/// `speech.capture-start`：由 Rust 选择识别通道并建立 WebView 采集会话
+pub fn capture_start(host: &dyn ServiceHost, args: &Value) -> Value {
+    if let Ok(guard) = MOBILE_CAPTURE.lock() {
+        if guard
+            .as_ref()
+            .is_some_and(|session| session.state == "recording" || session.state == "transcribing")
+        {
+            return failure(
+                "capture-already-running",
+                "a speech capture is already running",
+            );
+        }
+    }
+    let settings = match store::load_settings(host) {
+        Ok(settings) => settings,
+        Err(error) => return failure("storage-unreadable", &error),
+    };
+    let credential = store::credential_state_for(host, &settings.remote.provider);
+    let readiness = probe_readiness(&settings, credential);
+    if !readiness.ready {
+        return failure(
+            "provider-not-configured",
+            &format!(
+                "remote provider is not ready: {}",
+                readiness.reasons.join(", ")
+            ),
+        );
+    }
+    let caller = args
+        .get("callerTag")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let session_id = next_capture_id();
+    let started_at = host.now_ms();
+    let provider = settings.remote.provider.clone();
+    let (mode, job_id) = if provider == MOBILE_PROVIDER_XFYUN {
+        let job = match open_xfyun_job(
+            host,
+            &settings,
+            XfyunJobSeed {
+                pcm: None,
+                raw_audio_bytes: 0,
+                language: None,
+                caller: caller.clone(),
+            },
+        ) {
+            Ok(job) => job,
+            Err(error) => return failure(error.kind(), &error.to_string()),
+        };
+        let job_id = job.job_id.clone();
+        put_job(job);
+        (MobileCaptureMode::Stream, Some(job_id))
+    } else {
+        (MobileCaptureMode::Batch, None)
+    };
+    put_capture(MobileCaptureSession {
+        session_id: session_id.clone(),
+        mode,
+        provider: provider.clone(),
+        settings,
+        job_id,
+        samples: Vec::new(),
+        source_rate: 0,
+        resampler: None,
+        started_at,
+        caller,
+        state: "recording",
+    });
+    json!({
+        "ok": true,
+        "sessionId": session_id,
+        "state": "recording",
+        "mode": mode.as_str(),
+        "provider": provider,
+        "text": "",
+        "committedText": "",
+        "tentativeText": "",
+    })
+}
+
+/// `speech.capture-push`：追加 WebView 采集的 Float32 样本
+pub fn capture_push(host: &dyn ServiceHost, args: &Value) -> Value {
+    let Some(session_id) = capture_session_id(args) else {
+        return failure("invalid-settings", "sessionId is required");
+    };
+    let (sample_rate, samples) = match parse_capture_samples(args) {
+        Ok(samples) => samples,
+        Err(error) => return failure(error.kind(), &error.to_string()),
+    };
+    let Some(mut session) = take_capture() else {
+        return failure("capture-not-running", "no speech capture is running");
+    };
+    if session.session_id != session_id {
+        put_capture(session);
+        return failure("capture-not-running", "capture session does not match");
+    }
+    if session.state != "recording" {
+        let state = session.state;
+        put_capture(session);
+        return failure("capture-not-recording", &format!("capture is {state}"));
+    }
+    if session.source_rate == 0 {
+        session.source_rate = sample_rate;
+    }
+    if session.source_rate != sample_rate {
+        put_capture(session);
+        return failure(
+            "audio-invalid",
+            "capture sample rate changed during the session",
+        );
+    }
+
+    match session.mode {
+        MobileCaptureMode::Stream => {
+            let resampler = session
+                .resampler
+                .get_or_insert_with(|| StreamingResampler::new(sample_rate, SAMPLE_RATE));
+            let resampled = resampler.push(&samples);
+            let pcm = encode_pcm16_le(&resampled);
+            let job_id = session.job_id.clone().unwrap_or_default();
+            let Some(mut job) = take_job(&job_id) else {
+                put_capture(session);
+                return failure("capture-not-running", "transcription job is missing");
+            };
+            if job.is_terminal() {
+                let view = finish_xfyun_job(host, &session.settings, job);
+                session.state = capture_state_from_view(&view);
+                let view = with_session(view, &session.session_id);
+                put_capture(session);
+                return view;
+            }
+            if capture_pcm_over_limit(job.audio_bytes, pcm.len()) {
+                let session_id = session.session_id.clone();
+                job.mark_error("audio-too-large");
+                let _ = finish_xfyun_job(host, &session.settings, job);
+                session.state = "failed";
+                put_capture(session);
+                return with_session(
+                    failure(
+                        "audio-too-large",
+                        "capture exceeds the maximum recording length",
+                    ),
+                    &session_id,
+                );
+            }
+            job.append_pcm(&pcm);
+            if let Some(error) = advance_xfyun_job(host, &mut job) {
+                job.mark_error(&error);
+            }
+            let terminal = job.is_terminal();
+            let mut view = if terminal {
+                finish_xfyun_job(host, &session.settings, job)
+            } else {
+                let view = running_xfyun_view(host, &job);
+                put_job(job);
+                view
+            };
+            if !terminal {
+                if let Some(object) = view.as_object_mut() {
+                    object.insert("state".to_string(), json!("recording"));
+                }
+            }
+            session.state = if terminal {
+                capture_state_from_view(&view)
+            } else {
+                "recording"
+            };
+            let view = with_session(view, &session.session_id);
+            put_capture(session);
+            view
+        }
+        MobileCaptureMode::Batch => {
+            let total = session.samples.len().saturating_add(samples.len());
+            if total > MAX_CAPTURE_SAMPLES {
+                put_capture(session);
+                return failure(
+                    "audio-too-large",
+                    "capture exceeds the maximum recording length",
+                );
+            }
+            session.samples.extend(samples);
+            let bytes = session.samples.len() * 4;
+            let session_id = session.session_id.clone();
+            put_capture(session);
+            json!({
+                "ok": true,
+                "sessionId": session_id,
+                "state": "recording",
+                "mode": "batch",
+                "bytes": bytes,
+            })
+        }
+    }
+}
+
+/// `speech.capture-stop`：结束采集并完成识别
+pub fn capture_stop(host: &dyn ServiceHost, args: &Value) -> Value {
+    let Some(session_id) = capture_session_id(args) else {
+        return failure("invalid-settings", "sessionId is required");
+    };
+    let Some(mut session) = take_capture() else {
+        return failure("capture-not-running", "no speech capture is running");
+    };
+    if session.session_id != session_id {
+        put_capture(session);
+        return failure("capture-not-running", "capture session does not match");
+    }
+    if session.state != "recording" {
+        let state = session.state;
+        put_capture(session);
+        return failure("capture-not-recording", &format!("capture is {state}"));
+    }
+
+    match session.mode {
+        MobileCaptureMode::Stream => {
+            let job_id = session.job_id.clone().unwrap_or_default();
+            let Some(mut job) = take_job(&job_id) else {
+                session.state = "failed";
+                put_capture(session);
+                return failure("capture-not-running", "transcription job is missing");
+            };
+            if job.audio_bytes == 0 {
+                if let Some(handle) = job.handle.as_deref() {
+                    let _ = host.ws_close(handle);
+                    if let Ok(mut handles) = RTASR_HANDLES.lock() {
+                        handles.remove(handle);
+                    }
+                }
+                session.state = "failed";
+                put_capture(session);
+                return failure("no-audio", "no audio captured");
+            }
+            job.finish_input();
+            if let Some(error) = advance_xfyun_job(host, &mut job) {
+                job.mark_error(&error);
+            }
+            if job.is_terminal() {
+                let view = finish_xfyun_job(host, &session.settings, job);
+                session.state = capture_state_from_view(&view);
+                let view = with_session(view, session_id);
+                put_capture(session);
+                view
+            } else {
+                let view = running_xfyun_view(host, &job);
+                put_job(job);
+                session.state = "transcribing";
+                let view = with_session(view, session_id);
+                put_capture(session);
+                view
+            }
+        }
+        MobileCaptureMode::Batch => {
+            if session.samples.is_empty() {
+                session.state = "failed";
+                put_capture(session);
+                return failure("no-audio", "no audio captured");
+            }
+            let resampled = resample_linear(&session.samples, session.source_rate, SAMPLE_RATE);
+            let pcm = encode_pcm16_le(&resampled);
+            let wav = wrap_pcm_as_wav(&pcm, SAMPLE_RATE, 1);
+            let args = json!({
+                "audio": {
+                    "container": "wav",
+                    "dataBase64": encode_base64(&wav),
+                    "sampleRate": SAMPLE_RATE,
+                    "channels": 1,
+                },
+                "language": "auto",
+                "channel": "remote",
+                "callerTag": session.caller.clone(),
+            });
+            let view = transcribe(host, &args);
+            session.state = capture_state_from_view(&view);
+            let view = with_session(view, session_id);
+            put_capture(session);
+            view
+        }
+    }
+}
+
+/// `speech.capture-status`：读取采集会话与识别任务状态
+pub fn capture_status(host: &dyn ServiceHost, args: &Value) -> Value {
+    let Some(session_id) = capture_session_id(args) else {
+        return failure("invalid-settings", "sessionId is required");
+    };
+    let Some(mut session) = take_capture() else {
+        return failure("capture-not-running", "no speech capture is running");
+    };
+    if session.session_id != session_id {
+        put_capture(session);
+        return failure("capture-not-running", "capture session does not match");
+    }
+    if session.mode == MobileCaptureMode::Stream {
+        let Some(job_id) = session.job_id.clone() else {
+            session.state = "failed";
+            put_capture(session);
+            return failure("capture-not-running", "transcription job is missing");
+        };
+        let view = poll_xfyun_job(host, &session.settings, &job_id);
+        session.state = capture_state_from_view(&view);
+        let view = with_session(view, session_id);
+        if session.state == "transcribing" {
+            put_capture(session);
+        }
+        view
+    } else {
+        let view = json!({
+            "ok": true,
+            "sessionId": session_id,
+            "state": session.state,
+        });
+        put_capture(session);
+        view
+    }
+}
+
+/// `speech.capture-cancel`：丢弃采集会话与底层连接（幂等）
+pub fn capture_cancel(host: &dyn ServiceHost, args: &Value) -> Value {
+    let Some(session_id) = capture_session_id(args) else {
+        return failure("invalid-settings", "sessionId is required");
+    };
+    let Some(session) = take_capture() else {
+        return json!({ "ok": true });
+    };
+    if session.session_id != session_id {
+        put_capture(session);
+        return json!({ "ok": true });
+    }
+    if let Some(job_id) = session.job_id.as_deref() {
+        if let Some(job) = take_job(job_id) {
+            if let Some(handle) = job.handle.as_deref() {
+                let _ = host.ws_close(handle);
+                if let Ok(mut handles) = RTASR_HANDLES.lock() {
+                    handles.remove(handle);
+                }
+            }
+        }
+    }
+    json!({ "ok": true })
+}
+
+fn capture_session_id(args: &Value) -> Option<&str> {
+    args.get("sessionId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// 累计 PCM 是否超过单次采集上限（饱和加法避免溢出回绕）
+fn capture_pcm_over_limit(current: usize, added: usize) -> bool {
+    current.saturating_add(added) > MAX_CAPTURE_PCM_BYTES
+}
+
+fn parse_capture_samples(args: &Value) -> Result<(u32, Vec<f32>), SpeechError> {
+    let samples = args.get("samples").ok_or_else(|| {
+        SpeechError::AudioInvalid("samples are required for capture push".to_string())
+    })?;
+    let sample_rate = samples
+        .get("sampleRate")
+        .and_then(Value::as_u64)
+        .filter(|value| (1..=192_000).contains(value))
+        .ok_or_else(|| {
+            SpeechError::AudioInvalid("capture sampleRate must be 1-192000".to_string())
+        })? as u32;
+    let encoded = samples
+        .get("dataF32Base64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            SpeechError::AudioInvalid("capture dataF32Base64 is required".to_string())
+        })?;
+    let bytes = wasmnest_speech_core::decode_base64(encoded)?;
+    if bytes.len() > MAX_CAPTURE_CHUNK_BYTES {
+        return Err(SpeechError::AudioTooLarge {
+            bytes: bytes.len(),
+            limit: MAX_CAPTURE_CHUNK_BYTES,
+        });
+    }
+    Ok((sample_rate, decode_f32_le(&bytes)?))
+}
+
+fn next_capture_id() -> String {
+    let mut next = NEXT_CAPTURE_NUMBER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let id = format!("capture-{}", *next);
+    *next = next.saturating_add(1);
+    id
+}
+
+fn take_capture() -> Option<MobileCaptureSession> {
+    MOBILE_CAPTURE
+        .lock()
+        .ok()
+        .and_then(|mut capture| capture.take())
+}
+
+fn put_capture(session: MobileCaptureSession) {
+    if let Ok(mut capture) = MOBILE_CAPTURE.lock() {
+        *capture = Some(session);
+    }
+}
+
+fn capture_state_from_view(view: &Value) -> &'static str {
+    match view.get("state").and_then(Value::as_str) {
+        Some("completed") => "completed",
+        Some("failed") | Some("cancelled") => "failed",
+        _ => "transcribing",
+    }
+}
+
+fn with_session(mut view: Value, session_id: &str) -> Value {
+    if let Some(object) = view.as_object_mut() {
+        object.insert("sessionId".to_string(), json!(session_id));
+    }
+    view
+}
+
 /// `speech.records-list`
 pub fn records_list(host: &dyn ServiceHost, args: &Value) -> Value {
     let limit = args
@@ -605,6 +1089,99 @@ pub fn transcribe(host: &dyn ServiceHost, args: &Value) -> Value {
     completed_job(host, &settings, started, audio_bytes, caller, &transcript)
 }
 
+/// 创建讯飞任务的输入来源：整段 PCM 或开放式流式输入
+struct XfyunJobSeed<'a> {
+    pcm: Option<&'a [u8]>,
+    raw_audio_bytes: usize,
+    language: Option<String>,
+    caller: Option<String>,
+}
+
+/// 完成通道就绪、鉴权签名与 WebSocket 建连，返回已标记连接的任务
+fn open_xfyun_job(
+    host: &dyn ServiceHost,
+    settings: &MobileSettings,
+    seed: XfyunJobSeed<'_>,
+) -> Result<MobileRtasrJob, SpeechError> {
+    let credential = store::credential_state_for(host, &settings.remote.provider);
+    let readiness = probe_readiness(settings, credential);
+    if !readiness.ready {
+        return Err(SpeechError::ProviderNotConfigured(format!(
+            "remote provider is not ready: {}",
+            readiness.reasons.join(", ")
+        )));
+    }
+    let (app_id, api_key) = store::read_xfyun_credentials(host)
+        .map_err(|error| SpeechError::ProviderNotConfigured(error.message()))?;
+    let now_ms = host.now_ms();
+    if now_ms == 0 {
+        return Err(SpeechError::ClockUnavailable(
+            "mobile host did not provide system.time_ms".to_string(),
+        ));
+    }
+    let ts = utc_ts_from_ms(now_ms)?;
+    let base = wasmnest_speech_core::md5_hex_lower(&format!("{app_id}{ts}"));
+    let signature = signa(&api_key, &base);
+    let params = map_handshake_params(&settings.remote.xfyun.language)?;
+    let url = build_connect_url(&settings.remote.endpoint, &app_id, ts, &signature, &params)?;
+    let job_id = next_job_id();
+    let language = seed
+        .language
+        .or_else(|| {
+            let language = settings.remote.xfyun.language.trim();
+            (!language.is_empty() && language != "auto").then(|| language.to_string())
+        })
+        .unwrap_or_else(|| "auto".to_string());
+    let mut job = match seed.pcm {
+        Some(pcm) => MobileRtasrJob::new(
+            job_id.clone(),
+            pcm,
+            seed.raw_audio_bytes,
+            settings.remote.model.clone(),
+            language,
+            seed.caller,
+            now_ms,
+        ),
+        None => MobileRtasrJob::new_streaming(
+            job_id.clone(),
+            settings.remote.model.clone(),
+            language,
+            seed.caller,
+            now_ms,
+        ),
+    };
+    let config = json!({
+        "url": url,
+        "connect_timeout_secs": 10,
+        "max_message_bytes": 2 * 1024 * 1024,
+    })
+    .to_string();
+    let handle = host
+        .ws_connect(&config)
+        .map_err(|message| classify_host_error(&message))?;
+    job.mark_connected(handle.clone());
+    if let Ok(mut handles) = RTASR_HANDLES.lock() {
+        handles.insert(handle, job_id);
+    }
+    Ok(job)
+}
+
+/// 发送当前批次；到末尾且输入已关闭时补发结束帧
+fn advance_xfyun_job(host: &dyn ServiceHost, job: &mut MobileRtasrJob) -> Option<String> {
+    let poll = job.next_batch();
+    let frames = poll.frames.clone();
+    let handle = job.handle.clone().unwrap_or_default();
+    if let Some(error) = send_xfyun_frames(host, &handle, job, &frames) {
+        return Some(error);
+    }
+    if poll.send_end_frame && !job.has_pending_frames() {
+        if let Err(message) = host.ws_send_binary(&handle, MobileRtasrJob::end_frame()) {
+            return Some(message);
+        }
+    }
+    None
+}
+
 fn transcribe_xfyun(
     host: &dyn ServiceHost,
     settings: &MobileSettings,
@@ -639,54 +1216,17 @@ fn transcribe_xfyun(
             &error,
         );
     };
-    let credential = store::credential_state_for(host, &settings.remote.provider);
-    let readiness = probe_readiness(settings, credential);
-    if !readiness.ready {
-        let error = SpeechError::ProviderNotConfigured(format!(
-            "remote provider is not ready: {}",
-            readiness.reasons.join(", ")
-        ));
-        return failed_job(
-            host,
-            settings,
-            started,
-            audio_bytes,
-            input.language,
-            input.caller_tag,
-            &error,
-        );
-    }
-    let (app_id, api_key) = match store::read_xfyun_credentials(host) {
-        Ok(credentials) => credentials,
-        Err(error) => {
-            let error = SpeechError::ProviderNotConfigured(error.message());
-            return failed_job(
-                host,
-                settings,
-                started,
-                audio_bytes,
-                input.language,
-                input.caller_tag,
-                &error,
-            );
-        }
-    };
-    let now_ms = host.now_ms();
-    if now_ms == 0 {
-        let error =
-            SpeechError::ClockUnavailable("mobile host did not provide system.time_ms".to_string());
-        return failed_job(
-            host,
-            settings,
-            started,
-            audio_bytes,
-            input.language,
-            input.caller_tag,
-            &error,
-        );
-    }
-    let ts = match utc_ts_from_ms(now_ms) {
-        Ok(ts) => ts,
+    let mut job = match open_xfyun_job(
+        host,
+        settings,
+        XfyunJobSeed {
+            pcm: Some(pcm),
+            raw_audio_bytes: audio_bytes,
+            language: input.language.clone(),
+            caller: input.caller_tag.clone(),
+        },
+    ) {
+        Ok(job) => job,
         Err(error) => {
             return failed_job(
                 host,
@@ -699,87 +1239,9 @@ fn transcribe_xfyun(
             )
         }
     };
-    let base = wasmnest_speech_core::md5_hex_lower(&format!("{app_id}{ts}"));
-    let signature = signa(&api_key, &base);
-    let params = match map_handshake_params(&settings.remote.xfyun.language) {
-        Ok(params) => params,
-        Err(error) => {
-            return failed_job(
-                host,
-                settings,
-                started,
-                audio_bytes,
-                input.language,
-                input.caller_tag,
-                &error,
-            )
-        }
-    };
-    let url = match build_connect_url(&settings.remote.endpoint, &app_id, ts, &signature, &params) {
-        Ok(url) => url,
-        Err(error) => {
-            return failed_job(
-                host,
-                settings,
-                started,
-                audio_bytes,
-                input.language,
-                input.caller_tag,
-                &error,
-            )
-        }
-    };
-    let job_id = next_job_id();
-    let language = input
-        .language
-        .clone()
-        .or_else(|| {
-            let language = settings.remote.xfyun.language.trim();
-            (!language.is_empty() && language != "auto").then(|| language.to_string())
-        })
-        .unwrap_or_else(|| "auto".to_string());
-    let mut job = MobileRtasrJob::new(
-        job_id.clone(),
-        pcm,
-        audio_bytes,
-        settings.remote.model.clone(),
-        language,
-        input.caller_tag.clone(),
-        now_ms,
-    );
-    let config = json!({
-        "url": url,
-        "connect_timeout_secs": 10,
-        "max_message_bytes": 2 * 1024 * 1024,
-    })
-    .to_string();
-    let handle = match host.ws_connect(&config) {
-        Ok(handle) => handle,
-        Err(message) => {
-            let error = classify_host_error(&message);
-            return failed_job(
-                host,
-                settings,
-                started,
-                audio_bytes,
-                input.language,
-                input.caller_tag,
-                &error,
-            );
-        }
-    };
-    job.mark_connected(handle.clone());
-    if let Ok(mut handles) = RTASR_HANDLES.lock() {
-        handles.insert(handle.clone(), job_id.clone());
-    }
-    let poll = job.next_batch();
-    let frames = poll.frames.clone();
-    if let Some(error) = send_xfyun_frames(host, &handle, &mut job, &frames) {
+    let job_id = job.job_id.clone();
+    if let Some(error) = advance_xfyun_job(host, &mut job) {
         job.mark_error(&error);
-    } else if poll.send_end_frame && !job.has_pending_frames() {
-        if let Err(message) = host.ws_send_binary(&handle, MobileRtasrJob::end_frame()) {
-            job.mark_error(&message);
-        }
     }
     put_job(job);
     job_view_from_registry(host, settings, &job_id, started)
@@ -793,24 +1255,13 @@ fn poll_xfyun_job(host: &dyn ServiceHost, settings: &MobileSettings, job_id: &st
     if job.is_terminal() {
         return finish_xfyun_job(host, settings, job);
     }
-    let handle = job.handle.clone().unwrap_or_default();
     if job.phase == MobileRtasrPhase::AwaitingResult {
         if job.poll_result_budget() {
             return finish_xfyun_job(host, settings, job);
         }
-    } else {
-        let poll = job.next_batch();
-        let frames = poll.frames.clone();
-        if let Some(error) = send_xfyun_frames(host, &handle, &mut job, &frames) {
-            job.mark_error(&error);
-            return finish_xfyun_job(host, settings, job);
-        }
-        if poll.send_end_frame && !job.has_pending_frames() {
-            if let Err(message) = host.ws_send_binary(&handle, MobileRtasrJob::end_frame()) {
-                job.mark_error(&message);
-                return finish_xfyun_job(host, settings, job);
-            }
-        }
+    } else if let Some(error) = advance_xfyun_job(host, &mut job) {
+        job.mark_error(&error);
+        return finish_xfyun_job(host, settings, job);
     }
     let view = running_xfyun_view(host, &job);
     put_job(job);
@@ -952,6 +1403,9 @@ fn running_xfyun_view(host: &dyn ServiceHost, job: &MobileRtasrJob) -> Value {
         "modelId": job.model,
         "language": (job.language != "auto").then(|| job.language.clone()),
         "text": job.text(),
+        "committedText": job.committed_text(),
+        "tentativeText": job.tentative_text(),
+        "seq": job.seq(),
         "segments": [],
         "error": null,
         "elapsedMs": elapsed,
@@ -1958,5 +2412,167 @@ mod tests {
         let probe = channels_probe(&host);
         assert_eq!(probe["readiness"]["ready"], true);
         assert_eq!(host.request_count(), 0);
+    }
+
+    fn reset_capture() {
+        if let Ok(mut capture) = MOBILE_CAPTURE.lock() {
+            *capture = None;
+        }
+    }
+
+    fn capture_push_args(session_id: &str, sample_rate: u32, count: usize) -> Value {
+        let mut bytes = Vec::with_capacity(count * 4);
+        for _ in 0..count {
+            bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        }
+        json!({
+            "sessionId": session_id,
+            "samples": {
+                "sampleRate": sample_rate,
+                "dataF32Base64": base64::engine::general_purpose::STANDARD.encode(bytes)
+            }
+        })
+    }
+
+    #[test]
+    fn capture_commands_drive_xfyun_session_to_completion() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_xfyun_host();
+
+        let start = capture_start(&host, &json!({ "callerTag": "bedcode-mobile" }));
+        assert_eq!(start["ok"], true);
+        assert_eq!(start["state"], "recording");
+        assert_eq!(start["mode"], "stream");
+        assert_eq!(start["provider"], "xfyun-rtasr");
+        let session_id = start["sessionId"].as_str().unwrap().to_string();
+        assert_eq!(host.ws_connects.borrow().len(), 1);
+
+        let push = capture_push(&host, &capture_push_args(&session_id, 48_000, 4096));
+        assert_eq!(push["state"], "recording");
+        assert!(push["audioBytes"].as_u64().unwrap() > 0);
+
+        on_ws_frame("wsc-test", br#"{"action":"started","code":"0","sid":"s1"}"#);
+        let result = json!({
+            "action": "result",
+            "code": "0",
+            "data": json!({
+                "cn": { "st": { "type": "0", "rt": [
+                    { "ws": [ { "cw": [ { "w": "你好世界" } ] } ] }
+                ] } },
+                "seg_id": 0
+            }).to_string(),
+            "desc": "success",
+            "sid": "s1"
+        });
+        on_ws_frame("wsc-test", &serde_json::to_vec(&result).unwrap());
+
+        let live = capture_push(&host, &capture_push_args(&session_id, 48_000, 1024));
+        assert_eq!(live["state"], "recording");
+        assert_eq!(live["text"], "你好世界");
+        assert_eq!(live["committedText"], "你好世界");
+        assert_eq!(live["tentativeText"], "");
+
+        let stop = capture_stop(&host, &json!({ "sessionId": session_id }));
+        assert_eq!(stop["state"], "running");
+        on_ws_event(
+            "ws:close",
+            &json!({ "handle": "wsc-test", "wasClean": true }),
+        );
+
+        let completed = capture_status(&host, &json!({ "sessionId": session_id }));
+        assert_eq!(completed["state"], "completed");
+        assert_eq!(completed["text"], "你好世界");
+        assert!(completed["elapsedMs"].as_u64().unwrap() > 0);
+        assert_eq!(host.ws_closed.borrow().len(), 1);
+        let records = records_list(&host, &json!({}));
+        assert_eq!(records.as_array().unwrap().len(), 1);
+        assert_eq!(records[0]["caller"], "bedcode-mobile");
+    }
+
+    #[test]
+    fn capture_start_selects_batch_for_openai_provider() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_host();
+
+        let view = capture_start(&host, &json!({}));
+        assert_eq!(view["ok"], true);
+        assert_eq!(view["mode"], "batch");
+        assert_eq!(view["provider"], "openai-compatible");
+        assert!(host.ws_connects.borrow().is_empty());
+        capture_cancel(&host, &json!({ "sessionId": view["sessionId"] }));
+    }
+
+    #[test]
+    fn capture_cancel_closes_connection_without_record() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_xfyun_host();
+        let start = capture_start(&host, &json!({}));
+        let session_id = start["sessionId"].as_str().unwrap().to_string();
+
+        let cancelled = capture_cancel(&host, &json!({ "sessionId": session_id }));
+        assert_eq!(cancelled["ok"], true);
+        assert_eq!(host.ws_closed.borrow().len(), 1);
+        assert_eq!(records_list(&host, &json!({})).as_array().unwrap().len(), 0);
+
+        // 取消是幂等的：重复取消不报错
+        assert_eq!(
+            capture_cancel(&host, &json!({ "sessionId": session_id }))["ok"],
+            true
+        );
+    }
+
+    #[test]
+    fn capture_push_rejects_unknown_session() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_xfyun_host();
+        let view = capture_push(&host, &capture_push_args("missing", 48_000, 1280));
+        assert_eq!(view["ok"], false);
+        assert_eq!(view["error"]["kind"], "capture-not-running");
+    }
+
+    #[test]
+    fn capture_pcm_limit_uses_saturating_boundary() {
+        assert!(!capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES - 1, 1));
+        assert!(!capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES, 0));
+        assert!(capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES, 1));
+        assert!(capture_pcm_over_limit(MAX_CAPTURE_PCM_BYTES - 10, 11));
+        assert!(capture_pcm_over_limit(usize::MAX, usize::MAX));
+    }
+
+    #[test]
+    fn capture_push_rejects_stream_audio_over_limit() {
+        let _guard = serial();
+        crypto::clear_session();
+        reset_capture();
+        let host = ready_xfyun_host();
+        let start = capture_start(&host, &json!({}));
+        let session_id = start["sessionId"].as_str().unwrap().to_string();
+
+        let mut view = json!({});
+        for _ in 0..5 {
+            view = capture_push(
+                &host,
+                &capture_push_args(&session_id, SAMPLE_RATE, MAX_CAPTURE_CHUNK_BYTES / 4),
+            );
+            if view["ok"] == false {
+                break;
+            }
+        }
+        assert_eq!(view["ok"], false);
+        assert_eq!(view["error"]["kind"], "audio-too-large");
+        assert_eq!(view["sessionId"], session_id);
+        assert_eq!(host.ws_closed.borrow().len(), 1);
+
+        let stopped = capture_stop(&host, &json!({ "sessionId": session_id }));
+        assert_eq!(stopped["ok"], false);
+        assert_eq!(stopped["error"]["kind"], "capture-not-recording");
     }
 }

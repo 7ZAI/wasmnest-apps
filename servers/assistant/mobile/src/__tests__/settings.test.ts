@@ -1,7 +1,7 @@
 /**
  * 移动端应用设置面板装载单测
  *
- * 覆盖：复用共享设置面板、自带 i18n、隐藏移动端不存在的悬浮球说明、
+ * 覆盖：复用共享设置面板、自带 i18n、展示移动端全局悬浮球说明、
  * 命令经宿主 env 透传、卸载清理。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -43,7 +43,7 @@ beforeEach(() => {
 })
 
 describe('mountSettings（移动端宿主设置面板）', () => {
-  it('should_mountSharedPanelAndHideOverlayHint_when_mobile', async () => {
+  it('should_mountSharedPanelAndShowOverlayHint_when_mobile', async () => {
     const { env, calls } = makeEnv()
     const root = document.createElement('div')
     document.body.appendChild(root)
@@ -54,7 +54,7 @@ describe('mountSettings（移动端宿主设置面板）', () => {
     expect(ensureEncryptionKey).toHaveBeenCalledTimes(1)
     expect(root.querySelector('[data-testid="nest-settings-panel"]')).not.toBeNull()
     expect(root.textContent).toContain('模型供应商')
-    expect(root.textContent).not.toContain('全局悬浮球由宿主设置中的开关控制')
+    expect(root.textContent).toContain('全局悬浮球由宿主设置中的开关控制')
     expect(calls.map((c) => c.command)).toContain('assistant.providers-list')
 
     await handle.unmount()

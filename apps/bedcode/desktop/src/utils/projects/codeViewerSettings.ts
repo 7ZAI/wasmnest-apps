@@ -6,10 +6,17 @@
  * 一条脏数据而崩溃或显示异常字号。
  */
 
-import { isCodeThemeId, type CodeThemeId } from './codeThemes'
+import {
+  DEFAULT_CODE_APPEARANCE,
+  DEFAULT_CODE_THEME_ID,
+  isCodeAppearance,
+  isCodeThemeId,
+  type CodeAppearance,
+  type CodeThemeId,
+} from './codeThemes'
 
 export const CODE_SETTINGS_KEY = 'project.codeViewer.settings'
-export const CODE_SETTINGS_SCHEMA_VERSION = 2
+export const CODE_SETTINGS_SCHEMA_VERSION = 3
 export const FONT_SIZE_MIN = 10
 export const FONT_SIZE_MAX = 20
 export const TAB_SIZE_CHOICES = [2, 4, 8] as const
@@ -20,6 +27,8 @@ export type CodeFontFamily = (typeof FONT_FAMILY_CHOICES)[number]
 
 export interface CodeViewerSettings {
   schemaVersion: typeof CODE_SETTINGS_SCHEMA_VERSION
+  /** 代码区外观：深色（默认）/ 浅色，与宿主明暗无关 */
+  appearance: CodeAppearance
   themeId: CodeThemeId
   fontFamily: CodeFontFamily
   fontSize: number
@@ -31,7 +40,8 @@ export interface CodeViewerSettings {
 
 export const DEFAULT_CODE_VIEWER_SETTINGS: CodeViewerSettings = Object.freeze({
   schemaVersion: CODE_SETTINGS_SCHEMA_VERSION,
-  themeId: 'auto',
+  appearance: DEFAULT_CODE_APPEARANCE,
+  themeId: DEFAULT_CODE_THEME_ID,
   fontFamily: 'vscode',
   fontSize: 13,
   tabSize: 4,
@@ -39,6 +49,9 @@ export const DEFAULT_CODE_VIEWER_SETTINGS: CodeViewerSettings = Object.freeze({
   lineNumbers: true,
   highlight: true,
 })
+
+/** 旧版本里「跟随应用深浅色」的取值：等价于 VS Code 主题，迁移时不记修复 */
+const LEGACY_AUTO_THEME = 'auto'
 
 export interface SanitizeResult {
   settings: CodeViewerSettings
@@ -68,6 +81,11 @@ function isCodeFontFamily(value: unknown): value is CodeFontFamily {
 
 /** 清洗任意来源的设置值；非对象 / 解析失败返回全默认 */
 export function sanitizeCodeViewerSettings(raw: unknown): SanitizeResult {
+  // KV 里没有这条记录是正常首启，不是脏数据：静默用默认值
+  if (raw === undefined) {
+    return { settings: { ...DEFAULT_CODE_VIEWER_SETTINGS }, repaired: [] }
+  }
+
   const record = parseRaw(raw)
   if (!record) {
     return { settings: { ...DEFAULT_CODE_VIEWER_SETTINGS }, repaired: ['root'] }
@@ -81,8 +99,16 @@ export function sanitizeCodeViewerSettings(raw: unknown): SanitizeResult {
 
   const settings: CodeViewerSettings = { ...DEFAULT_CODE_VIEWER_SETTINGS }
 
+  if (isCodeAppearance(record.appearance)) {
+    settings.appearance = record.appearance
+  } else if (record.appearance !== undefined) {
+    repaired.push('appearance')
+  }
+
   if (isCodeThemeId(record.themeId)) {
     settings.themeId = record.themeId
+  } else if (record.themeId === LEGACY_AUTO_THEME) {
+    settings.themeId = DEFAULT_CODE_THEME_ID
   } else if (record.themeId !== undefined) {
     repaired.push('themeId')
   }

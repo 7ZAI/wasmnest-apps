@@ -2,7 +2,7 @@
  * 已接入认证中心的应用清单（声明式登记）
  *
  * 真源 = 消费方的互调目标声明（`#[plugin_api(manifest = ".../servers/auth-center/desktop/plugin.json")]`）：
- * - `apps/bedcode/desktop/rust/src/auth_center_client.rs`：设备中心 / 可信设备 /
+ * - `apps/bedcode/desktop/rust/src/domains/identity/auth_center_client.rs`：设备中心 / 可信设备 /
  *   连接记录 / 密钥轮换；
  * - `apps/file-transfer/rust/plugin/src/auth_center.rs`：首连确认 / 信任列表。
  *

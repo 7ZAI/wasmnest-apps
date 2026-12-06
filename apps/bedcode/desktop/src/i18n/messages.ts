@@ -497,6 +497,13 @@ export type MessageSchema = {
   'session.notification.deviceDisconnected': string
   'session.notification.mobileDevice': string
 
+  // ==================== 运行提醒（系统通知） ====================
+  'task.notification.waitingTitle': string
+  'task.notification.waitingBody': string
+  'task.notification.completedTitle': string
+  'task.notification.completedBody': string
+  'task.notification.noDetail': string
+
   // ==================== 设置页「语音输入」分组 ====================
   'voice.settings.title': string
   'voice.settings.enable': string
@@ -1511,6 +1518,10 @@ export type MessageSchema = {
   'project.files.explorerTitle': string
   'project.files.refresh': string
   'project.files.collapseAll': string
+  'project.files.changedBadge': string
+  'project.files.changesUnavailable': string
+  'project.files.changesFailed': string
+  'project.files.changesUnavailableHint': string
   'project.files.loading': string
   'project.files.empty': string
   'project.files.loadFailed': string
@@ -1549,12 +1560,54 @@ export type MessageSchema = {
   'project.fileViewer.highlightSkipped': string
   'project.fileViewer.highlightOff': string
   'project.fileViewer.highlightFailed': string
+  'project.fileViewer.deleted': string
+  'project.fileViewer.breadcrumb': string
+  'project.fold.expand': string
+  'project.fold.collapse': string
+  'project.fold.placeholder': string
+  'project.fileFind.placeholder': string
+  'project.fileFind.gotoPlaceholder': string
+  'project.fileFind.count': string
+  'project.fileFind.noResults': string
+  'project.fileFind.gotoHint': string
+  'project.fileFind.prev': string
+  'project.fileFind.next': string
+  'project.fileFind.close': string
+  'project.fileDiff.baseline': string
+  'project.fileDiff.loading': string
+  'project.fileDiff.loadFailed': string
+  'project.fileDiff.lines': string
+  'project.fileDiff.close': string
+  'project.fileDiff.noticeNotRepo': string
+  'project.fileDiff.noticeBinary': string
+  'project.fileDiff.noticeEmpty': string
+  'project.fileDiff.noticeTruncated': string
+  'project.outline.title': string
+  'project.outline.placeholder': string
+  'project.outline.loading': string
+  'project.outline.empty': string
+  'project.outline.truncated': string
+  'project.outline.unsupportedLanguage': string
+  'project.outline.tooLarge': string
+  'project.outline.parseFailed': string
+  'project.outline.loadFailed': string
+  'project.outline.close': string
+  'project.definition.title': string
+  'project.definition.loading': string
+  'project.definition.notFound': string
+  'project.definition.noCursor': string
+  'project.definition.truncated': string
+  'project.definition.loadFailed': string
+  'project.definition.close': string
+  'project.files.viewDiff': string
   'project.fileViewer.close': string
 
   // 代码显示设置（工程文件视图的浮动设置面板）
   'project.codeSettings.title': string
+  'project.codeSettings.appearance': string
+  'project.codeSettings.appearanceDark': string
+  'project.codeSettings.appearanceLight': string
   'project.codeSettings.theme': string
-  'project.codeSettings.themeAuto': string
   'project.codeSettings.themeVscode': string
   'project.codeSettings.themeVitesse': string
   'project.codeSettings.themeGithub': string
@@ -1569,6 +1622,7 @@ export type MessageSchema = {
   'project.codeSettings.fontSize': string
   'project.codeSettings.tabSize': string
   'project.codeSettings.wordWrap': string
+  'project.codeSettings.wrapHint': string
   'project.codeSettings.lineNumbers': string
   'project.codeSettings.highlight': string
   'project.codeSettings.reset': string

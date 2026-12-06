@@ -85,6 +85,8 @@ const PLUGIN_OWNED_FIELDS = [
   'accentPalette',
   // 语音输入开关：只有本应用终端输入栏消费（宿主不读、不改）
   'voiceInputEnabled',
+  // 任务完成通知：宿主通知面不感知业务开关，由本应用设置域自持
+  'notifyOnComplete',
 ]
 
 describe('C-SM2 键名归属（写穿判据）', () => {

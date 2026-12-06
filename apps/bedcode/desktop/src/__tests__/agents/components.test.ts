@@ -3476,6 +3476,23 @@ describe('A6 InstallTab：行状态机与两击换源', () => {
     w.unmount()
   })
 
+  it('未授权：安装动作仍可点（安装不读 CLI 配置目录，不被授权门禁挡住）', async () => {
+    const w = mountInstall({
+      detection: {
+        ...detectionBase,
+        authGranted: false,
+        clis: { claude: { status: 'not-installed', version: null, method: 'unknown' } },
+      },
+    })
+    await flushPromises()
+    expect(w.text()).toContain('hub.auth.banner')
+    const btn = w.findAll('.ah-inst-row .ah-btn-primary').at(0)!
+    expect(btn.attributes('disabled')).toBeUndefined()
+    await btn.trigger('click')
+    expect(w.emitted('install')?.[0]).toEqual(['claude', true])
+    w.unmount()
+  })
+
   it('node 缺失：仍给安装按钮（走 nodeMissing 链式引导），并并列展示白名单命令', async () => {
     execute.mockImplementation(async (cmd: string) => {
       if (cmd === COMMANDS.AGENT_DESCRIBE_INSTALL)
@@ -4382,14 +4399,15 @@ describe('A8 CliCard：卸载动作（确认弹窗与不可用原因）', () => 
     w.unmount()
   })
 
-  it('A8-2 反例：未安装 → 不渲染卸载动作', async () => {
+  it('A8-2 反例：未安装 → 不渲染卸载动作（脚部只留安装入口）', async () => {
     const w = mountComponent(CliCard, {
       cliId: 'pi',
       info: { ...info, installed: false, status: 'not-installed' },
       nodeReady: true,
     })
     await flushPromises()
-    expect(w.find('.ah-cli-foot').exists()).toBe(false)
+    expect(w.find('[data-testid="cli-uninstall-pi"]').exists()).toBe(false)
+    expect(w.find('.ah-cli-foot-end').exists()).toBe(false)
     w.unmount()
   })
 
@@ -4510,6 +4528,63 @@ describe('A8 CliCard：卸载动作（确认弹窗与不可用原因）', () => 
   })
 })
 
+// ==================== CliCard：安装入口（未安装闭环） ====================
+
+/**
+ * 概览卡片上的安装入口：
+ *  - 正例：探测确认未装 → 出「安装」按钮，点击 emit install(cli)
+ *  - 反例：探测无结论 / 检测中 / 已装 → 不出安装按钮（没结论不等于没装）
+ *  - 边界：busy（任意在途 run）与 installing（本卡安装中）→ 禁用 / 文案
+ */
+describe('CliCard：安装入口（未安装闭环）', () => {
+  const notInstalled = {
+    installed: false,
+    version: null,
+    method: 'unknown',
+    paths: [] as string[],
+    dual: false,
+    status: 'not-installed',
+    error: null,
+  }
+
+  it('正例：确认未装 → 出「安装」按钮并 emit install(cli)', async () => {
+    const w = mountComponent(CliCard, { cliId: 'pi', info: notInstalled })
+    await flushPromises()
+    const btn = w.get('[data-testid="cli-install-pi"]')
+    expect(btn.text()).toBe('hub.inst.install')
+    await btn.trigger('click')
+    expect(w.emitted('install')?.[0]).toEqual(['pi'])
+    w.unmount()
+  })
+
+  it('反例：探测无结论 / 检测中 / 已装 → 不出安装按钮', async () => {
+    for (const status of ['unavailable', 'detecting', 'ok'] as const) {
+      const w = mountComponent(CliCard, { cliId: 'pi', info: { ...notInstalled, status } })
+      await flushPromises()
+      expect(w.find('[data-testid="cli-install-pi"]').exists()).toBe(false)
+      w.unmount()
+    }
+  })
+
+  it('边界：busy → 禁用；installing → 「进行中…」且禁用', async () => {
+    const busy = mountComponent(CliCard, { cliId: 'pi', info: notInstalled, busy: true })
+    await flushPromises()
+    expect(busy.get('[data-testid="cli-install-pi"]').attributes('disabled')).toBeDefined()
+    busy.unmount()
+
+    const running = mountComponent(CliCard, {
+      cliId: 'pi',
+      info: notInstalled,
+      installing: true,
+    })
+    await flushPromises()
+    const btn = running.get('[data-testid="cli-install-pi"]')
+    expect(btn.text()).toBe('hub.inst.running')
+    expect(btn.attributes('disabled')).toBeDefined()
+    running.unmount()
+  })
+})
+
 // ==================== A9 概览：卸载事件上抛与失败信号下传 ====================
 
 /**
@@ -4586,6 +4661,71 @@ describe('A9 OverviewTab：卸载事件上抛', () => {
     // pi 卡片下方有失败文案；其余卡片（未装/无信息）不出现
     expect(w.text()).toContain('hub.card.uninstallFailed')
     expect(w.findAll('[data-testid="cli-uninstall-pi"]')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('正例：未装卡片的「安装」→ emit install(cli)（未授权也可用）', async () => {
+    const w = mountOverview({
+      state: {
+        authGranted: false,
+        envStatus: 'ok',
+        env: { node: null },
+        clis: {
+          pi: {
+            installed: false,
+            version: null,
+            method: 'unknown',
+            paths: [],
+            dual: false,
+            status: 'not-installed',
+            error: null,
+          },
+        },
+      },
+    })
+    await flushPromises()
+    await w.get('[data-testid="cli-install-pi"]').trigger('click')
+    expect(w.emitted('install')?.[0]).toEqual(['pi'])
+    w.unmount()
+  })
+
+  it('边界：在途安装 run（active.action=install）→ 对应卡片「进行中…」且禁用', async () => {
+    const w = mountOverview({
+      state: {
+        authGranted: false,
+        envStatus: 'ok',
+        env: { node: null },
+        clis: {
+          pi: {
+            installed: false,
+            version: null,
+            method: 'unknown',
+            paths: [],
+            dual: false,
+            status: 'not-installed',
+            error: null,
+          },
+        },
+      },
+      installState: {
+        active: {
+          runId: 'r2',
+          cli: 'pi',
+          action: 'install',
+          command: 'npm install -g @earendil-works/pi-coding-agent',
+          useMirror: true,
+          startedAt: 0,
+          cancelRequested: false,
+        },
+        last: null,
+        mirror: { speed: null },
+        updates: {},
+      },
+    })
+    await flushPromises()
+    const btn = w.get('[data-testid="cli-install-pi"]')
+    expect(btn.text()).toBe('hub.inst.running')
+    expect(btn.attributes('disabled')).toBeDefined()
     w.unmount()
   })
 })
@@ -5563,6 +5703,36 @@ describe('A16 链式安装：nodeMissing → 引导 → 自动重入安装', () 
     expect(installs[1]).toEqual({ cli: 'claude', mirror: true })
     // 引导完成后收起弹窗（回到安装控制台看进度）
     expect(w.find('[data-testid="boot-dialog"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('概览卡片的「安装」走同一条链式路径（镜像取安装页默认）', async () => {
+    const installs: Array<Record<string, unknown> | undefined> = []
+    execute.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      switch (cmd) {
+        case COMMANDS.AGENT_GET_STATE:
+          return { state: detection() }
+        case COMMANDS.AGENT_GET_INSTALL_STATE:
+          return { state: { active: null, last: null, mirror: null, updates: {} } }
+        case COMMANDS.AGENT_GET_BOOTSTRAP_STATE:
+          return { state: { phase: 'idle', active: false, version: 'v24.22.1' }, plan: bootPlan() }
+        case COMMANDS.AGENT_DESCRIBE_INSTALL:
+          return { command: 'npm i -g @anthropic-ai/claude-code' }
+        case COMMANDS.AGENT_INSTALL:
+          installs.push(args)
+          throw Object.assign(new Error('node missing'), { code: CODE_NODE_MISSING })
+        default:
+          return null
+      }
+    })
+
+    const w = mountComponent(AgentHubView)
+    await flushPromises()
+    await w.get('[data-testid="cli-install-claude"]').trigger('click')
+    await flushPromises()
+
+    expect(installs).toEqual([{ cli: 'claude', mirror: true }])
+    expect(w.find('[data-testid="boot-dialog"]').exists()).toBe(true)
     w.unmount()
   })
 })

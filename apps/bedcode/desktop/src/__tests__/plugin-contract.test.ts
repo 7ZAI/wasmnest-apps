@@ -137,6 +137,8 @@ describe('C1 工程身份五处一致', () => {
       'ui:input',
       'ui:settings',
       'ui:sidebar',
+      // 内嵌 worker（符号大纲）提交 job
+      'worker:run',
       'ws:server',
     ])
     expect(manifest.api).toEqual([
@@ -190,7 +192,7 @@ describe('C1 工程身份五处一致', () => {
     expect(manifest.api).toContain('com.wasmnest.bedcode.consent-decide')
     // manifest.api 与 Rust trait 的 `#[api(...)]` 声明同源（宏在编译期比对，
     // 此处守「源码在但清单漏项」这一侧，避免宿主按旧清单调用）
-    const apiDeclarations = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/contract/mod.rs'), 'utf-8')
+    const apiDeclarations = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/entry/contract/mod.rs'), 'utf-8')
     for (const api of manifest.api as string[]) {
       const short = api.replace('com.wasmnest.bedcode.', '')
       expect(apiDeclarations, `trait 缺 #[api("${short}")]`).toContain(`#[api("${short}")]`)
@@ -288,14 +290,19 @@ describe('C1 工程身份五处一致', () => {
       // session.* 冻结为运行的兼容投影，不再新增）
       'project.create',
       'project.file-content',
+      'project.file-diff',
+      'project.file-stat',
       'project.file-tree',
       'project.get',
       'project.git-log',
+      'project.git-status',
       'project.list',
       'project.open',
       'project.pick-dir',
       'project.remove',
       'project.rename',
+      'code.outline',
+      'code.definition',
       'run.agent.options',
       'run.agent.set',
       'run.events',
@@ -393,11 +400,11 @@ describe('C1 工程身份五处一致', () => {
     ])
     // ABI v29（HTTP 路由代码注册下沉）：manifest `contributes.httpEndpoints` 静态声明面
     // 已退役（用户裁定 ④：不通过声明配置路由，插件代码运行时注册）。
-    // 新单一事实源 = `rust/src/http_routes.rs` 的 ROUTES 表（内部端点段 + host 别名 +
+    // 新单一事实源 = `rust/src/entry/http/routes.rs` 的 ROUTES 表（内部端点段 + host 别名 +
     // 档位；宿主侧契约由 http_routes.rs 自身测试锁：自洽 / none 档可交代 / 别名与旧
     // 网关表逐字一致）。此处守「退役面不得复燃 + 分派源在 Rust」两侧。
     expect(manifest.contributes.httpEndpoints).toBeUndefined()
-    const httpRoutesSource = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/http_routes.rs'), 'utf-8')
+    const httpRoutesSource = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/entry/http/routes.rs'), 'utf-8')
     expect(httpRoutesSource).toContain('pub const ROUTES: &[HttpRouteDecl]')
     // ROUTES 表必须覆盖旧静态清单的内部段（业务 10 + 任务 17；认证 7 条已随
     // 认证中心迁出，issue #6 切换），并新增 sessions REST 7 + terminal-bg 1
@@ -720,7 +727,7 @@ describe('C6 前端调用面与后端/文案同源（票 17）', () => {
   // 分派实现已按域下沉到 dispatch/*，不再能靠单个文件的缩进正则解析。单一真源
   // 改为 command_surface 的命令常量；解析失败必须显性报错，不得空集通过。
   const surfaceIds = new Set<string>()
-  const surfaceDir = resolve(PLUGIN_ROOT, 'rust/src/command_surface')
+  const surfaceDir = resolve(PLUGIN_ROOT, 'rust/src/entry/command_surface')
   for (const file of readdirSync(surfaceDir)) {
     if (!file.endsWith('.rs')) continue
     const source = readFileSync(resolve(surfaceDir, file), 'utf-8')

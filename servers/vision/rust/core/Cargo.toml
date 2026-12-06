@@ -1,0 +1,14 @@
+[package]
+name = "wasmnest-vision-core"
+version = "0.0.1"
+license = "MIT"
+description = "Vision 服务的纯逻辑核：图片形状校验 / 设置合并 / 通道路由 / 国内供应商请求与响应归一"
+authors = ["WasmNest"]
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+thiserror = "1"

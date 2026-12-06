@@ -45,6 +45,45 @@ const en: MessageSchema = {
   'assistant.chat.restore': 'Restore',
   'assistant.chat.rename': 'Rename',
 
+  // ==================== Voice input (mobile) ====================
+  'assistant.voice.start': 'Start voice input',
+  'assistant.voice.stop': 'Stop and transcribe',
+  'assistant.voice.cancel': 'Cancel voice input',
+  'assistant.voice.retryRecognition': 'Retry recognition',
+  'assistant.voice.error.fallback': 'Voice input failed',
+  'assistant.voice.error.noSpeech':
+    'No speech detected. Move closer to the microphone and try again.',
+  'assistant.voice.error.alreadyRecording': 'Already recording.',
+  'assistant.voice.error.notRecording': 'No active recording.',
+  'assistant.voice.error.serviceNotReady':
+    'Speech service is not ready: check its model or channel configuration.',
+  'assistant.voice.error.serviceUnavailable': 'Speech service is not responding. Try again later.',
+  'assistant.voice.error.resultTimeout': 'Recognition timed out. Retry or record again.',
+  'assistant.voice.error.jobFailed': 'Recognition failed. Recognized text has been kept.',
+  'assistant.voice.error.waitUnsupported':
+    'Host timer is unavailable; voice input is disabled here.',
+  'assistant.voice.error.notRetryable': 'This failure has no reusable audio cache.',
+  'assistant.voice.error.replayUnavailable': 'Audio cache is no longer available. Record again.',
+  'assistant.voice.error.micPermission':
+    'Microphone permission is missing. Allow Nest to use the microphone in system settings.',
+  'assistant.voice.error.micUnavailable': 'No available microphone was found.',
+  'assistant.voice.error.micUnsupported':
+    'Microphone recording is not supported in this environment.',
+  'assistant.voice.error.micFailed': 'Microphone recording failed. Try again.',
+  'assistant.voice.error.kind.authFailed':
+    'Speech service authentication failed. Check credentials.',
+  'assistant.voice.error.kind.rateLimited': 'Speech service quota reached. Try again later.',
+  'assistant.voice.error.kind.network': 'Network error: the recognition service is unreachable.',
+  'assistant.voice.error.kind.providerError':
+    'Recognition provider returned an error. Try again later.',
+  'assistant.voice.error.kind.protocolMismatch':
+    'Recognition protocol mismatch. Update the speech service configuration.',
+  'assistant.voice.error.kind.providerNotConfigured':
+    'Recognition channel is not configured. Set it up in the speech service first.',
+  'assistant.voice.error.kind.clockUnavailable':
+    'Host clock is unavailable; recognition could not be finalized.',
+  'assistant.voice.error.kind.captureNotRunning': 'Capture session ended. Record again.',
+
   // ==================== Settings (ticket 08) ====================
   'assistant.settings.title': 'Settings',
   'assistant.settings.close': 'Close',

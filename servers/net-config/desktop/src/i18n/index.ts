@@ -1,5 +1,5 @@
 /**
- * 网络配置中心前端 i18n 实例（独立挂载包自足）
+ * 远程服务前端 i18n 实例（独立挂载包自足）
  *
  * 本包自持 i18n 实例，消息以 `com.wasmnest.net-config.<key>` 扁平点号 key 注册
  * （静态化）；语言由宿主经 env.locale / handle.setLocale 注入。

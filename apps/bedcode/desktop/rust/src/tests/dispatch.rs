@@ -411,14 +411,21 @@ fn every_declared_command_is_routable() {
 
     let mut const_path = std::collections::HashMap::new();
     for (module, source) in [
-        ("session", include_str!("../command_surface/session.rs")),
-        ("task", include_str!("../command_surface/task.rs")),
-        ("project", include_str!("../command_surface/project.rs")),
-        ("run", include_str!("../command_surface/run.rs")),
-        ("agent", include_str!("../command_surface/agent.rs")),
+        (
+            "session",
+            include_str!("../entry/command_surface/session.rs"),
+        ),
+        ("task", include_str!("../entry/command_surface/task.rs")),
+        (
+            "project",
+            include_str!("../entry/command_surface/project.rs"),
+        ),
+        ("code", include_str!("../entry/command_surface/code.rs")),
+        ("run", include_str!("../entry/command_surface/run.rs")),
+        ("agent", include_str!("../entry/command_surface/agent.rs")),
         (
             "orchestration",
-            include_str!("../command_surface/orchestration.rs"),
+            include_str!("../entry/command_surface/orchestration.rs"),
         ),
     ] {
         for (name, id) in command_constants(source) {
@@ -428,22 +435,23 @@ fn every_declared_command_is_routable() {
 
     let mut routed = std::collections::HashSet::new();
     for source in [
-        include_str!("../dispatch/session.rs"),
-        include_str!("../dispatch/project.rs"),
-        include_str!("../dispatch/run.rs"),
-        include_str!("../dispatch/internal.rs"),
-        include_str!("../orchestration/mod.rs"),
+        include_str!("../entry/dispatch/session.rs"),
+        include_str!("../entry/dispatch/project.rs"),
+        include_str!("../entry/dispatch/code.rs"),
+        include_str!("../entry/dispatch/run.rs"),
+        include_str!("../entry/dispatch/internal.rs"),
+        include_str!("../domains/orchestration/mod.rs"),
     ] {
         routed.extend(constant_arm_paths(source));
     }
 
     let mut task_routes = std::collections::HashSet::new();
     for source in [
-        include_str!("../task/command/queue.rs"),
-        include_str!("../task/command/preset.rs"),
-        include_str!("../task/command/scheduled.rs"),
-        include_str!("../task/command/history.rs"),
-        include_str!("../task/command/settings.rs"),
+        include_str!("../domains/task/command/queue.rs"),
+        include_str!("../domains/task/command/preset.rs"),
+        include_str!("../domains/task/command/scheduled.rs"),
+        include_str!("../domains/task/command/history.rs"),
+        include_str!("../domains/task/command/settings.rs"),
     ] {
         for action in match_arms(source) {
             task_routes.insert(format!("task.{action}"));

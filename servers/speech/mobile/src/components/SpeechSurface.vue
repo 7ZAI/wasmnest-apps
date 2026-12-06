@@ -3,9 +3,9 @@
  * 语音服务运行面（移动端）
  *
  * 五项信息：就绪状态与缺失项、远端配置、凭据存在性、识别记录、常驻的
- * "本地识别不可用"说明。页面内录音测试走宿主 WebView 的麦克风采集，
- * 生成 16 kHz 单声道 PCM WAV 后交给当前远端供应商识别；识别本身仍由
- * 其他应用经跨应用调用面发起。
+ * "本地识别不可用"说明。页面内录音测试只做宿主 WebView 麦克风采集，识别
+ * 通道选择、重采样、PCM16 / WAV 编码与实时文本合并全部在语音服务 Rust 层；
+ * 识别本身仍由其他应用经跨应用调用面发起。
  */
 import { computed, inject, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -59,6 +59,8 @@ const {
   elapsedSeconds: testElapsedSeconds,
   level: testLevel,
   text: testText,
+  committedText: testCommittedText,
+  tentativeText: testTentativeText,
   error: testErrorState,
   elapsedMs: testElapsedMs,
   autoStopped: testAutoStopped,
@@ -911,6 +913,25 @@ onMounted(async () => {
         <span :style="{ width: `${testLevelPct}%` }"></span>
       </div>
 
+      <div
+        v-if="testPhase === 'recording' && testText"
+        class="test-live"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="mobile-speech-test-live"
+      >
+        <span>{{ testCommittedText }}</span>
+        <span v-if="testTentativeText" class="test-live-tentative">{{ testTentativeText }}</span>
+      </div>
+      <p
+        v-else-if="testPhase === 'recording'"
+        class="hint"
+        data-testid="mobile-speech-test-listening"
+      >
+        {{ tx('test.listening') }}
+      </p>
+
       <p v-if="testAutoStopped" class="hint">{{ tx('test.autoStopped') }}</p>
 
       <div
@@ -1528,6 +1549,25 @@ input:user-invalid {
   height: 100%;
   background: var(--mobile-text-primary);
   transition: width 120ms linear;
+}
+
+.test-live {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--mobile-text-primary) 12%, transparent);
+  border-radius: 12px;
+  background: var(--mobile-bg-primary);
+  color: var(--mobile-text-primary);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.test-live-tentative {
+  opacity: 0.62;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
 }
 
 .test-result {

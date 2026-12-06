@@ -24,7 +24,9 @@ import { fileURLToPath } from 'url'
 import {
   WASM_TARGET,
   WASM_TARGET_DIR,
+  WORKER_WASM_TARGET,
   wasip3CargoEnv,
+  workerCargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
 import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 
@@ -35,6 +37,18 @@ const ROOT = resolve(__dirname, '..')
 const DEFAULT_PLUGINS_DIR = join('.build', 'plugins')
 const PLUGIN_ID = 'com.wasmnest.bedcode'
 const RUST_LIB_NAME = 'bedcode_plugin_terminal_session'
+
+// ==================== 内嵌 worker（符号大纲） ====================
+// worker 与主插件是两种组件形状：worker 零宿主 import、唯一导出 `worker.run`，
+// 契约面是 `worker-guest` world（一期 wasip2 only），而主插件是 wasip3。
+// **两条工具链轴因此不同**：pinned nightly 只带 wasip3，wasip2 在 stable 上——
+// 故 worker 用 stable 编，不能套用主插件的 `wasip3CargoEnv()`。
+const WORKER_TARGET = WORKER_WASM_TARGET
+const WORKER_LIB_NAME = 'bedcode_outline_worker'
+/** 产物内的 worker 子目录（宿主按 `plugin_dir/worker/<file>` 定位） */
+const WORKER_DIR = 'worker'
+/** 与 plugin.json `workers[]` 逐条对应：name = host-worker.submit 的寻址键 */
+const WORKERS = [{ name: 'outline', file: 'outline.wasm' }]
 
 // 插件调试模式：WASMNEST_PLUGIN_DEBUG=1 → wasm 以 debug profile 构建（保留 DWARF，
 // 宿主开启 backtrace 行号栈用）；release 构建忽略（宿主侧以 cfg!(debug_assertions)
@@ -71,18 +85,30 @@ function run(cmd, options = {}) {
 }
 
 /**
- * 仅前端构建前保全上一份 wasm（G2 默认产物写本仓后的必做前置）。
+ * 把产物目录里既有的某个 wasm 挪到临时目录（清空产物目录前的保全）。
  *
  * `vite build` 清空 outDir（dist），而 `--frontend-only` 的语义是「wasm 保持现状」；
  * 不在构建前把它挪出来，清空后无处复用 = 产物目录里只剩前端包，宿主装不上该 app。
+ * 主 wasm 与 worker wasm 各走一次（`copyArtifacts` 随后会整体清空产物目录）。
  */
-function preservePreviousWasm() {
-  const prev = resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`)
+function preserveFromResources(relPath) {
+  const prev = resolve(RESOURCES_DIR, relPath)
   if (!existsSync(prev)) return null
   const tmp = mkdtempSync(join(tmpdir(), 'wasmnest-wasm-keep-'))
-  const kept = join(tmp, `${RUST_LIB_NAME}.wasm`)
+  const kept = join(tmp, basename(relPath))
   copyFileSync(prev, kept)
   return kept
+}
+
+function preservePreviousWasm() {
+  return preserveFromResources(`${RUST_LIB_NAME}.wasm`)
+}
+
+/** worker wasm 的保全（`--frontend-only` 时与主 wasm 同理：只改前端，worker 保持现状） */
+function preservePreviousWorkers() {
+  return Object.fromEntries(
+    WORKERS.map(({ file }) => [file, preserveFromResources(`${WORKER_DIR}/${file}`)]),
+  )
 }
 
 function buildFrontend() {
@@ -95,6 +121,16 @@ function buildRust() {
   run(
     `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     { env: wasip3CargoEnv() },
+  )
+}
+
+function buildWorkers() {
+  console.log('\n[build] ====== Building embedded workers (WASM wasip2) ======')
+  run(
+    `cargo build --target ${WORKER_TARGET} --target-dir ${WASM_TARGET_DIR} --manifest-path worker/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    // worker 契约一期 wasip2：pinned nightly 没有该 target，必须用 stable。
+    // 目标三元组与主插件不同，共用 target-dir 不会撞产物。
+    { env: workerCargoEnv() },
   )
 }
 
@@ -158,6 +194,37 @@ function copyArtifacts(opts = {}) {
     copyFileSync(wasmSource, wasmKeep)
   }
 
+  // worker wasm 同理：先解析出每个 worker 的产物源，再清空目标目录。
+  // 候选顺序与主 wasm 一致（本次 profile → 另一 profile → 仅前端构建时复用既有产物）。
+  const workerSources = WORKERS.map(({ name, file }) => {
+    const candidates = [
+      resolve(ROOT, `${WASM_TARGET_DIR}/${WORKER_TARGET}/${WASM_PROFILE}`, `${WORKER_LIB_NAME}.wasm`),
+      resolve(
+        ROOT,
+        `${WASM_TARGET_DIR}/${WORKER_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
+        `${WORKER_LIB_NAME}.wasm`,
+      ),
+    ]
+    if (opts.wasmRebuilt === false) {
+      const kept = opts.keptWorkers?.[file]
+      if (kept && existsSync(kept)) candidates.unshift(kept)
+      candidates.unshift(resolve(RESOURCES_DIR, WORKER_DIR, file))
+    }
+    const source = candidates.find((p) => existsSync(p))
+    if (!source) {
+      console.error(`[build] ERROR: worker "${name}" WASM not found at ${candidates.join(' or ')}`)
+      process.exit(1)
+    }
+    // 源落在目标目录内 → 挪到临时位置，同主 wasm 的理由
+    if (source.startsWith(RESOURCES_DIR + sep)) {
+      const tmpDir = mkdtempSync(join(tmpdir(), 'wasmnest-worker-keep-'))
+      const kept = join(tmpDir, basename(source))
+      copyFileSync(source, kept)
+      return { name, file, source: kept, origin: source }
+    }
+    return { name, file, source, origin: source }
+  })
+
   if (existsSync(RESOURCES_DIR)) {
     rmSync(RESOURCES_DIR, { recursive: true })
   }
@@ -191,7 +258,16 @@ function copyArtifacts(opts = {}) {
   cpSync(wasmKeep, resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`))
   console.log(`[build] Copied WASM: ${RUST_LIB_NAME}.wasm (from ${wasmSource})`)
 
+  // 内嵌 worker：宿主按 `plugin_dir/worker/<file>` 定位，声明在 plugin.json `workers[]`。
+  // 目录必须真的建出来——宿主加载期会校验声明的每个 file 在 worker/ 下存在。
+  mkdirSync(resolve(RESOURCES_DIR, WORKER_DIR), { recursive: true })
+  for (const { name, file, source, origin } of workerSources) {
+    cpSync(source, resolve(RESOURCES_DIR, WORKER_DIR, file))
+    console.log(`[build] Copied worker "${name}": ${WORKER_DIR}/${file} (from ${origin})`)
+  }
+
   // WASM 内容摘要写进产物清单（票 14：只写产物，源 plugin.json 不带该键）
+  // —— 覆盖主 wasm 与全部 workers[] 条目（worker 摘要由 SDK 按 worker/<file> 现算）
   injectWasmHash(RESOURCES_DIR, { log: (m) => console.log(`[build] ${m}`) })
 
   console.log(`[build] Artifacts copied to: ${RESOURCES_DIR}`)
@@ -222,8 +298,12 @@ for (const legacy of ['--watch']) {
 // dist/index.js 就复制产物：dev 编排的预重建会静默拿到旧挂载包，改码不生效）
 // 仅前端构建：先把上一份 wasm 挪到临时位置，vite 清空 outDir 后才还有东西可复用。
 const keptWasm = frontendOnly ? preservePreviousWasm() : null
+const keptWorkers = frontendOnly ? preservePreviousWorkers() : null
 if (!rustOnly) buildFrontend()
-if (!frontendOnly) buildRust()
-copyArtifacts({ wasmRebuilt: !frontendOnly, keptWasm })
+if (!frontendOnly) {
+  buildRust()
+  buildWorkers()
+}
+copyArtifacts({ wasmRebuilt: !frontendOnly, keptWasm, keptWorkers })
 
 console.log('\n[build] ====== Build complete! ======')

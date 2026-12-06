@@ -19,6 +19,7 @@ import type {
   HighlightState,
 } from '@/composables/useFileContentCache'
 import type { CodeViewerSettings } from '@/utils/projects/codeViewerSettings'
+import { DEFAULT_CODE_THEME_ID } from '@/utils/projects/codeThemes'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 import { logger } from '@/utils/frontendLogger'
 
@@ -69,7 +70,7 @@ export function useProjectFileContent(
   }
 
   async function applyHighlight(seq: number, text: string, file: string): Promise<void> {
-    const themeId = codeSettings?.value.themeId ?? 'auto'
+    const themeId = codeSettings?.value.themeId ?? DEFAULT_CODE_THEME_ID
     const highlight = codeSettings?.value.highlight ?? true
     const mySeq = ++highlightSeq
     try {

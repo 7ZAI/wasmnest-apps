@@ -3,7 +3,7 @@
  *
  * 与桌面 `mountSettings` 同形：宿主设置页提供挂载点与命令 / 存储面，
  * 面板复用共享 `AssistantSettingsPanel`（模型供应商 + 对话设置）。
- * 移动端没有壳级全局浮球，悬浮球说明行隐藏。
+ * 移动端已声明壳级全局浮球，悬浮球说明行与桌面一致展示。
  */
 import { createApp } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -76,7 +76,7 @@ export async function mountSettings(
     invoke,
     t: (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params ?? {}),
     prefs: createPrefs(env),
-    showOverlayHint: false,
+
     transfer: ProviderImportPanel,
   })
   app.use(i18n)

@@ -77,6 +77,27 @@
       <span class="wb-tree-label" :class="node.type === 'folder' && 'wb-tree-label--folder'">
         {{ node.name }}
       </span>
+
+      <!-- 改动点：文件自身有改动、目录其下有改动；无改动不渲染任何标记。
+           文件上的点可点开 diff；目录上的点只作汇总提示（目录本身没有 diff）。 -->
+      <button
+        v-if="changed && node.type === 'file'"
+        type="button"
+        class="wb-tree-changed wb-tree-changed--action"
+        :title="t('project.files.viewDiff')"
+        :aria-label="t('project.files.viewDiff')"
+        :data-path="node.path"
+        data-testid="file-tree-changed"
+        @click.stop="emit('open-diff', nodePath)"
+        @keydown.stop
+      ></button>
+      <span
+        v-else-if="changed"
+        class="wb-tree-changed"
+        :title="t('project.files.changedBadge')"
+        :aria-label="t('project.files.changedBadge')"
+        data-testid="file-tree-changed"
+      ></span>
     </div>
 
     <!-- 子节点：文件夹展开才挂载，收起不保留 DOM（children 缓存留在数据层） -->
@@ -88,9 +109,11 @@
         :depth="depth + 1"
         :active-path="activePath"
         :context-target-path="contextTargetPath"
+        :changed-paths="changedPaths"
         @toggle="(target) => emit('toggle', target)"
         @open="(name, path) => emit('open', name, path)"
         @menu="(payload) => emit('menu', payload)"
+        @open-diff="(path) => emit('open-diff', path)"
       />
     </div>
   </div>
@@ -108,8 +131,10 @@
  * 当前打开文件的行选中态。选中态只做视觉标记，不改变树的数据与展开状态。
  */
 import FileTypeIcon from './FileTypeIcon.vue'
-import { computed, ref, type CSSProperties } from 'vue'
+import { computed, inject, ref, type CSSProperties } from 'vue'
+import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { ProjectFileNode } from '@/composables/useProjectFiles'
+import { hasChangedUnder, isPathChanged } from '@/utils/projects/changeMarks'
 
 defineOptions({ name: 'ProjectFileTreeNode' })
 
@@ -120,13 +145,19 @@ const props = defineProps<{
   activePath?: string
   /** 当前右键目标路径（整棵树共享，用于高亮操作对象） */
   contextTargetPath?: string
+  /** 相对最近一次提交有改动的路径集合（缺省 = 无标记） */
+  changedPaths?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
   toggle: [node: ProjectFileNode]
   open: [name: string, path: string]
   menu: [payload: { x: number; y: number; node: ProjectFileNode; target: HTMLElement | null }]
+  'open-diff': [path: string]
 }>()
+
+const context = inject<PluginContext>('pluginContext')!
+const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
 const rowEl = ref<HTMLElement | null>(null)
 const nodePath = computed(() => props.node.path || props.node.name)
@@ -134,6 +165,15 @@ const isActive = computed(() => !!props.activePath && props.activePath === nodeP
 const isContextTarget = computed(
   () => !!props.contextTargetPath && props.contextTargetPath === nodePath.value,
 )
+
+/** 文件看自身、目录看其下（空集合时恒 false，不给无改动文件加噪音） */
+const changed = computed(() => {
+  const paths = props.changedPaths
+  if (!paths || paths.size === 0) return false
+  return props.node.type === 'folder'
+    ? hasChangedUnder(nodePath.value, paths)
+    : isPathChanged(nodePath.value, paths)
+})
 
 const rowStyle = computed<CSSProperties>(() => ({
   paddingLeft: `${props.depth * 10 + 4}px`,
@@ -250,5 +290,44 @@ function onKeydown(event: KeyboardEvent): void {
 
 .wb-tree-label--folder {
   font-weight: 500;
+}
+
+/* 改动点：与标签同一行的小圆点，颜色取主色（与标签栏的改动点同一口径） */
+.wb-tree-changed {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  flex-shrink: 0;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+/* 可点的改动点：点小，命中区由 padding 撑到 18px，避免点不中 */
+.wb-tree-changed--action {
+  padding: 0;
+  border: 0;
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  background-clip: content-box;
+  border-radius: 4px;
+}
+
+.wb-tree-changed--action::before {
+  content: '';
+  display: block;
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  margin: auto;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.wb-tree-changed--action:hover {
+  background-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
+}
+
+.wb-tree-changed--action:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 </style>

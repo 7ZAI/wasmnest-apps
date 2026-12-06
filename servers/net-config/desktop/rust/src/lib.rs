@@ -1,7 +1,8 @@
-//! Network Config Plugin (WASM, wasm32-wasip3)
+//! Remote Services Plugin (WASM, wasm32-wasip3)
 //!
-//! 穿透配置中心（T18，B 方案）：把「中继地址」从各应用私有配置提升为**跨应用共享
-//! 的唯一真源**，并维护一张按插件 id 的「是否允许外网」注册表。
+//! 远程服务配置中心：把「中继地址」从各应用私有配置提升为**跨应用共享
+//! 的唯一真源**，并按插件 id 维护「是否允许远程访问」注册表。当前接入方式是
+//! 内网穿透（自建 relay）；后续云端服务接入沿用同一入口。
 //!
 //! ## 边界（一句话）
 //!
@@ -145,7 +146,7 @@ fn dispatch_command(name: &str, args: Value) -> anyhow::Result<Value> {
 
 // ==================== 互调 api 面（ADR 0017） ====================
 
-/// 网络配置中心对外互调契约（声明方）
+/// 远程服务对外互调契约（声明方）
 ///
 /// 方法名 ↔ manifest `api` 条目（`com.wasmnest.net-config.<方法>`）；`#[plugin_api]`
 /// 在编译期比对防漂移（`plugin.json` 是唯一真源）。

@@ -1,5 +1,5 @@
 // 本文件为生成物，禁止手改。
-// 真源：rust/src/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
+// 真源：rust/src/entry/command_surface/ 下的 Rust 常量表（只含 declared 命令）。
 // 重新生成：pnpm run gen:commands；漂移校验：pnpm run check:commands。
 // 键名 = Rust 常量名；改名只改常量值，键名与前端调用点保持稳定。
 
@@ -88,14 +88,19 @@ export const COMMANDS = {
   TASK_SCHEDULED_RESET: 'task.scheduled-reset',
   PROJECT_CREATE: 'project.create',
   PROJECT_FILE_CONTENT: 'project.file-content',
+  PROJECT_FILE_DIFF: 'project.file-diff',
+  PROJECT_FILE_STAT: 'project.file-stat',
   PROJECT_FILE_TREE: 'project.file-tree',
   PROJECT_GET: 'project.get',
   PROJECT_GIT_LOG: 'project.git-log',
+  PROJECT_GIT_STATUS: 'project.git-status',
   PROJECT_LIST: 'project.list',
   PROJECT_OPEN: 'project.open',
   PROJECT_PICK_DIR: 'project.pick-dir',
   PROJECT_REMOVE: 'project.remove',
   PROJECT_RENAME: 'project.rename',
+  CODE_OUTLINE: 'code.outline',
+  CODE_DEFINITION: 'code.definition',
   RUN_AGENT_OPTIONS: 'run.agent.options',
   RUN_AGENT_SET: 'run.agent.set',
   RUN_EVENTS: 'run.events',

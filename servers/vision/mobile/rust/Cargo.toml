@@ -1,0 +1,34 @@
+[package]
+name = "wasmnest_plugin_vision"
+version = "0.0.1"
+license = "MIT"
+description = "Vision Plugin (Mobile) — domestic remote vision providers only"
+authors = ["WasmNest"]
+edition = "2021"
+
+[features]
+default = []
+wasm = []
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasmnest-plugin-api-mobile = { version = "=0.0.4", features = ["wasm"] }
+wasmnest-vision-core = { path = "../../rust/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+
+# 凭据加密：XChaCha20-Poly1305。密钥与 nonce 一律由前端 crypto.getRandomValues
+# 生成后传入；wasm guest 不调用随机源。
+chacha20poly1305 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+base64 = "0.22"
+
+# getrandom 0.2 在 wasm32-unknown-unknown 需要 js 特性（wasm-bindgen），会破坏
+# 移动端 componentize 的 world 解码；本插件从不调用随机源，故用本地 stub 替换。
+[patch.crates-io]
+getrandom = { path = "getrandom-stub" }

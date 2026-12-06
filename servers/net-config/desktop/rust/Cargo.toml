@@ -2,7 +2,7 @@
 name = "wasmnest-plugin-net-config"
 version = "0.0.1"
 license = "MIT"
-description = "Network Config — the single cross-app source of relay addressing and WAN policy (wasip3 service plugin)"
+description = "Remote Services — the single cross-app source of relay addressing and WAN policy (dual-end shared service plugin)"
 authors = ["WasmNest"]
 edition = "2021"
 
@@ -18,7 +18,7 @@ wasm = []
 crate-type = ["cdylib"]
 
 [dependencies]
-wasmnest-plugin-api = { version = "=0.0.3", features = ["wasm"] }
+wasmnest-plugin-api = { version = "=0.0.4", features = ["wasm"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"

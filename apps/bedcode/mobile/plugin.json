@@ -11,6 +11,7 @@
   "pluginType": "full",
   "rustLibrary": "bedcode_plugin_terminal_session",
   "permissions": [
+    "apps:control",
     "auth",
     "bus",
     "network:http",
