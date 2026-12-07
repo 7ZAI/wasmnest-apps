@@ -850,23 +850,20 @@ mod tests {
     fn probe_requires_at_least_one_available_channel() {
         let ready = json!({
             "channels": [
-                { "channel": "local", "available": false, "reason": "model not installed" },
                 { "channel": "remote", "available": true, "reason": null },
             ]
         });
         let view = probe_reply(&ready).expect("ready");
         assert_eq!(view["available"], json!(true));
-        assert_eq!(view["channels"][0]["channel"], json!("local"));
+        assert_eq!(view["channels"][0]["channel"], json!("remote"));
 
         let not_ready = json!({
             "channels": [
-                { "channel": "local", "available": false, "reason": "local channel disabled" },
                 { "channel": "remote", "available": false, "reason": "missing-credentials" },
             ]
         });
         let failure = probe_reply(&not_ready).expect_err("must fail");
         assert_eq!(failure.code, error::SERVICE_NOT_READY);
-        assert!(failure.message.contains("local channel disabled"));
         assert!(failure.message.contains("missing-credentials"));
     }
 
@@ -879,7 +876,7 @@ mod tests {
 
         let not_ready = probe_response(Err(VoiceError::new(
             error::SERVICE_NOT_READY,
-            "local channel disabled",
+            "remote channel disabled",
         )));
         assert_eq!(not_ready["ok"], json!(true));
         assert_eq!(not_ready["registered"], json!(true));
@@ -968,7 +965,7 @@ mod tests {
         let view = job_view(&json!({
             "jobId": "sp-1",
             "state": "running",
-            "channel": "local",
+            "channel": "remote",
             "text": null,
             "error": null,
             "audioBytes": 32000,

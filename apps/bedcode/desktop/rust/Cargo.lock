@@ -3618,11 +3618,11 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-contract"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "wasmnest-crypto-engine"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-link-crypto"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3676,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-base"
-version = "0.2.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3694,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-core"
-version = "0.2.0"
+version = "0.0.1"
 dependencies = [
  "actix-cors",
  "actix-service",
@@ -3714,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-http"
-version = "0.3.0"
+version = "0.0.1"
 dependencies = [
  "actix-service",
  "actix-web",
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-server-websocket"
-version = "0.2.0"
+version = "0.0.1"
 dependencies = [
  "actix",
  "actix-web",
