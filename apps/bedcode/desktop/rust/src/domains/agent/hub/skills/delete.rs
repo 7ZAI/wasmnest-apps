@@ -180,11 +180,9 @@ pub(super) fn handle_delete_done(
         return emit_and_return(&h, &state).map(|_| ());
     }
 
-    let output = h
-        .fs_read(output_path)
+    let output = super::super::runs::take(&h, output_path)
         .map_err(|e| anyhow::anyhow!("skills: read delete output failed: {e}"))?
         .unwrap_or_default();
-    let _ = h.fs_delete(output_path);
 
     let name = state["skills"]
         .as_array()

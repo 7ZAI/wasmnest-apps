@@ -79,9 +79,11 @@ function osLabel(os: string | null | undefined): string | null {
 
 const envRows = computed(() => {
   const env = props.state?.env
-  // 环境采集成功（envStatus=ok）时，缺 node 是「确认没装」——给专门文案；
-  // 采集本身失败（unavailable）时整块不可信，各字段一律显示通用「未检测」
+  // 环境采集成功（envStatus=ok）时，字段缺值是「确认没装」——给「未安装」，
+  // 不能落成通用「未检测」（那会被读成探测失败）；采集本身失败（unavailable）
+  // 时整块不可信，各字段一律显示通用「未检测」
   const envOk = props.state?.envStatus === 'ok'
+  const missing = t('hub.env.notInstalled')
   return [
     { label: t('hub.env.os'), value: osLabel(env?.os) },
     { label: t('hub.env.arch'), value: env?.arch },
@@ -91,10 +93,10 @@ const envRows = computed(() => {
       label: t('hub.env.node'),
       value: env?.node ?? (envOk ? t('hub.env.nodeMissing') : null),
     },
-    { label: t('hub.env.npm'), value: env?.npm },
-    { label: t('hub.env.pnpm'), value: env?.pnpm },
+    { label: t('hub.env.npm'), value: env?.npm ?? (envOk ? missing : null) },
+    { label: t('hub.env.pnpm'), value: env?.pnpm ?? (envOk ? missing : null) },
     { label: t('hub.env.registry'), value: env?.registry },
-    { label: t('hub.env.python'), value: env?.python },
+    { label: t('hub.env.python'), value: env?.python ?? (envOk ? missing : null) },
   ]
 })
 

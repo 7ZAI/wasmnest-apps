@@ -269,7 +269,7 @@ fn scan_done_inner(event: &ProcessDoneEvent) -> anyhow::Result<()> {
     }
 
     // 枚举失败（如 shell 不可用）≠ 无文件：报错态推进
-    let Some(output) = h.fs_read(&output_path).ok().flatten() else {
+    let Some(output) = crate::hub::runs::take(&h, &output_path).ok().flatten() else {
         state["status"] = json!("error");
         state["error"] = json!("scan-output-unreadable");
         state["scanStartedAt"] = json!(null);
@@ -277,7 +277,6 @@ fn scan_done_inner(event: &ProcessDoneEvent) -> anyhow::Result<()> {
         h.log_warn("usage scan output unreadable");
         return emit_and_return(&h, &state).map(|_| ());
     };
-    let _ = h.fs_delete(&output_path);
 
     ensure_schema(&h)?;
     let listing = crate::hub::skills::parse_listing(&output);

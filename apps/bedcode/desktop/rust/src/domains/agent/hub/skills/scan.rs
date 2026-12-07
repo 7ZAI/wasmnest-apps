@@ -148,8 +148,8 @@ fn scan_done_inner(event: &ProcessDoneEvent, output_path: &str) -> anyhow::Resul
         return emit_and_return(&h, &state).map(|_| ());
     }
 
-    // 输出不可读（授权异常 / 文件名非 UTF-8 等）≠ 扫描结果为空：报错态推进
-    let output = match h.fs_read(output_path) {
+    // 输出不可读（进程起不来 / 超时 / 已清理）≠ 扫描结果为空：报错态推进
+    let output = match super::super::runs::take(&h, output_path) {
         Ok(Some(text)) => Some(text),
         Ok(None) => None,
         Err(e) => {
@@ -165,7 +165,6 @@ fn scan_done_inner(event: &ProcessDoneEvent, output_path: &str) -> anyhow::Resul
         h.log_warn("skills scan output unreadable");
         return emit_and_return(&h, &state).map(|_| ());
     };
-    let _ = h.fs_delete(output_path);
 
     let listing = parse_listing(&output);
     let home = HOME.get().map(|s| s.as_str()).unwrap_or("");

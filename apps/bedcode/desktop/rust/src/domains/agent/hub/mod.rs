@@ -13,13 +13,15 @@
 //! 进程为异步执行（run-id + output_path 落盘），完成事件 `on_process_done`
 //! 按 run_id 归属驱动解析 → storage 持久化 → 事件推送前端。
 //!
-//! 目录授权：activate 时对 CLI 配置目录 + 会话目录 + 自身数据目录做一次
-//! 批量 request-auth 弹窗；拒绝**不阻断激活**，降级由概览页横幅呈现，
-//! 用户可随时经 `agent.request-auth` 命令重试。批量口是唯一免逐个弹窗的出路：
-//! 同一业务预见多个文件访问（扫描 N 个来源目录、供应商一次读写多个 CLI 配置）
-//! 时，先一次 request-auth 把整组目录拿到手，后续逐文件访问全部前缀命中、
-//! 静默放行。宿主第一方清单免审的目录（`.agents` / `.claude/skills` /
-//! `.pi/agent/skills` / `.wasmnest/bedcode/hub/runs`）不进申请列。
+//! 目录授权：activate 时对 CLI 配置目录 + 会话目录做一次批量 request-auth
+//! 弹窗；拒绝**不阻断激活**，降级由概览页横幅呈现，用户可随时经
+//! `agent.request-auth` 命令重试。批量口是唯一免逐个弹窗的出路：同一业务预见
+//! 多个文件访问（扫描 N 个来源目录、供应商一次读写多个 CLI 配置）时，先一次
+//! request-auth 把整组目录拿到手，后续逐文件访问全部前缀命中、静默放行。
+//! 宿主第一方清单免审的目录（`.agents` / `.claude/skills` / `.pi/agent/skills`）
+//! 与**自家 run 产物**都不进申请列：后者经 [`runs`] 用 shell 取回，不走
+//! `host-fs` 的授权面（理由见该模块文档——宿主清单条目随宿主版本发布，
+//! 旧宿主上没有这条豁免，读自家日志会被弹窗/拒绝）。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -32,6 +34,8 @@ mod detect;
 mod env;
 mod install;
 mod providers;
+/// run 产物（`runs/*.log`）回灌：经 shell 读，不走 host-fs 授权面
+pub(crate) mod runs;
 mod skills;
 // 会话日志域对**同 crate 的任务域**可见：任务日志详情按 (adapter, cli_session_id)
 // 复用同一份转写解析（`usage::read_session_by_cli_id`），不另起一套读盘逻辑。
@@ -106,10 +110,11 @@ pub(crate) fn display_name_for(agent_id: &str) -> String {
 
 /// 批量授权目录清单（注册表适配器声明 + 共享目录，全部为家目录绝对路径前缀）。
 ///
-/// 宿主侧第一方清单已免审 `~/.agents`、`~/.claude/skills`、`~/.pi/agent/skills`
-/// 与自身数据根的 `~/.wasmnest/bedcode/hub/runs`（回灌产物目录），不在申请列；
-/// 其余每次会话都会读写的目录（CLI 配置/会话目录、npmrc、claude 当前项目
-/// 配置与 usage 会话真源）由 [`agents::auth_dirs`] 一次性汇总批量申请。
+/// 宿主侧第一方清单已免审技能库三目录（`~/.agents` / `~/.claude/skills` /
+/// `~/.pi/agent/skills`），不在申请列；自身数据根的 `runs/`（回灌产物目录）
+/// 也不申请——它经 [`runs`] 用 shell 取回，不依赖宿主清单条目（旧宿主上没有
+/// 这条豁免）。其余每次会话都会读写的目录（CLI 配置/会话目录、npmrc、claude
+/// 当前项目配置与 usage 会话真源）由 [`agents::auth_dirs`] 一次性汇总批量申请。
 /// 拒绝后 usage 域降级，扫描时仍可就「实际来源根目录」重新批量申请。
 fn request_auth(h: &WasmHost, home: &str) -> bool {
     let dirs = agents::auth_dirs(home);

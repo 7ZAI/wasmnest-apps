@@ -713,6 +713,8 @@ export type MessageSchema = {
   'hub.env.detect': string
   'hub.env.detecting': string
   'hub.env.none': string
+  // 环境采集成功但某工具缺失（确认没装，不是探测失败）；node 另有专门文案
+  'hub.env.notInstalled': string
   // 环境采集成功但没装 node（确认没装，不是探测失败）
   'hub.env.nodeMissing': string
   // 环境采集没结论（进程失败/超时/输出不可解析）

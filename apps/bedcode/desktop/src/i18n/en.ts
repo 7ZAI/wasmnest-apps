@@ -817,6 +817,7 @@ const en: MessageSchema = {
   'hub.env.detect': 'Re-detect',
   'hub.env.detecting': 'Detecting…',
   'hub.env.none': 'Not detected',
+  'hub.env.notInstalled': 'Not installed',
   'hub.env.nodeMissing': 'Node.js not detected',
   'hub.env.detectFailed': 'Environment detection failed; retry detection',
   'hub.env.node.missing': 'Node.js not detected; CLIs cannot be installed automatically',

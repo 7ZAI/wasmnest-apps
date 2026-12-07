@@ -25,13 +25,21 @@ export function useDetection(context: PluginContext) {
   /** 已接受的最新事件 seq（0 = 尚未收到任何带 seq 的事件） */
   let lastSeq = 0
   let settleTimer: ReturnType<typeof setTimeout> | undefined
+  /** 上一轮无结论的自动重探已做过（每实例一次，避免探测不收敛时反复重启） */
+  let staleReprobed = false
 
   /**
-   * 拉取持久化状态；从未探测或探测从未跑过（全部 idle）时自动触发探测
+   * 拉取持久化状态；从未探测、探测从未跑过（全部 idle）或上一轮无结论
+   * （`unavailable`）时自动触发探测
    *
    * 打开的界面依赖安装结论（例如按已装 agent 过滤启动清单）时，只读到一个
    * 全 idle 的空白态会把「没检测过」误呈现成「没安装」。这里把 idle 视为
    * 尚未探测，与「无状态」同一处置。
+   *
+   * `unavailable`（探测没给出结论：进程失败 / 超时 / 输出不可读）不是终态：
+   * 留下的往往是上一次运行环境的失败（旧宿主、权限被拒、断网），升级后应当
+   * 重新问一次，不该停在「检测失败」等用户点重试。该重探每个实例只做一次——
+   * 探测始终不收敛时（兜底定时器会再次 refresh）不能变成每 25 秒一轮的重启。
    */
   async function refresh() {
     try {
@@ -54,7 +62,12 @@ export function useDetection(context: PluginContext) {
       }
       detecting.value = false
       clearSettleTimeout()
-      if (kinds.length === 0 || kinds.every((cli) => cli?.status === 'idle')) {
+      const allIdle = kinds.every((cli) => cli?.status === 'idle')
+      const staleFailure =
+        state.value.envStatus === 'unavailable' ||
+        kinds.some((cli) => cli?.status === 'unavailable')
+      if (kinds.length === 0 || allIdle || (staleFailure && !staleReprobed)) {
+        if (staleFailure) staleReprobed = true
         await detect()
       }
     } catch (e) {

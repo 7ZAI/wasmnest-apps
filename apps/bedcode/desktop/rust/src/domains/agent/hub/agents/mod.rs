@@ -308,6 +308,7 @@ mod tests {
         assert!(dirs.iter().any(|d| d.ends_with("/.claude.json")));
         // 宿主第一方清单已免审的目录不进申请列
         assert!(dirs.iter().all(|d| !d.contains("/.claude/skills")));
+        // 自家 run 产物经 shell 回灌（不占用户的授权注意力），同样不申请
         assert!(dirs
             .iter()
             .all(|d| !d.contains("/.wasmnest/bedcode/hub/runs")));

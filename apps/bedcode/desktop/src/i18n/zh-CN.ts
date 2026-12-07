@@ -769,6 +769,7 @@ const zhCN: MessageSchema = {
   'hub.env.detect': '重新检测',
   'hub.env.detecting': '检测中…',
   'hub.env.none': '未检测',
+  'hub.env.notInstalled': '未安装',
   'hub.env.nodeMissing': '未检测到 Node.js',
   'hub.env.detectFailed': '环境检测失败，请重试检测',
   'hub.env.node.missing': '未检测到 Node.js，CLI 无法自动安装',

@@ -86,8 +86,8 @@ impl Layout {
         format!("{}.part", self.cache_file(file))
     }
 
-    /// 进程输出落盘目录：宿主第一方免审（`~/.wasmnest/bedcode/hub/runs`），
-    /// 回灌读取不会弹目录授权框
+    /// 进程输出落盘目录：回灌读取经 [`crate::hub::runs`]（shell），不走
+    /// `host-fs`——该目录的免询问条目随宿主运行时版本发布，旧宿主上没有它
     pub(crate) fn runs_dir(&self) -> String {
         format!("{}/runs", self.data_dir)
     }

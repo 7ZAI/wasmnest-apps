@@ -143,11 +143,9 @@ pub(crate) fn handle_import_done(
     if event.timed_out {
         return fail(&mut state, "import timed out".to_string());
     }
-    let output = h
-        .fs_read(output_path)
+    let output = super::super::runs::take(&h, output_path)
         .map_err(|e| anyhow::anyhow!("skills: read import output failed: {e}"))?
         .unwrap_or_default();
-    let _ = h.fs_delete(output_path);
 
     let src_normalized = src_dir.replace('\\', "/");
     let mut rels: Vec<String> = Vec::new();
