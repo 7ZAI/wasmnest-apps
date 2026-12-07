@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 
 use crate::api;
 use crate::capture;
-use crate::host;
 use crate::replay_cache;
 use crate::settings as service_settings;
 
@@ -17,19 +16,6 @@ pub fn dispatch(name: &str, args: Value) -> anyhow::Result<Value> {
         "speech.settings-get" => api::settings_get().map_err(anyhow::Error::msg),
         "speech.settings-set" => api::settings_set(args).map_err(anyhow::Error::msg),
         "speech.share-create" => api::share_create().map_err(anyhow::Error::msg),
-        "speech.models-list" => api::models_list().map_err(anyhow::Error::msg),
-        "speech.model-download" => {
-            let model_id = arg_str(&args, "modelId")?;
-            api::models_download(model_id).map_err(anyhow::Error::msg)
-        }
-        "speech.model-status" => {
-            let model_id = arg_str(&args, "modelId")?;
-            host::model_status(model_id).map_err(anyhow::Error::msg)
-        }
-        "speech.model-remove" => {
-            let model_id = arg_str(&args, "modelId")?;
-            api::models_remove(model_id).map_err(anyhow::Error::msg)
-        }
         "speech.records-list" => {
             let limit = args.get("limit").cloned();
             Ok(Value::Array(api::records_list(limit)))

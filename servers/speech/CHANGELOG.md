@@ -9,6 +9,11 @@
 
 ## [Unreleased]
 
+### 移除
+
+- 桌面端取消本机识别：删除 `local` 设置（启用 / 模型 / 语种）、`mode`（`local-only` / `auto` / `remote-only`）、模型清单 / 下载 / 状态 / 删除命令与互调 API，以及服务页的模型管理 UI；插件不再调用宿主 `host-stt`，`plugin.json` 移除 `stt:infer` / `stt:model` 权限。识别全部走远端供应商；旧配置中的 `mode` / `local` 字段按未知字段忽略，不再写回。
+- 桌面端本机识别退场后，OpenAI 兼容通道的语种改由 `remote.language` 提供（默认 `auto`）；讯飞仍使用 `remote.xfyun.language`。
+
 ### 新增
 
 - 移动端（`servers/speech/mobile`）：支持讯飞实时语音转写（RTASR，`ws://`）与 OpenAI 兼容 `/v1/audio/transcriptions` 双远端供应商；语音服务默认优先国内供应商。

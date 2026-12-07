@@ -3,7 +3,7 @@
  *
  * 契约与宿主 `useAppMount.ts` 同形：`mountApp(root, env)` 挂载服务页；
  * `mountPreview(root, env)` 提供只读卡片（L5 预览契约）。本页不是听写产品：
- * 只做配置、模型管理与诊断；真正的识别由其他应用经互调 API 使用。
+ * 只做远端配置与诊断；真正的识别由其他应用经互调 API 使用。
  */
 import { createApp } from 'vue'
 import SpeechView from './views/SpeechView.vue'

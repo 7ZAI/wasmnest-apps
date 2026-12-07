@@ -7,11 +7,8 @@ use serde_json::{json, Value};
 use wasmnest_plugin_api::host::HostBus;
 use wasmnest_plugin_api::plugin_api;
 
-use wasmnest_speech_core::{
-    choose_channel, parse_request, Channel, Provider, SettingsPatch, SpeechError, SpeechSettings,
-};
+use wasmnest_speech_core::{parse_request, Provider, SettingsPatch, SpeechError, SpeechSettings};
 
-use crate::host;
 use crate::jobs;
 use crate::records;
 use crate::remote;
@@ -107,44 +104,10 @@ pub fn settings_set(patch: Value) -> Result<Value, String> {
     Ok(service_settings::view(&next))
 }
 
-/// 模型清单
-pub fn models_list() -> Result<Value, String> {
-    Ok(json!({ "models": host::models_list()? }))
-}
-
-/// 下载模型并回当前状态
-pub fn models_download(model_id: &str) -> Result<Value, String> {
-    host::model_download(model_id)?;
-    host::model_status(model_id)
-}
-
-/// 删除模型
-pub fn models_remove(model_id: &str) -> Result<Value, String> {
-    let removed = host::model_remove(model_id)?;
-    Ok(json!({ "modelId": model_id, "removed": removed }))
-}
-
 /// 通道可用性（不发真实请求，避免页面打开就触网）
 pub fn channels_probe() -> Result<Value, String> {
     let settings = service_settings::load()?;
-    let local_ready = settings.local.enabled
-        && host::is_model_installed(&settings.local.model_id).unwrap_or(false);
-    Ok(json!({
-        "channels": [
-            {
-                "channel": "local",
-                "available": local_ready,
-                "reason": if local_ready { Value::Null } else {
-                    Value::String(if settings.local.enabled {
-                        format!("model not installed: {}", settings.local.model_id)
-                    } else {
-                        "local channel disabled".to_string()
-                    })
-                },
-            },
-            remote_probe(&settings),
-        ],
-    }))
+    Ok(json!({ "channels": [remote_probe(&settings)] }))
 }
 
 fn remote_probe(settings: &SpeechSettings) -> Value {
@@ -209,82 +172,38 @@ pub fn records_list(limit: Option<Value>) -> Vec<Value> {
     records::list(limit)
 }
 
-/// 提交识别任务
+/// 提交识别任务（桌面端只有远端通道）
 pub fn submit(request: Value) -> Result<Value, String> {
     let input = parse_request(&request).map_err(err)?;
     let settings = service_settings::load()?;
-    let local_ready = settings.local.enabled
-        && host::is_model_installed(&settings.local.model_id).unwrap_or(false);
-    let remote_ready = settings.remote.enabled
+    if !remote_ready(&settings) {
+        return Err(err(SpeechError::NoChannel(
+            "remote speech channel is not ready; configure the provider and credentials"
+                .to_string(),
+        )));
+    }
+    let language = input.language.clone().or_else(|| {
+        let language = match settings.remote.provider {
+            Provider::XfyunRtasr => settings.remote.xfyun.language.clone(),
+            Provider::OpenAi => settings.remote.language.clone(),
+        };
+        (language != "auto").then_some(language)
+    });
+    submit_remote(&settings, &input, language)
+}
+
+/// 远端通道是否具备发起识别的条件（与通道探测的远端判定同源）
+fn remote_ready(settings: &SpeechSettings) -> bool {
+    settings.remote.enabled
         && !settings.remote.endpoint.trim().is_empty()
+        && !settings.remote.model.trim().is_empty()
         && match settings.remote.provider {
             Provider::OpenAi => service_settings::has_remote_key(),
             Provider::XfyunRtasr => {
                 xfyun::credentials::has_all()
                     && xfyun::clock::trusted_date(xfyun::clock::now_ms()).is_ok()
             }
-        };
-    let channel =
-        choose_channel(&settings, input.mode_override, local_ready, remote_ready).map_err(err)?;
-    let language = input.language.clone().or_else(|| {
-        let language = match channel {
-            Channel::Local => settings.local.language.clone(),
-            Channel::Remote => match settings.remote.provider {
-                Provider::XfyunRtasr => settings.remote.xfyun.language.clone(),
-                Provider::OpenAi => settings.local.language.clone(),
-            },
-        };
-        (language != "auto").then_some(language)
-    });
-
-    match channel {
-        Channel::Local => submit_local(&settings, &input, language),
-        Channel::Remote => submit_remote(&settings, &input, language),
-    }
-}
-
-fn submit_local(
-    settings: &SpeechSettings,
-    input: &wasmnest_speech_core::TranscribeInput,
-    language: Option<String>,
-) -> Result<Value, String> {
-    let pcm = input.audio.to_local_pcm().map_err(err)?;
-    if !host::is_model_installed(&settings.local.model_id).unwrap_or(false) {
-        return Err(format!("model-not-installed: {}", settings.local.model_id));
-    }
-    let session = host::open_session(&json!({
-        "modelId": settings.local.model_id,
-        "language": language.clone().unwrap_or_else(|| "auto".to_string()),
-        "prompt": input.prompt,
-    }))
-    .map_err(|message| format!("local-session: {message}"))?;
-    for chunk in pcm.chunks(256 * 1024) {
-        if let Err(message) = host::append(&session, chunk) {
-            let _ = host::abort_session(&session);
-            return Err(format!("local-append: {message}"));
         }
-    }
-    let host_job = match host::finalize(&session) {
-        Ok(job) => job,
-        Err(message) => {
-            let _ = host::abort_session(&session);
-            return Err(format!("local-finalize: {message}"));
-        }
-    };
-    let job = jobs::insert_local(
-        host_job,
-        settings.local.model_id.clone(),
-        language.clone(),
-        pcm.len() as u64,
-        input.caller_tag.clone(),
-    );
-    Ok(json!({
-        "jobId": job,
-        "channel": "local",
-        "state": "running",
-        "modelId": settings.local.model_id,
-        "language": language,
-    }))
 }
 
 fn submit_remote(
@@ -421,7 +340,7 @@ pub fn capture_stream_retry(request: Value) -> Result<Value, String> {
     crate::capture::retry(&session_id, owner, owner_key.as_deref())
 }
 
-/// 查询任务（本地任务同步 host-stt 状态；讯飞任务推进会话）
+/// 查询任务（讯飞流式任务推进会话；OpenAI 兼容任务提交时已终态）
 pub fn result(job_id: &str) -> Result<Value, String> {
     xfyun::sync_job(job_id)?;
     jobs::status(job_id)
@@ -475,18 +394,6 @@ pub trait SpeechApi {
     #[api("settings-set")]
     fn settings_set(patch: Value) -> Result<Value, String>;
 
-    /// 模型清单
-    #[api("models-list")]
-    fn models_list() -> Result<Value, String>;
-
-    /// 下载模型
-    #[api("models-download")]
-    fn models_download(model_id: String) -> Result<Value, String>;
-
-    /// 删除模型
-    #[api("models-remove")]
-    fn models_remove(model_id: String) -> Result<Value, String>;
-
     /// 通道探测
     #[api("channels-probe")]
     fn channels_probe() -> Result<Value, String>;
@@ -535,18 +442,6 @@ impl SpeechApi for SpeechPlugin {
 
     fn settings_set(patch: Value) -> Result<Value, String> {
         settings_set(patch)
-    }
-
-    fn models_list() -> Result<Value, String> {
-        models_list()
-    }
-
-    fn models_download(model_id: String) -> Result<Value, String> {
-        models_download(&model_id)
-    }
-
-    fn models_remove(model_id: String) -> Result<Value, String> {
-        models_remove(&model_id)
     }
 
     fn channels_probe() -> Result<Value, String> {

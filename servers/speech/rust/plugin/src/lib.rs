@@ -1,8 +1,8 @@
 //! Speech 服务插件（WASM，wasm32-wasip3）
 //!
 //! 给平台内其他应用提供「音频字节 → 文本」的识别服务：
-//! - 本地：宿主 `host-stt`（whisper.cpp）异步任务；
 //! - 远端：OpenAI 兼容 multipart 或讯飞语音听写（流式 WebSocket）；
+//! - 桌面端已取消本机识别，不再安装模型或在宿主进程内推理；
 //! - 互调面在 [`api`]，页面命令在 [`commands`]；
 //! - 诊断录音在 [`capture`]，只允许服务自己的 UI 触发。
 
@@ -38,13 +38,9 @@ impl WasmPlugin for SpeechPlugin {
         // 订不到就是「调用方永远等不到回执」的静默断裂。
         api::SpeechApiDispatcher::register()?;
         let settings = settings::load().map_err(anyhow::Error::msg)?;
-        let has_model = host::has_installed_model().unwrap_or(false);
         let _ = replay_cache::sweep();
         WasmHost.log_info(&format!(
-            "speech activated: mode={} local_model={} local_installed={} remote_enabled={} remote_provider={} remote_key={} xfyun_credentials={}",
-            settings.mode.as_str(),
-            settings.local.model_id,
-            has_model,
+            "speech activated: remote_enabled={} remote_provider={} remote_key={} xfyun_credentials={}",
             settings.remote.enabled,
             settings.remote.provider.as_str(),
             settings::has_remote_key(),

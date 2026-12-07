@@ -1,8 +1,7 @@
-//! 服务任务表：本地任务映射宿主机任务，远端 OpenAI 任务提交时同步完成，
-//! 讯飞流式任务由回调/轮询双路推进到终态
+//! 服务任务表：远端 OpenAI 任务提交时同步完成，讯飞流式任务由回调/轮询双路推进到终态
 //!
 //! 任务表住 wasm 内存（停用即丢）；元数据由 [`crate::records`] 持久化。
-//! 本地任务轮询 host-stt 的 `job-status / job-result` 并同步状态。
+//! 桌面端已取消本机识别，任务通道恒为 `remote`。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,12 +15,14 @@ use wasmnest_speech_core::redact_secrets_in_text;
 use wasmnest_speech_core::xfyun::error_map::truncate_message;
 use wasmnest_speech_core::xfyun::session::{SessionPhase, SessionReport};
 
-use crate::host;
 use crate::records::{self, RecordEntry};
 use crate::replay_cache;
 
 /// 讯飞流式任务的行协议供应商标识
 pub const XFYUN_PROVIDER: &str = "xfyun-rtasr";
+
+/// 桌面任务唯一通道
+const CHANNEL_REMOTE: &str = "remote";
 
 /// 任务状态
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +51,6 @@ impl JobState {
 #[derive(Debug, Clone)]
 struct JobEntry {
     id: String,
-    channel: String,
     /// 远端供应商（旧任务为 None，按 openai 解释）
     provider: Option<String>,
     state: JobState,
@@ -78,7 +78,6 @@ struct JobEntry {
     /// 缓存键（采集会话令牌）；不含文本或路径
     replay_token: Option<String>,
     created_at: u64,
-    host_job_id: Option<String>,
     stream_session_id: Option<u64>,
     recorded: bool,
 }
@@ -96,52 +95,6 @@ fn lock() -> std::sync::MutexGuard<'static, HashMap<String, JobEntry>> {
 
 fn next_job_id() -> String {
     format!("sp-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed))
-}
-
-/// 登记一个本地任务（host-stt job 已提交）
-pub fn insert_local(
-    host_job_id: String,
-    model_id: String,
-    language: Option<String>,
-    audio_bytes: u64,
-    caller_tag: Option<String>,
-) -> String {
-    let id = next_job_id();
-    lock().insert(
-        id.clone(),
-        JobEntry {
-            id: id.clone(),
-            channel: "local".to_string(),
-            provider: None,
-            state: JobState::Running,
-            model_id,
-            language,
-            text: String::new(),
-            partial_text: String::new(),
-            committed_text: String::new(),
-            tentative_text: String::new(),
-            seq: 0,
-            dropped_interim_segments: 0,
-            session_state: None,
-
-            segments: Vec::new(),
-            error_kind: None,
-            error_message: None,
-            elapsed_ms: 0,
-            audio_bytes,
-            caller_tag,
-            owner_key: None,
-            retryable: false,
-            replay_available: false,
-            replay_pcm: Vec::new(),
-            replay_token: None,
-            created_at: records::now_ms(),
-            host_job_id: Some(host_job_id),
-            stream_session_id: None,
-            recorded: false,
-        },
-    );
-    id
 }
 
 /// 登记一个远端任务（同步完成或失败）
@@ -168,7 +121,6 @@ pub fn insert_remote(
         id.clone(),
         JobEntry {
             id: id.clone(),
-            channel: "remote".to_string(),
             provider: None,
             state,
             model_id,
@@ -193,7 +145,6 @@ pub fn insert_remote(
             replay_pcm: Vec::new(),
             replay_token: None,
             created_at: records::now_ms(),
-            host_job_id: None,
             stream_session_id: None,
             recorded: false,
         },
@@ -215,7 +166,6 @@ pub fn insert_streaming(
         id.clone(),
         JobEntry {
             id: id.clone(),
-            channel: "remote".to_string(),
             provider: Some(provider.to_string()),
             state: JobState::Running,
             model_id,
@@ -240,7 +190,6 @@ pub fn insert_streaming(
             replay_pcm: Vec::new(),
             replay_token: None,
             created_at: records::now_ms(),
-            host_job_id: None,
             stream_session_id: None,
             recorded: false,
         },
@@ -271,7 +220,6 @@ pub fn insert_stream_failed(
         id.clone(),
         JobEntry {
             id: id.clone(),
-            channel: "remote".to_string(),
             provider: Some(provider.to_string()),
             state: JobState::Failed,
             model_id,
@@ -299,7 +247,6 @@ pub fn insert_stream_failed(
             replay_pcm: Vec::new(),
             replay_token: None,
             created_at: records::now_ms(),
-            host_job_id: None,
             stream_session_id: None,
             recorded: false,
         },
@@ -448,7 +395,6 @@ pub fn cancel_all_streaming() {
 
 /// 任务视图（状态 + 结果/错误）
 pub fn status(job_id: &str) -> Result<Value, String> {
-    sync_local(job_id)?;
     let snapshot = {
         let jobs = lock();
         jobs.get(job_id)
@@ -467,23 +413,6 @@ pub fn cancel(job_id: &str) -> Result<Value, String> {
             .cloned()
             .ok_or_else(|| format!("job not found: {job_id}"))?
     };
-    if snapshot.channel == "local" {
-        if !snapshot.state.is_finished() {
-            if let Some(host_job) = snapshot.host_job_id.as_deref() {
-                let cancelled = host::job_cancel(host_job).unwrap_or(false);
-                if let Some(job) = lock().get_mut(job_id) {
-                    if cancelled {
-                        job.state = JobState::Cancelled;
-                    }
-                }
-            }
-        }
-        let state = lock()
-            .get(job_id)
-            .map(|job| job.state.as_str())
-            .unwrap_or("unknown");
-        return Ok(json!({ "jobId": job_id, "cancelled": true, "state": state }));
-    }
     if snapshot.provider.as_deref() == Some(XFYUN_PROVIDER) {
         if snapshot.state.is_finished() {
             return Ok(json!({
@@ -502,91 +431,12 @@ pub fn cancel(job_id: &str) -> Result<Value, String> {
     Ok(json!({ "jobId": job_id, "cancelled": false, "state": snapshot.state.as_str() }))
 }
 
-fn sync_local(job_id: &str) -> Result<(), String> {
-    let snapshot = {
-        let jobs = lock();
-        match jobs.get(job_id) {
-            Some(job) => job.clone(),
-            None => return Err(format!("job not found: {job_id}")),
-        }
-    };
-    if snapshot.channel != "local" || snapshot.state.is_finished() {
-        return Ok(());
-    }
-    let Some(host_job) = snapshot.host_job_id.as_deref() else {
-        return Ok(());
-    };
-    let status = host::job_status(host_job)?;
-    let state = status
-        .get("state")
-        .and_then(|value| value.as_str())
-        .unwrap_or("running");
-    let elapsed = status
-        .get("elapsedMs")
-        .and_then(|value| value.as_u64())
-        .unwrap_or(0);
-    match state {
-        "completed" => {
-            let result = host::job_result(host_job)?;
-            let text = result
-                .get("text")
-                .and_then(|value| value.as_str())
-                .unwrap_or_default()
-                .to_string();
-            let language = result
-                .get("language")
-                .and_then(|value| value.as_str())
-                .map(str::to_string)
-                .or_else(|| snapshot.language.clone());
-            let segments = result
-                .get("segments")
-                .and_then(|value| value.as_array())
-                .cloned()
-                .unwrap_or_default();
-            if let Some(job) = lock().get_mut(job_id) {
-                job.state = JobState::Completed;
-                job.text = text;
-                job.language = language;
-                job.segments = segments;
-                job.elapsed_ms = elapsed;
-            }
-        }
-        "failed" => {
-            let error = status.get("error").cloned().unwrap_or(Value::Null);
-            if let Some(job) = lock().get_mut(job_id) {
-                job.state = JobState::Failed;
-                job.error_kind = error
-                    .get("kind")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string);
-                job.error_message = error
-                    .get("message")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string);
-                job.elapsed_ms = elapsed;
-            }
-        }
-        "cancelled" => {
-            if let Some(job) = lock().get_mut(job_id) {
-                job.state = JobState::Cancelled;
-                job.elapsed_ms = elapsed;
-            }
-        }
-        _ => {
-            if let Some(job) = lock().get_mut(job_id) {
-                job.elapsed_ms = elapsed;
-            }
-        }
-    }
-    Ok(())
-}
-
 fn view(job: &JobEntry) -> Value {
     let completed = job.state == JobState::Completed;
     json!({
         "jobId": job.id,
         "state": job.state.as_str(),
-        "channel": job.channel,
+        "channel": CHANNEL_REMOTE,
         "provider": job.provider,
         "modelId": job.model_id,
         "language": job.language,
@@ -621,7 +471,7 @@ fn record_if_finished(job: &JobEntry) {
     let entry = RecordEntry {
         id: job.id.clone(),
         created_at: job.created_at,
-        channel: job.channel.clone(),
+        channel: CHANNEL_REMOTE.to_string(),
         provider: job.provider.clone(),
         model_id: job.model_id.clone(),
         language: job.language.clone(),
@@ -648,7 +498,7 @@ fn record_if_finished(job: &JobEntry) {
     WasmHost.log_info(&format!(
         "speech job finished: id={} channel={} provider={} state={} error={error_detail}",
         job.id,
-        job.channel,
+        CHANNEL_REMOTE,
         job.provider.as_deref().unwrap_or("openai"),
         job.state.as_str()
     ));

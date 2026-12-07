@@ -145,24 +145,20 @@ _Avoid_: 渲染、render、WYSIWYG
 ## 语音识别（speech 服务）
 
 **识别任务（Transcription job）**：
-一次「音频字节 → 文本」的请求生命周期，从 `transcribe-submit` 到终态（completed / failed / cancelled）。本地任务映射宿主 host-stt 的后台 job；远端任务在提交时同步落终态。
+一次「音频字节 → 文本」的请求生命周期，从 `transcribe-submit` 到终态（completed / failed / cancelled）。桌面端已取消本机识别，任务全部由远端供应商完成；OpenAI 兼容任务在提交时同步落终态，讯飞流式任务由回调 / 轮询推进。
 _Avoid_: 请求、record、转写（用于任务本身）、session
 
 **通道（Channel）**：
-识别实际发生的两条路之一：`local`（宿主 `host-stt` 本地推理，whisper.cpp）与 `remote`（OpenAI 兼容的云端/自建供应商 API）。通道是「谁执行识别」的答案，不是协议名。
+识别实际发生的路径。本服务当前只有 `remote`（外部供应商）；桌面端旧的 `local`（宿主 host-stt 本地推理）已退役，历史记录里仍可能出现该值。
 _Avoid_: 方式、模式、mode、provider（provider 指厂商，不等同通道）
 
-**本地识别（Local inference）**：
-音频在本机由宿主进程内的 whisper.cpp 推理，音频字节不出机器。输入固定 16 kHz 单声道 S16LE（WAV 16-bit PCM 或裸 PCM）。**不是**「本地 HTTP 端点」，也不是 wasm 内推理。
-_Avoid_: 本地服务、本地端点、离线服务（offline 指无网络，不等同本通道）
+**远端识别（Remote inference）**：
+音频字节交给外部供应商识别：OpenAI 兼容的 `/v1/audio/transcriptions`（HTTP multipart）或讯飞实时语音转写 RTASR（WebSocket）。桌面端不安装模型、不在宿主进程内推理；本机部署的识别能力也必须封装成独立服务后接入。
+_Avoid_: 本地识别、本机推理、离线服务（offline 指无网络，不等同远端）
 
-**模型目录（Model catalog）**：
-宿主共享的固定模型清单（base / small / turbo）：下载源、SHA-256、体积、语种与推荐位。插件只按模型 id 选择，模型文件与路径不对插件暴露。
-_Avoid_: 模型仓库、registry
-
-**通道选择（Channel selection）**：
-按 `mode`（`local-only` / `remote-only` / `auto`）决定本次实际通道。`auto` 只在请求开始前选一次：本地启用且模型已安装 → local；否则远端启用且端点与 Key 就绪 → remote；都没有 → 显性失败。调用方只能覆盖 `mode`。
-_Avoid_: 回退（fallback 在本服务**不存在**）、优先级（v1 无 order）、failover
+**远端就绪（Readiness）**：
+发起识别前对远端通道的判定：启用、端点非空、模型非空、凭据齐全；讯飞另需可信系统时间。结果分 `not-enabled` / `not-configured` / `missing-credentials` / `clock-unavailable` / `ready` / `last-failed`。就绪判定不发真实请求。
+_Avoid_: 回退（fallback 在本服务**不存在**）、优先级、failover
 
 **识别分段（Segment）**：
 一段连续语音的识别结果单元，带起止毫秒与 `isFinal`。v1 全部分段 `isFinal=true`（无流式）；该字段是为将来的流式预留。

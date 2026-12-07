@@ -1,7 +1,7 @@
 //! 音频输入的形状校验与容器处理
 //!
-//! - 本地推理只接受 16 kHz 单声道 S16LE（裸 PCM 或 PCM WAV）；
 //! - 远端供应商接受 WAV / MP3 / M4A / WEBM / OGG 原始字节；裸 PCM 包一层 WAV；
+//! - 讯飞流式通道只接受 16 kHz 单声道 S16LE（裸 PCM 或 PCM WAV）；
 //! - 单次原始字节上限 [`MAX_AUDIO_BYTES`]（base64 膨胀 + 64 MiB wasm 内存余量）。
 
 use base64::Engine as _;
@@ -12,10 +12,10 @@ use crate::error::{Result, SpeechError};
 /// 单次识别原始音频字节上限（8 MiB）
 pub const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
 
-/// 固定采样率（本地归一目标）
+/// 固定采样率（PCM 归一目标）
 pub const SAMPLE_RATE: u32 = 16_000;
 
-/// 固定声道数（本地归一目标）
+/// 固定声道数（PCM 归一目标）
 pub const CHANNELS: u16 = 1;
 
 /// 直连接收的音频输入
@@ -57,24 +57,6 @@ impl AudioInput {
             "wav" | "mp3" | "m4a" | "webm" | "ogg" | "pcm" => Ok(bytes),
             other => Err(SpeechError::AudioInvalid(format!(
                 "unsupported audio container: {other}"
-            ))),
-        }
-    }
-
-    /// 归一为本地推理需要的 16 kHz 单声道 S16LE
-    pub fn to_local_pcm(&self) -> Result<Vec<u8>> {
-        let bytes = self.decode()?;
-        let container = self.container.trim().to_ascii_lowercase();
-        match container.as_str() {
-            "wav" => parse_pcm_wav(&bytes),
-            "pcm" => {
-                let sample_rate = self.sample_rate.unwrap_or(SAMPLE_RATE);
-                let channels = self.channels.unwrap_or(CHANNELS);
-                validate_pcm_shape(&bytes, sample_rate, channels)?;
-                Ok(bytes)
-            }
-            _ => Err(SpeechError::AudioUnsupportedLocal(format!(
-                "local inference accepts wav or pcm, got {container}"
             ))),
         }
     }
@@ -384,14 +366,14 @@ mod tests {
             channels: Some(1),
             data_base64: encode_base64(&[0u8; 64]),
         };
-        assert_eq!(input.to_local_pcm().unwrap().len(), 64);
+        assert_eq!(input.to_remote_body().unwrap().0.len(), 64 + 44);
         let bad = AudioInput {
             container: "pcm".to_string(),
             sample_rate: Some(48_000),
             channels: Some(1),
             data_base64: encode_base64(&[0u8; 64]),
         };
-        assert!(bad.to_local_pcm().is_err());
+        assert!(bad.to_remote_body().is_err());
     }
 
     #[test]
@@ -428,17 +410,17 @@ mod tests {
     }
 
     #[test]
-    fn local_rejects_mp3() {
+    fn remote_accepts_mp3_verbatim() {
         let input = AudioInput {
             container: "mp3".to_string(),
             sample_rate: None,
             channels: None,
             data_base64: encode_base64(b"ID3"),
         };
-        assert_eq!(
-            input.to_local_pcm().unwrap_err().kind(),
-            "audio-unsupported-local"
-        );
+        let (bytes, name, mime) = input.to_remote_body().unwrap();
+        assert_eq!(bytes, b"ID3");
+        assert_eq!(name, "audio.mp3");
+        assert_eq!(mime, "audio/mpeg");
     }
 
     #[test]

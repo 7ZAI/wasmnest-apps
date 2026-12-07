@@ -3,14 +3,13 @@ import { nextTick } from 'vue'
 import { mountApp, type AppMountEnv } from '../entry'
 
 const settings = {
-  mode: 'auto',
-  local: { enabled: true, modelId: 'small', language: 'auto' },
   remote: {
     enabled: false,
     provider: 'openai' as const,
     endpoint: '',
     adapter: 'openai-compatible',
     model: 'whisper-1',
+    language: 'auto',
   },
 }
 
@@ -66,8 +65,6 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -83,7 +80,7 @@ describe('speech capture lifecycle', () => {
     const timersBeforeStart = vi.getTimerCount()
     expect(appInvoke).toHaveBeenCalledWith('speech.capture-start')
     await handle.unmount()
-    start.resolve({ provider: 'local', sessionState: 'streaming' })
+    start.resolve({ provider: 'xfyun-rtasr', sessionState: 'streaming' })
     await settle()
 
     expect(appInvoke).toHaveBeenCalledWith('speech.capture-abort')
@@ -99,14 +96,12 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
           return []
         case 'speech.capture-start':
-          return { provider: 'local', sessionState: 'streaming' }
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
         case 'speech.capture-pull':
           pulls += 1
           if (pulls === 1) return firstPull.promise
@@ -115,7 +110,7 @@ describe('speech capture lifecycle', () => {
             bytes: 1280,
             level: null,
             truncated: false,
-            provider: 'local',
+            provider: 'xfyun-rtasr',
             sessionState: 'streaming',
           }
         default:
@@ -133,7 +128,7 @@ describe('speech capture lifecycle', () => {
       bytes: 1280,
       level: null,
       truncated: false,
-      provider: 'local',
+      provider: 'xfyun-rtasr',
       sessionState: 'streaming',
     })
     await settle()
@@ -162,8 +157,6 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -209,14 +202,12 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
           return []
         case 'speech.capture-start':
-          return { provider: 'local', sessionState: 'streaming' }
+          return { provider: 'xfyun-rtasr', sessionState: 'streaming' }
         case 'speech.capture-pull':
           return {
             offset: 1280,
@@ -261,8 +252,6 @@ describe('speech capture lifecycle', () => {
             },
             hasKey: false,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -312,8 +301,6 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -369,8 +356,6 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -420,8 +405,6 @@ describe('speech capture lifecycle', () => {
             },
             hasKey: false,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -472,8 +455,6 @@ describe('speech capture lifecycle', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':

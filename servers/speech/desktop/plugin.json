@@ -10,7 +10,7 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "语音识别服务：给平台内其他应用提供「音频字节 → 文本」的识别能力。本地走宿主 host-stt（whisper.cpp，离线、16 kHz 单声道 PCM），远端支持 OpenAI 兼容的 /v1/audio/transcriptions（multipart，经 host-http 的 bodyBase64）与讯飞实时语音转写 RTASR（wss 流式、binary 直发、边采边出字）。桌面端诊断录音与调用方正式听写共用同一条 capture-stream 链路（实时文本含已定稿段与未定稿尾串），互调 API 也提供流式入口；不自动发送、不自动重试。",
+  "description": "语音识别服务：给平台内其他应用提供「音频字节 → 文本」的识别能力。桌面端已取消本机识别与本地模型安装，识别全部走远端供应商：OpenAI 兼容的 /v1/audio/transcriptions（multipart，经 host-http 的 bodyBase64）与讯飞实时语音转写 RTASR（wss 流式、binary 直发、边采边出字）。桌面端诊断录音与调用方正式听写共用同一条 capture-stream 链路（实时文本含已定稿段与未定稿尾串），互调 API 也提供流式入口；不自动发送、不自动重试。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
@@ -25,8 +25,6 @@
     "fs:write",
     "network:http",
     "storage",
-    "stt:infer",
-    "stt:model",
     "ws:client"
   ],
   "api": [
@@ -35,9 +33,6 @@
     "com.wasmnest.speech.transcribe-cancel",
     "com.wasmnest.speech.settings-get",
     "com.wasmnest.speech.settings-set",
-    "com.wasmnest.speech.models-list",
-    "com.wasmnest.speech.models-download",
-    "com.wasmnest.speech.models-remove",
     "com.wasmnest.speech.channels-probe",
     "com.wasmnest.speech.capture-stream-start",
     "com.wasmnest.speech.capture-stream-pull",
@@ -59,22 +54,6 @@
       {
         "id": "speech.share-create",
         "title": "Speech: Create Share"
-      },
-      {
-        "id": "speech.models-list",
-        "title": "Speech: List Models"
-      },
-      {
-        "id": "speech.model-download",
-        "title": "Speech: Download Model"
-      },
-      {
-        "id": "speech.model-status",
-        "title": "Speech: Model Status"
-      },
-      {
-        "id": "speech.model-remove",
-        "title": "Speech: Remove Model"
       },
       {
         "id": "speech.records-list",

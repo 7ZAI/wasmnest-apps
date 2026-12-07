@@ -17,25 +17,6 @@ import {
   type SpeechSettings,
 } from './settingsForm'
 
-export interface ModelInfo {
-  id: string
-  name: string
-  description: string
-  languages: string[]
-  sizeBytes: number
-  installed: boolean
-  downloading: boolean
-  recommended: boolean
-}
-
-export interface ModelStatus {
-  modelId: string
-  state: 'idle' | 'downloading' | 'verifying' | 'installed' | 'error'
-  downloadedBytes: number
-  totalBytes: number
-  message?: string | null
-}
-
 export type SessionState =
   'idle' | 'connecting' | 'streaming' | 'finalizing' | 'completed' | 'failed' | 'cancelled'
 
@@ -48,7 +29,7 @@ export type Readiness =
   | 'last-failed'
 
 export interface ChannelProbe {
-  channel: 'local' | 'remote'
+  channel: 'remote'
   available: boolean
   reason?: string | null
   provider?: Provider
@@ -61,7 +42,7 @@ export interface ChannelProbe {
 export interface JobView {
   jobId: string
   state: 'running' | 'completed' | 'failed' | 'cancelled'
-  channel: 'local' | 'remote'
+  channel: 'remote'
   provider?: Provider | null
   modelId: string
   language?: string | null
@@ -158,7 +139,6 @@ export function useSpeechService(env: AppMountEnv) {
   const hasKey = ref(false)
   const hasAppId = ref(false)
   const hasApiKey = ref(false)
-  const models = ref<ModelInfo[]>([])
   const channels = ref<ChannelProbe[]>([])
   const records = ref<RecordEntry[]>([])
   const job = ref<JobView | null>(null)
@@ -186,10 +166,8 @@ export function useSpeechService(env: AppMountEnv) {
     noSpeech: false,
     error: null,
   })
-  const modelStatuses = reactive<Record<string, ModelStatus>>({})
   const form = reactive<SettingsForm>(formFromSettings(defaultSettings()))
 
-  const modelTimers = new Map<string, number>()
   let captureTimer: number | null = null
   let jobTimer: number | null = null
   let capturePullPromise: Promise<void> | null = null
@@ -200,14 +178,13 @@ export function useSpeechService(env: AppMountEnv) {
 
   function defaultSettings(): SpeechSettings {
     return {
-      mode: 'auto',
-      local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: false,
         provider: 'xfyun-rtasr',
         endpoint: 'wss://rtasr.xfyun.cn/v1/ws',
         adapter: 'openai-compatible',
         model: 'rtasr',
+        language: 'auto',
         xfyun: { language: 'auto' },
       },
     }
@@ -238,14 +215,13 @@ export function useSpeechService(env: AppMountEnv) {
     loading.value = true
     error.value = null
     try {
-      const [settingsView, modelView, channelView, recordView] = await Promise.all([
+      const [settingsView, channelView, recordView] = await Promise.all([
         env.appInvoke<{
           settings: SpeechSettings
           hasKey: boolean
           hasAppId?: boolean
           hasApiKey?: boolean
         }>('speech.settings-get'),
-        env.appInvoke<{ models: ModelInfo[] }>('speech.models-list'),
         env.appInvoke<{ channels: ChannelProbe[] }>('speech.channels-probe'),
         env.appInvoke<RecordEntry[]>('speech.records-list', { limit: 50 }),
       ])
@@ -254,22 +230,12 @@ export function useSpeechService(env: AppMountEnv) {
       hasAppId.value = settingsView.hasAppId ?? false
       hasApiKey.value = settingsView.hasApiKey ?? false
       syncForm(settingsView.settings)
-      models.value = modelView.models
       channels.value = channelView.channels
       records.value = recordView
     } catch (value) {
       setError(value)
     } finally {
       loading.value = false
-    }
-  }
-
-  async function loadModels(): Promise<void> {
-    try {
-      const view = await env.appInvoke<{ models: ModelInfo[] }>('speech.models-list')
-      models.value = view.models
-    } catch (value) {
-      setError(value)
     }
   }
 
@@ -353,54 +319,6 @@ export function useSpeechService(env: AppMountEnv) {
       return false
     } finally {
       busy.value = false
-    }
-  }
-
-  async function downloadModel(modelId: string): Promise<void> {
-    error.value = null
-    try {
-      const status = await env.appInvoke<ModelStatus>('speech.model-download', { modelId })
-      modelStatuses[modelId] = status
-      await loadModels()
-      startModelPolling(modelId)
-    } catch (value) {
-      setError(value)
-    }
-  }
-
-  function startModelPolling(modelId: string): void {
-    if (modelTimers.has(modelId)) return
-    const timer = window.setInterval(async () => {
-      try {
-        const status = await env.appInvoke<ModelStatus>('speech.model-status', { modelId })
-        modelStatuses[modelId] = status
-        if (status.state === 'installed' || status.state === 'error') {
-          stopModelTimer(modelId)
-          await loadModels()
-        }
-      } catch (value) {
-        stopModelTimer(modelId)
-        setError(value)
-      }
-    }, 800)
-    modelTimers.set(modelId, timer)
-  }
-
-  function stopModelTimer(modelId: string): void {
-    const timer = modelTimers.get(modelId)
-    if (timer === undefined) return
-    window.clearInterval(timer)
-    modelTimers.delete(modelId)
-  }
-
-  async function removeModel(modelId: string): Promise<void> {
-    error.value = null
-    try {
-      await env.appInvoke('speech.model-remove', { modelId })
-      await loadModels()
-      await probeChannels()
-    } catch (value) {
-      setError(value)
     }
   }
 
@@ -640,10 +558,6 @@ export function useSpeechService(env: AppMountEnv) {
 
   function clearTimers(): void {
     clearCaptureTimer()
-    for (const timer of modelTimers.values()) {
-      window.clearInterval(timer)
-    }
-    modelTimers.clear()
     if (jobTimer !== null) {
       window.clearInterval(jobTimer)
       jobTimer = null
@@ -659,13 +573,8 @@ export function useSpeechService(env: AppMountEnv) {
     }
   })
 
-  const localChannel = computed(() => channels.value.find((channel) => channel.channel === 'local'))
   const remoteChannel = computed(() =>
     channels.value.find((channel) => channel.channel === 'remote'),
-  )
-  const installedModels = computed(() => models.value.filter((model) => model.installed))
-  const selectedModelInstalled = computed(() =>
-    models.value.some((model) => model.id === form.localModel && model.installed),
   )
 
   return {
@@ -673,7 +582,6 @@ export function useSpeechService(env: AppMountEnv) {
     hasKey,
     hasAppId,
     hasApiKey,
-    models,
     channels,
     records,
     job,
@@ -688,22 +596,15 @@ export function useSpeechService(env: AppMountEnv) {
     recording,
     settingsFocus,
     capture,
-    modelStatuses,
     form,
-    localChannel,
     remoteChannel,
-    installedModels,
-    selectedModelInstalled,
     loadAll,
-    loadModels,
     loadRecords,
     probeChannels,
     setProvider,
     save,
     createShare,
     clearShare,
-    downloadModel,
-    removeModel,
     startCapture,
     stopCapture,
     retryJob,

@@ -5,9 +5,8 @@
 //! 可发起，不在本函数里按供应商拒绝。
 
 use crate::error::SpeechError;
-use crate::settings::Mode;
 
-use super::request::ChannelRequest;
+use super::request::{ChannelRequest, Mode};
 
 /// 判定请求是否命中移动端不可用通道
 ///

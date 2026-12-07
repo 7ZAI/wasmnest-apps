@@ -1,34 +1,12 @@
-//! 服务设置：通道模式 / 本地模型与语种 / 远端供应商（OpenAI 兼容与讯飞实时语音转写）
+//! 服务设置：远端供应商（OpenAI 兼容与讯飞实时语音转写）
 //!
-//! 设置只存非敏感字段；远端凭据由插件走宿主 secret-store，绝不进本结构。
+//! 桌面端已取消本机识别，设置面只保留远端通道；旧 blob 里的 `mode` / `local`
+//! 字段按未知字段忽略，读入后不再写回。设置只存非敏感字段；远端凭据由插件走
+//! 宿主 secret-store，绝不进本结构。
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SpeechError};
-
-/// 通道模式
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Mode {
-    /// 只用本地宿主推理
-    LocalOnly,
-    /// 只用远端供应商
-    RemoteOnly,
-    /// 本地可用则本地，否则远端；本地失败不回退云端
-    #[default]
-    Auto,
-}
-
-impl Mode {
-    /// 线协议字符串
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::LocalOnly => "local-only",
-            Self::RemoteOnly => "remote-only",
-            Self::Auto => "auto",
-        }
-    }
-}
 
 /// 远端供应商
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,43 +28,6 @@ impl Provider {
         match self {
             Self::OpenAi => "openai",
             Self::XfyunRtasr => "xfyun-rtasr",
-        }
-    }
-}
-
-/// 本地通道设置
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalSettings {
-    /// 是否启用
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    /// 宿主 catalog 的模型 id
-    #[serde(default = "default_model_id")]
-    pub model_id: String,
-    /// `auto` / `zh` / `en`
-    #[serde(default = "default_language")]
-    pub language: String,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_model_id() -> String {
-    "small".to_string()
-}
-
-fn default_language() -> String {
-    "auto".to_string()
-}
-
-impl Default for LocalSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            model_id: default_model_id(),
-            language: default_language(),
         }
     }
 }
@@ -127,6 +68,12 @@ pub struct RemoteSettings {
     /// 模型名（讯飞固定为 `rtasr`）
     #[serde(default = "default_remote_model")]
     pub model: String,
+    /// OpenAI 兼容通道的语种：`auto` / 2-3 字母 ISO 码
+    ///
+    /// 讯飞通道使用 [`XfyunSettings::language`]；两字段分开是因为讯飞只接受
+    /// `auto` / `zh` / `en`，而 OpenAI 兼容供应商可以接受更宽的语种代码。
+    #[serde(default = "default_language")]
+    pub language: String,
     /// 讯飞专属设置
     #[serde(default)]
     pub xfyun: XfyunSettings,
@@ -144,6 +91,10 @@ fn default_remote_model() -> String {
     "whisper-1".to_string()
 }
 
+fn default_language() -> String {
+    "auto".to_string()
+}
+
 impl Default for RemoteSettings {
     fn default() -> Self {
         Self {
@@ -152,6 +103,7 @@ impl Default for RemoteSettings {
             endpoint: "wss://rtasr.xfyun.cn/v1/ws".to_string(),
             adapter: default_adapter(),
             model: "rtasr".to_string(),
+            language: default_language(),
             xfyun: XfyunSettings::default(),
         }
     }
@@ -161,24 +113,9 @@ impl Default for RemoteSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechSettings {
-    /// 通道模式
-    #[serde(default)]
-    pub mode: Mode,
-    /// 本地通道
-    #[serde(default)]
-    pub local: LocalSettings,
     /// 远端通道
     #[serde(default)]
     pub remote: RemoteSettings,
-}
-
-/// 本地设置补丁（字段缺省 = 不修改）
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalPatch {
-    pub enabled: Option<bool>,
-    pub model_id: Option<String>,
-    pub language: Option<String>,
 }
 
 /// 讯飞设置补丁（字段缺省 = 不修改）
@@ -197,6 +134,7 @@ pub struct RemotePatch {
     pub endpoint: Option<String>,
     pub adapter: Option<String>,
     pub model: Option<String>,
+    pub language: Option<String>,
     pub xfyun: Option<XfyunPatch>,
 }
 
@@ -253,8 +191,6 @@ fn validate_key(name: &str, value: Option<&str>, length: usize) -> Result<()> {
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
-    pub mode: Option<Mode>,
-    pub local: Option<LocalPatch>,
     pub remote: Option<RemotePatch>,
     /// OpenAI Key：缺省 = 不改；空串 = 删除；非空 = 覆盖
     pub api_key: Option<String>,
@@ -269,20 +205,6 @@ impl SettingsPatch {
             xfyun.validate()?;
         }
         let mut next = base.clone();
-        if let Some(mode) = self.mode {
-            next.mode = mode;
-        }
-        if let Some(local) = &self.local {
-            if let Some(enabled) = local.enabled {
-                next.local.enabled = enabled;
-            }
-            if let Some(model_id) = &local.model_id {
-                next.local.model_id = model_id.trim().to_string();
-            }
-            if let Some(language) = &local.language {
-                next.local.language = normalize_language(language)?;
-            }
-        }
         if let Some(remote) = &self.remote {
             if let Some(enabled) = remote.enabled {
                 next.remote.enabled = enabled;
@@ -299,6 +221,9 @@ impl SettingsPatch {
             if let Some(model) = &remote.model {
                 next.remote.model = model.trim().to_string();
             }
+            if let Some(language) = &remote.language {
+                next.remote.language = normalize_language(language)?;
+            }
             if let Some(xfyun) = &remote.xfyun {
                 if let Some(language) = &xfyun.language {
                     next.remote.xfyun.language = normalize_xfyun_language(language)?;
@@ -307,7 +232,7 @@ impl SettingsPatch {
         }
         // 旧 blob 可能留着未归一的语言值（如 " ZH " 或空串）。合并后统一写回
         // 规范形态再校验，避免非规范值原样持久化、到握手阶段才失败。
-        next.local.language = normalize_language(&next.local.language)?;
+        next.remote.language = normalize_language(&next.remote.language)?;
         next.remote.xfyun.language = normalize_xfyun_language(&next.remote.xfyun.language)?;
         validate(&next)?;
         Ok(next)
@@ -326,12 +251,7 @@ impl SettingsPatch {
 
 /// 校验设置
 pub fn validate(settings: &SpeechSettings) -> Result<()> {
-    if settings.local.enabled && settings.local.model_id.trim().is_empty() {
-        return Err(SpeechError::InvalidSettings(
-            "local model id must not be empty when local channel is enabled".to_string(),
-        ));
-    }
-    normalize_language(&settings.local.language)?;
+    normalize_language(&settings.remote.language)?;
     if settings.remote.xfyun.language.trim().is_empty() {
         return Err(SpeechError::InvalidSettings(
             "xfyun language must not be empty; use auto or a supported language".to_string(),
@@ -405,32 +325,37 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn defaults_are_local_first_but_remote_disabled() {
+    fn defaults_are_remote_only_and_xfyun_first() {
         let settings = SpeechSettings::default();
-        assert_eq!(settings.mode, Mode::Auto);
-        assert!(settings.local.enabled);
-        assert_eq!(settings.local.model_id, "small");
-        assert_eq!(settings.local.language, "auto");
         assert!(!settings.remote.enabled);
         assert_eq!(settings.remote.provider, Provider::XfyunRtasr);
         assert_eq!(settings.remote.endpoint, "wss://rtasr.xfyun.cn/v1/ws");
         assert_eq!(settings.remote.model, "rtasr");
+        assert_eq!(settings.remote.language, "auto");
         assert_eq!(settings.remote.xfyun.language, "auto");
+        let serialized = serde_json::to_value(&settings).unwrap();
+        assert!(serialized.get("mode").is_none());
+        assert!(serialized.get("local").is_none());
     }
 
     #[test]
     fn patch_merges_without_touching_other_fields() {
         let base = SpeechSettings::default();
         let patch: SettingsPatch = serde_json::from_value(json!({
-            "remote": { "enabled": false, "endpoint": "https://api.example.com/v1/audio/transcriptions", "model": "whisper-1" }
+            "remote": {
+                "enabled": false,
+                "endpoint": "https://api.example.com/v1/audio/transcriptions",
+                "model": "whisper-1",
+                "language": "ZH"
+            }
         }))
         .unwrap();
         let next = patch.apply(&base).unwrap();
-        assert_eq!(next.local, base.local);
-        assert_eq!(
-            next.remote.endpoint,
-            "https://api.example.com/v1/audio/transcriptions"
-        );
+        let mut expected = base.remote.clone();
+        expected.endpoint = "https://api.example.com/v1/audio/transcriptions".to_string();
+        expected.model = "whisper-1".to_string();
+        expected.language = "zh".to_string();
+        assert_eq!(next.remote, expected);
         assert!(!next.remote.enabled);
     }
 
@@ -449,7 +374,7 @@ mod tests {
     fn invalid_language_is_rejected() {
         let base = SpeechSettings::default();
         let patch: SettingsPatch = serde_json::from_value(json!({
-            "local": { "language": "中文" }
+            "remote": { "language": "中文" }
         }))
         .unwrap();
         assert_eq!(patch.apply(&base).unwrap_err().kind(), "invalid-settings");
@@ -460,12 +385,34 @@ mod tests {
         // 旧 blob 里的非规范值（大小写 / 空白 / 空串）在合并时写回规范形态，
         // 不把 " ZH " / 空串原样持久化到下一次握手。
         let mut base = SpeechSettings::default();
-        base.local.language = " ZH ".to_string();
+        base.remote.language = " ZH ".to_string();
         base.remote.xfyun.language = String::new();
         let patch = SettingsPatch::default();
         let next = patch.apply(&base).expect("legacy blob normalizes");
-        assert_eq!(next.local.language, "zh");
+        assert_eq!(next.remote.language, "zh");
         assert_eq!(next.remote.xfyun.language, "auto");
+    }
+
+    #[test]
+    fn legacy_local_fields_are_ignored() {
+        let settings: SpeechSettings = serde_json::from_value(json!({
+            "mode": "local-only",
+            "local": { "enabled": true, "modelId": "small", "language": "zh" },
+            "remote": {
+                "enabled": true,
+                "provider": "xfyun-rtasr",
+                "endpoint": "wss://rtasr.xfyun.cn/v1/ws",
+                "model": "rtasr",
+                "xfyun": { "language": "zh" }
+            }
+        }))
+        .unwrap();
+        assert_eq!(settings.remote.language, "auto");
+        assert_eq!(settings.remote.xfyun.language, "zh");
+        let serialized = serde_json::to_value(&settings).unwrap();
+        assert!(serialized.get("mode").is_none());
+        assert!(serialized.get("local").is_none());
+        validate(&settings).unwrap();
     }
 
     #[test]
@@ -477,10 +424,8 @@ mod tests {
     }
 
     #[test]
-    fn legacy_json_without_new_fields_loads_as_openai() {
+    fn legacy_json_without_provider_loads_as_openai() {
         let settings: SpeechSettings = serde_json::from_value(json!({
-            "mode": "remote-only",
-            "local": { "enabled": false, "modelId": "turbo", "language": "zh" },
             "remote": {
                 "enabled": true,
                 "endpoint": "https://api.example.com/v1/audio/transcriptions",
@@ -491,6 +436,7 @@ mod tests {
         .unwrap();
         assert_eq!(settings.remote.provider, Provider::OpenAi);
         assert_eq!(settings.remote.xfyun, XfyunSettings::default());
+        assert_eq!(settings.remote.language, "auto");
         validate(&settings).unwrap();
     }
 
@@ -521,7 +467,6 @@ mod tests {
                 model: "rtasr".to_string(),
                 ..RemoteSettings::default()
             },
-            ..SpeechSettings::default()
         };
         let serialized = serde_json::to_value(&settings).unwrap();
         assert_eq!(serialized["remote"]["provider"], "xfyun-rtasr");

@@ -1,11 +1,12 @@
-//! 流式听写链路：host-audio 采集 → 本地 host-stt 或讯飞流式会话
+//! 流式听写链路：host-audio 采集 → 讯飞 RTASR 流式会话
 //!
 //! 服务页诊断录音与调用方正式听写共用这一条链路：同一采集、同一会话、同一字段、
 //! 同一终态。页面直接使用 `capture-start/pull/stop`；其他应用经互调 API 的
 //! `capture-stream-*` 触达同一实现，并按会话令牌归属校验。
 //!
-//! 录音状态住 wasm 内存，停用 / 关闭时显式回收。讯飞分支的音频只经 wasm 转给
-//! 宿主 WebSocket，不经前端；开麦前先完成通道就绪判定，未配置 / 未授权时不开麦。
+//! 桌面端已取消本机识别，采集只服务讯飞流式通道；录音状态住 wasm 内存，停用 /
+//! 关闭时显式回收。音频只经 wasm 转给宿主 WebSocket，不经前端；开麦前先完成
+//! 通道就绪判定，未配置 / 未授权时不开麦。
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
@@ -29,19 +30,6 @@ const XFYUN_RING_BYTES: u32 = 1024 * 1024;
 const REPLAY_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
-enum CaptureKind {
-    Local {
-        session_id: String,
-        model_id: String,
-        language: String,
-    },
-    Remote {
-        session_id: u64,
-        language: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone)]
 struct CaptureState {
     /// 应用内会话令牌；互调调用方以它读取 / 停止自己的会话
     token: String,
@@ -53,7 +41,10 @@ struct CaptureState {
     offset: u64,
     bytes: u64,
     truncated: bool,
-    kind: CaptureKind,
+    /// 讯飞流式会话 id
+    session_id: u64,
+    /// 讯飞语种（auto 归一为 None）
+    language: Option<String>,
     /// 最近一次会话快照；停止时快照缺失用它保留已识别文本
     last_report: Option<SessionReport>,
     last_phase: Option<SessionPhase>,
@@ -128,11 +119,7 @@ pub fn start_owned(
         match guard.as_ref() {
             None => None,
             Some(state) => {
-                let stale = match &state.kind {
-                    CaptureKind::Remote { session_id, .. } => !xfyun::registry::exists(*session_id),
-                    CaptureKind::Local { .. } => false,
-                };
-                if !stale {
+                if xfyun::registry::exists(state.session_id) {
                     return Err("capture-already-running: 已有录音在进行".to_string());
                 }
                 let stream_id = state.stream_id.clone();
@@ -147,17 +134,7 @@ pub fn start_owned(
             "speech capture stale state released before start: previous session already terminal",
         );
     }
-    if use_remote(settings) {
-        start_remote(owner, owner_key, settings)
-    } else {
-        start_local(owner, owner_key, settings)
-    }
-}
-
-fn use_remote(settings: &SpeechSettings) -> bool {
-    settings.remote.enabled
-        && settings.remote.provider == wasmnest_speech_core::Provider::XfyunRtasr
-        && settings.mode != wasmnest_speech_core::Mode::LocalOnly
+    start_remote(owner, owner_key, settings)
 }
 
 fn language_option(language: &str) -> Option<String> {
@@ -204,7 +181,7 @@ fn start_remote(
     owner_key: Option<&str>,
     settings: &SpeechSettings,
 ) -> Result<Value, String> {
-    // SET-03：未就绪不得先开麦。配置类错误在这里就返回，`audio_open` 调用数为 0。
+    // 未就绪不得先开麦。配置类错误在这里就返回，`audio_open` 调用数为 0。
     ensure_remote_ready(settings)?;
     let stream_id = host::audio_open_with_ring(Some(XFYUN_RING_BYTES))?;
     if let Err(error) = host::audio_start(&stream_id) {
@@ -228,10 +205,8 @@ fn start_remote(
         offset: 0,
         bytes: 0,
         truncated: false,
-        kind: CaptureKind::Remote {
-            session_id,
-            language: language_option(&settings.remote.xfyun.language),
-        },
+        session_id,
+        language: language_option(&settings.remote.xfyun.language),
         last_report: None,
         last_phase: Some(SessionPhase::Streaming),
         replay_pcm: Vec::new(),
@@ -251,67 +226,6 @@ fn start_remote(
         "seq": 0,
         "offset": 0,
         "bytes": 0,
-    }))
-}
-
-fn start_local(
-    owner: Option<&str>,
-    owner_key: Option<&str>,
-    settings: &SpeechSettings,
-) -> Result<Value, String> {
-    if !settings.local.enabled {
-        return Err(format!(
-            "{}: local channel is disabled",
-            SpeechError::NoChannel("local channel is disabled".to_string()).kind()
-        ));
-    }
-    if !host::is_model_installed(&settings.local.model_id)? {
-        return Err("model-not-installed: 请先在模型页下载所选模型".to_string());
-    }
-
-    let stream_id = host::audio_open()?;
-    if let Err(error) = host::audio_start(&stream_id) {
-        let _ = host::audio_close(&stream_id);
-        return Err(error);
-    }
-    let session = host::open_session(&json!({
-        "modelId": settings.local.model_id,
-        "language": settings.local.language,
-    }));
-    let session_id = match session {
-        Ok(session_id) => session_id,
-        Err(error) => {
-            let _ = host::audio_stop(&stream_id);
-            let _ = host::audio_close(&stream_id);
-            return Err(error);
-        }
-    };
-    let token = next_token();
-    *lock() = Some(CaptureState {
-        token: token.clone(),
-        owner: owner.map(str::to_string),
-        owner_key: owner_key.map(str::to_string),
-        stream_id: stream_id.clone(),
-        offset: 0,
-        bytes: 0,
-        truncated: false,
-        kind: CaptureKind::Local {
-            session_id,
-            model_id: settings.local.model_id.clone(),
-            language: settings.local.language.clone(),
-        },
-        last_report: None,
-        last_phase: None,
-        replay_pcm: Vec::new(),
-        replay_truncated: false,
-    });
-    WasmHost.log_info("speech capture started (diagnostic)");
-    Ok(json!({
-        "sessionId": token,
-        "streamId": stream_id,
-        "provider": "local",
-        "modelId": settings.local.model_id,
-        "language": settings.local.language,
     }))
 }
 
@@ -340,23 +254,13 @@ fn pull_inner(token: Option<&str>) -> Result<Value, String> {
     let Some(state) = capture.as_mut() else {
         return Err("capture-not-running: 录音已结束".to_string());
     };
-    let kind = state.kind.clone();
     let mut bytes = state.bytes;
     let mut remote_report: Option<SessionReport> = None;
-    match &kind {
-        CaptureKind::Local { session_id, .. } => {
-            if !pcm.is_empty() {
-                bytes = host::append(session_id, &pcm)?;
-            }
-        }
-        CaptureKind::Remote { session_id, .. } => {
-            if !pcm.is_empty() {
-                append_replay(state, &pcm);
-                let report = xfyun::feed_capture(*session_id, &pcm, xfyun::clock::now_ms())?;
-                bytes = report.audio_bytes;
-                remote_report = Some(report);
-            }
-        }
+    if !pcm.is_empty() {
+        append_replay(state, &pcm);
+        let report = xfyun::feed_capture(state.session_id, &pcm, xfyun::clock::now_ms())?;
+        bytes = report.audio_bytes;
+        remote_report = Some(report);
     }
     state.offset = next_offset;
     state.bytes = bytes;
@@ -365,35 +269,29 @@ fn pull_inner(token: Option<&str>) -> Result<Value, String> {
         WasmHost.log_warn("speech capture ring truncated: audio lost before this pull");
     }
     let truncated_state = state.truncated;
+    let session_id = state.session_id;
     if let Some(report) = &remote_report {
         state.last_report = Some(report.clone());
-        let elapsed_ms = match &kind {
-            CaptureKind::Remote { session_id, .. } => {
-                xfyun::capture_elapsed(*session_id).unwrap_or(0)
-            }
-            CaptureKind::Local { .. } => 0,
-        };
+        let elapsed_ms = xfyun::capture_elapsed(session_id).unwrap_or(0);
         log_phase_transition(&mut state.last_phase, report, bytes, elapsed_ms);
     }
     drop(capture);
 
     // 诊断录音软上限：到点按用户停止同路径收尾（排空 + 结束帧 + 建 job），终态 completed
-    if let CaptureKind::Remote { session_id, .. } = &kind {
-        if remote_report
-            .as_ref()
-            .is_some_and(|report| report.phase == SessionPhase::Streaming)
-            && xfyun::capture_elapsed(*session_id)
-                .is_some_and(|elapsed| elapsed >= RTASR_CAPTURE_SOFT_LIMIT_MS)
-        {
-            WasmHost.log_info(
-                "speech capture soft limit reached: elapsed_ms>=600000, finishing as user stop",
-            );
-            let mut body = stop_inner(token)?;
-            if let Some(object) = body.as_object_mut() {
-                object.insert("autoFinished".to_string(), json!(true));
-            }
-            return Ok(body);
+    if remote_report
+        .as_ref()
+        .is_some_and(|report| report.phase == SessionPhase::Streaming)
+        && xfyun::capture_elapsed(session_id)
+            .is_some_and(|elapsed| elapsed >= RTASR_CAPTURE_SOFT_LIMIT_MS)
+    {
+        WasmHost.log_info(
+            "speech capture soft limit reached: elapsed_ms>=600000, finishing as user stop",
+        );
+        let mut body = stop_inner(token)?;
+        if let Some(object) = body.as_object_mut() {
+            object.insert("autoFinished".to_string(), json!(true));
         }
+        return Ok(body);
     }
 
     let level = host::audio_level(&snapshot.stream_id).unwrap_or(Value::Null);
@@ -483,85 +381,19 @@ fn stop_inner(token: Option<&str>) -> Result<Value, String> {
         guard.take().expect("capture state checked above")
     };
     // state 已离开全局槽：排空失败时 abort() 再也找不到它。先留下会话与
-    // 重放缓存坐标，失败路径据此统一释放宿主 / 讯飞会话，避免连接泄漏。
+    // 重放缓存坐标，失败路径据此统一释放讯飞会话，避免连接泄漏。
     let cache_token = state.token.clone();
-    let kind = state.kind.clone();
-    let result = match state.kind.clone() {
-        CaptureKind::Local {
-            session_id,
-            model_id,
-            language,
-        } => stop_local(state, session_id, model_id, language),
-        CaptureKind::Remote {
-            session_id,
-            language,
-        } => stop_remote(state, session_id, language),
-    };
+    let session_id = state.session_id;
+    let result = stop_remote(state);
     if result.is_err() {
-        match &kind {
-            CaptureKind::Local { session_id, .. } => {
-                let _ = host::abort_session(session_id);
-            }
-            CaptureKind::Remote { session_id, .. } => {
-                xfyun::abort_capture(*session_id);
-            }
-        }
+        xfyun::abort_capture(session_id);
         let _ = replay_cache::clear_one(&cache_token);
         WasmHost.log_warn("speech capture stop failed; session resources released");
     }
     result
 }
 
-fn stop_local(
-    state: CaptureState,
-    session_id: String,
-    model_id: String,
-    language: String,
-) -> Result<Value, String> {
-    let _cleanup = AudioCleanup::new(|| cleanup_audio(&state.stream_id));
-    let mut offset = state.offset;
-    let mut accepted = state.bytes;
-    for _ in 0..DRAIN_ROUNDS {
-        let (pcm, next_offset, truncated) =
-            host::audio_fetch(&state.stream_id, offset, FETCH_CHUNK)?;
-        if pcm.is_empty() {
-            break;
-        }
-        accepted = host::append(&session_id, &pcm)?;
-        offset = next_offset;
-        if truncated {
-            WasmHost.log_warn("speech capture ring truncated while draining");
-            break;
-        }
-    }
-    drop(_cleanup);
-    let host_job = host::finalize(&session_id).inspect_err(|_error| {
-        let _ = host::abort_session(&session_id);
-    })?;
-    let job = jobs::insert_local(
-        host_job,
-        model_id.clone(),
-        Some(language.clone()).filter(|language| language != "auto"),
-        accepted,
-        None,
-    );
-    WasmHost.log_info(&format!(
-        "speech capture stopped: job={job} bytes={accepted}"
-    ));
-    Ok(json!({
-        "jobId": job,
-        "channel": "local",
-        "state": "running",
-        "modelId": model_id,
-        "audioBytes": accepted,
-    }))
-}
-
-fn stop_remote(
-    state: CaptureState,
-    session_id: u64,
-    language: Option<String>,
-) -> Result<Value, String> {
+fn stop_remote(state: CaptureState) -> Result<Value, String> {
     let stream_id = state.stream_id.clone();
     let _cleanup = AudioCleanup::new(|| cleanup_audio(&stream_id));
     let mut state = state;
@@ -574,7 +406,7 @@ fn stop_remote(
             break;
         }
         append_replay(&mut state, &pcm);
-        match xfyun::feed_capture(session_id, &pcm, xfyun::clock::now_ms()) {
+        match xfyun::feed_capture(state.session_id, &pcm, xfyun::clock::now_ms()) {
             Ok(report) => bytes = report.audio_bytes,
             Err(error) => {
                 WasmHost.log_warn(&format!(
@@ -591,11 +423,13 @@ fn stop_remote(
         }
     }
     drop(_cleanup);
+    let session_id = state.session_id;
+    let language = state.language.clone();
     let now = xfyun::clock::now_ms();
     let _ = xfyun::finish_capture(session_id, now);
     let report = xfyun::capture_report(session_id);
     let Some(report) = report else {
-        // FAIL-05：会话快照缺失也不能把已识别文本一起丢掉。
+        // 会话快照缺失也不能把已识别文本一起丢掉。
         let partial = state
             .last_report
             .as_ref()
@@ -694,11 +528,6 @@ pub fn retry(
     let pcm = replay_cache::open(session_id)?
         .ok_or_else(|| "replay-unavailable: no cached audio for this session".to_string())?;
     let settings = crate::settings::load()?;
-    if !use_remote(&settings) {
-        return Err(
-            "replay-unavailable: cached audio belongs to the xfyun streaming channel".to_string(),
-        );
-    }
     ensure_remote_ready(&settings)?;
     let session = xfyun::create_capture_session(&settings)?;
     let now = xfyun::clock::now_ms();
@@ -764,14 +593,7 @@ fn abort_inner(token: Option<&str>) -> Result<bool, String> {
         return Ok(false);
     };
     let cache_token = state.token.clone();
-    match state.kind {
-        CaptureKind::Local { session_id, .. } => {
-            let _ = host::abort_session(&session_id);
-        }
-        CaptureKind::Remote { session_id, .. } => {
-            xfyun::abort_capture(session_id);
-        }
-    }
+    xfyun::abort_capture(state.session_id);
     let _ = host::audio_stop(&state.stream_id);
     let _ = host::audio_close(&state.stream_id);
     let _ = replay_cache::clear_one(&cache_token);

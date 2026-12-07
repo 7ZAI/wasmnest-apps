@@ -17,7 +17,8 @@ pub use record::{
     append_record, is_known_error_kind, trim_records, RecordEntry, ERROR_KINDS, MAX_RECORDS,
 };
 pub use request::{
-    encode_base64, parse_transcribe_request, ChannelRequest, MobileTranscribeInput, PreparedAudio,
+    encode_base64, parse_transcribe_request, ChannelRequest, MobileTranscribeInput, Mode,
+    PreparedAudio,
 };
 pub use response::{parse_transcript, Transcript, TranscriptSegment};
 pub use rtasr::{
