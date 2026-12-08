@@ -5,6 +5,7 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import i18n from '@/i18n'
 import AgentPoolArea from '@/components/orchestration/AgentPoolArea.vue'
 import AppSelectField from '@/components/ui/AppSelectField.vue'
+import Toggle from '@/components/Toggle.vue'
 import type { AgentOption, AgentProfileView } from '@/composables/orchestration/types'
 
 const execute = vi.fn()
@@ -107,11 +108,11 @@ describe('AgentPoolArea', () => {
     wrapper.unmount()
   })
 
-  it('空态与无可用 CLI 的提示互斥，并可显式刷新 CLI', async () => {
+  it('空态与无已安装 CLI 的提示互斥，并可显式刷新 CLI', async () => {
     const empty = mountPool([])
     await flushPromises()
     expect(empty.find('[data-testid="orchestration-pool-empty"]').exists()).toBe(true)
-    // 空态给可点的创建入口（有就绪 CLI 时可用），点击直接进创建表单
+    // 空态给可点的创建入口（注册表非空即可用），点击直接进创建表单
     const emptyCreate = empty.find('[data-testid="orchestration-pool-empty-create"]')
     expect(emptyCreate.exists()).toBe(true)
     expect(emptyCreate.attributes('disabled')).toBeUndefined()
@@ -125,18 +126,25 @@ describe('AgentPoolArea', () => {
     )
     await flushPromises()
     expect(noCli.text()).toContain('orchestration.pool.noCli')
+    // 全部未安装也能先建停用配置：类型清单来自 Agent Hub 注册表，不按安装态截断。
     expect(
       noCli.find('[data-testid="orchestration-pool-create"]').attributes('disabled'),
-    ).toBeDefined()
+    ).toBeUndefined()
     expect(
       noCli.find('[data-testid="orchestration-pool-empty-create"]').attributes('disabled'),
-    ).toBeDefined()
+    ).toBeUndefined()
     await noCli.find('[data-testid="orchestration-pool-refresh-cli"]').trigger('click')
     expect(noCli.emitted('refresh')).toHaveLength(1)
+
+    await noCli.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+    const toggle = noCli.findComponent(Toggle)
+    expect(toggle.props('modelValue')).toBe(false)
+    expect(toggle.props('disabled')).toBe(true)
     noCli.unmount()
   })
 
-  it('仅 Pi 已安装时，新建 Agent 的 CLI 下拉只包含 Pi', async () => {
+  it('Agent Hub 清单全量进入下拉，未安装 CLI 标注', async () => {
     const wrapper = mountPool([])
     await flushPromises()
 
@@ -147,12 +155,15 @@ describe('AgentPoolArea', () => {
       .findAllComponents(AppSelectField)
       .find((field) => field.props('testid') === 'orchestration-pool-cli')
     const options = cliField?.props('options') as { value: string; label: string }[]
-    expect(options.map((option) => option.value)).toEqual(['pi'])
+    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode'])
+    expect(options.find((option) => option.value === 'opencode')?.label).toContain(
+      'orchestration.pool.cliNotInstalled',
+    )
     expect(cliField?.props('modelValue')).toBe('pi')
     wrapper.unmount()
   })
 
-  it('多个 CLI 已安装时，新建 Agent 下拉使用 Agent Hub 的已安装清单', async () => {
+  it('下拉跟随 Agent Hub 全量清单（含未安装 / 无桥接标注）', async () => {
     const wrapper = mountPool(
       [],
       [
@@ -171,10 +182,61 @@ describe('AgentPoolArea', () => {
       .findAllComponents(AppSelectField)
       .find((field) => field.props('testid') === 'orchestration-pool-cli')
     const options = cliField?.props('options') as { value: string; label: string }[]
-    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode', 'claude'])
+    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode', 'codex', 'claude'])
+    expect(options.find((option) => option.value === 'codex')?.label).toContain(
+      'orchestration.pool.cliNotInstalled',
+    )
     expect(options.find((option) => option.value === 'claude')?.label).toContain(
       'orchestration.pool.cliNoBridge',
     )
+    wrapper.unmount()
+  })
+
+  it('选择未安装 CLI：自动停用、开关禁用、保存提交停用', async () => {
+    const wrapper = mountPool([])
+    await flushPromises()
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
+        return {
+          cli: 'opencode',
+          installed: false,
+          bridgeCapable: true,
+          models: [],
+          thinkingLevels: [],
+        }
+      }
+      if (command === COMMANDS.AGENT_PROFILE_CREATE) {
+        return { profile: { ...PROFILE, cli: 'opencode', enabled: false } }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+
+    await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+    const cliField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-cli')
+    expect(cliField?.props('help')).toBe('')
+
+    await cliField?.vm.$emit('update:modelValue', 'opencode')
+    await flushPromises()
+
+    const nextCliField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-cli')
+    expect(nextCliField?.props('help')).toBe('orchestration.pool.cliNotInstalledHint')
+    const toggle = wrapper.findComponent(Toggle)
+    expect(toggle.props('disabled')).toBe(true)
+    expect(toggle.props('modelValue')).toBe(false)
+
+    await wrapper.find('[data-testid="orchestration-pool-name"]').setValue('离线预置')
+    await wrapper.find('[data-testid="orchestration-pool-description"]').setValue('等装好再用')
+    await wrapper.find('[data-testid="orchestration-pool-save"]').trigger('click')
+    await flushPromises()
+
+    const call = execute.mock.calls.find(([command]) => command === COMMANDS.AGENT_PROFILE_CREATE)
+    expect(call?.[1]).toMatchObject({ cli: 'opencode', enabled: false })
     wrapper.unmount()
   })
 
@@ -439,12 +501,12 @@ describe('AgentPoolArea', () => {
     await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
     await flushPromises()
 
-    // 默认仍优先可编排的 pi（opencode 未安装）
+    // 默认仍优先可编排的 pi（opencode 未安装，但清单全量下发）
     const cliField = wrapper
       .findAllComponents(AppSelectField)
       .find((field) => field.props('testid') === 'orchestration-pool-cli')
     const options = cliField?.props('options') as { value: string; label: string }[]
-    expect(options.map((option) => option.value)).toEqual(['pi', 'claude'])
+    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode', 'claude'])
     expect(options.find((option) => option.value === 'claude')?.label).toContain(
       'orchestration.pool.cliNoBridge',
     )

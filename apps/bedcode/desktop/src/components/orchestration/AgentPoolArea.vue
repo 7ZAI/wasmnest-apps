@@ -2,12 +2,13 @@
 /**
  * Agent 智能体：编排的「人」这一侧。
  *
- * 成员 = 已安装 CLI + 模型 / 思考等级 + 标签 / 擅长 / 职责描述。编排 Agent 从
- * 这里选人，自动计划按职责描述匹配。创建源 = Agent 管理域已安装的 CLI
- *（`AgentDescriptor.bridge` 由后端给出），不在前端另造 CLI 白名单。
+ * 成员 = Agent Hub 清单中的 CLI + 模型 / 思考等级 + 标签 / 擅长 / 职责描述。编排
+ * Agent 从这里选人，自动计划按职责描述匹配。CLI 清单与安装状态由 Agent 管理域
+ * 下发（`orchestration.meta.agents`），前端不另造白名单。
  *
- * 成员收全部已安装 CLI；无桥接的 claude / codex 也能建配置，但卡片与下拉
- * 显式标「不可编排」，计划编辑器不会把它们列为候选（编排派发仍只走桥接）。
+ * 类型下拉收 Agent Hub 注册表全量 CLI：未安装的标「未安装」并可先建停用配置；
+ * 无桥接的 claude / codex 也能建配置，但卡片与下拉显式标「不可编排」，计划编辑器
+ * 不会把它们列为候选（编排派发仍只走桥接）。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -79,20 +80,29 @@ const form = reactive({
 const customModel = ref(false)
 const CUSTOM_MODEL = '__custom_model__'
 
-const installedAgents = computed(() => props.agents.filter((agent) => agent.ready))
-/** 默认选中优先选可编排的（无桥接成员可建，但不该成为默认） */
+const agentChoices = computed(() => props.agents)
+const installedAgents = computed(() => agentChoices.value.filter((agent) => agent.ready))
+/** 默认选中优先选已安装且可编排的；没有已安装 CLI 时回退注册表首项（保存为停用）。 */
 const defaultCli = computed(() => {
   const preferred = installedAgents.value.find((agent) => agent.orchestratable)
-  return preferred?.id ?? installedAgents.value[0]?.id ?? ''
+  return preferred?.id ?? installedAgents.value[0]?.id ?? agentChoices.value[0]?.id ?? ''
 })
+
+/** 当前选中的 CLI 是否已安装：未安装时后端拒绝启用，只能保存为停用。 */
+const selectedAgent = computed(
+  () => agentChoices.value.find((agent) => agent.id === form.cli) ?? null,
+)
+const selectedNotInstalled = computed(() => selectedAgent.value?.ready === false)
 
 /** 编辑禁用成员时保留当前 CLI（即使已卸载），不让「改个标签」变成换 CLI。 */
 const cliOptions = computed(() => {
-  const out = installedAgents.value.map((agent) => ({
+  const out = agentChoices.value.map((agent) => ({
     value: agent.id,
-    label: agent.orchestratable
-      ? agent.displayName
-      : `${agent.displayName} (${t('orchestration.pool.cliNoBridge')})`,
+    label: !agent.ready
+      ? `${agent.displayName} (${t('orchestration.pool.cliNotInstalled')})`
+      : agent.orchestratable
+        ? agent.displayName
+        : `${agent.displayName} (${t('orchestration.pool.cliNoBridge')})`,
   }))
   if (form.cli && !out.some((option) => option.value === form.cli)) {
     const known = props.agents.find((agent) => agent.id === form.cli)
@@ -222,7 +232,8 @@ function openCreate() {
   syncing = true
   resetForm()
   form.cli = defaultCli.value
-  form.enabled = true
+  // 未安装 CLI 只能存为停用：打开表单时就按默认项的真实安装态落「启用」。
+  form.enabled = selectedAgent.value?.ready !== false
   editorOpen.value = true
   syncing = false
   void loadOptions(form.cli)
@@ -239,7 +250,8 @@ function openEdit(profile: AgentProfileView) {
   form.tagsText = toText(profile.tags)
   form.specialtiesText = toText(profile.specialties)
   form.description = profile.description
-  form.enabled = profile.enabled
+  // 卸载后保留的成员只能以停用态保存：后端拒绝「启用 + 未安装」。
+  form.enabled = profile.enabled && profile.ready
   editorOpen.value = true
   syncing = false
   void loadOptions(form.cli)
@@ -252,6 +264,8 @@ watch(
   () => form.cli,
   (cli, previous) => {
     if (syncing || !editorOpen.value || cli === previous) return
+    // 切到未安装 CLI 时自动落停用；切回已安装不自动启用，避免覆盖用户意图。
+    if (selectedAgent.value?.ready === false) form.enabled = false
     form.thinkingLevel = ''
     form.model = ''
     void loadOptions(cli)
@@ -277,7 +291,8 @@ async function save() {
     tags: chips(form.tagsText),
     specialties: chips(form.specialtiesText),
     description: form.description.trim(),
-    enabled: form.enabled,
+    // 未安装 CLI 不允许启用：表单里的启用开关此时已禁用，提交仍显式归一。
+    enabled: selectedNotInstalled.value ? false : form.enabled,
   }
   try {
     if (editing.value) await api.update(editing.value.id, input)
@@ -295,6 +310,8 @@ async function save() {
 }
 
 async function toggleEnabled(profile: AgentProfileView) {
+  // 未安装且当前停用的成员不能启用（后端会拒绝）；按钮此时也禁用。
+  if (!profile.ready && !profile.enabled) return
   try {
     await api.update(profile.id, {
       name: profile.name,
@@ -399,7 +416,7 @@ onMounted(load)
       <button
         type="button"
         class="wb-btn-primary"
-        :disabled="installedAgents.length === 0"
+        :disabled="agentChoices.length === 0"
         data-testid="orchestration-pool-create"
         @click="openCreate"
       >
@@ -459,7 +476,7 @@ onMounted(load)
       <button
         type="button"
         class="wb-btn-primary mt-5"
-        :disabled="installedAgents.length === 0"
+        :disabled="agentChoices.length === 0"
         data-testid="orchestration-pool-empty-create"
         @click="openCreate"
       >
@@ -550,6 +567,7 @@ onMounted(load)
           <button
             type="button"
             class="wb-btn-ghost orch-pool-btn-sm"
+            :disabled="!profile.ready && !profile.enabled"
             data-testid="orchestration-pool-toggle"
             @click="toggleEnabled(profile)"
           >
@@ -590,6 +608,7 @@ onMounted(load)
             v-model="form.cli"
             :label="t('orchestration.pool.cli')"
             :options="cliOptions"
+            :help="selectedNotInstalled ? t('orchestration.pool.cliNotInstalledHint') : ''"
             required
             testid="orchestration-pool-cli"
           />
@@ -658,6 +677,7 @@ onMounted(load)
           <Toggle
             v-model="form.enabled"
             :label="t('orchestration.pool.enabled')"
+            :disabled="selectedNotInstalled"
             data-testid="orchestration-pool-enabled"
           />
         </div>

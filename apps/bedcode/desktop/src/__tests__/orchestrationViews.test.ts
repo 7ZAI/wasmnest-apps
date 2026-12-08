@@ -197,6 +197,9 @@ function view(status: string) {
   }
 }
 
+/** 当前挂载视图订阅的 Agent Hub 探测事件（测试内手动推送）。 */
+let detectionHandler: ((payload: unknown) => void) | null = null
+
 function makeContext(): PluginContext {
   const translate = (key: string, params?: Record<string, unknown>) => {
     if (!params) return key
@@ -215,7 +218,17 @@ function makeContext(): PluginContext {
       predictTerminalSize: async () => ({ cols: 120, rows: 30 }),
     },
     storage: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    events: { on: () => ({ dispose: () => {} }), emit: () => {} },
+    events: {
+      on: (name: string, handler: (payload: unknown) => void) => {
+        if (name === 'plugin:bedcode:detection') detectionHandler = handler
+        return {
+          dispose: () => {
+            if (detectionHandler === handler) detectionHandler = null
+          },
+        }
+      },
+      emit: () => {},
+    },
   } as unknown as PluginContext
 }
 
@@ -231,6 +244,7 @@ function mountView(component: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  detectionHandler = null
   execute.mockImplementation(async (command: string) => {
     switch (command) {
       case COMMANDS.ORCHESTRATION_META:
@@ -876,5 +890,30 @@ describe('列表筛选与图节点可读性', () => {
     const first = wrapper.findAll('[data-testid="orchestration-workflow-node"]')[0]
     expect(first.text()).toContain('n1')
     wrapper.unmount()
+  })
+})
+describe('Agent Hub 探测收敛后动态刷新池清单', () => {
+  it('探测中不刷新，收敛后静默刷新 meta', async () => {
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+    const metaCalls = () =>
+      execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_META).length
+    const before = metaCalls()
+    expect(before).toBeGreaterThan(0)
+    expect(detectionHandler).toBeTypeOf('function')
+
+    detectionHandler?.({ envStatus: 'detecting', clis: { pi: { status: 'detecting' } } })
+    await flushPromises()
+    expect(metaCalls()).toBe(before)
+
+    detectionHandler?.({
+      envStatus: 'ok',
+      clis: { pi: { status: 'ok' }, opencode: { status: 'ok' } },
+    })
+    await flushPromises()
+    expect(metaCalls()).toBe(before + 1)
+
+    wrapper.unmount()
+    expect(detectionHandler).toBeNull()
   })
 })

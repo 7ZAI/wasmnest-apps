@@ -685,13 +685,15 @@ const zhCN: MessageSchema = {
   'orchestration.pool.refreshCli': '刷新 CLI 状态',
   'orchestration.pool.title': 'Agent 智能体',
   'orchestration.pool.subtitle':
-    '从已安装的 Agent CLI 派生可复用的人格：模型、思考等级、标签、擅长与职责。编排 Agent 按这些描述匹配任务。',
+    '从 Agent Hub 检测到的 Agent CLI 派生可复用的人格：模型、思考等级、标签、擅长与职责。编排 Agent 按这些描述匹配任务。',
   'orchestration.pool.create': '新建 Agent 智能体',
   'orchestration.pool.createTitle': '新建 Agent 智能体',
   'orchestration.pool.editTitle': '编辑 Agent 智能体',
   'orchestration.pool.name': '名称',
   'orchestration.pool.cli': 'Agent 类型（CLI）',
   'orchestration.pool.cliNotInstalled': '未安装',
+  'orchestration.pool.cliNotInstalledHint':
+    '该 CLI 尚未安装：配置只能保存为停用，安装后可在卡片上启用。',
   'orchestration.pool.cliNoBridge': '无桥接 · 不可编排',
   'orchestration.pool.noBridgeTag': '无桥接',
   'orchestration.pool.bridgeHint': '该 CLI 没有桥接：配置可以保存，但编排节点不会把它列为候选。',
@@ -729,7 +731,8 @@ const zhCN: MessageSchema = {
   'orchestration.pool.deleteCheckFailed': '无法检查编排任务状态，请稍后重试。',
   'orchestration.pool.emptyTitle': '还没有 Agent 智能体',
   'orchestration.pool.emptyHint': '先创建 Agent，编排才能按职责选人。',
-  'orchestration.pool.noCli': '还没有已安装的 Agent CLI。先到「安装与更新」安装任一 Agent。',
+  'orchestration.pool.noCli':
+    '还没有已安装的 Agent CLI。可以先建停用配置，或到「安装与更新」安装任一 Agent。',
   'orchestration.pool.loading': '正在加载 Agent 智能体…',
   'orchestration.pool.loadFailed': 'Agent 智能体加载失败',
   'orchestration.pool.saveFailed': '保存 Agent 失败',

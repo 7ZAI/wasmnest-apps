@@ -4,9 +4,10 @@
 //! 运行参数，标签 / 擅长 / 职责描述是编排匹配语义。CLI 清单与安装状态由
 //! Agent 管理域提供，本域只引用、不另造 CLI 事实。
 //!
-//! 池子收全部已安装的 agent CLI（含无桥接的 claude / codex）：配置可保存，
-//! 能否被编排派发由 [`AgentProfileView::orchestratable`] 显性表达——计划校验
-//! 仍只接受有桥接的 CLI，不在创建期做隐式降级。
+//! 池子收 Agent Hub 注册表里的全部 agent CLI（含未安装与无桥接的 claude / codex）：
+//! 未安装的成员只能保存为停用，安装后可启用；能否被编排派发由
+//! [`AgentProfileView::orchestratable`] 显性表达——计划校验仍只接受有桥接的 CLI，
+//! 不在创建期做隐式降级。
 //!
 //! 校验是**纯函数**：安装状态经 [`CliFacts`] 注入，native 单测不碰宿主；
 //! wasm 命令层负责从 hub 取真实事实。

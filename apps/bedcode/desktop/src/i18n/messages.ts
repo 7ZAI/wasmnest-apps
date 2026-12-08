@@ -1999,6 +1999,7 @@ export type MessageSchema = {
   'orchestration.detail.orchestrator': string
   'orchestration.detail.noOrchestrator': string
   'orchestration.detail.requireApproval': string
+  'orchestration.pool.cliNotInstalledHint': string
   'orchestration.detail.approvalOn': string
   'orchestration.detail.approvalOff': string
   'orchestration.detail.matchReason': string

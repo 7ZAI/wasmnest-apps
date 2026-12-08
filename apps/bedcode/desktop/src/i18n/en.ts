@@ -720,13 +720,15 @@ const en: MessageSchema = {
   'orchestration.pool.refreshCli': 'Refresh CLI status',
   'orchestration.pool.title': 'Agents',
   'orchestration.pool.subtitle':
-    'Reusable personas derived from installed agent CLIs: model, thinking level, tags, specialties and responsibility. The orchestrator matches tasks against them.',
+    'Reusable personas derived from the agent CLIs detected by Agent Hub: model, thinking level, tags, specialties and responsibility. The orchestrator matches tasks against them.',
   'orchestration.pool.create': 'New agent',
   'orchestration.pool.createTitle': 'New agent',
   'orchestration.pool.editTitle': 'Edit agent',
   'orchestration.pool.name': 'Name',
   'orchestration.pool.cli': 'Agent type (CLI)',
   'orchestration.pool.cliNotInstalled': 'not installed',
+  'orchestration.pool.cliNotInstalledHint':
+    'This CLI is not installed: the profile is saved as disabled; enable it on the card after installing the CLI.',
   'orchestration.pool.cliNoBridge': 'no bridge · not orchestratable',
   'orchestration.pool.noBridgeTag': 'No bridge',
   'orchestration.pool.bridgeHint':
@@ -773,7 +775,7 @@ const en: MessageSchema = {
   'orchestration.pool.emptyHint':
     'Create an agent first so orchestration can pick by responsibility.',
   'orchestration.pool.noCli':
-    'No installed agent CLI yet. Install any agent under Install & Update first.',
+    'No installed agent CLI yet. You can create a disabled profile, or install an agent under Install & Update.',
   'orchestration.pool.loading': 'Loading agents…',
   'orchestration.pool.loadFailed': 'Failed to load agents',
   'orchestration.pool.saveFailed': 'Failed to save the agent',

@@ -71,7 +71,7 @@ const orchestratorOptions = computed(() =>
 )
 const isAutoMode = computed(() => createForm.mode === 'auto')
 const poolAgents = computed(() => meta.value?.agents ?? [])
-const hasReadyCli = computed(() => poolAgents.value.some((agent) => agent.ready))
+
 
 const filtered = computed(() =>
   items.value.filter((item) => {
@@ -134,6 +134,26 @@ async function load(options: { quiet?: boolean } = {}) {
   }
 }
 
+/**
+ * Agent Hub 探测是异步进程、逐项回灌：类型下拉必须随检测结果动态补齐。
+ * 只在整批探测收敛后静默刷新 meta——探测中的中间态不覆盖用户已选。
+ */
+const detectionSubscription = context.events.on(
+  'plugin:bedcode:detection',
+  (payload: unknown) => {
+    const state = payload as {
+      envStatus?: string
+      clis?: Record<string, { status?: string } | undefined>
+    } | null
+    const detecting =
+      state?.envStatus === 'detecting' ||
+      Object.values(state?.clis ?? {}).some((cli) => cli?.status === 'detecting')
+    if (detecting) return
+    stopPoolPoll()
+    void load({ quiet: true })
+  },
+)
+
 let poolPollSeq = 0
 let poolPollInFlight = false
 /** 卸载 / 失活代次：await 期间组件可能已离开，回来后不得再留下定时器 */
@@ -166,7 +186,9 @@ function startPoolPoll() {
         console.error('[orchestration] meta refresh failed', error)
       } finally {
         poolPollInFlight = false
-        if (seq === poolPollSeq && (hasReadyCli.value || Date.now() - startedAt > 45_000)) {
+        // 单项就绪不代表整批探测收敛（旧逻辑在这里提前停表，会把后完成
+        // 的 CLI 永久挡在下拉外）；只留超时兜底，收敛由探测事件停表。
+        if (seq === poolPollSeq && Date.now() - startedAt > 45_000) {
           stopPoolPoll()
         }
       }
@@ -210,6 +232,7 @@ onUnmounted(() => {
   poolPollResume = false
   stopPoolPoll()
   stream.stop()
+  detectionSubscription.dispose()
 })
 onDeactivated(() => {
   lifecycleSeq += 1
