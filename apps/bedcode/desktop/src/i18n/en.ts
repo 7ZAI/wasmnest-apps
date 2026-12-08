@@ -1755,7 +1755,7 @@ const en: MessageSchema = {
   'project.codeSettings.tabSize': 'Tab size',
   'project.codeSettings.wordWrap': 'Wrap long lines',
   'project.codeSettings.wrapHint':
-    'Wrapped lines hide the line-number column (numbers follow logical lines)',
+    'Long lines wrap within the pane; numbers still follow logical lines',
   'project.codeSettings.lineNumbers': 'Show line numbers',
   'project.codeSettings.highlight': 'Syntax highlighting',
   'project.codeSettings.reset': 'Reset to defaults',

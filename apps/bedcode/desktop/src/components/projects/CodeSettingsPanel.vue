@@ -127,30 +127,30 @@
         </div>
 
         <section class="wb-settings-section wb-settings-toggles">
-          <div data-testid="code-settings-wrap">
-            <Toggle
-              :model-value="settings.wordWrap"
-              :label="t('project.codeSettings.wordWrap')"
-              @update:model-value="emit('patch', { wordWrap: $event })"
-            />
-          </div>
-          <div data-testid="code-settings-line-numbers">
-            <Toggle
-              :model-value="settings.lineNumbers"
-              :label="t('project.codeSettings.lineNumbers')"
-              @update:model-value="emit('patch', { lineNumbers: $event })"
-            />
-          </div>
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-wrap"
+            :model-value="settings.wordWrap"
+            :label="t('project.codeSettings.wordWrap')"
+            @update:model-value="emit('patch', { wordWrap: $event })"
+          />
           <p v-if="settings.wordWrap" class="wb-settings-hint">
             {{ t('project.codeSettings.wrapHint') }}
           </p>
-          <div data-testid="code-settings-highlight">
-            <Toggle
-              :model-value="settings.highlight"
-              :label="t('project.codeSettings.highlight')"
-              @update:model-value="emit('patch', { highlight: $event })"
-            />
-          </div>
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-line-numbers"
+            :model-value="settings.lineNumbers"
+            :label="t('project.codeSettings.lineNumbers')"
+            @update:model-value="emit('patch', { lineNumbers: $event })"
+          />
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-highlight"
+            :model-value="settings.highlight"
+            :label="t('project.codeSettings.highlight')"
+            @update:model-value="emit('patch', { highlight: $event })"
+          />
         </section>
 
         <div class="wb-settings-footer">
@@ -352,7 +352,8 @@ function onFontSize(value: number | null): void {
 }
 
 .wb-settings-hint {
-  margin: -2px 0 0;
+  margin: -1px 0 1px;
+  padding: 0 6px 2px;
   color: var(--text-tertiary);
   font-size: calc(10.5px * var(--ui-scale));
   line-height: 1.4;
@@ -456,7 +457,25 @@ function onFontSize(value: number | null): void {
 .wb-settings-toggles {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
+}
+
+/* 设置行：整行可点、文字在左 / 开关在右（反转 Toggle 内部排列）。 */
+.wb-settings-switch {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  transition: background-color 120ms ease;
+}
+
+.wb-settings-switch:hover {
+  background: var(--bg-hover);
+}
+
+.wb-settings-switch :deep(span) {
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .wb-settings-footer {

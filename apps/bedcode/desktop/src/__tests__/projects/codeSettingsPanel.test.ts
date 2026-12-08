@@ -153,10 +153,21 @@ describe('CodeSettingsPanel', () => {
     expect(wrapper!.emitted('patch')?.[0]).toEqual([{ appearance: 'light' }])
   })
 
-  it('开启自动换行时提示行号列会隐藏', async () => {
+  it('开启自动换行时提示行号仍按逻辑行显示', async () => {
     mountPanel({ ...DEFAULT_CODE_VIEWER_SETTINGS, wordWrap: true })
     await flushPromises()
 
     expect(document.body.textContent).toContain('project.codeSettings.wrapHint')
+  })
+
+  it('行号开关独立发出 patch，不被换行开关牵制', async () => {
+    mountPanel({ ...DEFAULT_CODE_VIEWER_SETTINGS, wordWrap: true })
+    await flushPromises()
+
+    const lineNumbers = document.querySelector(
+      '[data-testid="code-settings-line-numbers"] input',
+    ) as HTMLInputElement
+    lineNumbers.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ lineNumbers: false }])
   })
 })

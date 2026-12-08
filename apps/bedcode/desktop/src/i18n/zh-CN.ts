@@ -1668,7 +1668,7 @@ const zhCN: MessageSchema = {
   'project.codeSettings.fontSize': '字号',
   'project.codeSettings.tabSize': 'Tab 宽度',
   'project.codeSettings.wordWrap': '自动换行',
-  'project.codeSettings.wrapHint': '自动换行时隐藏行号列（行号按逻辑行计）',
+  'project.codeSettings.wrapHint': '长行在面板宽度内折行；行号仍按逻辑行显示',
   'project.codeSettings.lineNumbers': '显示行号',
   'project.codeSettings.highlight': '语法高亮',
   'project.codeSettings.reset': '恢复默认',

@@ -90,7 +90,26 @@ describe('Toggle Component', () => {
       })
 
       const knob = wrapper.find('div.absolute')
-      expect(knob.classes()).toContain('left-[22px]')
+      expect(knob.classes()).toContain('left-[calc(100%_-_0.75rem_-_3px)]')
+    })
+
+    it('should center the knob vertically and keep equal side insets', () => {
+      const wrapper = mount(Toggle, {
+        props: {
+          modelValue: true,
+        },
+      })
+
+      const knob = wrapper.find('div.absolute')
+      expect(knob.classes()).toContain('top-1/2')
+      expect(knob.classes()).toContain('-translate-y-1/2')
+
+      const unchecked = mount(Toggle, {
+        props: {
+          modelValue: false,
+        },
+      })
+      expect(unchecked.find('div.absolute').classes()).toContain('left-[3px]')
     })
 
     it('should position toggle correctly when unchecked', () => {
