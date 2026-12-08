@@ -3,8 +3,13 @@
  *
  * 阅读面要把「跳到第 N 行」做成稳定能力，前提是每一行在 DOM 里有稳定标识。做法是
  * 把 shiki 的整块 `<pre><code>` 拆成逐行 `<span class="wb-code-line" data-line="N">`，
- * 行与行之间不再保留换行符，改由 CSS 的 `display: block` 断行——否则 `pre` 里的
- * `\n` 会再顶出一行空行，行号列与代码体立刻错位。
+ * 行与行之间不再保留换行符，改由 CSS 的逐行布局断行——否则 `pre` 里的 `\n` 会再
+ * 顶出一行空行。
+ *
+ * 行号与正文**同属一个行元素**：行号来自伪元素（`data-line-label`），所以自动换行
+ * 把一行折成多个视觉行时，行号仍钉在逻辑行的行首；行号数字不进入文本节点，查找层
+ * 按行内文本偏移定位命中时不会被行号污染。行号内容由调用方算好（纯数字），这里仍做
+ * 转义——它经 `v-html` 注入，不给「以后改成别的东西」留注入面。
  *
  * 只在字符串层做改造，不引入逐行组件：2MB 文件的 DOM 节点数不变，渲染与滚动没有
  * 可感知退化；着色仍走 shiki 的双主题 token，颜色口径不因本层改动重开。
@@ -14,6 +19,10 @@
 export const LINE_ATTR = 'data-line'
 /** 行元素类名 */
 export const LINE_CLASS = 'wb-code-line'
+/** 行内容类名（行号由行的 ::before 承担，内容本体包这一层才能整体折行） */
+export const LINE_CONTENT_CLASS = 'wb-code-line-content'
+/** 行号属性名：伪元素 `content: attr(data-line-label)` 从这里取数字 */
+export const LINE_LABEL_ATTR = 'data-line-label'
 /** 当前跳转目标行的类名（高亮由 JS 在 DOM 上切换，不参与字符串重建） */
 export const TARGET_LINE_CLASS = 'wb-code-line--target'
 
@@ -39,8 +48,17 @@ export function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function lineSpan(index: number, inner: string): string {
-  return `<span class="${LINE_CLASS}" ${LINE_ATTR}="${index + 1}">${inner}</span>`
+/** 行号文本 → 逐行标签；空串表示不显示行号，返回空数组即每行都不带标签 */
+function lineLabels(lineNumbers: string): string[] {
+  return lineNumbers === '' ? [] : lineNumbers.split('\n')
+}
+
+function lineSpan(index: number, inner: string, label?: string): string {
+  const labelAttr =
+    label === undefined || label === ''
+      ? ''
+      : ` ${LINE_LABEL_ATTR}="${escapeHtml(label)}"`
+  return `<span class="${LINE_CLASS}" ${LINE_ATTR}="${index + 1}"${labelAttr}><span class="${LINE_CONTENT_CLASS}">${inner}</span></span>`
 }
 
 /**
@@ -50,14 +68,15 @@ function lineSpan(index: number, inner: string): string {
  * 结构不符合预期（找不到 `<code>`）时原样返回：识别不了的输入宁可少一层能力，
  * 也不能把整屏代码拆坏。
  */
-export function linkHighlightedLines(html: string): string {
+export function linkHighlightedLines(html: string, lineNumbers = ''): string {
   const open = html.indexOf('<code>')
   const close = html.lastIndexOf('</code>')
   if (open < 0 || close <= open) return html
+  const labels = lineLabels(lineNumbers)
   const inner = html.slice(open + '<code>'.length, close)
   const shaped = inner
     .split('\n')
-    .map((line, index) => lineSpan(index, line))
+    .map((line, index) => lineSpan(index, line, labels[index]))
     .join('')
   return `${html.slice(0, open + '<code>'.length)}${shaped}${html.slice(close)}`
 }
@@ -68,23 +87,11 @@ export function linkHighlightedLines(html: string): string {
  * 容器仍是 `<pre class="wb-code-body"><code>`：`pre` 的空白语义与字号设置沿用现有
  * 样式，不给降级分支单开一套外观。
  */
-export function plainLinesHtml(content: string): string {
+export function plainLinesHtml(content: string, lineNumbers = ''): string {
+  const labels = lineLabels(lineNumbers)
   const lines = splitLines(content)
-  const shaped = lines.map((line, index) => lineSpan(index, escapeHtml(line))).join('')
-  return `<pre class="wb-code-body"><code>${shaped}</code></pre>`
-}
-
-/**
- * 行号列 → 逐行元素。
- *
- * 行号与正文必须**共用同一套行标识**：折叠要同时藏两边的行，否则行号列会比代码
- * 多出被折叠的那些行，两边立刻错位。行号内容由调用方算好（纯数字），这里仍做
- * 转义——它经 `v-html` 注入，不给「以后改成别的东西」留注入面。
- */
-export function gutterLinesHtml(lineNumbers: string): string {
-  if (lineNumbers === '') return ''
-  return lineNumbers
-    .split('\n')
-    .map((label, index) => lineSpan(index, escapeHtml(label)))
+  const shaped = lines
+    .map((line, index) => lineSpan(index, escapeHtml(line), labels[index]))
     .join('')
+  return `<pre class="wb-code-body"><code>${shaped}</code></pre>`
 }

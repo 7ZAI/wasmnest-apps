@@ -76,7 +76,21 @@ describe('ProjectFileContent 外观与换行', () => {
   })
 
   it('行号列按开关渲染', () => {
-    expect(mountContent().find('.wb-code-gutter').exists()).toBe(true)
-    expect(mountContent({ showLineNumbers: false }).find('.wb-code-gutter').exists()).toBe(false)
+    const withNumbers = mountContent()
+    expect(withNumbers.get('.wb-code-lines').classes()).toContain('wb-code--gutter')
+    expect(withNumbers.get('.wb-code-line').attributes('data-line-label')).toBe('1')
+
+    const withoutNumbers = mountContent({ showLineNumbers: false })
+    expect(withoutNumbers.get('.wb-code-lines').classes()).not.toContain('wb-code--gutter')
+    expect(withoutNumbers.get('.wb-code-line').attributes('data-line-label')).toBeUndefined()
+  })
+
+  it('自动换行开启时行号开关仍然独立生效，不再被换行强制隐藏', () => {
+    const wrapper = mountContent({ wordWrap: true, showLineNumbers: true })
+    const body = wrapper.get('.wb-code-lines')
+
+    expect(body.classes()).toContain('wb-code--wrap')
+    expect(body.classes()).toContain('wb-code--gutter')
+    expect(wrapper.get('.wb-code-line').attributes('data-line-label')).toBe('1')
   })
 })

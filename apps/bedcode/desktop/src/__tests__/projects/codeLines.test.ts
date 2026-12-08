@@ -24,7 +24,7 @@ const SHIKI_HTML =
 
 function lineElements(html: string): string[] {
   return [
-    ...html.matchAll(new RegExp(`<span class="${LINE_CLASS}" ${LINE_ATTR}="(\\d+)">`, 'g')),
+    ...html.matchAll(new RegExp(`<span class="${LINE_CLASS}" ${LINE_ATTR}="(\\d+)"`, 'g')),
   ].map((match) => match[1])
 }
 
@@ -71,5 +71,20 @@ describe('高亮 HTML 逐行化', () => {
     expect(lineElements(html)).toEqual(['1', '2', '3'])
     expect(html).toContain('<pre class="wb-code-body"><code>')
     expect(TARGET_LINE_CLASS).toBe('wb-code-line--target')
+  })
+
+  it('行号按逻辑行写入 data-line-label，关闭行号时整行不带标签', () => {
+    const withLabels = plainLinesHtml('a\nb', '1\n2')
+    expect(withLabels).toContain('data-line-label="1"')
+    expect(withLabels).toContain('data-line-label="2"')
+
+    const withoutLabels = plainLinesHtml('a\nb')
+    expect(withoutLabels).not.toContain('data-line-label')
+  })
+
+  it('高亮分支同样承接行号标签，内容包进可折行容器', () => {
+    const html = linkHighlightedLines(SHIKI_HTML, '1\n2\n3')
+    expect(html).toContain('data-line-label="3"')
+    expect(html).toContain('wb-code-line-content')
   })
 })

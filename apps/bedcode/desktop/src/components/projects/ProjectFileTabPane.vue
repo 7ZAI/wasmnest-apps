@@ -12,7 +12,7 @@
         :highlighted-html="highlightedHtml"
         :line-numbers="lineNumbers"
         :gutter-width="gutterWidth"
-        :show-line-numbers="settings.lineNumbers && !settings.wordWrap"
+        :show-line-numbers="settings.lineNumbers"
         :word-wrap="settings.wordWrap"
         :font-size="settings.fontSize"
         :font-family="settings.fontFamily"
@@ -243,9 +243,10 @@ function onFindQuery(value: string): void {
   search.setQuery(value)
 }
 
-// 着色就绪会让正文整块重建：查找标记与折叠都要跟着重画，否则会被换掉
+// 正文整块重建（着色就绪 / 换行与行号开关变化）后：查找标记与折叠都要跟着重画，
+// 否则会被新 DOM 换掉。
 watch(
-  highlightedHtml,
+  () => [highlightedHtml.value, settings.value.wordWrap, settings.value.lineNumbers] as const,
   () => {
     if (search.query.value.trim() !== '') search.refresh()
     fold.apply()
@@ -279,7 +280,7 @@ const fold = useCodeFold({
   // 正文一变，旧符号行号就不再可信；`useCodeOutline` 清空后折叠自然隐藏
   settled: computed(() => !outline.isLoading.value),
   bodyEl: () => contentRef.value?.bodyElement() ?? null,
-  gutterEl: () => contentRef.value?.gutterElement() ?? null,
+
   t,
 })
 

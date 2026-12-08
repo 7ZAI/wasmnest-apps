@@ -72,20 +72,15 @@
         {{ highlightNotice }}
       </div>
       <!-- 不换行时行宽取 max-content（长行横向滚动）；换行时必须让代码列能收缩，
-           否则父级的 max-content 宽度会让 pre-wrap 没有可折的边界。 -->
+           否则父级的 max-content 宽度会让 pre-wrap 没有可折的边界。
+           行号与正文同属一个行元素（行号由 `::before` 渲染），折行后按逻辑行对齐；
+           行号开关只决定行元素带不带 `data-line-label`。 -->
       <div class="flex items-stretch" :class="wordWrap ? 'w-full' : 'min-w-max'">
-        <pre
-          v-if="showLineNumbers"
-          ref="gutterEl"
-          class="wb-code wb-code-gutter shrink-0 select-none"
-          :style="{ width: gutterWidth }"
-          aria-hidden="true"
-          v-html="gutterHtml"
-        ></pre>
         <div
           ref="bodyEl"
           class="wb-code wb-code-host wb-code-lines"
-          :class="wordWrap && 'wb-code--wrap min-w-0 flex-1'"
+          :class="[wordWrap && 'wb-code--wrap min-w-0 flex-1', showLineNumbers && 'wb-code--gutter']"
+          :style="showLineNumbers ? { '--code-gutter-width': gutterWidth } : undefined"
           :data-testid="isHighlighted ? `${testIdPrefix}-highlighted` : undefined"
           v-html="bodyHtml"
         ></div>
@@ -108,7 +103,7 @@ import {
 import type { CodeFontFamily } from '@/utils/projects/codeViewerSettings'
 import {
   clampLine,
-  gutterLinesHtml,
+
   linkHighlightedLines,
   plainLinesHtml,
   splitLines,
@@ -186,7 +181,6 @@ const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, par
 // ==================== 行可寻址 ====================
 
 const bodyEl = ref<HTMLElement | null>(null)
-const gutterEl = ref<HTMLElement | null>(null)
 
 const lineTotal = computed(() => splitLines(props.content).length)
 const isHighlighted = computed(() => props.highlightedHtml.length > 0)
@@ -194,13 +188,15 @@ const isHighlighted = computed(() => props.highlightedHtml.length > 0)
 /**
  * 正文 HTML：高亮与纯文本两条分支都落成逐行元素（`data-line`），因此跳行、查找
  * 高亮与后续折叠都只依赖同一套行标识，不为降级分支另写一套定位逻辑。
+ *
+ * 行号作为行的 `data-line-label` 一起生成（伪元素渲染），所以换行与行号开关互不
+ * 牵制：关行号只是不输出标签，正文行结构不变。
  */
 const bodyHtml = computed(() =>
-  isHighlighted.value ? linkHighlightedLines(props.highlightedHtml) : plainLinesHtml(props.content),
+  isHighlighted.value
+    ? linkHighlightedLines(props.highlightedHtml, props.showLineNumbers ? props.lineNumbers : '')
+    : plainLinesHtml(props.content, props.showLineNumbers ? props.lineNumbers : ''),
 )
-
-/** 行号列与正文同一套行结构（折叠要两边一起藏） */
-const gutterHtml = computed(() => gutterLinesHtml(props.lineNumbers))
 
 /**
  * 当前高亮行。高亮是 DOM 上的视图态，而正文会在「高亮着色就绪」时整块重建
@@ -250,12 +246,7 @@ function bodyElement(): HTMLElement | null {
   return bodyEl.value
 }
 
-/** 行号列容器（折叠要同时藏两边的行） */
-function gutterElement(): HTMLElement | null {
-  return gutterEl.value
-}
-
-// 正文重建（着色就绪 / 自动更新 / 切折行）后补回目标行高亮
+// 正文重建（着色就绪 / 自动更新 / 切折行 / 行号开关）后补回目标行高亮
 watch(bodyHtml, async () => {
   const line = targetLine.value
   if (!line) return
@@ -263,7 +254,7 @@ watch(bodyHtml, async () => {
   lineElementAt(line)?.classList.add(TARGET_LINE_CLASS)
 })
 
-defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement, gutterElement })
+defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement })
 </script>
 
 <style scoped>
@@ -311,15 +302,6 @@ defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement, gutterElement })
   font-size: calc(11px * var(--ui-scale));
 }
 
-.wb-code-gutter {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  padding: 8px 14px 8px 8px;
-  text-align: right;
-  color: color-mix(in srgb, var(--code-fg, currentColor) 45%, transparent);
-  background: var(--code-bg, var(--bg-page));
-}
 
 /* 正文由 `v-html` 注入，命中这些选择器必须走 :deep（注入的子节点没有 scope 属性）；
    高亮分支是 shiki 的 `<pre class="shiki">`，纯文本分支是我们自建的
@@ -332,41 +314,64 @@ defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement, gutterElement })
   background-color: transparent !important;
 }
 
+/* 行号自己做左内边距，代码内容的左内边距让位（否则横向滚动时行号列切换尺寸） */
+.wb-code-lines.wb-code--gutter :deep(.shiki),
+.wb-code-lines.wb-code--gutter :deep(.wb-code-body) {
+  padding-left: 0;
+}
+
 /* 正文容器自身不再是一段文本：行由内部的 `.wb-code-line` 承担断行，
    容器只负责「整体是一个 pre 语义」。 */
 .wb-code-lines {
   white-space: pre;
 }
 
-/* 逐行元素：块级断行（行间不保留换行符，否则 pre 会再顶出一行），
-   空行用与行高一致的最小高度撑住，行号列才不会与代码体错位。
-   `position: relative` 是折叠开关的定位基准（开关绝对定位在左内边距里，
-   不挤动代码）。 */
+/* 逐行元素：flex 横排「行号 + 代码」（行间不保留换行符，否则 pre 会再顶出一行）。
+   空行用与行高一致的最小高度撑住。`position: relative` 是折叠开关的定位基准；
+   `align-items: flex-start` 让折行后的多行代码与行号一起从逻辑行首开始。 */
 .wb-code-lines :deep(.wb-code-line) {
-  display: block;
+  display: flex;
+  align-items: flex-start;
   position: relative;
   min-height: calc(var(--code-font-size, 13px) * var(--ui-scale) * 1.5);
 }
 
-/* 行号列与正文同一套行结构：折叠时两边一起藏，行号才不会与代码错位 */
-.wb-code-gutter :deep(.wb-code-line),
-.wb-code-gutter :deep(.wb-code-fold-gutter-row) {
-  display: block;
-  min-height: calc(var(--code-font-size, 13px) * var(--ui-scale) * 1.5);
+/* 代码内容单独成项：换行开关控制它整体折行，行号不会跟着被推走 */
+.wb-code-lines :deep(.wb-code-line-content) {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-/* 折叠隐藏的行。`.wb-code-line` 的 `display: block` 会盖掉 UA 的 `[hidden]`，
+/* 行号由伪元素渲染：不进入文本节点（查找层的行内偏移不受影响），
+   吸附在左侧（横向滚动时仍可见），背景取代码底色遮住滚过来的代码。 */
+.wb-code-lines :deep(.wb-code-line[data-line-label]::before) {
+  content: attr(data-line-label);
+  flex: 0 0 calc(var(--code-gutter-width, 4ch) + 12px);
+  width: calc(var(--code-gutter-width, 4ch) + 12px);
+  box-sizing: border-box;
+  align-self: stretch;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  padding: 0 14px 0 12px;
+  text-align: right;
+  color: color-mix(in srgb, var(--code-fg, currentColor) 45%, transparent);
+  background: var(--code-bg, var(--bg-page));
+  white-space: pre;
+  user-select: none;
+}
+
+/* 折叠隐藏的行。`.wb-code-line` 的 `display: flex` 会盖掉 UA 的 `[hidden]`，
    必须显式再压一层，否则 `hidden` 属性等于没写。 */
-.wb-code-lines :deep(.wb-code-line[hidden]),
-.wb-code-gutter :deep(.wb-code-line[hidden]) {
+.wb-code-lines :deep(.wb-code-line[hidden]) {
   display: none;
 }
 
-/* 折叠开关：绝对定位在正文左内边距里（行号与代码之间），不占行内空间 */
+/* 折叠开关：绝对定位在行号列与代码之间，不占行内空间 */
 .wb-code-lines :deep(.wb-code-fold-toggle) {
   position: absolute;
-  left: -11px;
-  top: 50%;
+  left: calc(var(--code-gutter-width, 0ch) + 2px);
+  top: 0.75em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -376,11 +381,10 @@ defineExpose({ gotoLine, clearTarget, lineTotal, bodyElement, gutterElement })
   color: var(--code-fg-muted, var(--text-tertiary));
   cursor: pointer;
   opacity: 0.55;
-  transform: translateY(-50%);
 }
 
 .wb-code-lines :deep(.wb-code-fold-toggle[aria-expanded='false']) {
-  transform: translateY(-50%) rotate(-90deg);
+  transform: rotate(-90deg);
 }
 
 .wb-code-lines :deep(.wb-code-fold-toggle:hover),

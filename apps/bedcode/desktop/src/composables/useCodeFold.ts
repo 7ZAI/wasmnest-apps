@@ -67,8 +67,7 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set<string>()
 const TOGGLE_CLASS = 'wb-code-fold-toggle'
 /** 折叠占位行（正文侧，可点展开） */
 const PLACEHOLDER_CLASS = 'wb-code-fold-placeholder'
-/** 折叠占位行（行号列侧，只为与正文行对齐，不可交互） */
-const GUTTER_ROW_CLASS = 'wb-code-fold-gutter-row'
+
 
 const CHEVRON_SVG =
   '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -95,11 +94,10 @@ export function useCodeFold(options: {
   /** 符号是否对应当前正文；`false`（加载中 / 正文已变）时不藏任何行 */
   settled: Ref<boolean>
   bodyEl: () => HTMLElement | null
-  gutterEl: () => HTMLElement | null
   /** 开关与占位的无障碍名称 / 文案 */
   t: (key: string, params?: Record<string, unknown>) => string
 }): CodeFold {
-  const { store, projectId, path, symbols, settled, bodyEl, gutterEl, t } = options
+  const { store, projectId, path, symbols, settled, bodyEl, t } = options
 
   const regions = computed(() => (settled.value ? foldableRegions(symbols.value) : []))
   const enabled = computed(() => regions.value.length > 0)
@@ -130,7 +128,7 @@ export function useCodeFold(options: {
     if (list.length === 0) return
     const body = bodyEl()
     if (!body) return
-    const gutter = gutterEl()
+
     const current = folded()
 
     // 改写后行号漂移：旧键不再对应任何区间，裁掉（否则折叠状态会无界增长）
@@ -161,39 +159,27 @@ export function useCodeFold(options: {
     }
 
     const plan = planFolds(list, current)
+    // 行号已并入每一行，藏行只需动正文这一份，不存在两边对齐问题
     for (const line of plan.hidden) {
-      for (const element of [lineElement(body, line), lineElement(gutter, line)]) {
-        if (!element) continue
-        element.setAttribute('hidden', '')
-        hiddenElements.push(element)
-      }
+      const element = lineElement(body, line)
+      if (!element) continue
+      element.setAttribute('hidden', '')
+      hiddenElements.push(element)
     }
 
     for (const placeholder of plan.placeholders) {
       const bodyLine = lineElement(body, placeholder.afterLine)
-      if (bodyLine) {
-        const row = document.createElement('button')
-        row.type = 'button'
-        row.className = PLACEHOLDER_CLASS
-        row.setAttribute('data-testid', 'file-fold-placeholder')
-        row.setAttribute('data-fold-key', placeholder.key)
-        row.setAttribute('data-fold-expand', 'true')
-        row.setAttribute(
-          'aria-label',
-          t('project.fold.expand', { name: placeholder.name }),
-        )
-        row.textContent = t('project.fold.placeholder', { n: placeholder.count })
-        bodyLine.insertAdjacentElement('afterend', row)
-        inserted.push(row)
-      }
-      const gutterLine = lineElement(gutter, placeholder.afterLine)
-      if (gutterLine) {
-        const row = document.createElement('span')
-        row.className = GUTTER_ROW_CLASS
-        row.setAttribute('aria-hidden', 'true')
-        gutterLine.insertAdjacentElement('afterend', row)
-        inserted.push(row)
-      }
+      if (!bodyLine) continue
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = PLACEHOLDER_CLASS
+      row.setAttribute('data-testid', 'file-fold-placeholder')
+      row.setAttribute('data-fold-key', placeholder.key)
+      row.setAttribute('data-fold-expand', 'true')
+      row.setAttribute('aria-label', t('project.fold.expand', { name: placeholder.name }))
+      row.textContent = t('project.fold.placeholder', { n: placeholder.count })
+      bodyLine.insertAdjacentElement('afterend', row)
+      inserted.push(row)
     }
   }
 
