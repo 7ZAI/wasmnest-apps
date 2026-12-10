@@ -32,10 +32,15 @@ pub(crate) struct TerminalConnection {
     pub(crate) session_id: Option<String>,
     /// 会话登记域解析出的 PTY 句柄（订阅时解析，会话重启后重订阅再解析）
     pub(crate) pty_id: Option<String>,
-    /// 每连接独立输出游标（ring-fetch 的 from_offset 基准）
+    /// 每连接独立输出游标（ring-fetch 的 from_offset 基准；也是搬运流的起点）
     pub(crate) cursor: u64,
-    /// 交付水位（背压记账；`Watermark` 是 Copy，drain 期间在局部副本上推进，
-    /// 轮末 / 早退时整体回写——**不跨宿主调用持锁**）
+    /// 宿主侧搬运流句柄（live 模式；`None` = 未建流 / poll 模式）
+    pub(crate) stream_id: Option<String>,
+    /// 交付水位（poll 模式由本插件记账；live 模式只保留 `base` 做 ack 换算，
+    /// pushed / acked / 驻留计数以宿主搬运流状态为准）
+    ///
+    /// `Watermark` 是 Copy：drain 期间在局部副本上推进，轮末 / 早退时整体回写
+    /// （**不跨宿主调用持锁**）。
     pub(crate) watermark: Watermark,
     /// 全新订阅的首拉待做「尾部裁剪 + 起点对齐」（issue #1 F3/F6）。
     /// 宿主 fetch 放在锁外的 [`prepare_replay`] 里做；无论成败都清标记，
@@ -88,6 +93,7 @@ pub fn on_client_connect(client_id: &str, endpoint_id: &str) {
             session_id: None,
             pty_id: None,
             cursor: 0,
+            stream_id: None,
             watermark: Watermark::default(),
             replay_pending: false,
             replay_from_start: false,
@@ -100,10 +106,18 @@ pub fn on_client_connect(client_id: &str, endpoint_id: &str) {
 /// 连接断开：摘除该连接的订阅态（client-disconnect 事件驱动；幂等）
 #[cfg(target_arch = "wasm32")]
 pub fn on_client_disconnect(client_id: &str) {
-    let mut table = lock_or_recover(&CONNECTIONS);
-    let before = table.len();
-    table.retain(|c| c.client_id != client_id);
-    if table.len() != before {
+    // 先摘连接、锁外停流：detach 是宿主调用（等待搬运任务退出），不能在锁内做
+    let removed = {
+        let mut table = lock_or_recover(&CONNECTIONS);
+        table
+            .iter()
+            .position(|c| c.client_id == client_id)
+            .map(|index| table.remove(index))
+    };
+    if let Some(conn) = removed {
+        if let Some(stream_id) = &conn.stream_id {
+            super::pump::detach_stream(stream_id);
+        }
         tracing_dbg_disconnect(client_id);
     }
 }
@@ -111,13 +125,16 @@ pub fn on_client_disconnect(client_id: &str) {
 /// 插件停用：清空全部订阅态（不残留连接级任务/状态）
 #[cfg(target_arch = "wasm32")]
 pub fn purge_all() {
-    let mut table = lock_or_recover(&CONNECTIONS);
-    if !table.is_empty() {
-        WasmHost.log_info(&format!(
-            "ws terminal: purged {} connection(s)",
-            table.len()
-        ));
+    // 只清连接表：搬运流的宿主侧回收由停用钩子完成（能力域在停用期把该插件
+    // 全部流停掉），此处逐个 detach 会在关停路径上白等每条流的退出窗口。
+    let count = {
+        let mut table = lock_or_recover(&CONNECTIONS);
+        let count = table.len();
         table.clear();
+        count
+    };
+    if count > 0 {
+        WasmHost.log_info(&format!("ws terminal: purged {count} connection(s)"));
     }
 }
 

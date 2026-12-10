@@ -3,22 +3,35 @@
 use super::super::*;
 use super::{fn_body, ws_terminal_sources};
 
-/// S5 宿主限频唤醒必须驱动 WS drain（否则移动端空闲期只能等 1s tick）
+/// S5 输出通知只唤醒插件前端；WS 字节由宿主搬运流自主推送
+///
+/// 搬运下沉后，「移动端空闲期首个字节要等 1s tick」的结构性问题由宿主任务解决，
+/// 通知链路不得再驱动插件拉取（否则等于把搬运又搬回 guest）。
 #[test]
-fn lib_routes_output_notify_to_ws_drain() {
+fn output_notify_only_wakes_frontend() {
     let src = std::fs::read_to_string(format!(
         "{}/src/entry/plugin/runtime.rs",
         env!("CARGO_MANIFEST_DIR")
     ))
-    .expect("read lib.rs");
+    .expect("read runtime.rs");
     let route = fn_body(&src, "fn on_message(");
     assert!(
         route.contains("output::on_pty_output(&msg.payload)"),
         "限频唤醒必须仍转成前端事件"
     );
     assert!(
-        route.contains("ws_terminal::drain_session("),
-        "同一份限频唤醒必须驱动 WS 连接 drain（实测延迟档：空闲后首个字节最坏 1s）"
+        !route.contains("drain_session"),
+        "WS 字节搬运已下沉宿主：输出通知不得再驱动插件侧 drain"
+    );
+
+    let pump = std::fs::read_to_string(format!(
+        "{}/src/domains/terminal/ws_terminal/pump.rs",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("read pump.rs");
+    assert!(
+        pump.contains("pty_stream_attach") && pump.contains("pty_stream_detach"),
+        "live 模式必须经宿主搬运原语建流 / 停流（否则字节又走回插件循环）"
     );
 }
 

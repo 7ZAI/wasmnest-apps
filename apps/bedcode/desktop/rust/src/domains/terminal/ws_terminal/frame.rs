@@ -4,8 +4,8 @@
 
 #[cfg(target_arch = "wasm32")]
 use super::{
-    drain_for, on_client_connect, prepare_replay, with_conn, TerminalConnection, TerminalMode,
-    Watermark,
+    drain_for, on_client_connect, prepare_replay, pump, with_conn, TerminalConnection,
+    TerminalMode, Watermark,
 };
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::host::{HostLog, HostPty, HostWebsocket};
@@ -58,6 +58,24 @@ pub(crate) fn error_frame_json(err: &TerminalError) -> String {
     serde_json::json!({ "type": "error", "code": err.code, "message": err.message }).to_string()
 }
 
+/// 一帧处理完后需要在**连接表锁外**执行的副作用
+///
+/// 搬运流是宿主侧任务：`ack` / `detach` 都是宿主调用，必须在锁外做（锁内只改连接
+/// 状态），否则慢客户端的一次 detach 会把整张连接表卡住。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) struct FrameActions {
+    /// 需要推进一轮（订阅 / 重放 / 轮询；live 模式下由 `drain_for` 建流或查缺口）
+    pub(crate) drain: bool,
+    /// 转发给宿主搬运流的确认：`(stream_id, 环绝对偏移)`
+    pub(crate) ack: Option<(String, u64)>,
+    /// 需要在锁外停止的搬运流
+    pub(crate) detach: Option<String>,
+    /// 停流之后才发的文本回帧（`unsubscribed`）：先停流再确认，客户端不会在
+    /// 「已退订」之后又收到一帧在途数据
+    pub(crate) reply: Option<String>,
+}
+
 /// 帧 JSON 的词表（小写 `type` 字段；未知/畸形 → 显性 error 帧）
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +100,7 @@ pub(crate) struct TerminalFrame {
 pub(crate) fn handle_text_frame(
     conn: &mut TerminalConnection,
     frame: &serde_json::Value,
-) -> Result<bool, TerminalError> {
+) -> Result<FrameActions, TerminalError> {
     let parsed: TerminalFrame = serde_json::from_value(frame.clone())
         .map_err(|e| format!("invalid terminal frame: {e}"))?;
     match parsed.frame_type.as_str() {
@@ -123,24 +141,27 @@ pub(crate) fn handle_text_frame(
             // 带内清屏（P0-3）：与重放字节同序，前端不再依赖带外事件清屏
             conn.replay_clear_pending = true;
             conn.mode = mode;
-            Ok(true)
+            conn.stream_id = None;
+            Ok(FrameActions {
+                drain: true,
+                ..FrameActions::default()
+            })
         }
         "unsubscribe" => {
-            // 回帧先发后提交（与 subscribe 同理由）：unsubscribed 发不出去 →
-            // 连接保留订阅态（客户端未收到确认、仍按订阅中自处），避免
-            // 单侧清状态后客户端对不上基线
-            send_text(
-                &conn.endpoint_id,
-                &conn.client_id,
-                &serde_json::json!({ "type": "unsubscribed" }).to_string(),
-            )?;
+            // 回帧改为**停流之后**再发（见 FrameActions::reply）：带外先停流，
+            // 保证「已退订」之后不会再有一帧在途数据落到客户端
+            let stream_id = conn.stream_id.take();
             conn.session_id = None;
             conn.pty_id = None;
             conn.cursor = 0;
             conn.replay_pending = false;
             conn.replay_from_start = false;
             conn.replay_clear_pending = false;
-            Ok(false)
+            Ok(FrameActions {
+                detach: stream_id,
+                reply: Some(serde_json::json!({ "type": "unsubscribed" }).to_string()),
+                ..FrameActions::default()
+            })
         }
         // 流控信号：客户端按 **xterm 解析完成水位**确认已消费的本地累计字节。
         //
@@ -157,8 +178,16 @@ pub(crate) fn handle_text_frame(
             let offset = parsed
                 .offset
                 .ok_or_else(|| TerminalError::other("ack: missing offset"))?;
+            // 本地计数 → 环绝对偏移的换算留在插件侧（宿主只收绝对水位）
+            let absolute = pump::acked_offset(conn.watermark.base, offset);
             conn.watermark.note_acked_local(offset);
-            Ok(true)
+            let ack = conn.stream_id.as_ref().map(|id| (id.clone(), absolute));
+            Ok(FrameActions {
+                // poll 模式没有搬运流：ack 之后仍要自己拉一轮
+                drain: conn.mode == TerminalMode::Poll,
+                ack,
+                ..FrameActions::default()
+            })
         }
         // 客户端已清屏重锚：游标置为客户端给的新基准（ring_resync 后的续拉点）
         "resync" => {
@@ -167,7 +196,13 @@ pub(crate) fn handle_text_frame(
                 .ok_or_else(|| TerminalError::other("resync: missing offset"))?;
             conn.cursor = offset;
             conn.watermark.reanchor(offset);
-            Ok(true)
+            // 客户端重锚：旧搬运流的基准已失效，交给下一轮 drain 重建
+            let detach = conn.stream_id.take();
+            Ok(FrameActions {
+                drain: true,
+                detach,
+                ..FrameActions::default()
+            })
         }
         "input" => {
             let data = parsed
@@ -180,10 +215,16 @@ pub(crate) fn handle_text_frame(
             WasmHost.pty_write(&pty_id, data.as_bytes()).map_err(|e| {
                 TerminalError::other(format!("host pty write failed: {}", e.message))
             })?;
-            // 输入后立即 drain（回声与随输入产生的输出即时返回）
-            Ok(true)
+            // live 模式的回显由宿主搬运流推送；poll 模式仍需自己拉一轮
+            Ok(FrameActions {
+                drain: conn.mode == TerminalMode::Poll,
+                ..FrameActions::default()
+            })
         }
-        "poll" => Ok(true),
+        "poll" => Ok(FrameActions {
+            drain: true,
+            ..FrameActions::default()
+        }),
         other => Err(TerminalError::other(format!(
             "unknown terminal frame type: {other}"
         ))),
@@ -196,7 +237,7 @@ pub(crate) fn handle_text_frame(
 pub(crate) fn handle_binary_frame(
     conn: &mut TerminalConnection,
     payload: &[u8],
-) -> Result<bool, TerminalError> {
+) -> Result<FrameActions, TerminalError> {
     let pty_id = conn
         .pty_id
         .clone()
@@ -204,7 +245,10 @@ pub(crate) fn handle_binary_frame(
     WasmHost
         .pty_write(&pty_id, payload)
         .map_err(|e| TerminalError::other(format!("host pty write failed: {}", e.message)))?;
-    Ok(true)
+    Ok(FrameActions {
+        drain: conn.mode == TerminalMode::Poll,
+        ..FrameActions::default()
+    })
 }
 
 /// events-ws 服务端域回调（声明端点 `terminal` 的入站帧）——宿主只转原始帧
@@ -219,7 +263,20 @@ pub fn on_client_message(
     if with_conn(client_id, |_| ()).is_none() {
         on_client_connect(client_id, endpoint_id);
     }
-    let need_drain = with_conn(client_id, |conn| {
+    // 重复订阅：先停旧流再回 subscribed（顺序 = 停流 → 回帧 → 建新流）。
+    // 旧流的字节属于上一个会话，不能落到新订阅的重放序列里。
+    if kind == "text" {
+        let text = String::from_utf8_lossy(payload);
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+            if value.get("type").and_then(|v| v.as_str()) == Some("subscribe") {
+                let previous = with_conn(client_id, |conn| conn.stream_id.take()).flatten();
+                if let Some(previous) = previous {
+                    pump::detach_stream(&previous);
+                }
+            }
+        }
+    }
+    let actions = with_conn(client_id, |conn| {
         let result = match kind {
             "text" => {
                 let text = String::from_utf8_lossy(payload);
@@ -232,15 +289,30 @@ pub fn on_client_message(
             other => Err(TerminalError::other(format!("unknown frame kind: {other}"))),
         };
         match result {
-            Ok(need) => need,
+            Ok(actions) => actions,
             Err(e) => {
                 let _ = send_text(endpoint_id, client_id, &error_frame_json(&e));
-                false
+                FrameActions::default()
             }
         }
     })
-    .unwrap_or(false);
-    if need_drain {
+    .unwrap_or_default();
+    // 锁外：宿主搬运副作用（确认 / 停止）
+    if let Some((stream_id, acked)) = &actions.ack {
+        pump::ack_stream(stream_id, *acked);
+    }
+    if let Some(stream_id) = &actions.detach {
+        pump::detach_stream(stream_id);
+    }
+    if let Some(reply) = &actions.reply {
+        // 停流已发生，回帧失败只能留痕（客户端会按超时重试退订/重订阅）
+        if let Err(e) = send_text(endpoint_id, client_id, reply) {
+            WasmHost.log_warn(&format!(
+                "ws terminal: unsubscribed 回帧发送失败（client_id={client_id}）: {e}"
+            ));
+        }
+    }
+    if actions.drain {
         // 首拉（subscribe 后第一轮）：先把重放窗口裁到尾部并对齐起点
         prepare_replay(client_id);
         drain_for(endpoint_id, client_id).map_err(anyhow::Error::msg)?;
@@ -266,4 +338,12 @@ pub(crate) fn send_text(endpoint_id: &str, client_id: &str, text: &str) -> Resul
     WasmHost
         .ws_send_text_to_client(endpoint_id, client_id, text)
         .map_err(|e| format!("ws terminal: send-text-to-client failed: {}", e.message))
+}
+
+/// 二进制帧出口（语法控制序列 / 重放数据；与文本帧共用同一客户端出站队列）
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn send_binary(endpoint_id: &str, client_id: &str, data: &[u8]) -> Result<(), String> {
+    WasmHost
+        .ws_send_binary_to_client(endpoint_id, client_id, data)
+        .map_err(|e| format!("ws terminal: send-binary-to-client failed: {}", e.message))
 }

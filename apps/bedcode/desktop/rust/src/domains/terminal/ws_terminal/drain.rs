@@ -1,13 +1,16 @@
-//! `ws_terminal` 的 drain 职责。
+//! `ws_terminal` 的推进职责：poll 模式的有界拉取 + live 模式的策略推进。
+//!
+//! live 模式的字节由宿主搬运流发送，本模块只负责建流 / 读缺口 / 重锚；
+//! poll 模式保留插件自己的 `ring-fetch` 循环（客户端驱动的拉取节奏）。
 //!
 //! 子模块只经 `super`（mod.rs 汇总面）取同目录实现，不直接引用兄弟文件。
 
+#[cfg(target_arch = "wasm32")]
+use super::{pump, send_text, with_conn, TerminalMode, WsWatermarkRow, CONNECTIONS};
 use super::{
     ring_resync_payload, Gate, Watermark, MAX_FETCHES_PER_CYCLE, MAX_FETCH_BYTES, PARK_MAX_CYCLES,
     REPLAY_CLEAR_SEQUENCE,
 };
-#[cfg(target_arch = "wasm32")]
-use super::{send_text, with_conn, TerminalMode, WsWatermarkRow, CONNECTIONS};
 #[cfg(target_arch = "wasm32")]
 use crate::lock::lock_or_recover;
 use crate::output::{HIGH_WATER_BYTES, LOW_WATER_BYTES};
@@ -213,10 +216,12 @@ pub(crate) fn drain_round<P: DrainPort>(
     Ok(())
 }
 
-/// 对指定连接做一轮有界 drain（wasm 路径：锁内快照 → 锁外一轮 → 无条件回写）
+/// 对指定连接推进一步（wasm 路径：锁内快照 → 锁外一轮 → 无条件回写）
+///
+/// live 模式只做策略推进：首轮建宿主搬运流，后续轮读状态并在环淘汰时重锚；
+/// poll 模式仍走插件自己的有界拉取（`drain_round`）。
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn drain_for(endpoint_id: &str, client_id: &str) -> Result<(), String> {
-    // 水位在局部副本上推进，轮末整体回写（不跨宿主调用持连接表锁）
     let snapshot = with_conn(client_id, |c| {
         Some((
             c.session_id.clone()?,
@@ -224,33 +229,58 @@ pub(crate) fn drain_for(endpoint_id: &str, client_id: &str) -> Result<(), String
             c.cursor,
             c.watermark,
             c.replay_clear_pending,
+            c.mode,
+            c.stream_id.clone(),
         ))
     })
     .flatten();
-    let Some((session_id, pty_id, cursor, watermark, clear_pending)) = snapshot else {
-        return Ok(()); // 未订阅 / 无句柄：无事可拉
+    let Some((session_id, pty_id, cursor, watermark, clear_pending, mode, stream_id)) = snapshot
+    else {
+        return Ok(()); // 未订阅 / 无句柄：无事可做
     };
-    let mut state = DrainState {
+
+    if mode == TerminalMode::Poll {
+        // 水位在局部副本上推进，轮末整体回写（不跨宿主调用持连接表锁）
+        let mut state = DrainState {
+            cursor,
+            watermark,
+            clear_pending,
+        };
+        let result = drain_round(
+            &HostDrain,
+            endpoint_id,
+            client_id,
+            &session_id,
+            &pty_id,
+            &mut state,
+        );
+        // **无条件回写**（进度、早退、硬错误都不豁免）：已成功下发的块必须落地。
+        with_conn(client_id, |c| {
+            c.cursor = state.cursor;
+            c.watermark = state.watermark;
+            c.replay_clear_pending = state.clear_pending;
+        });
+        return result;
+    }
+
+    let state = pump::LiveSync {
+        stream_id,
         cursor,
         watermark,
         clear_pending,
     };
-    let result = drain_round(
-        &HostDrain,
-        endpoint_id,
-        client_id,
-        &session_id,
-        &pty_id,
-        &mut state,
-    );
-    // **无条件回写**（进度、早退、硬错误都不豁免）：已成功下发的块必须落地。
-    // 漏写的后果是下一轮从旧游标重发已送达字节 —— 客户端重复输出（M2）。
-    with_conn(client_id, |c| {
-        c.cursor = state.cursor;
-        c.watermark = state.watermark;
-        c.replay_clear_pending = state.clear_pending;
+    let result = pump::sync_live(&pump::HostStream, endpoint_id, client_id, &pty_id, state);
+    with_conn(client_id, |c| match &result {
+        // 成功轮次把宿主已推送游标与本地位移一起回写：退出尾帧 / 流重建都从
+        // 最新位置续拉，而不是订阅时的对齐起点。
+        Ok(sync) | Err((_, sync)) => {
+            c.stream_id = sync.stream_id.clone();
+            c.cursor = sync.cursor;
+            c.watermark = sync.watermark;
+            c.replay_clear_pending = sync.clear_pending;
+        }
     });
-    result
+    result.map(|_| ()).map_err(|(error, _)| error)
 }
 
 /// `DrainPort` 的 wasm 生产实现
@@ -288,28 +318,11 @@ impl DrainPort for HostDrain {
     }
 }
 
-/// 宿主限频唤醒驱动：某会话的环有新字节 → 该会话全部 live 订阅连接各拉一轮
+/// 调度 tick 兜底推进：live 连接查缺口（宿主搬运流自主发货），poll 连接拉一轮
+/// 调度 tick 兜底推进（挂既有 1s scheduler tick）
 ///
-/// 触发源是宿主 `<owner>::pty:output`（同句柄 ≥50 ms 一条，`host_api/pty_output.rs`）。
-/// 此前该通知只唤醒插件**自己的前端**（`output::on_pty_output` → 前端事件），
-/// 移动端 WS 路径拿不到 → 空闲期首个字节只能等 1 s 调度 tick。接上之后
-/// 「无输入触发的输出」（`sleep 3; echo`、后台构建日志、`tail -f`）的感知延迟
-/// 从最坏 1 s 降到 ~50 ms。
-#[cfg(target_arch = "wasm32")]
-pub fn drain_session(session_id: &str) {
-    let targets: Vec<(String, String)> = {
-        let table = lock_or_recover(&CONNECTIONS);
-        table
-            .iter()
-            .filter(|c| c.session_id.as_deref() == Some(session_id) && c.mode == TerminalMode::Live)
-            .map(|c| (c.endpoint_id.clone(), c.client_id.clone()))
-            .collect()
-    };
-    run_drains(targets, "output notify");
-}
-
-/// 调度 tick 兜底 drain：所有 live 模式订阅连接拉一轮新输出
-/// （挂既有 1s scheduler tick，输出延迟 ≤ tick 档位）
+/// live 模式的字节由宿主搬运流自主推送，tick 只负责**缺口恢复**（环淘汰后重锚）；
+/// poll 模式仍按 tick 拉一轮。
 #[cfg(target_arch = "wasm32")]
 pub fn drain_all_on_tick() {
     let targets: Vec<(String, String)> = {
@@ -338,28 +351,65 @@ pub(crate) fn run_drains(targets: Vec<(String, String)>, trigger: &str) {
 /// 水位诊断行快照（`session.output.watermarks` 的 `ws` 段）
 ///
 /// **只列已订阅连接**：未订阅连接没有交付语义，列出来只会让诊断噪声压过真实行。
-/// 纯读：不建条目、不改状态。
+/// live 模式下 pushed/acked/驻留计数以**宿主搬运流状态**为准（宿主才是交付方）；
+/// 查不到（poll 模式 / 流已回收）回退到本地水位。
 #[cfg(target_arch = "wasm32")]
 pub fn watermark_rows() -> Vec<WsWatermarkRow> {
-    let table = lock_or_recover(&CONNECTIONS);
-    table
-        .iter()
-        .filter_map(|c| {
-            let session_id = c.session_id.clone()?;
-            Some(WsWatermarkRow {
-                endpoint_id: c.endpoint_id.clone(),
-                client_id: c.client_id.clone(),
-                session_id,
-                base: c.watermark.base,
-                pushed: c.watermark.pushed,
-                acked: c.watermark.acked,
-                unacked: c.watermark.unacked(),
-                parked: c.watermark.parked,
-                park_count: c.watermark.park_count,
-                unpark_count: c.watermark.unpark_count,
-                throttled_cycles: c.watermark.throttled_cycles,
-                forced_drains: c.watermark.forced_drains,
+    // 锁内只快照，宿主调用在锁外（status 失败不能卡住连接表）
+    let snapshot: Vec<(String, String, String, super::Watermark, Option<String>)> = {
+        let table = lock_or_recover(&CONNECTIONS);
+        table
+            .iter()
+            .filter_map(|c| {
+                let session_id = c.session_id.clone()?;
+                Some((
+                    c.endpoint_id.clone(),
+                    c.client_id.clone(),
+                    session_id,
+                    c.watermark,
+                    c.stream_id.clone(),
+                ))
             })
+            .collect()
+    };
+    snapshot
+        .into_iter()
+        .map(|(endpoint_id, client_id, session_id, local, stream_id)| {
+            let host = stream_id.as_deref().and_then(pump::query_status);
+            match host {
+                Some(status) => {
+                    let pushed = status.pushed.max(local.pushed);
+                    let acked = status.acked.max(local.acked);
+                    WsWatermarkRow {
+                        endpoint_id,
+                        client_id,
+                        session_id,
+                        base: local.base,
+                        pushed,
+                        acked,
+                        unacked: pushed.saturating_sub(acked),
+                        parked: status.parked,
+                        park_count: status.park_count,
+                        unpark_count: status.unpark_count,
+                        throttled_cycles: status.throttled_cycles,
+                        forced_drains: status.forced_drains,
+                    }
+                }
+                None => WsWatermarkRow {
+                    endpoint_id,
+                    client_id,
+                    session_id,
+                    base: local.base,
+                    pushed: local.pushed,
+                    acked: local.acked,
+                    unacked: local.unacked(),
+                    parked: local.parked,
+                    park_count: local.park_count,
+                    unpark_count: local.unpark_count,
+                    throttled_cycles: local.throttled_cycles,
+                    forced_drains: local.forced_drains,
+                },
+            }
         })
         .collect()
 }
@@ -375,7 +425,7 @@ pub fn on_session_terminated(session_id: &str, reason: &str, exit_code: Option<i
     // 锁内只拷贝状态、锁外做宿主调用（drain_for 同款规矩）：
     // pty_ring_fetch / ws_send_* 是宿主调用，持 CONNECTIONS 锁执行会在
     // 单线程运行时下被宿主重入（send 触发 client-disconnect）卡死整张表
-    let mut snapshots: Vec<(String, String, String, String, u64)> = {
+    let mut snapshots: Vec<(String, String, String, String, u64, Option<String>)> = {
         let mut table = lock_or_recover(&CONNECTIONS);
         table
             .iter_mut()
@@ -387,6 +437,7 @@ pub fn on_session_terminated(session_id: &str, reason: &str, exit_code: Option<i
                     c.pty_id.clone().unwrap_or_default(),
                     session_id.to_string(),
                     c.cursor,
+                    c.stream_id.take(),
                 );
                 c.session_id = None;
                 c.pty_id = None;
@@ -396,11 +447,17 @@ pub fn on_session_terminated(session_id: &str, reason: &str, exit_code: Option<i
             })
             .collect()
     };
+    // 锁外：先停宿主搬运流（保证随后尾帧路径是唯一发送者），再做有界取净
+    for (_, _, _, _, _, stream_id) in &snapshots {
+        if let Some(stream_id) = stream_id {
+            pump::detach_stream(stream_id);
+        }
+    }
     // 锁外：尾帧**有界循环取净**（#12：lib 侧退出事件先发布后释放环，退出时点
     // 环仍可读；此前的单次 fetch 在 10 MiB 环下必然取不净）。发送失败停本人
     //（break，防同段空转重发）；追平 / 预算用尽 / 句柄不在册（只读窗口外的
     // 回收竞态）退出循环
-    for (endpoint_id, client_id, pty_id, sid, cursor) in &mut snapshots {
+    for (endpoint_id, client_id, pty_id, sid, cursor, _) in &mut snapshots {
         if pty_id.is_empty() {
             continue;
         }
@@ -475,7 +532,7 @@ pub fn on_session_terminated(session_id: &str, reason: &str, exit_code: Option<i
         }
     }
     // 锁外：停止帧（tail 在前、停止帧在后）
-    for (endpoint_id, client_id, _, sid, _) in snapshots {
+    for (endpoint_id, client_id, _, sid, _, _) in snapshots {
         let mut payload = serde_json::json!({
             "type": "session_stopped",
             "sessionId": sid,
