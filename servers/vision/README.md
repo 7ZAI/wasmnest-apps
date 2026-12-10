@@ -130,4 +130,4 @@
 - 应用仓裁决与硬约束：`AGENTS.md`；结构导航：`docs/CODE-MAP.md`
 - 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`
 - 版本变更：`servers/vision/CHANGELOG.md`
-- 语音服务的本地通道决策可对照：`docs/adr/0007-speech-local-channel-is-http-endpoint.md`、`docs/adr/0010-speech-local-channel-is-host-stt.md`
+- 语音服务已于 2026-12-07 取消本地通道，可对照：`docs/adr/0015-speech-desktop-drops-local-channel.md`（本服务的本地 Ollama 通道仍保留）
