@@ -13,8 +13,9 @@
  * | C-SA1 load 正常 | readAllSettings 成功 | 按键取值并归一填入 | values 与 KV 一致 |
  * | C-SA2 load 缺键 | KV 无某键 | 保留默认值，不写入 undefined | values 保持默认 |
  * | C-SA3 load **异常** | readAllSettings 抛错 | 回落默认值 + 落 error + 记日志 | 不抛出、error 非空 |
- * | C-SA4 set 正常 | writeSetting 成功 | 先归一再落库，成功才更新本地值 | 落库值 = 归一值 |
- * | C-SA5 set **异常** | writeSetting 抛错 | 不更新本地值（UI 弹回）+ 上抛 | values 不变、抛错 |
+ * | C-SA4 set 正常 | writeSetting 成功 | 先归一、乐观更新、再落库 | 落库值 = 归一值 |
+ * | C-SA5 set **异常** | writeSetting 抛错 | 先乐观生效，失败回滚确认值 + 上抛 | values = 确认值、抛错 |
+ * | C-SA5b 同键竞态 | 连续两次 set | 写入串行，最终取后一次意图 | 落库顺序 5 → 7 |
  * | C-SA6 set 未知键 | 键不在定义表 | 忽略且不落库 | writeSetting 零调用 |
  * | C-SA7 set 越界值 | 传入超区间数值 | 归一夹紧后落库 | 落库值 = 上界 |
  * | C-SA8 reset 正常 | 全部写成功 | 逐项写默认值 | 每项各写 1 次、值归默认 |
@@ -42,7 +43,7 @@ vi.mock('@binblink/wasmnest-plugin-sdk-mobile', async () => {
 /** 模块级单例状态 → 每个用例 resetModules 重建模块后才可重复 bind 上下文 */
 type UseAppSettingsFn = (
   provided?: PluginContext,
-) => ReturnType<typeof import('../useAppSettings')['useAppSettings']>
+) => ReturnType<(typeof import('../useAppSettings'))['useAppSettings']>
 
 let useAppSettings: UseAppSettingsFn
 let ALL_SETTINGS: SettingDef[]
@@ -122,6 +123,7 @@ describe('C-SA3 load 异常', () => {
 
     expect(ctrl.values.autoReconnect).toBe(true)
     expect(ctrl.error.value).toBe('db offline')
+    expect(ctrl.errorKind.value).toBe('load')
     expect(logWarn).toHaveBeenCalledTimes(1)
     expect(ctrl.loading.value).toBe(false)
   })
@@ -149,18 +151,84 @@ describe('C-SA4/C-SA7 set 正常与越界', () => {
   })
 })
 
-describe('C-SA5 set 异常', () => {
-  it('should_keepPreviousValueAndRethrow_when_writeThrows', async () => {
-    writeSetting.mockRejectedValue(new Error('disk full'))
+describe('C-SA5 set 异常（乐观更新 + 回滚）', () => {
+  it('should_applyOptimistically_thenRollBack_when_writeThrows', async () => {
+    let rejectWrite!: (error: Error) => void
+    writeSetting.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectWrite = reject
+        }),
+    )
     const { context, logError } = createFakeContext()
     const ctrl = useAppSettings(context)
 
-    await expect(ctrl.set('vibrate', false)).rejects.toThrow('disk full')
+    const pending = ctrl.set('vibrate', false)
+    const rejected = expect(pending).rejects.toThrow('disk full')
+    // 乐观：写还没落库，界面已经反映用户操作
+    expect(ctrl.values.vibrate).toBe(false)
+    // 写队列在微任务里启动，等它真正调用 writeSetting
+    await Promise.resolve()
 
-    // 关键：UI 不得停在「看着已保存」的状态
+    rejectWrite(new Error('disk full'))
+    await rejected
+
+    // 关键：失败后回滚到确认值，UI 不得停在「看着已保存」的状态
     expect(ctrl.values.vibrate).toBe(true)
     expect(ctrl.error.value).toBe('disk full')
+    expect(ctrl.errorKind.value).toBe('save')
     expect(logError).toHaveBeenCalledTimes(1)
+  })
+
+  it('should_rollBackToLastConfirmed_when_secondWritesFails', async () => {
+    let resolveFirst!: () => void
+    writeSetting
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirst = resolve
+          }),
+      )
+      .mockRejectedValueOnce(new Error('second failed'))
+    const { context } = createFakeContext()
+    const ctrl = useAppSettings(context)
+
+    const first = ctrl.set('maxOpenTerminals', 5)
+    const second = ctrl.set('maxOpenTerminals', 7)
+    const rejected = expect(second).rejects.toThrow('second failed')
+    await Promise.resolve()
+
+    resolveFirst()
+    await first
+    await rejected
+
+    // 第一次写入已成功 → 回滚目标应是 5，而不是更早的默认值
+    expect(ctrl.values.maxOpenTerminals).toBe(5)
+  })
+
+  it('should_keepLatestIntent_when_twoWritesForSameKeyRace', async () => {
+    let resolveFirst!: () => void
+    writeSetting
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirst = resolve
+          }),
+      )
+      .mockResolvedValueOnce(undefined)
+    const { context } = createFakeContext()
+    const ctrl = useAppSettings(context)
+
+    const first = ctrl.set('maxOpenTerminals', 5)
+    const second = ctrl.set('maxOpenTerminals', 7)
+    expect(ctrl.values.maxOpenTerminals).toBe(7)
+    await Promise.resolve()
+
+    resolveFirst()
+    await Promise.all([first, second])
+
+    expect(writeSetting.mock.calls.map((call) => call[1])).toEqual(['5', '7'])
+    expect(ctrl.values.maxOpenTerminals).toBe(7)
   })
 })
 
@@ -191,20 +259,48 @@ describe('C-SA8/C-SA9 reset', () => {
     expect(ctrl.values.keepAlive).toBe(true)
   })
 
+  it('should_waitForReset_when_setArrivesDuringReset', async () => {
+    let resolveFirst!: () => void
+    writeSetting.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    const { context } = createFakeContext()
+    const ctrl = useAppSettings(context)
+
+    const resetting = ctrl.reset()
+    const setting = ctrl.set('vibrate', false)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // 重置仍在写第一项；新写入必须等默认值全部落库后再执行
+    expect(writeSetting.mock.calls.map((call) => String(call[0]))).not.toContain('mobile.vibrate')
+
+    resolveFirst()
+    await resetting
+    await setting
+
+    const keys = writeSetting.mock.calls.map((call) => String(call[0]))
+    expect(keys[keys.length - 1]).toBe('mobile.vibrate')
+    expect(ctrl.values.vibrate).toBe(false)
+  })
+
   it('should_abortAndRethrow_when_aWriteFailsMidway', async () => {
     const { context } = createFakeContext()
     const ctrl = useAppSettings(context)
-    // 第 3 项（index 2 = defaultPort）写失败
+    // 通知组中间的项写失败
     writeSetting.mockImplementation(async (key: string) => {
-      if (key === 'mobile.defaultPort') throw new Error('write rejected')
+      if (key === 'mobile.notifyOnComplete') throw new Error('write rejected')
     })
 
     await expect(ctrl.reset()).rejects.toThrow('write rejected')
 
-    // 中止：第 4 项起不再写
+    // 中止：失败项之后不再写
     const writtenKeys = writeSetting.mock.calls.map((c) => c[0])
-    expect(writtenKeys).toContain('mobile.defaultPort')
-    expect(writtenKeys).not.toContain('mobile.vibrate')
+    expect(writtenKeys).toContain('mobile.notifyOnComplete')
+    expect(writtenKeys).not.toContain('mobile.soundOnTaskComplete')
     expect(ctrl.saving.value).toBe(false)
   })
 })

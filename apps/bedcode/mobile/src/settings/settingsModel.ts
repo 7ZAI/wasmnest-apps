@@ -60,14 +60,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
     items: [
       { key: 'autoReconnect', kind: 'boolean', fallback: true, labelKey: 'settings.autoReconnect' },
       { key: 'keepAlive', kind: 'boolean', fallback: true, labelKey: 'settings.keepAlive' },
-      {
-        key: 'defaultPort',
-        kind: 'number',
-        fallback: 8765,
-        labelKey: 'settings.defaultPort',
-        min: 1,
-        max: 65535,
-      },
     ],
   },
   {
@@ -104,20 +96,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
         kind: 'boolean',
         fallback: true,
         labelKey: 'settings.soundOnTaskComplete',
-      },
-    ],
-  },
-  {
-    id: 'terminal',
-    titleKey: 'settings.group.terminal',
-    items: [
-      {
-        key: 'maxOpenTerminals',
-        kind: 'number',
-        fallback: 5,
-        labelKey: 'settings.maxOpenTerminals',
-        min: 1,
-        max: 20,
       },
     ],
   },
@@ -168,6 +146,28 @@ export const SETTING_GROUPS: SettingGroup[] = [
           { value: 'pairing_code', labelKey: 'settings.authMethod.pairingCode' },
           { value: 'biometric', labelKey: 'settings.authMethod.biometric' },
         ],
+      },
+    ],
+  },
+  {
+    id: 'advanced',
+    titleKey: 'settings.group.advanced',
+    items: [
+      {
+        key: 'defaultPort',
+        kind: 'number',
+        fallback: 8765,
+        labelKey: 'settings.defaultPort',
+        min: 1,
+        max: 65535,
+      },
+      {
+        key: 'maxOpenTerminals',
+        kind: 'number',
+        fallback: 5,
+        labelKey: 'settings.maxOpenTerminals',
+        min: 1,
+        max: 20,
       },
     ],
   },

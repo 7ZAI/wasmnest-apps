@@ -204,15 +204,14 @@ describe('C-SM7 取值转 KV 字符串', () => {
 
 describe('定义表分组顺序', () => {
   it('should_keepLegacyGroupOrder_when_tableBuilt', () => {
-    // appearance 插在 terminal 与 auth 之间：视觉上是「通用外观」段落，
-    // 放在认证前、终端后，避免把用户从连接类设置里拽走
+    // advanced 收尾：默认端口 / 终端上限属于低频项，放在最后并默认折叠
     expect(SETTING_GROUPS.map((g) => g.id)).toEqual([
       'connection',
       'notifications',
-      'terminal',
       'voice',
       'appearance',
       'auth',
+      'advanced',
     ])
   })
 })

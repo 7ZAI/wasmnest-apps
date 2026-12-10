@@ -1,14 +1,49 @@
 <template>
   <div class="settings-page flex flex-col gap-4 px-4 pb-6">
-    <p v-if="ctrl.error.value" class="rounded-lg px-3 py-2 text-xs" :style="warnStyle">
-      {{ t('settings.loadFailed') }}
+    <p v-if="ctrl.error.value" class="rounded-lg px-3 py-2 text-xs" :style="warnStyle" role="alert">
+      {{ t(ctrl.errorKind.value === 'load' ? 'settings.loadFailed' : 'settings.saveFailed') }}
     </p>
+    <p class="settings-caption px-1">{{ t('settings.autoSaveHint') }}</p>
 
     <!-- ==================== 业务设置分组 ==================== -->
     <section v-for="group in SETTING_GROUPS" :key="group.id" class="flex flex-col gap-2">
-      <h2 class="settings-group-title px-1">{{ t(group.titleKey) }}</h2>
       <div
+        class="flex items-center justify-between gap-2 px-1"
+        :class="group.id === 'advanced' ? 'min-h-[44px]' : ''"
+      >
+        <h2 class="settings-group-title">{{ t(group.titleKey) }}</h2>
+        <button
+          v-if="group.id === 'advanced'"
+          type="button"
+          class="settings-disclosure"
+          data-testid="settings-advanced-toggle"
+          :aria-expanded="advancedOpen"
+          :aria-controls="`settings-group-${group.id}`"
+          @click="advancedOpen = !advancedOpen"
+        >
+          <span>{{ advancedOpen ? t('settings.collapse') : t('settings.expand') }}</span>
+          <svg
+            class="settings-chevron"
+            :class="{ 'settings-chevron--open': advancedOpen }"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M9 5l7 7-7 7"
+            />
+          </svg>
+        </button>
+      </div>
+      <div
+        v-show="group.id !== 'advanced' || advancedOpen"
+        :id="`settings-group-${group.id}`"
         class="rounded-[var(--bc-radius-card)] overflow-hidden"
+        :data-testid="`settings-group-${group.id}`"
         :style="{ background: 'var(--mobile-bg-card)', border: '1px solid var(--mobile-border)' }"
       >
         <div
@@ -38,7 +73,6 @@
           <Toggle
             v-if="item.kind === 'boolean'"
             :model-value="ctrl.values[item.key] === true"
-            :disabled="ctrl.saving.value"
             @update:model-value="onToggle(item.key, $event)"
           />
 
@@ -49,7 +83,6 @@
             :min="item.min ?? 0"
             :max="item.max ?? Infinity"
             :label="t(item.labelKey)"
-            :disabled="ctrl.saving.value"
             class="flex-shrink-0"
             @update:model-value="onStepValue(item.key, $event)"
           />
@@ -72,7 +105,6 @@
                 class="flex flex-col items-center gap-1.5 min-w-[56px] px-2 pt-2 pb-1.5 rounded-[var(--bc-radius-control)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--mobile-accent)] active:opacity-80"
                 :aria-pressed="ctrl.values[item.key] === opt.value"
                 :data-palette-option="opt.value"
-                :disabled="ctrl.saving.value"
                 :style="swatchCellStyle(ctrl.values[item.key] === opt.value)"
                 @click="onSelect(item.key, opt.value)"
               >
@@ -115,7 +147,6 @@
                 class="min-h-[36px] px-3 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] transition-colors"
                 :aria-pressed="ctrl.values[item.key] === opt.value"
                 :style="segmentStyle(ctrl.values[item.key] === opt.value)"
-                :disabled="ctrl.saving.value"
                 @click="onSelect(item.key, opt.value)"
               >
                 {{ t(opt.labelKey) }}
@@ -215,7 +246,7 @@
  *
  * 数据面：useAppSettings（宿主通用 KV 桥）；本组件不直连任何 Tauri 命令。
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppUpdateSection from '@binblink/wasmnest-plugin-sdk-mobile/ui/app-update'
 import manifest from '../../plugin.json'
 import Toggle from '../terminal/components/Toggle.vue'
@@ -227,6 +258,9 @@ import { useBiometricBinding } from './useBiometricBinding'
 const ctrl = useAppSettings()
 const t = ctrl.t
 const bio = useBiometricBinding()
+
+/** 高级设置默认折叠：常用项先露出，改端口 / 终端上限时再展开 */
+const advancedOpen = ref(false)
 
 /**
  * 生物绑定行的状态提示文案 key（null = 不显示）。
@@ -378,8 +412,46 @@ if (import.meta.env.DEV) {
   color: var(--mobile-text-muted);
 }
 
+/* 高级分组：标题行同时是披露开关（44px 触控目标），箭头指向展开方向 */
+.settings-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--bc-radius-control);
+  color: var(--mobile-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.settings-disclosure:active {
+  background: var(--mobile-group-row-active);
+}
+
+.settings-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--bc-dur-fast) var(--bc-ease);
+}
+
+.settings-chevron--open {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-chevron {
+    transition: none;
+  }
+}
+
 .settings-hint {
   font-size: var(--font-size-sm);
   line-height: 1.45;
+}
+
+.settings-caption {
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: var(--mobile-text-muted);
 }
 </style>
