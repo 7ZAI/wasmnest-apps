@@ -10,27 +10,46 @@
         <div class="absolute inset-0 bg-[var(--mobile-overlay-heavy)]"></div>
 
         <!-- Panel - 居中显示，使用自带数字键盘 -->
-        <div class="pairing-panel" data-testid="mobile-pairing-dialog">
+        <div
+          ref="panelRef"
+          class="pairing-panel outline-none"
+          data-testid="mobile-pairing-dialog"
+          role="dialog"
+          aria-modal="true"
+          tabindex="-1"
+          :aria-labelledby="titleId"
+          :aria-describedby="hintId"
+        >
           <!-- Close button -->
           <button
-            class="absolute top-4 right-4 p-2 text-[var(--mobile-text-muted)] hover:text-[var(--mobile-accent)] transition-colors"
+            type="button"
+            class="absolute top-4 right-4 min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center rounded-[var(--bc-radius-control)] text-[var(--mobile-text-muted)] hover:text-[var(--mobile-accent)] focus-visible:ring-2 focus-visible:ring-[var(--mobile-accent)] transition-colors"
+            :aria-label="t('hub.actionClose')"
             @click="close"
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              />
             </svg>
           </button>
 
           <!-- Title -->
-          <h3 class="text-xl font-semibold text-[var(--mobile-text-primary)] text-center mt-2 mb-2">
+          <h3
+            :id="titleId"
+            class="text-xl font-semibold text-[var(--mobile-text-primary)] text-center mt-2 mb-2"
+          >
             {{ t('hub.pairingCodeTitle') }}
           </h3>
-          <p class="text-[var(--mobile-text-muted)] text-center text-sm mb-6">
+          <p :id="hintId" class="text-[var(--mobile-text-muted)] text-center text-sm mb-6">
             {{ t('hub.pairingCodeHint') }}
           </p>
 
           <!-- Code input display -->
-          <div class="code-cells">
+          <div class="code-cells" aria-live="polite">
             <div
               v-for="i in 6"
               :key="i"
@@ -47,17 +66,30 @@
             <button
               v-for="key in 9"
               :key="key"
+              type="button"
               class="key-btn"
               :data-testid="`mobile-pairing-key-${key}`"
               @click="pressKey(key.toString())"
             >
               {{ key }}
             </button>
-            <button class="key-btn key-btn--small-text" @click="clearCode">
+            <button type="button" class="key-btn key-btn--small-text" @click="clearCode">
               {{ t('hub.pairingClear') }}
             </button>
-            <button class="key-btn" data-testid="mobile-pairing-key-0" @click="pressKey('0')">0</button>
-            <button class="key-btn key-btn--icon" @click="backspace">
+            <button
+              type="button"
+              class="key-btn"
+              data-testid="mobile-pairing-key-0"
+              @click="pressKey('0')"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              class="key-btn key-btn--icon"
+              :aria-label="t('hub.pairingBackspace')"
+              @click="backspace"
+            >
               <svg class="key-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path
                   stroke-linecap="round"
@@ -70,10 +102,13 @@
           </div>
 
           <!-- Error message -->
-          <p v-if="error" class="text-[var(--mobile-error)] text-center text-sm mb-4">{{ error }}</p>
+          <p v-if="error" class="text-[var(--mobile-error)] text-center text-sm mb-4" role="alert">
+            {{ error }}
+          </p>
 
           <!-- Submit button -->
           <button
+            type="button"
             class="submit-btn"
             data-testid="mobile-pairing-submit"
             :class="{ 'opacity-50': code.length !== 6 || loading }"
@@ -86,6 +121,7 @@
           <!-- 切换认证方式：生物认证是便捷方式，可随时切过去（未绑定时父组件提示） -->
           <div class="text-center mt-4">
             <button
+              type="button"
               class="text-[var(--font-size-sm)] underline underline-offset-2 transition-colors active:opacity-70"
               style="color: var(--mobile-text-secondary)"
               :disabled="loading"
@@ -100,6 +136,12 @@
   </Teleport>
 </template>
 
+<script lang="ts">
+// 模块级计数器：<script setup> 的顶层变量每个实例都会重置，重复 id 会让
+// aria-labelledby 指向别的弹窗标题。
+let pairingDialogUid = 0
+</script>
+
 <script setup lang="ts">
 /**
  * 配对码输入弹窗（自旧宿主 `src/components/PairingInput.vue` 原样迁入插件）
@@ -108,8 +150,9 @@
  * 关闭重置、`submit/close/switch` 三事件。
  * 差异：文案改由本域 i18n（`hub.*`）取，不再读宿主 `mobile.pairing.*`。
  */
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { useHostPage } from '../useHostPage'
+import { useDialogA11y } from './ui/useDialogA11y'
 
 const ctrl = useHostPage()
 const t = ctrl.t
@@ -130,16 +173,63 @@ const emit = defineEmits<{
 }>()
 
 const code = ref('')
+const titleId = `bc-pairing-title-${++pairingDialogUid}`
+const hintId = `bc-pairing-hint-${++pairingDialogUid}`
+
+/**
+ * 物理键盘优先：数字键直接填格、Backspace 退格、Delete 清除、Enter 提交。
+ * 自带数字键盘仍保留——软键盘会遮挡输入框，键盘输入面在移动端不是唯一入口。
+ */
+function onPhysicalKey(event: KeyboardEvent): void {
+  if (!props.modelValue || props.loading) return
+  // 快捷键 / 输入法组合键不是配对码输入，不能吞掉宿主或其他控件的按键
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+  if (event.key >= '0' && event.key <= '9') {
+    event.preventDefault()
+    pressKey(event.key)
+    return
+  }
+  if (event.key === 'Backspace') {
+    event.preventDefault()
+    backspace()
+    return
+  }
+  if (event.key === 'Delete') {
+    event.preventDefault()
+    clearCode()
+    return
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    submit()
+  }
+}
+
+const { panelRef } = useDialogA11y({
+  open: () => props.modelValue,
+  onDismiss: close,
+  dismissible: () => !props.loading,
+  initialFocus: () =>
+    panelRef.value?.querySelector<HTMLElement>('[data-testid="mobile-pairing-key-1"]') ?? null,
+})
 
 // 弹窗关闭时重置
 watch(
   () => props.modelValue,
   (value) => {
-    if (!value) {
-      code.value = ''
+    if (value) {
+      window.addEventListener('keydown', onPhysicalKey)
+      return
     }
+    window.removeEventListener('keydown', onPhysicalKey)
+    code.value = ''
   },
+  { immediate: true },
 )
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onPhysicalKey)
+})
 
 function pressKey(key: string) {
   if (code.value.length < 6) {

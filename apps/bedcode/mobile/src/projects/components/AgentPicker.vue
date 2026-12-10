@@ -7,19 +7,24 @@
   >
     <p class="group-row-sub mb-3">{{ t('project.run.pickAgentHint') }}</p>
 
-    <div v-if="loading" class="flex items-center justify-center gap-3 py-8">
+    <div
+      v-if="loading"
+      class="flex items-center justify-center gap-3 py-8"
+      role="status"
+      aria-live="polite"
+    >
       <span class="picker-spinner" aria-hidden="true"></span>
       <span class="group-row-sub">{{ t('project.loading') }}</span>
     </div>
 
-    <div v-else-if="error" class="flex flex-col items-center gap-3 py-6 text-center">
+    <div v-else-if="error" class="flex flex-col items-center gap-3 py-6 text-center" role="alert">
       <p class="group-row-sub">{{ t(error) }}</p>
       <button type="button" class="picker-retry" @click="$emit('refresh')">
         {{ t('project.retry') }}
       </button>
     </div>
 
-    <div v-else-if="agents.length === 0" class="py-6 text-center">
+    <div v-else-if="agents.length === 0" class="py-6 text-center" role="status">
       <p class="group-row-sub">{{ t('project.run.noAgents') }}</p>
     </div>
 
@@ -28,7 +33,7 @@
         v-for="agent in agents"
         :key="agent.id"
         type="button"
-        class="agent-row w-full flex items-center gap-3 rounded-[var(--bc-radius-card)] border px-3 py-2.5 text-left transition-colors active:opacity-80"
+        class="agent-row w-full flex items-center gap-3 rounded-[var(--bc-radius-card)] border px-3 py-2.5 text-left transition-colors active:opacity-80 focus-visible:ring-2 focus-visible:ring-[var(--mobile-accent)]"
         :class="{ 'agent-row--missing': agent.readiness === 'missing' }"
         :style="{ borderColor: 'var(--mobile-border)' }"
         :aria-disabled="agent.readiness === 'missing' || !!startingAgentId"

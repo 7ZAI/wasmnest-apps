@@ -21,6 +21,8 @@
           class="flex items-center gap-1.5 shrink-0 ml-1"
           :style="{ color: 'var(--mobile-text-muted)' }"
           :data-connected="isConnectedState ? 'true' : 'false'"
+          role="status"
+          aria-live="polite"
         >
           <span
             class="status-dot"

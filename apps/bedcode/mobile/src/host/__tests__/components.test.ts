@@ -199,6 +199,30 @@ describe('C-C1/C-C2/C-C3/C-C7/C-C8 连接页形态与流程契约', () => {
     wrapper.unmount()
   })
 
+  it('should_submitPairingCode_when_typedOnPhysicalKeyboard', async () => {
+    api.isConnected.value = true
+    api.isPaired.value = false
+    api.connectionStatus.value = 'connected'
+    api.currentDevice.value = { address: '10.0.0.9', port: 8765, name: 'desk-9' }
+
+    const wrapper = mountSection(DevicesSection)
+    await settle()
+    expect(document.body.textContent).toContain('hub.pairingCodeTitle')
+
+    // 物理键盘：数字直接填格，Enter 提交——不依赖屏幕数字键盘
+    for (const digit of ['1', '2', '3', '4', '5', '6']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: digit }))
+    }
+    await nextTick()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await settle()
+
+    expect(ctx.commands.execute).toHaveBeenCalledWith('bedcode.verify-pairing-code', {
+      code: '123456',
+    })
+    wrapper.unmount()
+  })
+
   // 回归锁（2026-10-15 真机：背景卡片连接每次都要重新输入配置码）：历史 / 发现连接允许
   // 用宿主持有的存量凭据静默换新；换新成功必须**不再**弹配对口——否则 JWT 还在有效期内，
   // 用户却被要求重新配对。
