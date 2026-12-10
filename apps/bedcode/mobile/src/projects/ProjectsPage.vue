@@ -1,5 +1,10 @@
 <template>
-  <div class="relative h-full flex flex-col" style="background: var(--mobile-bg-primary)" data-testid="mobile-projects-page">
+  <div
+    class="relative h-full flex flex-col"
+    style="background: var(--mobile-bg-primary)"
+    data-testid="mobile-projects-page"
+    :data-view="currentProject ? 'detail' : 'list'"
+  >
     <!-- ==================== 页头：返回 / 项目身份 / 刷新 ==================== -->
     <div class="page-header flex-shrink-0">
       <div class="page-header-row">
@@ -60,185 +65,217 @@
       </div>
     </div>
 
-    <div
-      ref="scrollEl"
-      class="scrollbar-gutter-stable session-scroll flex-1 overflow-auto px-4 min-h-0"
-      :class="currentProject ? 'pb-24' : 'pb-8'"
-    >
-      <!-- 未连接：项目 → 连接联动（受保护端点未认证一律 401，不渲染空列表） -->
+    <!-- 列表与详情是两层：列表常驻在下层（保留滚动位置），详情从右侧覆盖滑入。
+         返回时详情滑出，列表原位露出——层级关系由位移方向直接表达。 -->
+    <div class="relative flex-1 min-h-0 overflow-hidden">
       <div
-        v-if="!isAuthenticated"
-        class="min-h-[45vh] flex flex-col items-center justify-center text-center"
+        ref="listScrollEl"
+        class="scrollbar-gutter-stable session-scroll absolute inset-0 overflow-auto px-4 pb-8"
+        :inert="currentProject ? true : undefined"
+        :aria-hidden="currentProject ? 'true' : undefined"
+        data-testid="mobile-project-list-pane"
       >
-        <svg
-          class="w-10 h-10 mb-4"
-          style="color: var(--mobile-text-disabled)"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
+        <!-- 未连接：项目 → 连接联动（受保护端点未认证一律 401，不渲染空列表） -->
+        <div
+          v-if="!isAuthenticated"
+          class="min-h-[45vh] flex flex-col items-center justify-center text-center"
         >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.5"
-            d="M13 10V3L4 14h7v7l9-11h-7z"
-          />
-        </svg>
-        <p class="group-row-sub">{{ t('hub.notConnected') }}</p>
-        <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
-          {{ t('project.notConnectedHint') }}
-        </p>
-        <button
-          type="button"
-          class="mt-5 h-11 px-6 rounded-xl text-sm font-medium transition-colors active:opacity-80"
-          style="background: var(--mobile-accent); color: var(--mobile-text-on-accent)"
-          @click="$emit('open-connection')"
-        >
-          {{ t('hub.qrConnect') }}
-        </button>
-      </div>
-
-      <!-- ==================== 项目列表 ==================== -->
-      <template v-else-if="!currentProject">
-        <!-- 骨架屏：静态色块，不做呼吸动画。加载一闪就没的东西不必循环占用注意力 -->
-        <div v-if="!loadedProjects && !loadError" class="space-y-3 mt-3">
-          <div
-            v-for="i in 3"
-            :key="i"
-            class="rounded-[var(--bc-radius-card)] border p-4"
-            :style="{ background: 'var(--mobile-bg-card)', borderColor: 'var(--mobile-border)' }"
+          <svg
+            class="w-10 h-10 mb-4"
+            style="color: var(--mobile-text-disabled)"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
           >
-            <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-[var(--bc-radius-control)]" style="background: var(--bc-icon-bg)"></div>
-              <div class="flex-1">
-                <div class="h-3.5 w-32 rounded mb-2" style="background: var(--bc-icon-bg)"></div>
-                <div class="h-3 w-48 rounded" style="background: var(--bc-icon-bg)"></div>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.5"
+              d="M13 10V3L4 14h7v7l9-11h-7z"
+            />
+          </svg>
+          <p class="group-row-sub">{{ t('hub.notConnected') }}</p>
+          <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
+            {{ t('project.notConnectedHint') }}
+          </p>
+          <button
+            type="button"
+            class="mt-5 h-11 px-6 rounded-xl text-sm font-medium transition-colors active:opacity-80"
+            style="background: var(--mobile-accent); color: var(--mobile-text-on-accent)"
+            @click="$emit('open-connection')"
+          >
+            {{ t('project.notConnectedAction') }}
+          </button>
+        </div>
+
+        <!-- ==================== 项目列表（详情打开时仍常驻在下层） ==================== -->
+        <template v-else>
+          <!-- 骨架屏：静态色块，不做呼吸动画。加载一闪就没的东西不必循环占用注意力 -->
+          <div v-if="!loadedProjects && !loadError" class="space-y-3 mt-3" aria-busy="true">
+            <div
+              v-for="i in 3"
+              :key="i"
+              class="rounded-[var(--bc-radius-card)] border p-4"
+              :style="{ background: 'var(--mobile-bg-card)', borderColor: 'var(--mobile-border)' }"
+            >
+              <div class="flex items-center gap-3">
+                <div
+                  class="w-9 h-9 rounded-[var(--bc-radius-control)]"
+                  style="background: var(--bc-icon-bg)"
+                ></div>
+                <div class="flex-1">
+                  <div class="h-3.5 w-32 rounded mb-2" style="background: var(--bc-icon-bg)"></div>
+                  <div class="h-3 w-48 rounded" style="background: var(--bc-icon-bg)"></div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div v-else-if="loadError" class="project-error mt-6">
-          <p class="group-row-sub">{{ t(loadError) }}</p>
-          <button type="button" class="project-retry" @click="refresh">
-            {{ t('project.retry') }}
-          </button>
-        </div>
-
-        <div
-          v-else-if="projects.length === 0"
-          class="min-h-[40vh] flex flex-col items-center justify-center text-center"
-        >
-          <svg
-            class="w-10 h-10 mb-4"
-            style="color: var(--mobile-text-disabled)"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.5"
-              d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
-            />
-          </svg>
-          <p class="group-row-sub">{{ t('project.empty') }}</p>
-          <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
-            {{ t('project.emptyHint') }}
-          </p>
-        </div>
-
-        <div v-else class="space-y-3 mt-3">
-          <ProjectCard
-            v-for="project in projects"
-            :key="project.id"
-            :project="project"
-            :now="now"
-            @open="enterProject"
-          />
-        </div>
-      </template>
-
-      <!-- ==================== 项目详情：运行列表 ==================== -->
-      <template v-else>
-        <div class="flex items-baseline gap-2 pt-3 min-w-0">
-          <span class="section-head__label">{{ t('project.run.title') }}</span>
-          <span class="font-mono text-[var(--font-size-sm)]" style="color: var(--mobile-text-muted)">{{ runs.length }}</span>
-          <span class="flex-1"></span>
-          <span
-            v-if="currentProject.activeRuns > 0"
-            class="flex items-center gap-1.5 text-[var(--font-size-sm)]"
-            style="color: var(--mobile-text-secondary)"
-          >
-            <span class="status-dot dot-emerald" aria-hidden="true"></span>
-            {{ t('project.run.activeCount', { n: currentProject.activeRuns }) }}
-          </span>
-        </div>
-
-
-        <div v-if="loadingRuns && runs.length === 0" class="space-y-3 mt-3">
-          <div
-            v-for="i in 2"
-            :key="i"
-            class="rounded-[var(--bc-radius-card)] border p-4"
-            :style="{ background: 'var(--mobile-bg-card)', borderColor: 'var(--mobile-border)' }"
-          >
-            <div class="h-3.5 w-40 rounded mb-2" style="background: var(--bc-icon-bg)"></div>
-            <div class="h-3 w-24 rounded" style="background: var(--bc-icon-bg)"></div>
+          <div v-else-if="loadError" class="project-error mt-6" role="alert">
+            <p class="group-row-sub">{{ t(loadError) }}</p>
+            <button type="button" class="project-retry" @click="refresh">
+              {{ t('project.retry') }}
+            </button>
           </div>
-        </div>
 
-        <div v-else-if="loadError" class="project-error mt-4">
-          <p class="group-row-sub">{{ t(loadError) }}</p>
-          <button type="button" class="project-retry" @click="refresh">
-            {{ t('project.retry') }}
-          </button>
-        </div>
-
-        <div
-          v-else-if="runs.length === 0"
-          class="min-h-[30vh] flex flex-col items-center justify-center text-center"
-        >
-          <svg
-            class="w-10 h-10 mb-4"
-            style="color: var(--mobile-text-disabled)"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
+          <div
+            v-else-if="projects.length === 0"
+            class="min-h-[40vh] flex flex-col items-center justify-center text-center"
           >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.5"
-              d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+            <svg
+              class="w-10 h-10 mb-4"
+              style="color: var(--mobile-text-disabled)"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
+              />
+            </svg>
+            <p class="group-row-sub">{{ t('project.empty') }}</p>
+            <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
+              {{ t('project.emptyHint') }}
+            </p>
+          </div>
+
+          <div v-else class="space-y-3 mt-3">
+            <ProjectCard
+              v-for="project in projects"
+              :key="project.id"
+              :project="project"
+              :now="now"
+              @open="enterProject"
             />
-          </svg>
-          <p class="group-row-sub">{{ t('project.run.empty') }}</p>
-          <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
-            {{ t('project.run.emptyHint') }}
+          </div>
+        </template>
+      </div>
+
+      <!-- ==================== 项目详情：运行列表（覆盖层） ==================== -->
+      <Transition name="project-detail">
+        <div
+          v-if="currentProject"
+          ref="detailScrollEl"
+          class="project-detail-pane absolute inset-0 overflow-auto px-4 pb-24 outline-none"
+          data-testid="mobile-project-detail-pane"
+          role="region"
+          tabindex="-1"
+          :aria-label="t('project.run.title')"
+        >
+          <div class="flex items-baseline gap-2 pt-3 min-w-0">
+            <span class="section-head__label">{{ t('project.run.title') }}</span>
+            <span
+              class="font-mono text-[var(--font-size-sm)]"
+              style="color: var(--mobile-text-muted)"
+              >{{ runs.length }}</span
+            >
+            <span class="flex-1"></span>
+            <span
+              v-if="currentProject.activeRuns > 0"
+              class="flex items-center gap-1.5 text-[var(--font-size-sm)]"
+              style="color: var(--mobile-text-secondary)"
+            >
+              <span class="status-dot dot-emerald" aria-hidden="true"></span>
+              {{ t('project.run.activeCount', { n: currentProject.activeRuns }) }}
+            </span>
+          </div>
+
+          <div v-if="loadingRuns && runs.length === 0" class="space-y-3 mt-3" aria-busy="true">
+            <div
+              v-for="i in 2"
+              :key="i"
+              class="rounded-[var(--bc-radius-card)] border p-4"
+              :style="{ background: 'var(--mobile-bg-card)', borderColor: 'var(--mobile-border)' }"
+            >
+              <div class="h-3.5 w-40 rounded mb-2" style="background: var(--bc-icon-bg)"></div>
+              <div class="h-3 w-24 rounded" style="background: var(--bc-icon-bg)"></div>
+            </div>
+          </div>
+
+          <div v-else-if="loadError" class="project-error mt-4" role="alert">
+            <p class="group-row-sub">{{ t(loadError) }}</p>
+            <button type="button" class="project-retry" @click="refresh">
+              {{ t('project.retry') }}
+            </button>
+          </div>
+
+          <div
+            v-else-if="runs.length === 0"
+            class="min-h-[30vh] flex flex-col items-center justify-center text-center"
+          >
+            <svg
+              class="w-10 h-10 mb-4"
+              style="color: var(--mobile-text-disabled)"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+              />
+            </svg>
+            <p class="group-row-sub">{{ t('project.run.empty') }}</p>
+            <p class="text-sm mt-1" style="color: var(--mobile-text-secondary)">
+              {{ t('project.run.emptyHint') }}
+            </p>
+            <button
+              type="button"
+              class="project-empty-cta mt-4"
+              :disabled="isStarting"
+              @click="openAgentPicker"
+            >
+              {{ t('project.run.new') }}
+            </button>
+          </div>
+
+          <div v-else class="group-card mt-3" data-testid="mobile-project-runs">
+            <RunRow
+              v-for="run in runs"
+              :key="run.id"
+              :run="run"
+              :now="now"
+              :pending-stop="pendingStopIds.has(run.id)"
+              @open="openRun"
+              @stop="onRequestStop"
+              @cancel-stop="onCancelStop"
+            />
+          </div>
+
+          <p
+            v-if="runs.some((run) => run.active)"
+            class="text-center mt-3"
+            style="font-size: var(--font-size-sm); color: var(--mobile-text-muted)"
+          >
+            {{ t('project.detail.openHint') }}
           </p>
         </div>
-
-        <div v-else class="group-card mt-3" data-testid="mobile-project-runs">
-          <RunRow
-            v-for="run in runs"
-            :key="run.id"
-            :run="run"
-            :now="now"
-            @open="openRun"
-            @stop="confirmStop"
-          />
-        </div>
-
-        <p
-          v-if="runs.some((run) => run.active)"
-          class="text-center mt-3"
-          style="font-size: var(--font-size-sm); color: var(--mobile-text-muted)"
-        >
-          {{ t('project.detail.openHint') }}
-        </p>
-      </template>
+      </Transition>
     </div>
 
     <button
@@ -252,13 +289,15 @@
       @click="openAgentPicker"
     >
       <span v-if="isStarting" class="new-run-spinner" aria-hidden="true"></span>
-      <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M12 4v16m8-8H4"
-        />
+      <svg
+        v-else
+        class="w-6 h-6"
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
       </svg>
     </button>
 
@@ -288,7 +327,7 @@
  *   即 `runId`）；终态运行没有存活 PTY，`openRun` 仍显性拒开（事件刷新前的过渡防线）。
  * - 系统返回键：终端层优先（AppRoot），其次本页详情 → 列表；列表页不消费返回。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useHostPage } from '../host/useHostPage'
 import { useProjects } from './useProjects'
 import AgentPicker from './components/AgentPicker.vue'
@@ -335,7 +374,9 @@ const {
   resetSelection,
   loadAgents,
   startRun,
-  stopRun,
+  requestStop,
+  cancelStop,
+  pendingStopIds,
   subscribe,
   startTicker,
   stopTicker,
@@ -358,7 +399,9 @@ function initialRunGrid(): { cols: number; rows: number } | undefined {
 const isAuthenticated = computed(() => api.isPaired.value)
 const isRefreshing = computed(() => loadingProjects.value || loadingRuns.value)
 const showAgentPicker = ref(false)
-const scrollEl = ref<HTMLElement | null>(null)
+/** 列表滚动容器常驻：进入详情时只覆盖，不卸载，返回后滚动位置原样保留 */
+const listScrollEl = ref<HTMLElement | null>(null)
+const detailScrollEl = ref<HTMLElement | null>(null)
 
 /** 错误对象 → 展示文本（i18n key 或服务端原文） */
 function errorText(error: unknown): string {
@@ -386,22 +429,26 @@ function refreshAfterTerminal(): void {
   })
 }
 
-function scrollTop(): void {
-  scrollEl.value?.scrollTo?.({ top: 0 })
+/** 详情从顶部开始：每次进入项目都先回到运行列表首行 */
+async function scrollDetailTop(): Promise<void> {
+  await nextTick()
+  // 详情覆盖列表后把键盘焦点一并带进新层级，避免焦点停在被 inert 的列表上
+  detailScrollEl.value?.focus?.({ preventScroll: true })
+  detailScrollEl.value?.scrollTo?.({ top: 0 })
 }
 
 async function enterProject(project: ProjectView): Promise<void> {
   try {
     await openProject(project)
-    scrollTop()
+    await scrollDetailTop()
   } catch (error) {
     toast.showToast(t(errorText(error)), 'error')
   }
 }
 
 function backToList(): void {
+  // 不重置列表滚动：返回是「退回上一层」，视野应落回进入详情前的位置
   leaveProject()
-  scrollTop()
 }
 
 // ==================== 运行 ====================
@@ -469,23 +516,16 @@ function openRunById(runId: string, runName: string, status = 'starting'): void 
   emit('open-terminal', runId, runName)
 }
 
-async function confirmStop(run: RunView): Promise<void> {
-  const name = run.title || run.name
-  const confirmed = await context.dialogs.showConfirm({
-    title: t('project.run.stopTitle'),
-    message: t('project.run.stopConfirm', { name }),
-    variant: 'danger',
-    confirmText: t('project.run.stop'),
-    cancelText: t('project.run.cancel'),
-  })
-  if (!confirmed) return
-  try {
-    await stopRun(run)
-    toast.showToast(t('project.run.stoppedOk'), 'success')
-  } catch (error) {
-    logger.error(`[projects] stop run failed: ${errorText(error)}`)
-    toast.showToast(t(errorText(error)), 'error')
-  }
+/**
+ * 停止运行：不弹确认框。点击后行内立即进入「即将停止」，宽限期内可撤销；
+ * 到时才真正停止（失败由编排层提示）。这样单次点击有即时反馈，也保留反悔入口。
+ */
+function onRequestStop(run: RunView): void {
+  requestStop(run)
+}
+
+function onCancelStop(run: RunView): void {
+  cancelStop(run.id)
 }
 
 // ==================== 生命周期 ====================
@@ -496,6 +536,7 @@ let subscriptions: { dispose(): void }[] = []
 async function initialLoad(): Promise<void> {
   await loadProjects()
   await restoreSelection()
+  if (currentProject.value) await scrollDetailTop()
 }
 
 onMounted(() => {
@@ -653,10 +694,55 @@ defineExpose({ canGoBack, goBack: handleBack })
   border: 1px solid var(--mobile-border);
 }
 
+/* 详情覆盖层：不透明底 + 从右滑入。列表在下层保持挂载，返回时原位露出。
+   只动 transform / opacity，避免布局与重绘。 */
+.project-detail-pane {
+  z-index: 2;
+  background: var(--mobile-bg-primary);
+}
+
+.project-detail-enter-active,
+.project-detail-leave-active {
+  transition:
+    transform var(--bc-dur-base) var(--bc-ease),
+    opacity var(--bc-dur-base) var(--bc-ease);
+}
+
+.project-detail-enter-from,
+.project-detail-leave-to {
+  transform: translateX(100%);
+  opacity: 0.98;
+}
+
+/* 空态里的主动作：与页头的「新建运行」同一个意图，就近给入口 */
+.project-empty-cta {
+  height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: var(--bc-radius-control);
+  background: var(--mobile-accent);
+  color: var(--mobile-text-on-accent);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  transition: opacity var(--bc-dur-fast) var(--bc-ease);
+}
+
+.project-empty-cta:active:not(:disabled) {
+  opacity: 0.8;
+}
+
+.project-empty-cta:disabled {
+  opacity: 0.55;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .refresh-spin,
   .new-run-spinner {
     animation: none;
+  }
+
+  .project-detail-enter-active,
+  .project-detail-leave-active {
+    transition: none;
   }
 }
 </style>

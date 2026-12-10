@@ -1,7 +1,10 @@
 <template>
   <div
     class="group-row run-row"
-    :class="run.active ? 'run-row--active' : 'run-row--ended'"
+    :class="[
+      run.active ? 'run-row--active' : 'run-row--ended',
+      { 'run-row--pending': pendingStop },
+    ]"
     data-testid="mobile-run-row"
     :data-status="run.status"
     :data-active="run.active ? 'true' : 'false'"
@@ -18,7 +21,9 @@
         <span
           class="run-dot"
           :class="{ 'run-dot--pulse': isPulsing }"
-          :style="{ background: runStatusDotColor(run.status) }"
+          :style="{
+            background: pendingStop ? 'var(--mobile-warning)' : runStatusDotColor(run.status),
+          }"
         />
       </span>
 
@@ -26,8 +31,12 @@
         <span class="group-row-title truncate block">{{ run.title || run.name }}</span>
         <!-- 副行是机器事实：状态名 + agent + 相对时间，全部同档小字 -->
         <span class="run-meta mt-0.5 flex items-center gap-2 min-w-0">
-          <span class="status-text shrink-0" :style="{ color: statusTextColor }">
-            {{ t(runStatusLabelKey(run.status)) }}
+          <span
+            class="status-text shrink-0"
+            :style="{ color: statusTextColor }"
+            :aria-live="pendingStop ? 'polite' : undefined"
+          >
+            {{ pendingStop ? t('project.run.stopScheduled') : t(runStatusLabelKey(run.status)) }}
           </span>
           <span class="font-mono truncate">{{ run.agentId || '—' }}</span>
           <span class="shrink-0 font-mono">{{ relativeText }}</span>
@@ -36,14 +45,20 @@
     </button>
 
     <button
-      v-if="run.active"
+      v-if="run.active && (pendingStop || run.status !== 'stopping')"
       type="button"
-      class="run-stop shrink-0 flex items-center justify-center active:opacity-80 transition-colors"
-      :title="t('project.run.stop')"
-      :aria-label="t('project.run.stop')"
-      @click="$emit('stop', run)"
+      class="shrink-0 flex items-center justify-center active:opacity-80 transition-colors"
+      :class="pendingStop ? 'run-undo' : 'run-stop'"
+      :title="pendingStop ? t('project.run.undoStop') : t('project.run.stop')"
+      :aria-label="
+        pendingStop
+          ? t('project.run.undoStopNamed', { name: run.title || run.name })
+          : t('project.run.stopNamed', { name: run.title || run.name })
+      "
+      @click="onActionClick"
     >
-      <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <span v-if="pendingStop" class="run-undo-text">{{ t('project.run.undoStop') }}</span>
+      <svg v-else class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="6" y="6" width="12" height="12" rx="2" />
       </svg>
     </button>
@@ -66,19 +81,20 @@
  */
 import { computed } from 'vue'
 import { useHostPage } from '../../host/useHostPage'
-import {
-  relativeTimeSpec,
-  runStatusDotColor,
-  runStatusLabelKey,
-  type RunView,
-} from '../types'
+import { relativeTimeSpec, runStatusDotColor, runStatusLabelKey, type RunView } from '../types'
 
 const props = defineProps<{
   run: RunView
   now: number
+  /** 已进入停止宽限期：主操作变成「撤销」，到时才真正停止 */
+  pendingStop?: boolean
 }>()
 
-const emit = defineEmits<{ open: [run: RunView]; stop: [run: RunView] }>()
+const emit = defineEmits<{
+  open: [run: RunView]
+  stop: [run: RunView]
+  cancelStop: [run: RunView]
+}>()
 
 const t = useHostPage().t
 
@@ -87,11 +103,15 @@ const t = useHostPage().t
  * 稳态 running 是事实，用静态点；starting / stopping 才是进行中的变化。
  */
 const isPulsing = computed(
-  () => props.run.status === 'starting' || props.run.status === 'stopping',
+  () =>
+    props.pendingStop === true ||
+    props.run.status === 'starting' ||
+    props.run.status === 'stopping',
 )
 
 /** 状态文字跟随状态点：只有需要人注意的两个态上色，其余取次文字色 */
 const statusTextColor = computed(() => {
+  if (props.pendingStop) return 'var(--mobile-warning)'
   if (props.run.status === 'waitingInput') return 'var(--mobile-warning)'
   if (props.run.status === 'error') return 'var(--mobile-error)'
   return 'var(--mobile-text-secondary)'
@@ -106,6 +126,14 @@ function onOpen(): void {
   // 终态行也上抛：父级给「已结束」的显性提示，而不是让点击毫无反馈
   emit('open', props.run)
 }
+
+function onActionClick(): void {
+  if (props.pendingStop) {
+    emit('cancelStop', props.run)
+    return
+  }
+  emit('stop', props.run)
+}
 </script>
 
 <style scoped>
@@ -119,6 +147,27 @@ function onOpen(): void {
 
 .run-row--ended {
   opacity: 0.62;
+}
+
+/* 待停止：主操作变成「撤销」，文案比图标更直接 */
+.run-undo {
+  min-width: 2.75rem;
+  height: 2.75rem;
+  padding: 0 0.625rem;
+  border-radius: var(--bc-radius-control);
+  color: var(--mobile-warning);
+  border: 1px solid var(--mobile-warning);
+  background: transparent;
+}
+
+.run-undo:active {
+  background: color-mix(in srgb, var(--mobile-warning) 14%, transparent);
+}
+
+.run-undo-text {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* 主区按钮去掉原生外观，保留行内布局 */
