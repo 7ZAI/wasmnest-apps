@@ -18,7 +18,7 @@
   "icon": "icon.svg",
   "rustLibrary": "wasmnest_plugin_speech",
   "permissions": [
-    "bus",
+    "broadcast",
     "network:http",
     "storage",
     "ws:client"

@@ -16,7 +16,6 @@
   "rustLibrary": "wasmnest_plugin_file_transfer",
   "permissions": [
     "broadcast",
-    "bus",
     "fileservice",
     "fs:pick",
     "fs:read",

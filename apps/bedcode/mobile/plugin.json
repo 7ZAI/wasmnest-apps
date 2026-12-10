@@ -13,7 +13,7 @@
   "permissions": [
     "apps:control",
     "auth",
-    "bus",
+    "broadcast",
     "network:http",
     "session:read",
     "storage",

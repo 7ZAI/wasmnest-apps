@@ -138,7 +138,7 @@ mod tests {
             .permissions
             .iter()
             .any(|value| value == "ws:client"));
-        assert!(manifest.permissions.iter().any(|value| value == "bus"));
+        assert!(manifest.permissions.iter().any(|value| value == "broadcast"));
         assert!(manifest.api.is_empty());
         assert!(manifest.preauth_urls.is_empty());
         assert!(manifest
