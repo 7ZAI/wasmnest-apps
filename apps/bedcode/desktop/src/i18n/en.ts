@@ -1463,6 +1463,85 @@ const en: MessageSchema = {
   'hub.pv.importHubFailed': 'Import failed',
   'hub.pv.importAuthDenied': 'Access to the export file was denied',
 
+  // ==================== Configuration backup ====================
+  'hub.backup.action': 'Back up config',
+  'hub.backup.title': 'Back up agent configuration',
+  'hub.backup.intro':
+    'Pack the configuration of installed agents on this system into a single tar.gz archive for migration or reinstall.',
+  'hub.backup.scope': 'Backup scope',
+  'hub.backup.sharedSkills': 'Shared skill library',
+  'hub.backup.presets': 'Includes {n} provider presets',
+  'hub.backup.location': 'Save to',
+  'hub.backup.pick': 'Choose folder',
+  'hub.backup.warning':
+    'The archive contains skills, provider and plugin configuration. API keys and other credentials are stored in plaintext — keep it safe.',
+  'hub.backup.last': 'Last backup',
+  'hub.backup.lastMeta': '{size} · {time}',
+  'hub.backup.lastFailed': 'Last backup failed',
+  'hub.backup.start': 'Start backup',
+  'hub.backup.running': 'Backing up…',
+  'hub.backup.close': 'Close',
+  'hub.backup.loading': 'Reading backup scope…',
+  'hub.backup.empty': 'No agent configuration found to back up',
+  'hub.backup.success': 'Backup completed: {path}',
+  'hub.backup.failed': 'Backup failed, please retry',
+  'hub.backup.kind.settings': 'Settings',
+  'hub.backup.kind.providers': 'Providers',
+  'hub.backup.kind.mcp': 'MCP',
+  'hub.backup.kind.skills': 'Skills',
+  'hub.backup.kind.plugins': 'Plugins',
+  'hub.backup.error.invalidDir': 'Invalid save directory, please choose again',
+  'hub.backup.error.authDenied': 'Access to configuration or save directories was denied',
+  'hub.backup.error.empty': 'No agent configuration found to back up',
+  'hub.backup.error.timeout': 'Backup timed out; reduce the configuration size and retry',
+  'hub.backup.error.failed': 'Archive failed; see the application log for details',
+
+  // ==================== Configuration restore ====================
+  'hub.restore.action': 'Restore config',
+  'hub.restore.title': 'Restore agent configuration',
+  'hub.restore.intro':
+    'Restore the configuration of installed agents from a backup archive; agents that are not installed are skipped explicitly.',
+  'hub.restore.empty':
+    'No backup file selected yet. Choose a tar.gz archive created by “Back up config”.',
+  'hub.restore.pick': 'Choose backup file',
+  'hub.restore.repick': 'Choose another',
+  'hub.restore.file': 'Backup file',
+  'hub.restore.fileMeta': '{size} · created {time}',
+  'hub.restore.crossPlatform':
+    'The archive was created on {platform}, a different system. Review each agent configuration after restoring.',
+  'hub.restore.scope': 'Restore scope (installed agents only)',
+  'hub.restore.noneInstalled':
+    'None of the agents in this archive are installed on this machine, their install state cannot be confirmed, or their files are missing from the archive. Nothing to restore.',
+  'hub.restore.agentMeta': '{kinds} · {n} items',
+  'hub.restore.skip.notInstalled': 'Not installed — skipped',
+  'hub.restore.skip.unknownInstall': 'Install state unconfirmed — skipped',
+  'hub.restore.skip.missingFiles': 'Files missing from archive — skipped',
+  'hub.restore.skip.unknownAgent': 'Unsupported in this version — skipped',
+  'hub.restore.unknownAgents':
+    'The archive also contains agents unsupported by this version: {ids}',
+  'hub.restore.sharedSkills': 'Includes the shared skill library (.agents/skills)',
+  'hub.restore.presets': 'Includes {n} provider presets (plaintext API keys)',
+  'hub.restore.warning':
+    'Restoring overwrites existing agent configuration and same-name provider presets, including API keys. This cannot be undone. Install each agent on the target machine and confirm its detection state first.',
+  'hub.restore.last': 'Last restore',
+  'hub.restore.lastMeta': '{agents} agents · {n} items · {time}',
+  'hub.restore.lastFailed': 'Last restore failed',
+  'hub.restore.start': 'Start restore',
+  'hub.restore.running': 'Restoring…',
+  'hub.restore.close': 'Close',
+  'hub.restore.loading': 'Validating backup archive…',
+  'hub.restore.success': 'Restore completed: {agents} agents, {n} items',
+  'hub.restore.failed': 'Restore failed, please retry',
+  'hub.restore.error.invalidFile': 'Invalid backup file, please choose again',
+  'hub.restore.error.invalidArchive':
+    'The archive format is unsupported or the archive is corrupt',
+  'hub.restore.error.authDenied': 'Access to the configuration directories was denied',
+  'hub.restore.error.empty': 'No installed agent configuration to restore',
+  'hub.restore.error.timeout': 'Restore timed out; reduce the configuration scope and retry',
+  'hub.restore.error.partial':
+    'Restore did not complete; some configuration may have been written. Check the application log',
+  'hub.restore.error.failed': 'Restore failed; see the application log for details',
+
   // ==================== Projects & runs (ADR 0003 / issue #23 M2) ====================
   'project.sidebar.title': 'Projects',
 

@@ -127,6 +127,182 @@ pub(super) fn preset_key_of(h: &WasmHost, id: i64) -> anyhow::Result<String> {
         .to_string())
 }
 
+/// 导出全部预设（含明文 key，仅写入备份归档，不进状态载荷 / 前端 / 日志）
+///
+/// 与 [`list_presets`] 的 wire 形状不同：这里保留 `apiKey` 原文，供换机恢复；
+/// 掩码只在 UI 交界面使用。
+pub(crate) fn export_presets(h: &WasmHost) -> anyhow::Result<Vec<Value>> {
+    ensure_schema(h)?;
+    let rows = h
+        .plugin_db_query(
+            "SELECT name, base_url, api_style, models_json, models_url, api_key, notes, \
+             created_at, updated_at FROM provider_preset ORDER BY name",
+        )
+        .map_err(|e| anyhow::anyhow!("providers: export failed: {e}"))?
+        .unwrap_or(Value::Array(Vec::new()));
+    Ok(rows
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|row| {
+                    let models = row
+                        .get("models_json")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                        .unwrap_or_else(|| json!([]));
+                    json!({
+                        "name": row.get("name").cloned().unwrap_or(Value::Null),
+                        "baseUrl": row.get("base_url").cloned().unwrap_or(Value::Null),
+                        "apiStyle": row.get("api_style").cloned().unwrap_or(Value::Null),
+                        "models": models,
+                        "modelsUrl": row.get("models_url").cloned().unwrap_or(Value::Null),
+                        "apiKey": row.get("api_key").cloned().unwrap_or(Value::Null),
+                        "notes": row.get("notes").cloned().unwrap_or(Value::Null),
+                        "createdAt": row.get("created_at").cloned().unwrap_or(Value::Null),
+                        "updatedAt": row.get("updated_at").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// 还原备份归档中的供应商预设（按 name 覆盖同名条目）
+///
+/// 返回实际写回的预设条数。归档可能被用户手工编辑：名称超长 / 空、
+/// 模型过多、模型查询 URL 非 http(s) 的条目显性跳过并留日志，不把非法值写进库。
+/// `apiKey` 明文只进插件库，日志与状态载荷不出现。
+pub(crate) fn restore_presets(h: &WasmHost, presets: &[Value]) -> anyhow::Result<usize> {
+    ensure_schema(h)?;
+    let now = i64::try_from(crate::hub::install::now_ms(h).unwrap_or(0)).unwrap_or(0);
+
+    let mut changed = 0usize;
+    let mut skipped = 0usize;
+    for preset in presets {
+        let name = match preset
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= super::NAME_MAX)
+        {
+            Some(name) => name,
+            None => {
+                skipped += 1;
+                continue;
+            }
+        };
+        let models: Vec<String> = preset
+            .get("models")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|model| !model.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if models.len() > super::MODELS_MAX {
+            skipped += 1;
+            continue;
+        }
+        let models_url = preset
+            .get("modelsUrl")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if !models_url.is_empty() && super::discover::validate_models_url(&models_url).is_err() {
+            skipped += 1;
+            continue;
+        }
+        let base_url = preset
+            .get("baseUrl")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        // 归档是外部输入：与 modelsUrl 同口径只接受 http(s)，防止把明文 key
+        // 指到 file:// / 内网以外的任意 scheme。
+        if !base_url.is_empty() && super::discover::validate_models_url(&base_url).is_err() {
+            skipped += 1;
+            continue;
+        }
+        let api_style = preset
+            .get("apiStyle")
+            .and_then(Value::as_str)
+            .filter(|style| super::API_STYLES.contains(style))
+            .unwrap_or("openai")
+            .to_string();
+        let api_key = preset
+            .get("apiKey")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if api_key.chars().count() > super::API_KEY_MAX {
+            skipped += 1;
+            continue;
+        }
+        let notes = preset.get("notes").and_then(Value::as_str);
+        if notes.is_some_and(|value| value.chars().count() > super::NOTES_MAX) {
+            skipped += 1;
+            continue;
+        }
+        let created_at = preset
+            .get("createdAt")
+            .and_then(Value::as_i64)
+            .unwrap_or(now);
+        let updated_at = preset
+            .get("updatedAt")
+            .and_then(Value::as_i64)
+            .unwrap_or(now);
+        let models_json = serde_json::to_string(&models)?;
+        h.plugin_db_execute_params(
+            "INSERT INTO provider_preset (name, base_url, api_style, models_json, \
+             models_url, api_key, notes, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+             ON CONFLICT(name) DO UPDATE SET base_url = excluded.base_url, \
+             api_style = excluded.api_style, models_json = excluded.models_json, \
+             models_url = excluded.models_url, api_key = excluded.api_key, \
+             notes = excluded.notes, updated_at = excluded.updated_at",
+            &sql_params![
+                name,
+                base_url,
+                api_style,
+                models_json,
+                models_url,
+                api_key,
+                notes,
+                created_at,
+                updated_at
+            ],
+        )
+        .map_err(|e| anyhow::anyhow!("restore preset failed: {e}"))?;
+        changed += 1;
+    }
+    h.log_info(&format!(
+        "providers: restored presets (changed = {changed}, skipped = {skipped})"
+    ));
+    Ok(changed)
+}
+
+/// 预设条数（备份计划只需数量，不把明文 key 读进内存）
+pub(crate) fn count_presets(h: &WasmHost) -> anyhow::Result<usize> {
+    ensure_schema(h)?;
+    let rows = h
+        .plugin_db_query("SELECT COUNT(*) AS n FROM provider_preset")
+        .map_err(|e| anyhow::anyhow!("providers: count failed: {e}"))?
+        .unwrap_or(Value::Array(Vec::new()));
+    let count = rows
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|row| row.get("n"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
 pub(super) fn preset_names(h: &WasmHost) -> anyhow::Result<Vec<String>> {
     Ok(list_presets(h)?
         .iter()

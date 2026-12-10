@@ -30,6 +30,7 @@ use wasmnest_plugin_api::host::{ConfigKey, HostConfig, HostFs, HostLog, HostStor
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 mod agents;
+mod backup;
 mod detect;
 mod env;
 mod install;
@@ -252,6 +253,13 @@ pub(crate) fn invoke_command(
         "agent.import-presets" => providers::import_presets(&h, &args),
         "agent.fetch-models" => providers::fetch_models(&h, &args),
         "agent.apply-provider" => providers::apply_provider(&h, &args),
+        // ==================== 配置一键备份 / 还原 ====================
+        "agent.get-backup-plan" => backup::get_plan(&h),
+        "agent.pick-backup-dir" => backup::pick_dir(),
+        "agent.run-backup" => backup::run(&h, &args),
+        "agent.get-restore-plan" => backup::get_restore_plan(&h, &args),
+        "agent.pick-restore-file" => backup::pick_restore_file(),
+        "agent.run-restore" => backup::run_restore(&h, &args),
         // ==================== 使用统计与会话日志 ====================
         "agent.get-usage-state" => usage::get_state(&h),
         "agent.scan-usage" => usage::scan(&h),

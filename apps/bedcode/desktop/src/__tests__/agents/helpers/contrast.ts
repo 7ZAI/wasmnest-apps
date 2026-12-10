@@ -692,6 +692,8 @@ export function selectorClassTokens(selector: string): string[] {
 export function templateClasses(agentHubDir = AGENT_HUB): { used: Set<string>; prefixes: string[] } {
   const files = [
     'src/agents/components/AgentHubView.vue',
+    'src/agents/components/BackupDialog.vue',
+    'src/agents/components/RestoreDialog.vue',
     'src/agents/components/AgentIcon.vue',
     'src/agents/components/CliCard.vue',
     'src/agents/components/CliIcon.vue',

@@ -164,6 +164,15 @@
  * 内容宽，滚动条状态与之完全无关。
  * max-width + flex-wrap 是窄面板兜底（最小窗口宽 800px + UI 放大档可能放不下
  * 6 项）：让分段栏换行，而不是压缩标签或把整列撑出横向滚动条。 */
+.ah-hub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
 .ah-tabs {
   display: inline-flex;
   align-self: flex-start;
@@ -174,7 +183,6 @@
   background: var(--bg-sidebar);
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
-  margin-bottom: 18px;
 }
 
 .ah-tab {
@@ -3581,4 +3589,119 @@
 
 .ah-lg-raw-expand:hover {
   background: var(--bg-hover);
+}
+
+/* ==================== 配置一键备份 ==================== */
+
+.ah-backup-section {
+  margin: 4px 0 8px;
+}
+
+.ah-backup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ah-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+}
+
+.ah-backup-name {
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+}
+
+.ah-backup-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ah-backup-kind {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--ah-text-data);
+  font-size: var(--font-size-tag);
+}
+
+.ah-backup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.ah-backup-label {
+  font-size: var(--font-size-tag);
+  color: var(--ah-text-data);
+}
+
+.ah-backup-location {
+  display: flex;
+  gap: 8px;
+}
+
+.ah-backup-location .ah-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ah-backup-warning {
+  margin-bottom: 10px;
+}
+
+.ah-backup-last {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  font-size: var(--font-size-tag);
+}
+
+.ah-backup-last-title {
+  color: var(--ah-text-data);
+}
+
+.ah-backup-last-line {
+  color: var(--text-primary);
+}
+
+.ah-backup-last-path {
+  color: var(--ah-text-data);
+  word-break: break-all;
+}
+
+.ah-backup-last-error {
+  color: var(--ah-text-danger);
+  word-break: break-word;
+}
+/* ==================== 配置一键还原 ==================== */
+
+.ah-hub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ah-restore-skip {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--ah-text-danger);
+  font-size: var(--font-size-tag);
 }

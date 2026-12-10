@@ -4,7 +4,7 @@
 //! + Usage 会话 `~/.pi/agent/sessions`）；Skills 目录 `~/.pi/agent/skills`；
 //! 反向导入读 models.json（providers）+ auth.json（key）。
 
-use super::Agent;
+use super::{Agent, BackupPath};
 use crate::hub::providers::contract::{
     read_or_default, ProviderSpec, ProviderWriteCtx, TargetWrite, REASON_NO_MODELS,
     REASON_WRITE_FAILED,
@@ -171,6 +171,58 @@ pub(super) static PROVIDER: ProviderSpec = ProviderSpec {
     auth_paths: None,
 };
 
+/// 配置备份面：只列用户可重建的设置 / 供应商 / 技能 / 插件，不含会话与缓存
+static BACKUP_PATHS: &[BackupPath] = &[
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/settings.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/presets.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/model-profiles.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/trust.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/profiles",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".pi/agent/pi-subagents",
+    },
+    BackupPath {
+        kind: "providers",
+        rel: ".pi/agent/models.json",
+    },
+    BackupPath {
+        kind: "providers",
+        rel: ".pi/agent/auth.json",
+    },
+    BackupPath {
+        kind: "mcp",
+        rel: ".pi/agent/mcp.json",
+    },
+    BackupPath {
+        kind: "skills",
+        rel: ".pi/agent/skills",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".pi/agent/extensions",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".pi/agent/extensions-disabled",
+    },
+];
+
 impl Agent for Pi {
     fn id(&self) -> &'static str {
         "pi"
@@ -198,6 +250,10 @@ impl Agent for Pi {
 
     fn usage(&self) -> Option<&'static UsageSpec> {
         Some(&USAGE)
+    }
+
+    fn backup_paths(&self) -> &'static [BackupPath] {
+        BACKUP_PATHS
     }
 
     /// pi：`--session <id>` 打开既有会话（cwd 由会话配置固定到日志项目目录）

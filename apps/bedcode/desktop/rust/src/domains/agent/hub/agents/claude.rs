@@ -7,7 +7,7 @@
 //! `~/.claude/projects` JSONL。配置/会话目录在共享授权清单里
 //! （`.claude.json` / `.claude/projects`），不重复声明。
 
-use super::Agent;
+use super::{Agent, BackupPath};
 use crate::hub::providers::contract::{
     read_or_default, ProviderSpec, ProviderWriteCtx, TargetWrite, REASON_WRITE_FAILED,
 };
@@ -187,6 +187,46 @@ pub(super) static PROVIDER: ProviderSpec = ProviderSpec {
     auth_paths: Some(claude_auth_paths),
 };
 
+/// 配置备份面：设置 / 供应商桥接 / 技能 / 插件，不含项目会话与下载缓存
+static BACKUP_PATHS: &[BackupPath] = &[
+    BackupPath {
+        kind: "settings",
+        rel: ".claude/settings.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".claude/keybindings.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".claude.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".claude/agents",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".claude/commands",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".claude/hooks",
+    },
+    BackupPath {
+        kind: "providers",
+        rel: ".claude/providers",
+    },
+    BackupPath {
+        kind: "skills",
+        rel: ".claude/skills",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".claude/plugins",
+    },
+];
+
 impl Agent for Claude {
     fn id(&self) -> &'static str {
         "claude"
@@ -214,6 +254,10 @@ impl Agent for Claude {
 
     fn usage(&self) -> Option<&'static UsageSpec> {
         Some(&USAGE)
+    }
+
+    fn backup_paths(&self) -> &'static [BackupPath] {
+        BACKUP_PATHS
     }
 
     /// native → `claude update`（双平台同命令，镜像无关）；npm-global → npm

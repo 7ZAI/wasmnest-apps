@@ -1351,6 +1351,75 @@ export type MessageSchema = {
   'hub.pv.importHubFailed': string
   'hub.pv.importAuthDenied': string
 
+  // ==================== 配置一键备份 ====================
+  'hub.backup.action': string
+  'hub.backup.title': string
+  'hub.backup.intro': string
+  'hub.backup.scope': string
+  'hub.backup.sharedSkills': string
+  'hub.backup.presets': string
+  'hub.backup.location': string
+  'hub.backup.pick': string
+  'hub.backup.warning': string
+  'hub.backup.last': string
+  'hub.backup.lastMeta': string
+  'hub.backup.lastFailed': string
+  'hub.backup.start': string
+  'hub.backup.running': string
+  'hub.backup.close': string
+  'hub.backup.loading': string
+  'hub.backup.empty': string
+  'hub.backup.success': string
+  'hub.backup.failed': string
+  'hub.backup.kind.settings': string
+  'hub.backup.kind.providers': string
+  'hub.backup.kind.mcp': string
+  'hub.backup.kind.skills': string
+  'hub.backup.kind.plugins': string
+  'hub.backup.error.invalidDir': string
+  'hub.backup.error.authDenied': string
+  'hub.backup.error.empty': string
+  'hub.backup.error.timeout': string
+  'hub.backup.error.failed': string
+
+  // ==================== 配置一键还原 ====================
+  'hub.restore.action': string
+  'hub.restore.title': string
+  'hub.restore.intro': string
+  'hub.restore.empty': string
+  'hub.restore.pick': string
+  'hub.restore.repick': string
+  'hub.restore.file': string
+  'hub.restore.fileMeta': string
+  'hub.restore.crossPlatform': string
+  'hub.restore.scope': string
+  'hub.restore.noneInstalled': string
+  'hub.restore.agentMeta': string
+  'hub.restore.skip.notInstalled': string
+  'hub.restore.skip.unknownInstall': string
+  'hub.restore.skip.missingFiles': string
+  'hub.restore.skip.unknownAgent': string
+  'hub.restore.unknownAgents': string
+  'hub.restore.sharedSkills': string
+  'hub.restore.presets': string
+  'hub.restore.warning': string
+  'hub.restore.last': string
+  'hub.restore.lastMeta': string
+  'hub.restore.lastFailed': string
+  'hub.restore.start': string
+  'hub.restore.running': string
+  'hub.restore.close': string
+  'hub.restore.loading': string
+  'hub.restore.success': string
+  'hub.restore.failed': string
+  'hub.restore.error.invalidFile': string
+  'hub.restore.error.invalidArchive': string
+  'hub.restore.error.authDenied': string
+  'hub.restore.error.empty': string
+  'hub.restore.error.timeout': string
+  'hub.restore.error.partial': string
+  'hub.restore.error.failed': string
+
   // ==================== 项目与运行（ADR 0003 / issue #23 M2） ====================
   'project.sidebar.title': string
 

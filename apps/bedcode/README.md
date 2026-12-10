@@ -19,7 +19,7 @@
 - **设备配对**：6 位数字配对码（默认 TTL 60s，可配）与 QR token 的生命周期（生成 / 状态 / 校验 / 清除）、首连确认、可信设备视图与撤销、设备在线态与会话数合并视图
 - **连接历史**：连接建立 / 关闭记录，随会话事件驱动落库
 - **会话中心**：会话配置（`session_configs`）+ 创建编排 + 动作（重启 / 改名 / 移除 / 尺寸裁决）；PTY 配额 `ptyQuota: 8`；终端用 xterm，支持独立窗口
-- **Agent 管理**（原 agent-hub 并入）：Node.js 环境引导与移除、CLI 探测 / 安装 / 更新 / 卸载、供应商预设导入与下发 CLI、用量统计（会话级扫描 + 趋势 / 分布 / 热力）、Skill 扫描 / 导入 / 编辑 / 分发、安装卡片「启动会话」直达会话配置
+- **Agent 管理**（原 agent-hub 并入）：Node.js 环境引导与移除、CLI 探测 / 安装 / 更新 / 卸载、供应商预设导入与下发 CLI、用量统计（会话级扫描 + 趋势 / 分布 / 热力）、Skill 扫描 / 导入 / 编辑 / 分发、安装卡片「启动会话」直达会话配置、已安装 Agent 配置一键备份 / 还原（Skills / 供应商 / 插件 / 设置与 MCP 打包为 `tar.gz`，换机后按已安装 Agent 恢复）
 - **Agent 集成注入**：会话创建时按 agent 类型写项目 hooks —— claude（`.claude/settings.json` + `auto_task_hook.py`）、pi（`.pi/extensions/`）、opencode（`.opencode/plugins/`）、codex（`.codex/hooks.json`）；模板版本变化触发重写，会话结束可清理
 - **Agent 任务**：任务按「项目 × Agent」绑定（`task_queue` / `task_preset` / `task_scheduled` 落 `project_id + agent_id`，有活跃运行直接投递，无运行则挂起等运行启动）、任务队列（终端工具栏弹窗）、预设任务（一次性消耗）、定时任务（到点自动拉起运行）、任务历史与统计、自动执行 / 自动授权开关
 - **设置**：业务四分组（外观色板 / 配对 / 链路加密 / 会话），平台分组（外观深浅色 / 系统 / 日志 / 授权 / 关于）留在宿主 `/sys/settings`

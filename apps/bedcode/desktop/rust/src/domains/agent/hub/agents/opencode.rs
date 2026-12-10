@@ -8,7 +8,7 @@
 //! 供应商配置为 `~/.config/opencode/opencode.json` 的 provider 条目；
 //! 反向导入读同一文件。无 skills 目录约定。
 
-use super::{Agent, LatestSource};
+use super::{Agent, BackupPath, LatestSource};
 use crate::hub::providers::contract::{
     read_or_default, ProviderSpec, ProviderWriteCtx, TargetWrite, REASON_NO_MODELS,
     REASON_WRITE_FAILED,
@@ -142,6 +142,58 @@ pub(super) static PROVIDER: ProviderSpec = ProviderSpec {
     auth_paths: None,
 };
 
+/// 配置备份面：设置 / 供应商（opencode.json 同文件） / 插件 / Skills，不含依赖目录
+static BACKUP_PATHS: &[BackupPath] = &[
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/opencode.json",
+    },
+    BackupPath {
+        kind: "providers",
+        rel: ".config/opencode/opencode.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/opencode.jsonc",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/tui.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/tui.jsonc",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/cli.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".config/opencode/service.json",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".config/opencode/plugins",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".config/opencode/plugin",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".config/opencode/package.json",
+    },
+    BackupPath {
+        kind: "plugins",
+        rel: ".config/opencode/package-lock.json",
+    },
+    BackupPath {
+        kind: "skills",
+        rel: ".config/opencode/skills",
+    },
+];
+
 impl Agent for Opencode {
     fn id(&self) -> &'static str {
         "opencode"
@@ -169,6 +221,10 @@ impl Agent for Opencode {
 
     fn usage(&self) -> Option<&'static UsageSpec> {
         Some(&USAGE)
+    }
+
+    fn backup_paths(&self) -> &'static [BackupPath] {
+        BACKUP_PATHS
     }
 
     fn install_recipe(

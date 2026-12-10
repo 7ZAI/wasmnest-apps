@@ -29,6 +29,10 @@ pub(crate) const PROVIDERS_KEY: &str = "providers";
 pub(super) const NAME_MAX: usize = 128;
 /// 模型列表上限
 const MODELS_MAX: usize = 256;
+/// 备份还原时单个预设 API Key 的字符上限（归档是外部输入，防止异常大字段入库）
+pub(super) const API_KEY_MAX: usize = 4096;
+/// 备份还原时预设备注的字符上限
+pub(super) const NOTES_MAX: usize = 2048;
 /// api 方言白名单（与前端 ApiStyle 同构）
 const API_STYLES: [&str; 4] = ["openai", "anthropic", "gemini", "custom"];
 mod apply;
@@ -45,7 +49,12 @@ mod store;
 /// 命令入口面（lib.rs 路由）
 pub(crate) use apply::apply_provider;
 pub(crate) use discover::fetch_models;
+pub(crate) use store::count_presets;
 pub(crate) use store::ensure_schema;
+/// 配置备份归档导出（含明文 key，仅供 backup 域写归档，不进 wire）
+pub(crate) use store::export_presets;
+/// 配置还原：把归档内的预设写回中心库（含明文 key，仅 backup 还原域调用）
+pub(crate) use store::restore_presets;
 
 /// 反向导入纯函数与草稿（适配器的 import 钩子消费）
 pub(crate) use import::{presets_from_opencode, presets_from_pi, PresetDraft};

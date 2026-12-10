@@ -792,6 +792,25 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     await waitFor('skill-search-input')
   })
 
+  it('Agent 管理 · 配置还原：空态提供选择入口，弹窗可关闭', async () => {
+    await click('nav-agents')
+    await waitFor('hub-view')
+    await click('hub-restore-open')
+    await waitFor('restore-dialog')
+    await waitFor('restore-empty')
+    expectEqual(await exists('restore-pick'), true, '空态提供选择备份文件入口')
+    expectEqual(await visible('restore-pick'), true, '选择备份文件按钮可见')
+    const disabled = (await browser.execute(() => {
+      const button = document.querySelector(
+        '[data-testid="restore-start"]',
+      ) as HTMLButtonElement | null
+      return button?.disabled ?? null
+    })) as boolean | null
+    expectEqual(disabled, true, '未选归档时开始还原禁用')
+    await click('restore-close')
+    await waitGone('restore-dialog')
+  })
+
   it('设置：六个业务分组全部渲染', async () => {
     await click('nav-settings')
     await waitFor('settings-view')

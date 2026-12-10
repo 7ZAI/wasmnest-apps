@@ -564,6 +564,10 @@
         "title": "Agent Hub: Fetch Provider Model List"
       },
       {
+        "id": "agent.get-backup-plan",
+        "title": "Agent Hub: Get Config Backup Plan"
+      },
+      {
         "id": "agent.get-bootstrap-state",
         "title": "Agent Hub: Get Node Bootstrap State"
       },
@@ -578,6 +582,10 @@
       {
         "id": "agent.get-resume-command",
         "title": "Agent Hub: Build Session Resume Command"
+      },
+      {
+        "id": "agent.get-restore-plan",
+        "title": "Agent Hub: Get Config Restore Plan"
       },
       {
         "id": "agent.get-run-output",
@@ -632,6 +640,14 @@
         "title": "Agent Hub: List Usage Sources"
       },
       {
+        "id": "agent.pick-backup-dir",
+        "title": "Agent Hub: Pick Config Backup Directory"
+      },
+      {
+        "id": "agent.pick-restore-file",
+        "title": "Agent Hub: Pick Config Restore Archive"
+      },
+      {
         "id": "agent.pick-source-dir",
         "title": "Agent Hub: Pick Log Source Directory"
       },
@@ -666,6 +682,14 @@
       {
         "id": "agent.restore-npmrc",
         "title": "Agent Hub: Restore npmrc Backup"
+      },
+      {
+        "id": "agent.run-backup",
+        "title": "Agent Hub: Back Up Configurations"
+      },
+      {
+        "id": "agent.run-restore",
+        "title": "Agent Hub: Restore Configurations"
       },
       {
         "id": "agent.save-preset",

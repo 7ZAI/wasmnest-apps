@@ -33,6 +33,22 @@ pub(crate) enum LatestSource {
     GitHub(&'static str),
 }
 
+/// 配置备份项：`kind` 是面向用户的分类标签，`rel` 是家目录相对路径
+///
+/// 路径可以是单个文件或整个目录；备份计划只收录实际存在的路径，
+/// 未安装或尚未初始化该配置面的 agent 不会产出空条目。
+pub(crate) struct BackupPath {
+    pub kind: &'static str,
+    pub rel: &'static str,
+}
+
+/// 按后缀匹配的配置备份项（用于 `<profile>.config.toml` 这类命名配置）
+pub(crate) struct BackupGlob {
+    pub kind: &'static str,
+    pub dir: &'static str,
+    pub suffix: &'static str,
+}
+
 /// 一个 agent 的适配面。能力可选、默认关闭：未声明的 provider / skills /
 /// usage 自然不出现在对应域，不产生空写入、空分发目标或空统计槽位。
 pub(crate) trait Agent: Sync {
@@ -68,6 +84,14 @@ pub(crate) trait Agent: Sync {
     /// 使用统计来源能力（JSONL / SQLite 由适配器私有实现）；None = 不入统计
     fn usage(&self) -> Option<&'static UsageSpec> {
         None
+    }
+    /// 配置备份路径（设置 / 供应商 / 技能 / 插件 / MCP；存在才入包）
+    fn backup_paths(&self) -> &'static [BackupPath] {
+        &[]
+    }
+    /// 配置备份通配项（目录下按后缀匹配；存在才入包）
+    fn backup_globs(&self) -> &'static [BackupGlob] {
+        &[]
     }
     /// 是否出现在安装页（注册项默认参与探测与安装）
     fn installable(&self) -> bool {
