@@ -91,8 +91,7 @@ function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
 
   if (libRoot) {
     for (const crate of [
-      'wasmnest-server-base',
-      'wasmnest-server-core',
+      'wasmnest-base',
       'wasmnest-server-http',
       'wasmnest-server-websocket',
     ]) {
@@ -162,8 +161,7 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
       '能力仓依赖已改 crates.io 版本，不再写 git 源 patch',
     )
     for (const crate of [
-      'wasmnest-server-base',
-      'wasmnest-server-core',
+      'wasmnest-base',
       'wasmnest-server-http',
       'wasmnest-server-websocket',
     ]) {

@@ -75,11 +75,11 @@ tempfile = "3"
 rand = "0.8"
 
 # ==================== 插件侧跨端契约测试 ====================
-# 本插件的 HTTP/WS 路由公理要过**真实**的宿主 server 网关（真注册表 + 真 `serve()` +
+# 本插件的 HTTP/WS 路由公理要过**真实**的宿主 server 网关（真注册表 + 真 `serve_face()` +
 # 真实 HTTP/WS 客户端）。拆分前那两个 crate 住在宿主里（宿主拖 Tauri + wasmtime），
-# 插件侧根本够不着——这就是拆分的收益兑现点（D10）。四个 server lib crate 的生产
-# 依赖里**没有 tauri**（base 依赖 tauri 只为 `From<tauri::Error> for AppError`），
-# 所以本测试不会把 Tauri 拖进来。
+# 插件侧根本够不着——这就是拆分的收益兑现点（D10）。三个 server lib crate 的生产
+# 依赖里**没有 tauri**（`tauri` 只在 `wasmnest-base` 的 `tauri-compat` 可选 feature
+# 下出现且默认关），所以本测试不会把 Tauri 拖进来。
 #
 # 为什么是 `src/d10_contract_test.rs`（`#[cfg(test)]` 模块）而不是 `tests/*.rs`：
 # 集成目标需要 crate-type 可链接（rlib），而加 rlib 会连带构建 x86_64 cdylib 并
@@ -89,13 +89,11 @@ rand = "0.8"
 # uat / 发布线切到下方注释掉的 crates.io 精确版本（`=0.0.1`）。
 # 切换只动注释：注释掉 path 行、取消对应版本行的注释，两行成对保留。
 # 需求前提：`../wasmnest-lib` 与本仓同层（R1 兄弟布局）；fresh clone 的 dev 构建需要它。
-# `mdns` feature 必须显式开：`MdnsPort` / `MdnsTypeSubscription`（d10 契约测试的
-# `PilotMdns` 实现面）自 2026-11-08 起随该 feature 门控（能力仓 `default = []`）。
-# 少这一项 = 整个 lib test 目标 E0432，一条单测都跑不了。
-# wasmnest-server-base = { version = "=0.0.1", features = ["mdns"] }
-wasmnest-server-base = { path = "../../../../../wasmnest-lib/wasmnest-server-base", features = ["mdns"] }
-# wasmnest-server-core = { version = "=0.0.1" }
-wasmnest-server-core = { path = "../../../../../wasmnest-lib/wasmnest-server-core" }
+# `mdns` + `transport` feature 必须显式开：`MdnsPort` / `MdnsTypeSubscription`
+# （d10 契约测试的 `PilotMdns` 实现面）与 `serve_face` 启动面都随 feature 门控
+# （能力仓 `default = []`）。少这一项 = 整个 lib test 目标 E0432，一条单测都跑不了。
+# wasmnest-base = { version = "=0.0.1", features = ["mdns", "transport"] }
+wasmnest-base = { path = "../../../../../wasmnest-lib/wasmnest-base", features = ["mdns", "transport"] }
 # wasmnest-server-http = { version = "=0.0.1" }
 wasmnest-server-http = { path = "../../../../../wasmnest-lib/wasmnest-server-http" }
 # wasmnest-server-websocket = { version = "=0.0.1" }
@@ -120,6 +118,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # `MdnsPort::shared_daemon` 的返回类型（面端口签名的一部分，测试的 `PilotMdns`
-# 必须能写出该签名）——**必须与 `wasmnest-server-base` 同一版本**（0.20），否则依赖图里
+# 必须能写出该签名）——**必须与 `wasmnest-base` 同一版本**（0.20），否则依赖图里
 # 会出现两份 `mdns_sd`，trait 签名对不上（编译期 E0059 表现为“方法签名不匹配”）
 mdns-sd = "0.20"

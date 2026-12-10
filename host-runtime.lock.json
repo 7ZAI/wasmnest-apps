@@ -1,10 +1,10 @@
 {
   "hostRuntime": {
-    "version": "0.0.2",
-    "sourceCommit": "21c84dd57fd4900257db9ecb3a2e7ec8968225bb",
-    "libTag": "lib-v0.1.0",
+    "version": "0.0.4",
+    "sourceCommit": "85c60479fd31862148427585c62fda538c483084",
+    "libTag": "lib-v0.2.1",
     "witVersion": "0.1.0",
-    "sdkVersion": "0.0.3",
+    "sdkVersion": "0.0.4",
     "mountContract": "1",
     "artifacts": {}
   }

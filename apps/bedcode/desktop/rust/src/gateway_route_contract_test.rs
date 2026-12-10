@@ -58,15 +58,15 @@ use std::time::Duration;
 
 use crate::http_routes::{HttpRouteDecl, ROUTES};
 use futures_util::{SinkExt, StreamExt};
-use wasmnest_plugin_api::host::bus::TOPIC_NS_SEP;
-use wasmnest_plugin_api::host::ws::WS_CLIENT_CONNECT;
-use wasmnest_server_base::config::NetworkConfig;
-use wasmnest_server_base::identity::AuthenticatedIdentity;
-use wasmnest_server_base::ports::{
+use wasmnest_base::config::NetworkConfig;
+use wasmnest_base::identity::AuthenticatedIdentity;
+use wasmnest_base::ports::{
     AuthCenter, BusMessageHandler, BusPort, ConfigPort, EventSink, MdnsAdvertiserPort, MdnsPort,
     MdnsTypeSubscription, PathsPort, PluginInvoker, PowerPort, RuntimePort, ServerLifecycleEvent,
     ServerLifecyclePort, ServerPorts, SystemInfoPort,
 };
+use wasmnest_plugin_api::host::bus::TOPIC_NS_SEP;
+use wasmnest_plugin_api::host::ws::WS_CLIENT_CONNECT;
 // 注册面吃的是**能力仓自持的 wire 副本**（`wasmnest_server_http::wire` /
 // `wasmnest_server_websocket::wire`），与桌面 SDK 的 `wasmnest_plugin_api::EndpointAuth`
 // 是两份逐字一致、由能力仓 `cross-end-tests` 漂移锁钉住的独立类型。测试要过的注册表
@@ -233,7 +233,7 @@ impl EventSink for PilotEventSink {
 
 impl PowerPort for PilotPowerPort {
     fn enable(&self) {
-        panic!("PilotPowerPort must not be used: 直接起 serve() 不走 supervisor");
+        panic!("PilotPowerPort must not be used: 直接起 serve_face() 不走 supervisor");
     }
     fn disable(&self) {}
 }
@@ -246,24 +246,28 @@ impl MdnsAdvertiserPort for PilotMdnsAdvertiser {
         _port: u16,
         _txt: HashMap<String, String>,
     ) -> std::result::Result<(), String> {
-        panic!("PilotMdnsAdvertiser must not be used: 直接起 serve() 不走 supervisor");
+        panic!("PilotMdnsAdvertiser must not be used: 直接起 serve_face() 不走 supervisor");
     }
     async fn stop(&self) {}
 }
 
 #[async_trait::async_trait]
 impl ServerLifecyclePort for PilotLifecycle {
-    async fn start_server(&self, _port: u16) -> wasmnest_server_base::error::Result<()> {
-        panic!("PilotLifecycle must not be used: 直接起 serve() 不走 supervisor");
+    async fn start_server(
+        &self,
+        _http_port: u16,
+        _ws_port: u16,
+    ) -> wasmnest_base::error::Result<()> {
+        panic!("PilotLifecycle must not be used: 直接起 serve_face() 不走 supervisor");
     }
-    async fn stop_server(&self) -> wasmnest_server_base::error::Result<()> {
-        panic!("PilotLifecycle must not be used: 直接起 serve() 不走 supervisor");
+    async fn stop_server(&self) -> wasmnest_base::error::Result<()> {
+        panic!("PilotLifecycle must not be used: 直接起 serve_face() 不走 supervisor");
     }
     async fn connections_snapshot(&self) -> usize {
-        panic!("PilotLifecycle must not be used: 直接起 serve() 不走 supervisor");
+        panic!("PilotLifecycle must not be used: 直接起 serve_face() 不走 supervisor");
     }
     fn subscribe(&self) -> tokio::sync::broadcast::Receiver<ServerLifecycleEvent> {
-        panic!("PilotLifecycle must not be used: 直接起 serve() 不走 supervisor");
+        panic!("PilotLifecycle must not be used: 直接起 serve_face() 不走 supervisor");
     }
 }
 
@@ -271,9 +275,9 @@ impl ServerLifecyclePort for PilotLifecycle {
 struct PilotServerStatus;
 
 #[async_trait::async_trait]
-impl wasmnest_server_base::ports::ServerStatusPort for PilotServerStatus {
-    async fn status_info(&self) -> wasmnest_server_base::status::ServerStatusInfo {
-        wasmnest_server_base::status::ServerStatusInfo::default()
+impl wasmnest_base::ports::ServerStatusPort for PilotServerStatus {
+    async fn status_info(&self) -> wasmnest_base::status::ServerStatusInfo {
+        wasmnest_base::status::ServerStatusInfo::default()
     }
 }
 
@@ -300,10 +304,10 @@ struct PilotPaths {
 }
 
 impl PathsPort for PilotPaths {
-    fn app_data_dir(&self) -> wasmnest_server_base::error::Result<std::path::PathBuf> {
+    fn app_data_dir(&self) -> wasmnest_base::error::Result<std::path::PathBuf> {
         Ok(self.data_dir.clone())
     }
-    fn download_dir(&self) -> wasmnest_server_base::error::Result<std::path::PathBuf> {
+    fn download_dir(&self) -> wasmnest_base::error::Result<std::path::PathBuf> {
         Ok(self.data_dir.clone())
     }
 }
@@ -586,7 +590,7 @@ fn decl_of(path: &str) -> &'static HttpRouteDecl {
 
 /// 两腿共用一套端口（**进程级 `OnceLock`**）
 ///
-/// `wasmnest_server_base::ports::init` 对重复装配 **panic**，而两条腿住在同一个单测
+/// `wasmnest_base::ports::init` 对重复装配 **panic**，而两条腿住在同一个单测
 /// 二进制里（`src/gateway_route_contract_test.rs` 作为 `#[cfg(test)]` 模块）⇒ 只能装一次。
 /// 代价：两条腿不能各换一套端口实现。选共享而非合并两条腿，是因为两条断言的对象
 /// 不同面（HTTP 别名 vs WS 端点），共用反而能顺带证明「同一套端口下两面都工作」。
@@ -601,7 +605,7 @@ fn ports_once() -> (Arc<PilotBus>, Arc<ForwardLog>, PathBuf) {
         let log = Arc::new(ForwardLog::default());
         let data_dir = tempfile::tempdir().expect("temp dir");
         let path = data_dir.path().to_path_buf();
-        wasmnest_server_base::ports::init(ServerPorts {
+        wasmnest_base::ports::init(ServerPorts {
             plugin_invoker: Arc::new(PilotInvoker {
                 log: log.clone(),
                 activated: true,
@@ -661,13 +665,10 @@ async fn http_routes_reach_the_plugin_edge_with_declared_method_and_auth_tier() 
     );
 
     let port = pick_free_port();
-    let (handle, server) = wasmnest_server_core::app::serve(
+    let (handle, server) = wasmnest_base::transport::serve_face(
         port,
         &NetworkConfig::default(),
-        vec![
-            Arc::new(wasmnest_server_http::HttpTransportFace),
-            Arc::new(wasmnest_server_websocket::WebSocketTransportFace),
-        ],
+        Arc::new(wasmnest_server_http::HttpTransportFace),
     )
     .await
     .expect("pilot server must start");
@@ -1191,13 +1192,10 @@ async fn manifest_ws_endpoints_mount_and_gate_on_real_websocket_face() {
 
     // ==================== 起真实 WS 面 ====================
     let port = pick_free_port();
-    let (handle, server) = wasmnest_server_core::app::serve(
+    let (handle, server) = wasmnest_base::transport::serve_face(
         port,
         &NetworkConfig::default(),
-        vec![
-            Arc::new(wasmnest_server_http::HttpTransportFace),
-            Arc::new(wasmnest_server_websocket::WebSocketTransportFace),
-        ],
+        Arc::new(wasmnest_server_websocket::WebSocketTransportFace),
     )
     .await
     .expect("pilot ws server must start");

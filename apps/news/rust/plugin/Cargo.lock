@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-plugin-api"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "anyhow",
  "inventory",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-plugin-api-macros"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "proc-macro2",
  "quote",

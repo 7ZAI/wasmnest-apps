@@ -434,9 +434,8 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "wasmnest-base",
  "wasmnest-plugin-api",
- "wasmnest-server-base",
- "wasmnest-server-core",
  "wasmnest-server-http",
  "wasmnest-server-websocket",
 ]
@@ -3617,67 +3616,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmnest-contract"
-version = "0.0.1"
-
-[[package]]
-name = "wasmnest-crypto-engine"
+name = "wasmnest-base"
 version = "0.0.1"
 dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "chacha20poly1305",
- "hkdf",
- "rand 0.8.8",
- "rsa",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "x25519-dalek",
-]
-
-[[package]]
-name = "wasmnest-link-crypto"
-version = "0.0.1"
-dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "hkdf",
- "rand_core 0.6.4",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "x25519-dalek",
-]
-
-[[package]]
-name = "wasmnest-plugin-api"
-version = "0.0.3"
-dependencies = [
- "anyhow",
- "inventory",
- "serde",
- "serde_json",
- "wasmnest-plugin-api-macros",
- "wit-bindgen",
-]
-
-[[package]]
-name = "wasmnest-plugin-api-macros"
-version = "0.0.3"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde_json",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "wasmnest-server-base"
-version = "0.0.1"
-dependencies = [
+ "actix-cors",
+ "actix-service",
+ "actix-web",
  "anyhow",
  "async-trait",
  "flume",
@@ -3693,23 +3637,45 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmnest-server-core"
+name = "wasmnest-contract"
+version = "0.0.1"
+
+[[package]]
+name = "wasmnest-crypto-engine"
 version = "0.0.1"
 dependencies = [
- "actix-cors",
- "actix-service",
- "actix-web",
+ "aes-gcm",
  "base64 0.22.1",
- "chrono",
- "hex",
- "rusqlite",
+ "chacha20poly1305",
+ "hkdf",
+ "rand 0.8.8",
+ "rsa",
+ "serde",
+ "sha2",
+ "thiserror",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "wasmnest-plugin-api"
+version = "0.0.4"
+dependencies = [
+ "anyhow",
+ "inventory",
  "serde",
  "serde_json",
- "tokio",
- "tracing",
- "wasmnest-crypto-engine",
- "wasmnest-link-crypto",
- "wasmnest-server-base",
+ "wasmnest-plugin-api-macros",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "wasmnest-plugin-api-macros"
+version = "0.0.4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3727,8 +3693,29 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "wasmnest-server-base",
- "wasmnest-server-core",
+ "wasmnest-base",
+ "wasmnest-server-link-crypto",
+]
+
+[[package]]
+name = "wasmnest-server-link-crypto"
+version = "0.0.1"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "hkdf",
+ "rand_core 0.6.4",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tracing",
+ "wasmnest-base",
+ "wasmnest-crypto-engine",
+ "x25519-dalek",
 ]
 
 [[package]]
@@ -3740,15 +3727,13 @@ dependencies = [
  "actix-web-actors",
  "async-trait",
  "chrono",
- "futures-util",
  "serde",
  "serde_json",
  "tokio",
- "tokio-tungstenite",
  "tracing",
  "uuid",
- "wasmnest-server-base",
- "wasmnest-server-core",
+ "wasmnest-base",
+ "wasmnest-server-link-crypto",
 ]
 
 [[package]]

@@ -28,8 +28,7 @@ export const LINK_BLOCK_END = '# <<< wasmnest-platform-sdk-link <<<'
 
 /** bedcode dev-deps 里对能力仓的 crates.io 依赖（逐个列出以生成本地 patch） */
 export const LIB_CRATES = Object.freeze([
-  'wasmnest-server-base',
-  'wasmnest-server-core',
+  'wasmnest-base',
   'wasmnest-server-http',
   'wasmnest-server-websocket',
 ])
