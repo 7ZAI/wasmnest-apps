@@ -1,7 +1,23 @@
 <template>
   <div class="h-full min-h-0 flex flex-col" @click="onRootClick">
+    <!-- 大文件提示：作为内容区之上的静态条，不遮住正文首行 -->
+    <div
+      v-if="showPreviewDisabledNotice"
+      class="wb-file-preview-notice"
+      role="status"
+      data-testid="file-markdown-preview-too-large"
+    >
+      {{ t('project.files.markdownPreviewTooLarge') }}
+    </div>
+
     <div class="flex-1 min-h-0 relative">
+      <ProjectFileMarkdownPreview
+        v-if="effectiveMode === 'preview'"
+        :content="content"
+        :appearance="settings.appearance"
+      />
       <ProjectFileContent
+        v-else
         ref="contentRef"
         variant="panel"
         test-id-prefix="project-file-tab"
@@ -23,6 +39,50 @@
         :highlight-notice="highlightNotice"
         @retry="reload"
       />
+
+      <button
+        v-if="showViewToggle"
+        type="button"
+        class="wb-file-view-toggle"
+        :title="
+          effectiveMode === 'preview'
+            ? t('project.files.switchToSource')
+            : t('project.files.switchToPreview')
+        "
+        data-testid="file-markdown-view-toggle"
+        @click="toggleViewMode"
+      >
+        <svg
+          class="w-3 h-3"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <template v-if="effectiveMode === 'preview'">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              d="M8 9l-3 3 3 3M16 9l3 3-3 3"
+            />
+          </template>
+          <template v-else>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"
+            />
+            <circle cx="12" cy="12" r="2.6" stroke-width="1.8" />
+          </template>
+        </svg>
+        {{
+          effectiveMode === 'preview'
+            ? t('project.files.markdownSource')
+            : t('project.files.markdownPreview')
+        }}
+      </button>
       <ProjectFileOutline
         :open="outlineOpen"
         :is-loading="outline.isLoading.value"
@@ -91,9 +151,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ProjectFileContent from './ProjectFileContent.vue'
+import ProjectFileMarkdownPreview from './ProjectFileMarkdownPreview.vue'
 import ProjectFileDefinition from './ProjectFileDefinition.vue'
 import ProjectFileFindBar from './ProjectFileFindBar.vue'
 import ProjectFileOutline from './ProjectFileOutline.vue'
@@ -114,6 +175,8 @@ import {
 import { FILE_NAVIGATION_KEY, type FileNavigation } from '@/composables/useFileNavigation'
 import { PROJECT_FILE_WATCH_KEY, type ProjectFileWatch } from '@/composables/useProjectFileWatch'
 import type { FileContentCache } from '@/composables/useFileContentCache'
+import { isMarkdownFilename } from '@/utils/projects/fileKinds'
+import type { FileViewMode } from '@/utils/projects/workspaceState'
 import { resolvePluginErrorText } from '@/utils/pluginError'
 
 const props = withDefaults(
@@ -128,13 +191,20 @@ const props = withDefaults(
      * 缺省 true——单屏与独立挂载（含单测）行为不变。
      */
     keyboardTarget?: boolean
+    /**
+     * 查看模式：Markdown 文档可切到渲染预览。
+     * 缺省源码，独立挂载（含单测）时不改变旧行为。
+     */
+    mode?: FileViewMode
   }>(),
-  { keyboardTarget: true, cache: undefined },
+  { keyboardTarget: true, cache: undefined, mode: 'source' },
 )
 
 const emit = defineEmits<{
   /** 内容加载结束（成功 / 失败 / 空文件），供分屏侧恢复滚动位置 */
   ready: []
+  /** 用户切换源码 / 预览；模式记忆由所属代码区持有 */
+  'update:mode': [mode: FileViewMode]
 }>()
 
 const context = inject<PluginContext>('pluginContext')!
@@ -162,6 +232,7 @@ const {
   error,
   errorText,
   content,
+  fileName,
   highlightedHtml,
   highlightState,
   lineCount,
@@ -175,6 +246,36 @@ const {
   props.cache,
   settings,
 )
+
+/** 文件已被外部删除：显性提示，宁可露出「文件没了」也不显示一份已经不存在的旧内容 */
+const missing = ref(false)
+
+// ==================== 源码 / Markdown 预览 ====================
+
+/** 超过这个长度不渲染预览：整篇解析会长时间占用主线程，排版收益抵不过卡顿 */
+const MARKDOWN_PREVIEW_MAX_CHARS = 200_000
+
+const isMarkdown = computed(() => isMarkdownFilename(fileName.value || props.path))
+/** 内容已就绪才谈得上预览；加载中 / 失败 / 空文件 / 已被删除都留在源码态 */
+const canPreview = computed(
+  () =>
+    isMarkdown.value && !isLoading.value && !error.value && !missing.value && content.value !== '',
+)
+const previewTooLarge = computed(
+  () => isMarkdown.value && content.value.length > MARKDOWN_PREVIEW_MAX_CHARS,
+)
+/** 请求模式 + 可预览性 → 实际渲染模式（大文件与未就绪状态一律回落源码） */
+const effectiveMode = computed<FileViewMode>(() =>
+  props.mode === 'preview' && canPreview.value && !previewTooLarge.value ? 'preview' : 'source',
+)
+const showViewToggle = computed(() => canPreview.value && !previewTooLarge.value)
+const showPreviewDisabledNotice = computed(
+  () => previewTooLarge.value && !isLoading.value && !error.value && !missing.value,
+)
+
+function toggleViewMode(): void {
+  emit('update:mode', effectiveMode.value === 'preview' ? 'source' : 'preview')
+}
 
 const highlightNotice = computed(() => {
   if (highlightState.value === 'too-large') return t('project.fileViewer.highlightSkipped')
@@ -513,6 +614,32 @@ function isForeignEditable(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true
 }
 
+watch(effectiveMode, async (mode) => {
+  // 预览里没有源码行 DOM：查找 / 大纲 / 定义浮层留着只会遮挡阅读，切到预览时
+  // 一并收起；需要它们时按快捷键会自动切回源码。
+  if (mode === 'preview') {
+    closeFind()
+    closeOutline()
+    closeDefinition()
+    return
+  }
+  // 从预览切回源码：代码区是新挂载的 DOM，按文件记着的折叠状态要重新画上去
+  await nextTick()
+  fold.apply()
+})
+
+/**
+ * 源码态专用面板（查找 / 跳行 / 大纲 / 定义）在 Markdown 预览里没有可作用的
+ * 行 DOM：先切回源码再执行，避免按键落空。
+ */
+async function withSourceMode(action: () => void | Promise<void>): Promise<void> {
+  if (effectiveMode.value === 'preview') {
+    emit('update:mode', 'source')
+    await nextTick()
+  }
+  await action()
+}
+
 function onWindowKeydown(event: KeyboardEvent): void {
   if (!props.active || !props.keyboardTarget) return
   if (isForeignEditable(event.target)) return
@@ -520,25 +647,29 @@ function onWindowKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     // 功能键用「最近一次点击的符号」：只读视图没有编辑器光标，最近落点就是用户
     // 正在看的位置；从没点过时由面板提示先点击一个符号。
-    void lookupDefinition(lastPoint.value)
+    void withSourceMode(() => lookupDefinition(lastPoint.value))
     return
   }
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return
   const key = event.key.toLowerCase()
   if (key === 'o' && event.shiftKey) {
     event.preventDefault()
-    openOutline()
+    void withSourceMode(() => openOutline())
     return
   }
   if (event.shiftKey) return
   if (key === 'f') {
     event.preventDefault()
-    closeOutline()
-    openFind()
+    void withSourceMode(() => {
+      closeOutline()
+      openFind()
+    })
   } else if (key === 'g') {
     event.preventDefault()
-    closeOutline()
-    openGoto()
+    void withSourceMode(() => {
+      closeOutline()
+      openGoto()
+    })
   }
 }
 
@@ -571,8 +702,6 @@ watch(
 // ==================== 变更感知（内容随磁盘自动更新） ====================
 
 const fileWatch = inject<ProjectFileWatch | null>(PROJECT_FILE_WATCH_KEY, null)
-/** 文件已被外部删除：显性提示，宁可露出「文件没了」也不显示一份已经不存在的旧内容 */
-const missing = ref(false)
 const { readFile } = useProjectFiles(
   context,
   computed(() => props.projectId),
@@ -640,6 +769,49 @@ onBeforeUnmount(() => {
 })
 </script>
 <style scoped>
+/* 预览 / 源码切换：悬浮在内容区右上角，固定在滚动容器之外（不随正文滚走）。
+   底色取代码面板的抬高色，保证盖在任意内容上仍可读。 */
+.wb-file-view-toggle {
+  position: absolute;
+  top: calc(8px * var(--ui-scale));
+  right: calc(12px * var(--ui-scale));
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(24px * var(--ui-scale));
+  padding: 0 calc(9px * var(--ui-scale));
+  border: 1px solid var(--code-border, var(--border));
+  border-radius: 4px;
+  background: var(--code-bg-elevated, var(--bg-card));
+  color: var(--code-fg, var(--text-primary));
+  font-size: calc(11px * var(--ui-scale));
+  transition:
+    color 100ms ease,
+    border-color 100ms ease;
+}
+
+.wb-file-view-toggle:hover,
+.wb-file-view-toggle:focus-visible {
+  color: var(--code-fg, var(--text-primary));
+  border-color: color-mix(in srgb, var(--code-fg, currentColor) 35%, transparent);
+}
+
+.wb-file-view-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* 大文件不渲染预览的显性提示：内容区之上的静态条（参与布局，不覆盖正文首行） */
+.wb-file-preview-notice {
+  flex: none;
+  padding: 4px calc(12px * var(--ui-scale));
+  border-bottom: 1px solid var(--code-border, var(--border));
+  background: var(--code-bg-elevated, var(--bg-card));
+  color: var(--code-fg, var(--text-primary));
+  font-size: calc(11px * var(--ui-scale));
+}
+
 /* 状态栏与代码区同属一块面板：底色 / 文字都取代码主题那一套，深色代码区下面
    不会突然出现一条浅色栏。 */
 .wb-file-statusbar {

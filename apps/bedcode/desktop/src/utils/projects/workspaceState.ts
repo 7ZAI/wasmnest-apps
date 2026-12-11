@@ -8,6 +8,14 @@
 
 export type PaneId = 'left' | 'right'
 
+/**
+ * 文件查看模式：源码 / Markdown 预览
+ *
+ * 模式按标签记在代码区（不是文件本身）：同一文件在左右两侧可以一边看预览、
+ * 一边看源码；关闭标签后记忆随之丢弃。
+ */
+export type FileViewMode = 'source' | 'preview'
+
 export interface FileTab {
   /** 相对项目根目录，`/` 分隔；同一侧唯一键 */
   path: string

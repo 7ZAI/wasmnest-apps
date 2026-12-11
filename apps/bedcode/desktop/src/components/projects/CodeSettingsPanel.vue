@@ -163,11 +163,6 @@
             {{ t('project.codeSettings.reset') }}
           </button>
         </div>
-
-        <div class="wb-settings-workdir" data-testid="code-settings-workdir">
-          <span class="wb-settings-label">{{ t('project.codeSettings.workdir') }}</span>
-          <span class="wb-settings-workdir-path" :title="workingDir">{{ workingDir }}</span>
-        </div>
       </div>
     </Transition>
   </Teleport>
@@ -207,7 +202,6 @@ const props = defineProps<{
   open: boolean
   /** 锚点按钮的视口矩形；null 时落在左上角 */
   anchorRect: { left: number; top: number; right: number; bottom: number } | null
-  workingDir: string
   settings: CodeViewerSettings
 }>()
 
@@ -483,29 +477,6 @@ function onFontSize(value: number | null): void {
   justify-content: flex-end;
   padding: 6px 4px;
   border-top: 1px solid var(--border);
-}
-
-.wb-settings-workdir {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 4px 2px;
-  border-top: 1px solid var(--border);
-}
-
-.wb-settings-workdir .wb-settings-label {
-  margin-bottom: 0;
-  flex-shrink: 0;
-}
-
-.wb-settings-workdir-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-tertiary);
-  font-family: 'Fira Code', 'Consolas', monospace;
-  font-size: calc(10.5px * var(--ui-scale));
 }
 
 .wb-settings-enter-active,

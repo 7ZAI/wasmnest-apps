@@ -1,5 +1,5 @@
 /**
- * 代码显示设置浮层：控件事件、键盘关闭、只读目录
+ * 代码显示设置浮层：控件事件、键盘关闭、底部不重复显示项目目录
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
@@ -26,7 +26,6 @@ function mountPanel(settings = { ...DEFAULT_CODE_VIEWER_SETTINGS }) {
     props: {
       open: true,
       anchorRect: { left: 200, top: 40, right: 240, bottom: 64 },
-      workingDir: '/srv/app',
       settings,
     },
     attachTo: document.body,
@@ -103,15 +102,13 @@ describe('CodeSettingsPanel', () => {
     expect(wrapper!.emitted('patch')?.at(-1)).toEqual([{ highlight: false }])
   })
 
-  it('恢复默认与只读工作目录', async () => {
+  it('恢复默认，且面板底部不重复显示项目目录', async () => {
     mountPanel()
     await flushPromises()
 
     ;(document.querySelector('[data-testid="code-settings-reset"]') as HTMLElement).click()
     expect(wrapper!.emitted('reset')).toHaveLength(1)
-    expect(document.querySelector('[data-testid="code-settings-workdir"]')?.textContent).toContain(
-      '/srv/app',
-    )
+    expect(document.querySelector('[data-testid="code-settings-workdir"]')).toBeNull()
   })
 
   it('Esc 与外部点击关闭', async () => {

@@ -12,7 +12,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ProjectFileTree from '@/components/projects/ProjectFileTree.vue'
 import ProjectFileTabPane from '@/components/projects/ProjectFileTabPane.vue'
-import { PROJECT_CHANGES_KEY } from '@/composables/useProjectChanges'
+import { PROJECT_CHANGES_KEY, type ProjectChangeStatus } from '@/composables/useProjectChanges'
 import {
   PROJECT_FILE_WATCH_KEY,
   type FileStatEntry,
@@ -39,9 +39,16 @@ function makeContext(): PluginContext {
   } as unknown as PluginContext
 }
 
-function fakeChanges(paths: string[], unavailable: 'not-repo' | 'failed' | null = null) {
+function fakeChanges(
+  paths: string[],
+  unavailable: 'not-repo' | 'failed' | null = null,
+  statuses: Record<string, ProjectChangeStatus> = {},
+) {
   return {
     changedPaths: ref<ReadonlySet<string>>(new Set(paths)),
+    changedStatuses: ref<ReadonlyMap<string, ProjectChangeStatus>>(
+      new Map(Object.entries(statuses)),
+    ),
     isGitRepo: ref<boolean | null>(unavailable === 'not-repo' ? false : true),
     unavailable: ref(unavailable),
     refresh: vi.fn(async () => {}),
@@ -130,20 +137,42 @@ function mountPane(watch: ReturnType<typeof fakeWatch>) {
 }
 
 describe('文件树改动标记', () => {
-  it('改动文件与「其下有改动」的目录各显示一个改动点，干净文件没有', async () => {
-    const changes = fakeChanges(['dirty.ts', 'src/a.ts'])
+  it('改动文件按 Git 状态显示字母色块，目录显示改动文件数，干净文件没有', async () => {
+    const changes = fakeChanges(['dirty.ts', 'src/a.ts'], null, {
+      'dirty.ts': 'modified',
+      'src/a.ts': 'untracked',
+    })
     const wrapper = mountTree(changes)
     await flushPromises()
 
     const rows = wrapper.findAll('[data-testid="file-tree-item"]')
-    const dotOf = (path: string) =>
-      rows
-        .find((row) => row.attributes('data-path') === path)
-        ?.findAll('[data-testid="file-tree-changed"]').length ?? -1
+    const badgeOf = (path: string) => {
+      const row = rows.find((item) => item.attributes('data-path') === path)
+      const badge = row?.find('[data-testid="file-tree-changed"]')
+      return badge?.exists() ? badge : undefined
+    }
 
-    expect(dotOf('dirty.ts')).toBe(1)
-    expect(dotOf('src')).toBe(1)
-    expect(dotOf('README.md')).toBe(0)
+    expect(badgeOf('dirty.ts')?.text()).toBe('M')
+    expect(badgeOf('dirty.ts')?.attributes('data-status')).toBe('modified')
+    expect(badgeOf('src')?.text()).toBe('1')
+    expect(badgeOf('src')?.attributes('data-status')).toBe('untracked')
+    expect(badgeOf('README.md')).toBeUndefined()
+  })
+
+  it('目录汇总取最需要处理的状态：冲突优先于修改', async () => {
+    const changes = fakeChanges(['src/a.ts', 'src/b.ts'], null, {
+      'src/a.ts': 'modified',
+      'src/b.ts': 'conflicted',
+    })
+    const wrapper = mountTree(changes)
+    await flushPromises()
+
+    const folder = wrapper
+      .findAll('[data-testid="file-tree-item"]')
+      .find((row) => row.attributes('data-path') === 'src')!
+    const badge = folder.get('[data-testid="file-tree-changed"]')
+    expect(badge.text()).toBe('2')
+    expect(badge.attributes('data-status')).toBe('conflicted')
   })
 
   it('非 git 项目显性提示「改动标记不可用」，不是「没有改动」', async () => {

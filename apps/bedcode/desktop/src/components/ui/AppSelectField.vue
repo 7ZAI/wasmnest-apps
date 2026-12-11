@@ -36,6 +36,7 @@
           :side-offset="4"
           class="app-select-content"
           :class="{ 'app-select-content-compact': compact }"
+          :style="{ zIndex: 60 }"
         >
           <SelectViewport>
             <!-- 占位项 = 「未选」，用哨兵值占位（reka-ui 不接受空字符串作为选项值） -->
@@ -309,8 +310,12 @@ const selectedLabel = computed(() => {
 /**
  * 选项面板：z-60 = 弹窗（z-50）之上的下拉层（safe-stack 的 Dropdown 档在弹窗内需抬一级）
  * 宽度跟随触发器（reka-ui 注入 `--reka-select-trigger-width`）。
+ *
+ * 必须用 `:global`：`SelectContent` 是 reka-ui 的子组件且会 Teleport 到 body，
+ * 组件根的 scoped 属性不会落到这个节点上，scoped 规则匹配不到 → 面板透明、
+ * 无最大高度（2026-12-11 实测：弹窗内只剩选中项文字，其余选项看不见）。
  */
-.app-select-content {
+:global(.app-select-content) {
   z-index: 60;
   min-width: var(--reka-select-trigger-width);
   max-height: var(--reka-select-content-available-height, 280px);
@@ -326,7 +331,7 @@ const selectedLabel = computed(() => {
   color: var(--text-primary);
 }
 
-.app-select-content[data-state='open'] {
+:global(.app-select-content[data-state='open']) {
   animation: app-select-in 120ms ease-out;
 }
 

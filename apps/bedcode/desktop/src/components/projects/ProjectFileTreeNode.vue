@@ -6,6 +6,7 @@
       :class="{
         'wb-tree-row--context': isContextTarget,
         'wb-tree-row--active': isActive,
+        [`wb-tree-row--${changeStatus}`]: changed,
       }"
       :style="rowStyle"
       role="treeitem"
@@ -74,30 +75,45 @@
       </svg>
       <FileTypeIcon v-else :name="node.name" />
 
-      <span class="wb-tree-label" :class="node.type === 'folder' && 'wb-tree-label--folder'">
+      <span
+        class="wb-tree-label"
+        :class="{
+          'wb-tree-label--folder': node.type === 'folder',
+          'wb-tree-label--changed': changed,
+        }"
+      >
         {{ node.name }}
       </span>
 
-      <!-- 改动点：文件自身有改动、目录其下有改动；无改动不渲染任何标记。
-           文件上的点可点开 diff；目录上的点只作汇总提示（目录本身没有 diff）。 -->
+      <!-- 改动状态：文件自身有改动、目录其下有改动；无改动不渲染任何标记。
+           文件上的状态可点开 diff；目录上的数字只作汇总提示（目录本身没有 diff）。 -->
       <button
         v-if="changed && node.type === 'file'"
         type="button"
-        class="wb-tree-changed wb-tree-changed--action"
-        :title="t('project.files.viewDiff')"
-        :aria-label="t('project.files.viewDiff')"
+        class="wb-tree-status wb-tree-status--action"
+        :class="`wb-tree-status--${changeStatus}`"
+        :title="fileStatusTitle"
+        :aria-label="fileStatusTitle"
         :data-path="node.path"
+        :data-status="changeStatus"
         data-testid="file-tree-changed"
         @click.stop="emit('open-diff', nodePath)"
         @keydown.stop
-      ></button>
+      >
+        {{ statusLetter }}
+      </button>
       <span
         v-else-if="changed"
-        class="wb-tree-changed"
-        :title="t('project.files.changedBadge')"
-        :aria-label="t('project.files.changedBadge')"
+        class="wb-tree-status wb-tree-status--folder"
+        :class="`wb-tree-status--${changeStatus}`"
+        role="img"
+        :aria-label="folderStatusTitle"
+        :title="folderStatusTitle"
+        :data-status="changeStatus"
         data-testid="file-tree-changed"
-      ></span>
+      >
+        {{ folderBadgeText }}
+      </span>
     </div>
 
     <!-- 子节点：文件夹展开才挂载，收起不保留 DOM（children 缓存留在数据层） -->
@@ -110,6 +126,7 @@
         :active-path="activePath"
         :context-target-path="contextTargetPath"
         :changed-paths="changedPaths"
+        :changed-statuses="changedStatuses"
         @toggle="(target) => emit('toggle', target)"
         @open="(name, path) => emit('open', name, path)"
         @menu="(payload) => emit('menu', payload)"
@@ -133,8 +150,9 @@
 import FileTypeIcon from './FileTypeIcon.vue'
 import { computed, inject, ref, type CSSProperties } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
+import type { ProjectChangeStatus } from '@/composables/useProjectChanges'
 import type { ProjectFileNode } from '@/composables/useProjectFiles'
-import { hasChangedUnder, isPathChanged } from '@/utils/projects/changeMarks'
+import { countChangedUnder, isPathChanged } from '@/utils/projects/changeMarks'
 
 defineOptions({ name: 'ProjectFileTreeNode' })
 
@@ -147,6 +165,8 @@ const props = defineProps<{
   contextTargetPath?: string
   /** 相对最近一次提交有改动的路径集合（缺省 = 无标记） */
   changedPaths?: ReadonlySet<string>
+  /** 路径 → 改动类型（缺省 = 无类型信息，按 modified 着色） */
+  changedStatuses?: ReadonlyMap<string, ProjectChangeStatus>
 }>()
 
 const emit = defineEmits<{
@@ -166,14 +186,85 @@ const isContextTarget = computed(
   () => !!props.contextTargetPath && props.contextTargetPath === nodePath.value,
 )
 
+const STATUS_LETTERS: Record<ProjectChangeStatus, string> = {
+  modified: 'M',
+  added: 'A',
+  untracked: 'U',
+  deleted: 'D',
+  renamed: 'R',
+  conflicted: '!',
+}
+
+const STATUS_LABEL_KEYS: Record<ProjectChangeStatus, string> = {
+  modified: 'project.files.statusModified',
+  added: 'project.files.statusAdded',
+  untracked: 'project.files.statusUntracked',
+  deleted: 'project.files.statusDeleted',
+  renamed: 'project.files.statusRenamed',
+  conflicted: 'project.files.statusConflicted',
+}
+
+/** 目录汇总取「最需要处理」的状态：冲突 > 删除 > 修改 > 重命名 > 新增 > 未跟踪 */
+const FOLDER_STATUS_PRIORITY: readonly ProjectChangeStatus[] = [
+  'conflicted',
+  'deleted',
+  'modified',
+  'renamed',
+  'added',
+  'untracked',
+]
+
+const EMPTY_PATHS: ReadonlySet<string> = new Set<string>()
+
+/** 目录之下的改动文件数；文件节点恒为 0 */
+const changedUnderCount = computed(() =>
+  props.node.type === 'folder'
+    ? countChangedUnder(nodePath.value, props.changedPaths ?? EMPTY_PATHS)
+    : 0,
+)
+
 /** 文件看自身、目录看其下（空集合时恒 false，不给无改动文件加噪音） */
 const changed = computed(() => {
-  const paths = props.changedPaths
-  if (!paths || paths.size === 0) return false
-  return props.node.type === 'folder'
-    ? hasChangedUnder(nodePath.value, paths)
-    : isPathChanged(nodePath.value, paths)
+  if (props.node.type === 'folder') return changedUnderCount.value > 0
+  return !!props.changedPaths && isPathChanged(nodePath.value, props.changedPaths)
 })
+
+/** 文件取自身状态；目录汇总其下所有改动的状态 */
+const changeStatus = computed<ProjectChangeStatus>(() => {
+  if (props.node.type === 'file') {
+    return props.changedStatuses?.get(nodePath.value) ?? 'modified'
+  }
+  const statuses = props.changedStatuses
+  if (!statuses || statuses.size === 0) return 'modified'
+  const prefix = nodePath.value ? `${nodePath.value}/` : ''
+  const found = new Set<ProjectChangeStatus>()
+  for (const [path, status] of statuses) {
+    if (nodePath.value === '' || path === nodePath.value || path.startsWith(prefix)) {
+      found.add(status)
+    }
+  }
+  for (const status of FOLDER_STATUS_PRIORITY) {
+    if (found.has(status)) return status
+  }
+  return 'modified'
+})
+
+const statusLetter = computed(() => STATUS_LETTERS[changeStatus.value])
+
+const fileStatusTitle = computed(() =>
+  t('project.files.viewDiffStatus', {
+    letter: statusLetter.value,
+    status: t(STATUS_LABEL_KEYS[changeStatus.value]),
+  }),
+)
+
+const folderStatusTitle = computed(() =>
+  t('project.files.changedCount', { n: changedUnderCount.value }),
+)
+
+const folderBadgeText = computed(() =>
+  changedUnderCount.value > 99 ? '99+' : String(changedUnderCount.value),
+)
 
 const rowStyle = computed<CSSProperties>(() => ({
   paddingLeft: `${props.depth * 10 + 4}px`,
@@ -292,42 +383,68 @@ function onKeydown(event: KeyboardEvent): void {
   font-weight: 500;
 }
 
-/* 改动点：与标签同一行的小圆点，颜色取主色（与标签栏的改动点同一口径） */
-.wb-tree-changed {
-  width: calc(6px * var(--ui-scale));
-  height: calc(6px * var(--ui-scale));
-  flex-shrink: 0;
-  margin-left: auto;
-  border-radius: 50%;
-  background: var(--color-primary);
+/* 改动状态色：字母 / 数字 + 色底同时表达，颜色不是唯一信息 */
+.wb-tree-row--modified {
+  --git-status-color: var(--git-modified);
 }
 
-/* 可点的改动点：点小，命中区由 padding 撑到 18px，避免点不中 */
-.wb-tree-changed--action {
+.wb-tree-row--added {
+  --git-status-color: var(--git-added);
+}
+
+.wb-tree-row--untracked {
+  --git-status-color: var(--git-untracked);
+}
+
+.wb-tree-row--deleted {
+  --git-status-color: var(--git-deleted);
+}
+
+.wb-tree-row--renamed {
+  --git-status-color: var(--git-renamed);
+}
+
+.wb-tree-row--conflicted {
+  --git-status-color: var(--git-conflicted);
+}
+
+.wb-tree-label--changed {
+  color: var(--git-status-color, var(--text-primary));
+}
+
+/* 状态标识：尾部小色块（文件显示 M/A/U/D/R/!，目录显示改动文件数） */
+.wb-tree-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  margin-left: auto;
+  padding: 0 calc(4px * var(--ui-scale));
+  flex-shrink: 0;
+  border-radius: calc(3px * var(--ui-scale));
+  background: color-mix(in srgb, var(--git-status-color, var(--color-primary)) 18%, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+/* 可点的文件状态：点小，命中区由 min-width/height 撑到 18px */
+.wb-tree-status--action {
   padding: 0;
   border: 0;
-  width: calc(18px * var(--ui-scale));
-  height: calc(18px * var(--ui-scale));
-  background-clip: content-box;
-  border-radius: 4px;
+  cursor: pointer;
 }
 
-.wb-tree-changed--action::before {
-  content: '';
-  display: block;
-  width: calc(6px * var(--ui-scale));
-  height: calc(6px * var(--ui-scale));
-  margin: auto;
-  border-radius: 50%;
-  background: var(--color-primary);
+.wb-tree-status--action:hover {
+  background: color-mix(in srgb, var(--git-status-color, var(--color-primary)) 28%, transparent);
 }
 
-.wb-tree-changed--action:hover {
-  background-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
-}
-
-.wb-tree-changed--action:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
+.wb-tree-status--action:focus-visible {
+  outline: 2px solid var(--git-status-color, var(--color-primary));
+  outline-offset: 1px;
 }
 </style>

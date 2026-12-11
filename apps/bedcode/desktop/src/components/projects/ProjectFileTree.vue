@@ -5,6 +5,38 @@
       class="wb-tree-toolbar shrink-0 flex items-center gap-1 border-b border-[var(--border)]"
       data-testid="project-files-toolbar"
     >
+      <button
+        ref="collapseButtonEl"
+        class="wb-tree-action"
+        :aria-expanded="true"
+        aria-controls="wb-files-explorer"
+        :aria-label="t('project.files.collapseExplorer')"
+        :title="t('project.files.collapseExplorer')"
+        data-testid="files-explorer-collapse"
+        @click="emit('collapse')"
+      >
+        <!-- 侧栏图形：填充的左列 = 面板当前展开，与 aria-expanded 同义 -->
+        <svg
+          class="w-3.5 h-3.5"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <rect x="3.5" y="5" width="17" height="14" rx="2" stroke-width="1.5" />
+          <path stroke-width="1.5" d="M9.5 5v14" />
+          <rect
+            x="5.5"
+            y="6.8"
+            width="2.2"
+            height="10.4"
+            rx="1.1"
+            fill="currentColor"
+            stroke="none"
+            opacity="0.45"
+          />
+        </svg>
+      </button>
       <span class="wb-tree-title">{{ t('project.files.explorerTitle') }}</span>
       <span
         v-if="changesNote"
@@ -138,6 +170,7 @@
         :active-path="activePath"
         :context-target-path="menuTargetPath"
         :changed-paths="changedPaths"
+        :changed-statuses="changedStatuses"
         @toggle="onToggle"
         @open="(name, path) => emit('open', name, path)"
         @menu="onNodeMenu"
@@ -162,7 +195,11 @@ import ProjectFileTreeNode from './ProjectFileTreeNode.vue'
 import { useProjectFiles, type ProjectFileNode } from '@/composables/useProjectFiles'
 import { useContextMenu, type ContextMenuItem } from '@/composables/useContextMenu'
 import { PROJECT_FILE_WATCH_KEY, type ProjectFileWatch } from '@/composables/useProjectFileWatch'
-import { PROJECT_CHANGES_KEY, type ProjectChanges } from '@/composables/useProjectChanges'
+import {
+  PROJECT_CHANGES_KEY,
+  type ProjectChangeStatus,
+  type ProjectChanges,
+} from '@/composables/useProjectChanges'
 import { joinAbsolutePath } from '@/utils/projects/absolutePath'
 import { parentDirOf } from '@/utils/projects/changeMarks'
 import { resolvePluginErrorText } from '@/utils/pluginError'
@@ -180,6 +217,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [name: string, path: string]
+  collapse: []
   'settings-toggle': []
   'copy-path': [kind: 'relative' | 'absolute', path: string]
   'open-diff': [path: string]
@@ -188,11 +226,20 @@ const emit = defineEmits<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const { tree, isLoading, error, loadRoot, toggleNode, collapseAll, refreshFolder, revealPath, reset } =
-  useProjectFiles(
-    context,
-    computed(() => props.projectId),
-  )
+const {
+  tree,
+  isLoading,
+  error,
+  loadRoot,
+  toggleNode,
+  collapseAll,
+  refreshFolder,
+  revealPath,
+  reset,
+} = useProjectFiles(
+  context,
+  computed(() => props.projectId),
+)
 
 const fileWatch = inject<ProjectFileWatch | null>(PROJECT_FILE_WATCH_KEY, null)
 const changes = inject<ProjectChanges | null>(PROJECT_CHANGES_KEY, null)
@@ -205,6 +252,9 @@ const changesNote = computed(() => {
   return ''
 })
 const changedPaths = computed(() => changes?.changedPaths.value ?? new Set<string>())
+const changedStatuses = computed<ReadonlyMap<string, ProjectChangeStatus>>(
+  () => changes?.changedStatuses?.value ?? new Map<string, ProjectChangeStatus>(),
+)
 
 /** 错误文案：优先错误信封业务码，兜底本域文案（技术细节只进 console，不进界面） */
 const errorText = computed(() =>
@@ -240,6 +290,8 @@ function reload(): void {
  * 内容是否变化由代码区的标签各自处理。
  */
 function watchedTreePaths(): string[] {
+  // 资源管理器收起 / 主视图不可见时不登记树的路径：内容区标签仍由工作区自己登记
+  if (!props.active) return []
   const paths: string[] = []
   const walk = (nodes: ProjectFileNode[]): void => {
     for (const node of nodes) {
@@ -340,6 +392,12 @@ async function onToggle(node: Parameters<typeof toggleNode>[0]): Promise<void> {
 // ==================== 树定位（面包屑 / 外部跳转） ====================
 
 const treeRoot = ref<HTMLElement | null>(null)
+const collapseButtonEl = ref<HTMLButtonElement | null>(null)
+
+/** 展开后把焦点送回收起按钮：收起动作本身不应让键盘焦点掉到 body */
+function focusCollapse(): void {
+  collapseButtonEl.value?.focus()
+}
 
 /** 展开父目录后把目标行滚进视区；找不到节点时静默结束（路径可能已不在磁盘上） */
 async function reveal(path: string): Promise<void> {
@@ -352,7 +410,7 @@ async function reveal(path: string): Promise<void> {
   }
 }
 
-defineExpose({ reveal })
+defineExpose({ reveal, focusCollapse })
 </script>
 
 <style scoped>
@@ -366,6 +424,10 @@ defineExpose({ reveal })
 }
 
 .wb-tree-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding-left: 2px;
   color: var(--text-secondary);
   font-size: calc(11px * var(--ui-scale));

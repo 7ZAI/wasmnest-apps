@@ -1587,9 +1587,18 @@ export type MessageSchema = {
 
   'project.files.title': string
   'project.files.explorerTitle': string
+  'project.files.collapseExplorer': string
+  'project.files.expandExplorer': string
   'project.files.refresh': string
   'project.files.collapseAll': string
-  'project.files.changedBadge': string
+  'project.files.changedCount': string
+  'project.files.viewDiffStatus': string
+  'project.files.statusModified': string
+  'project.files.statusAdded': string
+  'project.files.statusUntracked': string
+  'project.files.statusDeleted': string
+  'project.files.statusRenamed': string
+  'project.files.statusConflicted': string
   'project.files.changesUnavailable': string
   'project.files.changesFailed': string
   'project.files.changesUnavailableHint': string
@@ -1622,6 +1631,11 @@ export type MessageSchema = {
   'project.files.menuOpenRight': string
   'project.files.onlyTabHint': string
   'project.files.noTabRightHint': string
+  'project.files.markdownPreview': string
+  'project.files.markdownSource': string
+  'project.files.switchToPreview': string
+  'project.files.switchToSource': string
+  'project.files.markdownPreviewTooLarge': string
   'project.fileViewer.loading': string
   'project.fileViewer.loadFailed': string
   'project.fileViewer.empty': string
@@ -1697,7 +1711,6 @@ export type MessageSchema = {
   'project.codeSettings.lineNumbers': string
   'project.codeSettings.highlight': string
   'project.codeSettings.reset': string
-  'project.codeSettings.workdir': string
   'project.codeSettings.saveFailed': string
   'project.codeSettings.themeUnavailable': string
 

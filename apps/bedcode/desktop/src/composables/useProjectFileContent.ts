@@ -95,12 +95,37 @@ export function useProjectFileContent(
     }
   }
 
+  /**
+   * 缓存条目同步落到视图上
+   *
+   * 缓存命中时不做「清空 → loading → 再填充」：标签来回切换不应让已看过的文件
+   * 重新闪一次刷新态。高亮还没算完（例如上次还没着色就被切走）时补算，正文先
+   * 以纯文本呈现。
+   */
+  function present(entry: CachedFileEntry, seq: number): void {
+    if (!acceptEntry(entry, seq)) return
+    highlightedHtml.value = entry.highlight?.html ?? ''
+    highlightState.value = entry.highlightState
+    highlightTooLarge.value = entry.highlightState === 'too-large'
+    if (!entry.highlight && entry.highlightState === 'on') {
+      void applyHighlight(seq, entry.content, entry.fileName)
+    }
+  }
+
   async function load(): Promise<void> {
     const filePath = path.value
     if (!filePath) return
     const seq = ++loadSeq
-    isLoading.value = true
     error.value = null
+
+    const cached = cache?.get(filePath)
+    if (cached) {
+      isLoading.value = false
+      present(cached, seq)
+      return
+    }
+
+    isLoading.value = true
     content.value = ''
     fileName.value = ''
     highlightedHtml.value = ''
@@ -109,8 +134,7 @@ export function useProjectFileContent(
     try {
       let entry: CachedFileEntry
       if (cache) {
-        const cached = cache.get(filePath)
-        entry = cached ?? (await cache.ensureLoaded(filePath))
+        entry = await cache.ensureLoaded(filePath)
       } else {
         const file = await readFile(filePath)
         entry = {
@@ -120,14 +144,7 @@ export function useProjectFileContent(
           highlightState: 'on',
         }
       }
-      if (!acceptEntry(entry, seq)) return
-
-      if (entry.highlight) {
-        highlightedHtml.value = entry.highlight.html
-        highlightState.value = entry.highlightState
-      } else {
-        void applyHighlight(seq, entry.content, entry.fileName)
-      }
+      present(entry, seq)
     } catch (e) {
       if (seq !== loadSeq) return
       logger.error('[Project File] read file failed:', e)

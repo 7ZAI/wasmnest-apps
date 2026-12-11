@@ -24,6 +24,31 @@
  * - 改色板 = 在此加一组 `.app-theme-root[data-palette='x']` + useAppPalette 白名单。
  */
 
+/* ==================== Git 改动状态色（文件树状态标识） ====================
+ *
+ * 取 VS Code 的 Git 装饰色语义：修改 / 新增 / 未跟踪 / 删除 / 重命名 / 冲突。
+ * 浅色取深一档、深色取亮一档，保证小号状态字母在侧栏底色上仍有 >= 4.5:1 对比。
+ * 颜色不是唯一信息：字母 / 数字同时表达状态。
+ */
+
+.app-theme-root {
+  --git-modified: #7a4a02;
+  --git-added: #006400;
+  --git-untracked: #006400;
+  --git-deleted: #8a0505;
+  --git-renamed: #006400;
+  --git-conflicted: #8a0505;
+}
+
+.dark .app-theme-root {
+  --git-modified: #e2c08d;
+  --git-added: #81b88b;
+  --git-untracked: #73c991;
+  --git-deleted: #ff9d8a;
+  --git-renamed: #73c991;
+  --git-conflicted: #ff9d8a;
+}
+
 /* ==================== 色板：cool（冷灰调） ==================== */
 
 .app-theme-root[data-palette='cool'] {

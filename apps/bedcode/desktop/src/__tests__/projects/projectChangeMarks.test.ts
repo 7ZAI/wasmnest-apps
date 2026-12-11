@@ -9,7 +9,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { useProjectChanges, type ProjectChanges } from '@/composables/useProjectChanges'
-import { hasChangedUnder, isPathChanged, parentDirOf } from '@/utils/projects/changeMarks'
+import {
+  countChangedUnder,
+  hasChangedUnder,
+  isPathChanged,
+  parentDirOf,
+} from '@/utils/projects/changeMarks'
 
 type Handler = (args: any) => unknown
 
@@ -44,7 +49,14 @@ function gitStatusCalls(): number {
 beforeEach(() => {
   vi.clearAllMocks()
   routes = {
-    [COMMANDS.PROJECT_GIT_STATUS]: () => ({ isGitRepo: true, changedPaths: ['a.ts', 'src/b.ts'] }),
+    [COMMANDS.PROJECT_GIT_STATUS]: () => ({
+      isGitRepo: true,
+      changedPaths: ['a.ts', 'src/b.ts'],
+      changes: [
+        { path: 'a.ts', status: 'modified' },
+        { path: 'src/b.ts', status: 'untracked' },
+      ],
+    }),
   }
   execute.mockImplementation(async (command: string, args: any) => {
     const handler = routes[command]
@@ -59,10 +71,44 @@ describe('改动集合', () => {
     await nextTick()
     await api.refresh()
     expect([...api.changedPaths.value].sort()).toEqual(['a.ts', 'src/b.ts'])
+    expect(api.changedStatuses.value.get('a.ts')).toBe('modified')
+    expect(api.changedStatuses.value.get('src/b.ts')).toBe('untracked')
     expect(api.unavailable.value).toBe(null)
 
     const args = execute.mock.calls.filter((call) => call[0] === COMMANDS.PROJECT_GIT_STATUS)[0][1]
     expect(args).toEqual({ projectId: 'p-1' })
+    scope.stop()
+  })
+
+  it('旧回执只有 changedPaths：不丢改动，统一按 modified 着色', async () => {
+    routes[COMMANDS.PROJECT_GIT_STATUS] = () => ({
+      isGitRepo: true,
+      changedPaths: ['legacy.ts'],
+    })
+    const { api, scope } = setup()
+    await api.refresh()
+    expect([...api.changedPaths.value]).toEqual(['legacy.ts'])
+    expect(api.changedStatuses.value.get('legacy.ts')).toBe('modified')
+    scope.stop()
+  })
+
+  it('未知状态 / 空路径：丢弃坏条目但不丢同批正常改动', async () => {
+    routes[COMMANDS.PROJECT_GIT_STATUS] = () => ({
+      isGitRepo: true,
+      changedPaths: [],
+      changes: [
+        { path: 'known.ts', status: 'conflicted' },
+        { path: 'unknown.ts', status: 'not-a-status' },
+        { path: '', status: 'modified' },
+        null,
+      ],
+    })
+    const { api, scope } = setup()
+    await api.refresh()
+    expect(api.changedStatuses.value.get('known.ts')).toBe('conflicted')
+    expect(api.changedStatuses.value.get('unknown.ts')).toBe('modified')
+    expect(api.changedPaths.value.has('')).toBe(false)
+    expect(api.changedPaths.value.size).toBe(2)
     scope.stop()
   })
 
@@ -81,6 +127,7 @@ describe('改动集合', () => {
     await api.refresh()
     expect(api.isGitRepo.value).toBe(false)
     expect(api.unavailable.value).toBe('not-repo')
+    expect(api.changedStatuses.value.size).toBe(0)
     scope.stop()
   })
 
@@ -92,6 +139,7 @@ describe('改动集合', () => {
     await api.refresh()
     expect(api.unavailable.value).toBe('failed')
     expect(api.isGitRepo.value).toBe(null)
+    expect(api.changedStatuses.value.size).toBe(0)
     scope.stop()
   })
 
@@ -105,6 +153,7 @@ describe('改动集合', () => {
     await nextTick()
     await api.refresh()
     expect(api.changedPaths.value.size).toBe(0)
+    expect(api.changedStatuses.value.size).toBe(0)
     expect(api.unavailable.value).toBe('not-repo')
     scope.stop()
   })
@@ -142,6 +191,17 @@ describe('标记判定（纯函数）', () => {
 
   it('前缀按路径段比较：src 不匹配 srcX 的改动', () => {
     expect(hasChangedUnder('src', new Set(['srcX/a.ts']))).toBe(false)
+  })
+
+  it('目录改动数只统计其下文件，项目根统计全部', () => {
+    expect(countChangedUnder('src', changed)).toBe(2)
+    expect(countChangedUnder('src/deep', changed)).toBe(1)
+    expect(countChangedUnder('docs', changed)).toBe(0)
+    expect(countChangedUnder('', changed)).toBe(3)
+    expect(countChangedUnder('', new Set())).toBe(0)
+    expect(countChangedUnder('src', new Set(['srcX/a.ts']))).toBe(0)
+    // 子模块的改动路径就是目录本身，不能因为少了尾部 `/` 就漏掉
+    expect(countChangedUnder('vendor/lib', new Set(['vendor/lib']))).toBe(1)
   })
 
   it('父目录计算用于「消失后重取哪一层」', () => {
