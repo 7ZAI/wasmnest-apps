@@ -306,6 +306,7 @@ describe('C1 工程身份五处一致', () => {
       'run.agent.options',
       'run.agent.set',
       'run.events',
+      'run.diagnostics',
       'run.list',
       'run.send',
       'run.start',
@@ -365,6 +366,10 @@ describe('C1 工程身份五处一致', () => {
       'agent.search-skills',
       'agent.speed-test',
       'agent.uninstall',
+      // ACP 结构化运行（Codex / Claude）：探测 / 安装 / 总开关
+      'agent.acp.state',
+      'agent.acp.install',
+      'agent.acp.set-enabled',
       // Agent 编排（v1）：命令面 + 宿主定时器回调（manifest_gen 以 invoke_command
       // 匹配臂为准；这里锁 declaration 顺序与 Rust 分派面同步）
       'agent.profile.list',

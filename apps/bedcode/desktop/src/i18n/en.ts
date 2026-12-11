@@ -728,11 +728,27 @@ const en: MessageSchema = {
   'orchestration.pool.cli': 'Agent type (CLI)',
   'orchestration.pool.cliNotInstalled': 'not installed',
   'orchestration.pool.cliNotInstalledHint':
-    'This CLI is not installed: the profile is saved as disabled; enable it on the card after installing the CLI.',
+    'This CLI is not installed: the existing profile can only be kept as disabled; enable it on the card after installing the CLI.',
   'orchestration.pool.cliNoBridge': 'no bridge · not orchestratable',
   'orchestration.pool.noBridgeTag': 'No bridge',
   'orchestration.pool.bridgeHint':
     'This CLI has no bridge: the profile can be saved, but orchestration nodes will not list it as a candidate.',
+  'orchestration.pool.acpEnabled': 'ACP structured runs',
+  'orchestration.pool.acpEnabledHint':
+    'Turn off to return Codex / Claude to "not orchestratable" and reclaim sidecars.',
+  'orchestration.pool.acpProbeFailed': 'ACP adapter probe failed',
+  'orchestration.pool.acpToggleFailed': 'Failed to toggle ACP structured runs',
+  'orchestration.pool.adapterMissing': 'ACP adapter missing',
+  'orchestration.pool.adapterVersionMismatch': 'Adapter version mismatch',
+  'orchestration.pool.acpDisabled': 'ACP disabled',
+  'orchestration.pool.adapterInstall': 'Install adapter',
+  'orchestration.pool.adapterInstalling': 'Installing…',
+  'orchestration.pool.adapterInstalled': 'ACP adapter installed',
+  'orchestration.pool.adapterInstallFailed': 'Failed to install ACP adapter',
+  'orchestration.pool.loginRequired': 'Not signed in',
+  'orchestration.pool.loginHint':
+    'Sign in to this CLI in a terminal; the app neither stores nor forwards credentials.',
+  'orchestration.pool.adapterVersion': 'ACP {version}',
   'orchestration.pool.model': 'Model',
   'orchestration.pool.modelPlaceholder': 'Empty = CLI default model',
   'orchestration.pool.modelHelp':
@@ -775,7 +791,7 @@ const en: MessageSchema = {
   'orchestration.pool.emptyHint':
     'Create an agent first so orchestration can pick by responsibility.',
   'orchestration.pool.noCli':
-    'No installed agent CLI yet. You can create a disabled profile, or install an agent under Install & Update.',
+    'No installed agent CLI yet. Install an agent under Agent Hub → Install & Update before creating an agent.',
   'orchestration.pool.loading': 'Loading agents…',
   'orchestration.pool.loadFailed': 'Failed to load agents',
   'orchestration.pool.saveFailed': 'Failed to save the agent',
@@ -1665,6 +1681,25 @@ const en: MessageSchema = {
   'project.terminal.runEnded': 'Run ended',
   'project.terminal.runEndedHint':
     'The terminal process has exited — select a live run or start a new one',
+  // Structured run (ACP): read-only facts + diagnostics, no terminal
+  'project.structured.eyebrow': 'ACP structured run',
+  'project.structured.refresh': 'Refresh diagnostics',
+  'project.structured.refreshing': 'Refreshing…',
+  'project.structured.adapter': 'Adapter',
+  'project.structured.adapterVersion': 'Adapter version',
+  'project.structured.agentSession': 'Agent session',
+  'project.structured.sidecar': 'Bridge process',
+  'project.structured.unknown': 'Unknown',
+  'project.structured.notEstablished': 'Not established',
+  'project.structured.released': 'Released',
+  'project.structured.failureTitle': 'Failure reason',
+  'project.structured.diagnostics': 'Read-only diagnostics',
+  'project.structured.emptyLog': 'No sidecar log yet',
+  'project.structured.diagnosticsFailed': 'Failed to read diagnostics',
+  'project.structured.constraintNote':
+    'Workspace boundaries are enforced by the sidecar path policy (a same-host process outside the host permission gate); diagnostic logs contain no prompt/output text or credentials, while the event ledger carries message text within the existing cap.',
+  'project.structured.noTerminal':
+    'Structured runs have no terminal; use the diagnostics panel for status and logs',
 
   // Tile view (multiple terminals at once: live runs only, up to 4 tiles)
   'project.terminal.tileMode': 'Tile',

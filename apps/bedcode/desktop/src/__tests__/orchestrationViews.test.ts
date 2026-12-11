@@ -366,9 +366,9 @@ describe('删除编排', () => {
     await deleteButton.trigger('click')
     await flushPromises()
     expect(pushMock).not.toHaveBeenCalledWith('/orchestrations/o-1')
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(false)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      false,
+    )
 
     await wrapper.find('[data-testid="orchestration-delete-confirm"]').trigger('click')
     await flushPromises()
@@ -423,15 +423,15 @@ describe('删除编排', () => {
 
     await wrapper.find('[data-testid="orchestration-delete"]').trigger('click')
     await flushPromises()
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(false)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      false,
+    )
 
     await wrapper.find('[data-testid="orchestration-detail-delete-confirm"]').trigger('click')
     await flushPromises()
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(true)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      true,
+    )
     expect(pushMock).toHaveBeenCalledWith('/orchestrations')
     wrapper.unmount()
   })
@@ -507,6 +507,28 @@ describe('OrchestrationListView（池轮询生命周期）', () => {
     expect(
       wrapper.find('[data-testid="orchestration-pool-create"]').attributes('disabled'),
     ).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('进入 Agent 分区且尚无探测结论时自动探测一次，之后不重复', async () => {
+    mockCommands(async () => ({}))
+    const wrapper = mountCachedList()
+    await vi.advanceTimersByTimeAsync(0)
+    const detectCount = () =>
+      execute.mock.calls.filter(([command]) => command === COMMANDS.AGENT_DETECT).length
+    expect(detectCount()).toBe(0)
+
+    await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    expect(detectCount()).toBe(1)
+
+    await wrapper.find('[data-testid="orchestration-tab-list"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    expect(detectCount()).toBe(1)
     wrapper.unmount()
   })
 
@@ -587,7 +609,9 @@ describe('OrchestrationDetailView', () => {
 
     await wrapper.find('[data-testid="orchestration-plan-save"]').trigger('click')
     await flushPromises()
-    const calls = execute.mock.calls.filter((call) => call[0] === COMMANDS.ORCHESTRATION_UPDATE_PLAN)
+    const calls = execute.mock.calls.filter(
+      (call) => call[0] === COMMANDS.ORCHESTRATION_UPDATE_PLAN,
+    )
     expect(calls).toHaveLength(1)
     expect((calls[0][1] as { plan: { nodes: unknown[] } }).plan.nodes).toHaveLength(2)
     wrapper.unmount()
@@ -625,7 +649,9 @@ describe('OrchestrationDetailView', () => {
     const wrapper = mountView(OrchestrationDetailView)
     await flushPromises()
 
-    const calls = execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_EVENTS)
+    const calls = execute.mock.calls.filter(
+      ([command]) => command === COMMANDS.ORCHESTRATION_EVENTS,
+    )
     expect(calls[0][1]).toMatchObject({ afterSeq: 0, limit: 500 })
     expect(calls[1][1]).toMatchObject({ afterSeq: 500, limit: 500 })
     expect(wrapper.findComponent(OrchestrationTimeline).props('events')).toHaveLength(501)
@@ -719,7 +745,11 @@ describe('PlanEditor（轮询不覆盖用户输入）', () => {
       .findAllComponents(AppSelectField)
       .find((entry) => entry.props('testid') === 'orchestration-plan-node-agent')
     expect(field).toBeTruthy()
-    const options = field?.props('options') as { value: string; label: string; disabled?: boolean }[]
+    const options = field?.props('options') as {
+      value: string
+      label: string
+      disabled?: boolean
+    }[]
     const claude = options.find((option) => option.value === 'ap-claude')
     expect(claude?.disabled).toBe(true)
     expect(claude?.label).toContain('无桥接')
@@ -870,9 +900,7 @@ describe('列表筛选与图节点可读性', () => {
   it('筛选下拉带可见标签（项目 / 状态），不只靠占位符', async () => {
     const wrapper = mountView(OrchestrationListView)
     await flushPromises()
-    const labels = wrapper
-      .findAllComponents(AppSelectField)
-      .map((field) => field.props('label'))
+    const labels = wrapper.findAllComponents(AppSelectField).map((field) => field.props('label'))
     expect(labels).toContain('项目')
     expect(labels).toContain('状态')
     wrapper.unmount()

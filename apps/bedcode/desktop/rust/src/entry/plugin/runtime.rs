@@ -98,6 +98,9 @@ impl WasmPlugin for SessionPlugin {
         // 票 07：清空设备接入期记忆（连接由宿主按属主回收关闭，断开事件可能
         // 不再投递；记忆不跨生命周期，避免重启后误关旧连接）
         devices_events::clear_connected();
+        // ACP sidecar 属本插件进程：停用即终止，避免占进程配额 / 继续轮询已卸载的
+        // 路由。运行事实保留为历史（其终态由下一次激活对账收口）。
+        crate::run::acp::shutdown();
         // Agent 管理域（原 agent-hub 并入）停用：清在途归属，终止在途安装/引导进程
         hub::deactivate(&host);
         Ok(())
@@ -227,6 +230,11 @@ impl WasmPlugin for SessionPlugin {
     fn on_process_done(
         event: &wasmnest_plugin_api::events::ProcessDoneEvent,
     ) -> anyhow::Result<()> {
+        // ACP sidecar 与 hub 的安装/探测进程共用宿主进程回调：先按 sidecar
+        // run-id 归属，未命中再交给 hub。
+        if crate::run::acp::on_process_done(event) {
+            return Ok(());
+        }
         hub::on_process_done(event)
     }
 

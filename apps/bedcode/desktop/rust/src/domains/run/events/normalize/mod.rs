@@ -11,6 +11,7 @@
 //! **pi 的会话记录是树**（entry 有 id/parentId，可 in-place 分叉）：本模块只按
 //! 到达顺序线性归一，不做父子重排；fork/branch 明确在 spec 范围之外。
 
+pub mod acp;
 pub mod opencode;
 pub mod pi;
 
@@ -53,11 +54,12 @@ impl Outcome {
     }
 }
 
-/// 按驱动分派；未适配驱动（claude / codex 本轮只读镜像尚未实现）一律未知计数
+/// 按驱动分派；codex / claude 走 ACP sidecar 载荷，未适配驱动一律未知计数。
 pub fn normalize(driver: &str, raw: &Value, now: &str) -> Outcome {
     match driver {
         "opencode" => opencode::normalize(raw, now),
         "pi" => pi::normalize(raw, now),
+        "codex" | "claude" => acp::normalize(raw, now),
         other => {
             let ty = raw.get("type").and_then(Value::as_str).unwrap_or("?");
             Outcome::unknown(format!("{other}:{ty}"))

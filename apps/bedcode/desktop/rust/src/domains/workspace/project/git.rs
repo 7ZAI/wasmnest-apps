@@ -164,7 +164,62 @@ pub fn current_branch(git: &impl GitPort, working_dir: &str) -> Option<String> {
 
 // ==================== 工作区改动清单（改动标记基线：最近一次提交） ====================
 
-/// 解析 `git status --porcelain -z` 输出为改动文件的相对路径
+/// 工作区改动的归一化类型（前端按类型着色并显示对应字母）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChangeStatus {
+    Modified,
+    Added,
+    Untracked,
+    Deleted,
+    Renamed,
+    Conflicted,
+}
+
+impl ChangeStatus {
+    /// 稳定的线协议值；前端只认这几个字面量
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Modified => "modified",
+            Self::Added => "added",
+            Self::Untracked => "untracked",
+            Self::Deleted => "deleted",
+            Self::Renamed => "renamed",
+            Self::Conflicted => "conflicted",
+        }
+    }
+}
+
+/// 一条工作区改动：相对路径 + 归一化类型
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StatusEntry {
+    path: String,
+    status: ChangeStatus,
+}
+
+/// `git status --porcelain` 的 `XY` 状态位 → 单一展示类型
+///
+/// 冲突优先于删除 / 重命名 / 新增：`UU` / `AA` / `DD` 这类条目同时带多个状态位，
+/// 界面只需要一个能解释「这里需要人处理」的类型。`T`（类型变化）按修改处理。
+fn change_status(code: &str) -> ChangeStatus {
+    if code == "??" {
+        return ChangeStatus::Untracked;
+    }
+    if code.contains('U') || code == "AA" || code == "DD" {
+        return ChangeStatus::Conflicted;
+    }
+    if code.contains('D') {
+        return ChangeStatus::Deleted;
+    }
+    if code.contains('R') {
+        return ChangeStatus::Renamed;
+    }
+    if code.contains('A') || code.contains('C') {
+        return ChangeStatus::Added;
+    }
+    ChangeStatus::Modified
+}
+
+/// 解析 `git status --porcelain -z` 输出为改动条目
 ///
 /// `-z` 关掉 git 的路径引号转义（默认会把非 ASCII 路径写成 `"\346\226\207"`），
 /// 中文文件名才不会变成乱码。条目以 NUL 分隔，每条为 `XY <path>`；重命名 / 复制
@@ -172,8 +227,8 @@ pub fn current_branch(git: &impl GitPort, working_dir: &str) -> Option<String> {
 /// 状态位是否含 `R` / `C` 跳过下一段。
 ///
 /// 畸形条目（短于三段）直接跳过：一条坏记录不该让整份改动清单变空。
-pub fn parse_status_paths(output: &str) -> Vec<String> {
-    let mut paths = Vec::new();
+fn parse_status_entries(output: &str) -> Vec<StatusEntry> {
+    let mut entries = Vec::new();
     let mut skip_next = false;
     for entry in output.split('\0') {
         if skip_next {
@@ -183,7 +238,7 @@ pub fn parse_status_paths(output: &str) -> Vec<String> {
         if entry.len() < 4 {
             continue;
         }
-        let Some(status) = entry.get(..2) else {
+        let Some(code) = entry.get(..2) else {
             continue;
         };
         let Some(path) = entry.get(3..) else {
@@ -192,19 +247,23 @@ pub fn parse_status_paths(output: &str) -> Vec<String> {
         if path.is_empty() {
             continue;
         }
-        paths.push(path.to_string());
-        if status.contains('R') || status.contains('C') {
+        entries.push(StatusEntry {
+            path: path.to_string(),
+            status: change_status(code),
+        });
+        if code.contains('R') || code.contains('C') {
             skip_next = true;
         }
     }
-    paths
+    entries
 }
 
-/// 工作区未提交改动：`{isGitRepo, changedPaths}`
+/// 工作区未提交改动：`{isGitRepo, changedPaths, changes}`
 ///
-/// 非 git 项目返回 `isGitRepo: false` 与空清单——由界面显性说「改动标记不可用」，
-/// 不能伪装成「没有改动」。git 自身失败（非零退出 / 超时）显性上抛：读不到状态
-/// 与确实没有改动是两件事。
+/// `changes` 是 `[{path, status}]` 的明细；`changedPaths` 保留为只关心「有没有改」
+/// 的调用方的便捷视图，两者始终同源。非 git 项目返回 `isGitRepo: false` 与空清单
+/// ——由界面显性说「改动标记不可用」，不能伪装成「没有改动」。git 自身失败（非零
+/// 退出 / 超时）显性上抛：读不到状态与确实没有改动是两件事。
 pub fn working_changes(
     git: &impl GitPort,
     fs: &impl FsPort,
@@ -214,6 +273,7 @@ pub fn working_changes(
         return Ok(serde_json::json!({
             "isGitRepo": false,
             "changedPaths": [],
+            "changes": [],
         }));
     }
     let result = git
@@ -233,9 +293,21 @@ pub fn working_changes(
             format!("Internal error: git status failed: {stderr}")
         });
     }
+    let entries = parse_status_entries(&result.stdout);
+    let changed_paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let changes: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "path": entry.path.as_str(),
+                "status": entry.status.as_str(),
+            })
+        })
+        .collect();
     Ok(serde_json::json!({
         "isGitRepo": true,
-        "changedPaths": parse_status_paths(&result.stdout),
+        "changedPaths": changed_paths,
+        "changes": changes,
     }))
 }
 
@@ -588,29 +660,67 @@ mod tests {
     }
 
     #[test]
-    fn parse_status_paths_reads_nul_separated_entries() {
+    fn parse_status_entries_reads_paths_and_statuses() {
         // 中文路径不转义（-z 的效果）+ 重命名只取新路径 + 删除与未跟踪都在清单里
         let output =
             " M src/main.rs\u{0}?? 新文件.md\u{0}R  src/new.rs\u{0}src/old.rs\u{0}D  gone.txt\u{0}";
         assert_eq!(
-            parse_status_paths(output),
+            parse_status_entries(output),
             vec![
-                "src/main.rs".to_string(),
-                "新文件.md".to_string(),
-                "src/new.rs".to_string(),
-                "gone.txt".to_string(),
+                StatusEntry {
+                    path: "src/main.rs".to_string(),
+                    status: ChangeStatus::Modified,
+                },
+                StatusEntry {
+                    path: "新文件.md".to_string(),
+                    status: ChangeStatus::Untracked,
+                },
+                StatusEntry {
+                    path: "src/new.rs".to_string(),
+                    status: ChangeStatus::Renamed,
+                },
+                StatusEntry {
+                    path: "gone.txt".to_string(),
+                    status: ChangeStatus::Deleted,
+                },
             ]
         );
-        assert!(parse_status_paths("").is_empty());
+        assert!(parse_status_entries("").is_empty());
         // 畸形条目（短于三段）跳过，不吞掉后面的正常条目
         assert_eq!(
-            parse_status_paths("X\u{0} M ok.txt\u{0}"),
-            vec!["ok.txt".to_string()]
+            parse_status_entries("X\u{0} M ok.txt\u{0}"),
+            vec![StatusEntry {
+                path: "ok.txt".to_string(),
+                status: ChangeStatus::Modified,
+            }]
         );
     }
 
     #[test]
-    fn working_changes_reports_paths_for_dirty_repo() {
+    fn change_status_prefers_conflicts_then_deletions_and_additions() {
+        let cases = [
+            (" M", ChangeStatus::Modified),
+            ("T ", ChangeStatus::Modified),
+            ("??", ChangeStatus::Untracked),
+            ("A ", ChangeStatus::Added),
+            ("AM", ChangeStatus::Added),
+            ("C ", ChangeStatus::Added),
+            ("D ", ChangeStatus::Deleted),
+            ("MD", ChangeStatus::Deleted),
+            ("R ", ChangeStatus::Renamed),
+            ("RM", ChangeStatus::Renamed),
+            ("UU", ChangeStatus::Conflicted),
+            ("AA", ChangeStatus::Conflicted),
+            ("DD", ChangeStatus::Conflicted),
+            ("DU", ChangeStatus::Conflicted),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(change_status(code), expected, "status {code:?}");
+        }
+    }
+
+    #[test]
+    fn working_changes_reports_paths_and_statuses_for_dirty_repo() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(dir.path().join(".git")).unwrap();
         let cwd = dir.path().to_string_lossy().to_string();
@@ -627,6 +737,13 @@ mod tests {
         let data = working_changes(&git, &MockFs, &cwd).unwrap();
         assert_eq!(data["isGitRepo"], true);
         assert_eq!(data["changedPaths"], serde_json::json!(["a.ts", "b.ts"]));
+        assert_eq!(
+            data["changes"],
+            serde_json::json!([
+                { "path": "a.ts", "status": "modified" },
+                { "path": "b.ts", "status": "untracked" },
+            ])
+        );
     }
 
     #[test]
@@ -647,6 +764,7 @@ mod tests {
         let data = working_changes(&git, &MockFs, &cwd).unwrap();
         assert_eq!(data["isGitRepo"], true);
         assert_eq!(data["changedPaths"], serde_json::json!([]));
+        assert_eq!(data["changes"], serde_json::json!([]));
     }
 
     #[test]
@@ -659,6 +777,7 @@ mod tests {
         let data = working_changes(&git, &MockFs, &cwd).unwrap();
         assert_eq!(data["isGitRepo"], false);
         assert_eq!(data["changedPaths"], serde_json::json!([]));
+        assert_eq!(data["changes"], serde_json::json!([]));
         assert!(git.calls.lock().unwrap().is_empty(), "非仓库不该跑 git");
     }
 

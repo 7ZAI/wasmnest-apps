@@ -40,6 +40,12 @@ pub const SCHEMA: &[&str] = &[
      agent_session_id TEXT, \
      title TEXT, \
      model TEXT, \
+     launch_mode TEXT NOT NULL DEFAULT 'terminal', \
+     adapter_name TEXT, \
+     adapter_version TEXT, \
+     sidecar_run_id TEXT, \
+     failure_code TEXT, \
+     failure_summary TEXT, \
      name TEXT NOT NULL, \
      status TEXT NOT NULL, \
      created_at TEXT NOT NULL, \
@@ -180,6 +186,16 @@ mod wasm_impl {
             agent_session_id: optional("agent_session_id"),
             title: optional("title"),
             model: optional("model"),
+            launch_mode: match optional("launch_mode") {
+                Some(raw) => crate::session::model::LaunchMode::parse(&raw)
+                    .map_err(|e| format!("session row has invalid launch_mode ({raw}): {e}"))?,
+                None => crate::session::model::LaunchMode::Terminal,
+            },
+            adapter_name: optional("adapter_name"),
+            adapter_version: optional("adapter_version"),
+            sidecar_run_id: optional("sidecar_run_id"),
+            failure_code: optional("failure_code"),
+            failure_summary: optional("failure_summary"),
             name: required("name")?,
             status,
             created_at: required("created_at")?,
@@ -304,9 +320,10 @@ mod wasm_impl {
             self.plugin_db_execute_params(
                 "INSERT OR REPLACE INTO runs \
                  (id, pty_id, config_id, project_id, agent_id, agent_session_id, title, model, \
-                  name, status, created_at, started_at, stopped_at, canonical_renderer, owner, \
-                  truncated, bridge_seen_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                  launch_mode, adapter_name, adapter_version, sidecar_run_id, failure_code, \
+                  failure_summary, name, status, created_at, started_at, stopped_at, \
+                  canonical_renderer, owner, truncated, bridge_seen_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
                 &sql_params![
                     record.id,
                     record.pty_id,
@@ -316,6 +333,12 @@ mod wasm_impl {
                     record.agent_session_id,
                     record.title,
                     record.model,
+                    record.launch_mode.as_str(),
+                    record.adapter_name,
+                    record.adapter_version,
+                    record.sidecar_run_id,
+                    record.failure_code,
+                    record.failure_summary,
                     record.name,
                     status,
                     record.created_at,
@@ -456,6 +479,12 @@ pub(crate) mod tests {
                 agent_session_id: None,
                 title: None,
                 model: None,
+                launch_mode: crate::session::model::LaunchMode::Terminal,
+                adapter_name: None,
+                adapter_version: None,
+                sidecar_run_id: None,
+                failure_code: None,
+                failure_summary: None,
                 name: format!("会话-{id}"),
                 status,
                 created_at: "2026-09-23T09:00:00Z".to_string(),

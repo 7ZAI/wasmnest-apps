@@ -281,6 +281,14 @@
                           {{ statusText(run.status) }}
                         </span>
                         <span
+                          v-if="run.launchMode === 'structured'"
+                          class="wb-mono shrink-0 rounded-[4px] border border-[var(--border)] px-1 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
+                          :title="run.adapterName || t('project.structured.eyebrow')"
+                          data-testid="run-item-structured"
+                        >
+                          ACP
+                        </span>
+                        <span
                           class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
                         >
                           {{ relativeText(run.updatedAt) }}
@@ -453,7 +461,12 @@
           <!-- 语音输入：单屏且运行存活时，识别文本写入当前运行的 PTY -->
           <VoiceInputButton
             v-if="
-              mainView === 'terminal' && !tileMode && selectedRun && isRunLive && selectedRunSession
+              mainView === 'terminal' &&
+              !tileMode &&
+              selectedRun &&
+              isRunLive &&
+              selectedRunSession &&
+              selectedRun.launchMode !== 'structured'
             "
             :session-id="selectedRunSession?.id ?? ''"
             :get-draft-revision="() => activeTerminal()?.getInputRevision?.() ?? 0"
@@ -610,7 +623,12 @@
           <!-- 打开独立终端窗口：跟终端主面走（原在检查器头部，终端迁中栏后随迁）。
                拼屏时每格有自己的开窗按钮。 -->
           <button
-            v-if="mainView === 'terminal' && !tileMode && selectedRun"
+            v-if="
+              mainView === 'terminal' &&
+              !tileMode &&
+              selectedRun &&
+              selectedRun.launchMode !== 'structured'
+            "
             class="w-6 h-6 shrink-0 rounded-[6px] flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!isRunLive"
             :title="t('project.run.openWindow')"
@@ -730,7 +748,9 @@
                   />
                 </div>
                 <div class="flex-1 min-h-0 relative">
+                  <StructuredRunPanel v-if="run.launchMode === 'structured'" :run="run" />
                   <TerminalPreview
+                    v-else
                     :ref="(el) => setTileTerminalRef(run.id, el)"
                     :session="runAsSession(run)"
                     :show-header="false"
@@ -767,6 +787,12 @@
                 {{ t('project.terminal.emptyHint') }}
               </p>
             </div>
+
+<!-- structured run：没有 PTY，主面只给只读事实与诊断日志 -->
+            <StructuredRunPanel
+              v-else-if="selectedRun.launchMode === 'structured'"
+              :run="selectedRun"
+            />
 
             <!-- 终端：复用现有终端渲染管线（同一条 PTY 的真实字节）。
                只有存活运行才挂终端：终态运行的 PTY 已回收，挂上去只会得到一块
@@ -1125,6 +1151,7 @@ import RunTileControls from '@/components/projects/RunTileControls.vue'
 import ProjectGitGraph from '@/components/projects/ProjectGitGraph.vue'
 import AgentIcon from '@/agents/components/AgentIcon.vue'
 import TerminalPreview from '@/components/terminal/TerminalPreview.vue'
+import StructuredRunPanel from '@/components/projects/StructuredRunPanel.vue'
 import TerminalSettingsPanel from '@/components/terminal/TerminalSettingsPanel.vue'
 import VoiceInputButton from '@/components/terminal/VoiceInputButton.vue'
 import { resolvePluginErrorText } from '@/utils/pluginError'
@@ -2110,6 +2137,11 @@ async function stop(run: RunView | null): Promise<void> {
 
 async function openWindow(run: RunView | null = selectedRun.value): Promise<void> {
   if (!run) return
+  // structured run 没有 PTY：只提供只读诊断，不打开空终端窗口
+  if (run.launchMode === 'structured') {
+    toast.info(t('project.structured.noTerminal'))
+    return
+  }
   // 终态运行没有存活 PTY：宿主开窗也会立刻空着，先在这里显性拒绝
   if (!isLiveRun(run.status)) {
     toast.info(t('session.error.notRunning'))

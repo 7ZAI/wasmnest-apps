@@ -10,6 +10,19 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
     let (second, rest) = action.split_once('.').unwrap_or((action, ""));
     if second == "profile" && !rest.is_empty() {
         agent_pool::invoke_command(name, args).map_err(anyhow::Error::msg)
+    } else if second == "acp" && !rest.is_empty() {
+        match name {
+            crate::command_surface::agent::AGENT_ACP_STATE => {
+                crate::run::acp::probe_via_host().map_err(anyhow::Error::msg)
+            }
+            crate::command_surface::agent::AGENT_ACP_INSTALL => {
+                crate::run::acp::install_via_host(&args).map_err(anyhow::Error::msg)
+            }
+            crate::command_surface::agent::AGENT_ACP_SET_ENABLED => {
+                crate::run::acp::set_enabled(&args).map_err(anyhow::Error::msg)
+            }
+            other => Err(anyhow::anyhow!("Unknown command: {other}")),
+        }
     } else {
         hub::invoke_command(name, args)
     }

@@ -4,8 +4,9 @@
 //! 运行参数，标签 / 擅长 / 职责描述是编排匹配语义。CLI 清单与安装状态由
 //! Agent 管理域提供，本域只引用、不另造 CLI 事实。
 //!
-//! 池子收 Agent Hub 注册表里的全部 agent CLI（含未安装与无桥接的 claude / codex）：
-//! 未安装的成员只能保存为停用，安装后可启用；能否被编排派发由
+//! 池子只从 Agent Hub **已安装**的 CLI 派生（`orchestration.pool.cli` 的选项集）；
+//! 未安装的 CLI 不能新建或切换。编辑既有成员时若其 CLI 已卸载，可以继续以停用态
+//! 保存标签 / 职责，但不允许启用或换到另一个未安装 CLI。能否被编排派发由
 //! [`AgentProfileView::orchestratable`] 显性表达——计划校验仍只接受有桥接的 CLI，
 //! 不在创建期做隐式降级。
 //!
@@ -50,6 +51,8 @@ impl AgentProfile {
             cli: self.cli.clone(),
             model: self.model.clone(),
             thinking_level: self.thinking_level.clone(),
+            adapter_version: crate::run::acp::pin_for(&self.cli)
+                .map(|pin| pin.pinned_version.to_string()),
         }
     }
 }
@@ -64,6 +67,18 @@ pub(crate) struct AgentProfileView {
     pub ready: bool,
     /// 该 CLI 有桥接、可被编排派发；false 时配置仍可保存，但计划不选它。
     pub orchestratable: bool,
+    /// ACP adapter 是否已安装（非 ACP agent 恒等于 CLI 安装态）
+    #[serde(default)]
+    pub adapter_installed: bool,
+    /// ACP adapter 精确版本（非 ACP agent 为 null）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_version: Option<String>,
+    /// `cli-missing` / `adapter-missing` / `version-mismatch` / `disabled` / `ready`
+    #[serde(default)]
+    pub adapter_state: String,
+    /// `logged-in` / `logged-out` / `unknown`（P1 只做可见性，不代管账号）
+    #[serde(default)]
+    pub login: String,
 }
 
 /// 创建 / 更新输入（`id` / 时间戳由命令层持有，不接受前端伪造）。
@@ -121,7 +136,7 @@ pub(crate) struct ProfileError {
 }
 
 impl ProfileError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),

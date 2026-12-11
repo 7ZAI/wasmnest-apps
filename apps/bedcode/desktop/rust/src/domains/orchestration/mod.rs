@@ -836,14 +836,31 @@ mod wasm_commands {
         }
 
         fn input_pty(&self, run_id: &str, text: &str) -> Result<(), String> {
+            let record = crate::session::record_via_host(run_id)?
+                .ok_or_else(|| format!("run not found: {run_id}"))?;
+            if record.launch_mode == crate::session::model::LaunchMode::Structured {
+                // structured run 没有 PTY；PTY 写入只允许作为人工 handoff，
+                // 不得被编排当作执行/完成证据，故这里显性拒绝。
+                return Err("input_pty: structured run has no PTY (handoff only)".to_string());
+            }
             crate::session::input_via_pty(run_id, text, None)
         }
 
         fn interrupt(&self, run_id: &str) -> Result<(), String> {
+            let record = crate::session::record_via_host(run_id)?
+                .ok_or_else(|| format!("run not found: {run_id}"))?;
+            if record.launch_mode == crate::session::model::LaunchMode::Structured {
+                return crate::run::acp::cancel_via_host(run_id);
+            }
             crate::session::input_via_pty(run_id, "", Some("ctrl+c"))
         }
 
         fn close(&self, run_id: &str) -> Result<(), String> {
+            let record = crate::session::record_via_host(run_id)?
+                .ok_or_else(|| format!("run not found: {run_id}"))?;
+            if record.launch_mode == crate::session::model::LaunchMode::Structured {
+                return crate::run::acp::close_via_host(run_id);
+            }
             crate::actions::close_via_host(&json!({ "sessionId": run_id })).map(|_| ())
         }
     }
@@ -954,6 +971,11 @@ mod wasm_commands {
         }
 
         fn agent_ready(&self, agent_id: &str) -> Result<bool, String> {
+            if crate::run::acp::supports_structured(agent_id) {
+                // ACP agent 的「可用」= CLI 已安装 + adapter 已安装且版本匹配；
+                // 只装 CLI 不能宣称可编排。
+                return Ok(crate::run::acp::orchestratable(agent_id));
+            }
             let state = crate::hub::invoke_command("agent.get-state", Value::Null)
                 .map_err(|e| e.to_string())?;
             Ok(state["state"]["clis"][agent_id]["installed"] == Value::Bool(true))
@@ -964,9 +986,15 @@ mod wasm_commands {
         }
 
         fn pty_slots(&self) -> Result<u8, String> {
+            // structured run 不占 PTY 槽位（Q6）：它只受 orchestrator 的
+            // 进程/并发上限约束；把 ACP 运行计入 PTY 余量会让终端派发被
+            // 无关的 sidecar 挤掉。
             let active = crate::session::records_snapshot_via_host()?
                 .iter()
-                .filter(|record| !record.status.is_terminal())
+                .filter(|record| {
+                    !record.status.is_terminal()
+                        && record.launch_mode == crate::session::model::LaunchMode::Terminal
+                })
                 .count() as u8;
             Ok(PTY_QUOTA
                 .saturating_sub(RESERVED_PTY_SLOTS)

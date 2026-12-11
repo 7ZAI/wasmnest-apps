@@ -72,7 +72,6 @@ const orchestratorOptions = computed(() =>
 const isAutoMode = computed(() => createForm.mode === 'auto')
 const poolAgents = computed(() => meta.value?.agents ?? [])
 
-
 const filtered = computed(() =>
   items.value.filter((item) => {
     if (filterProject.value && item.projectId !== filterProject.value) return false
@@ -138,21 +137,18 @@ async function load(options: { quiet?: boolean } = {}) {
  * Agent Hub 探测是异步进程、逐项回灌：类型下拉必须随检测结果动态补齐。
  * 只在整批探测收敛后静默刷新 meta——探测中的中间态不覆盖用户已选。
  */
-const detectionSubscription = context.events.on(
-  'plugin:bedcode:detection',
-  (payload: unknown) => {
-    const state = payload as {
-      envStatus?: string
-      clis?: Record<string, { status?: string } | undefined>
-    } | null
-    const detecting =
-      state?.envStatus === 'detecting' ||
-      Object.values(state?.clis ?? {}).some((cli) => cli?.status === 'detecting')
-    if (detecting) return
-    stopPoolPoll()
-    void load({ quiet: true })
-  },
-)
+const detectionSubscription = context.events.on('plugin:bedcode:detection', (payload: unknown) => {
+  const state = payload as {
+    envStatus?: string
+    clis?: Record<string, { status?: string } | undefined>
+  } | null
+  const detecting =
+    state?.envStatus === 'detecting' ||
+    Object.values(state?.clis ?? {}).some((cli) => cli?.status === 'detecting')
+  if (detecting) return
+  stopPoolPoll()
+  void load({ quiet: true })
+})
 
 let poolPollSeq = 0
 let poolPollInFlight = false
@@ -198,9 +194,19 @@ function startPoolPoll() {
 
 /**
  * Agent 智能体的 CLI 事实来自 hub 探测（`orchestration.meta.agents.ready`）。
- * 探测是异步进程：进入池区域且尚无就绪 CLI 时显式触发一次，并轮询 meta
- * 直到探测收敛（45s 上限）；不把「未探测」误呈现成「没安装」。
+ * 探测是异步进程：进入池区域且注册表非空但尚无任何已安装结论时显式触发一次，
+ * 并轮询 meta 直到探测收敛（45s 上限）；不把「未探测」误呈现成「没安装」。
  */
+let poolDetectAttempted = false
+
+function maybeDetectPoolAgents() {
+  if (poolDetectAttempted) return
+  if (poolAgents.value.length === 0) return
+  if (poolAgents.value.some((agent) => agent.ready)) return
+  poolDetectAttempted = true
+  void refreshPoolAgents()
+}
+
 async function refreshPoolAgents() {
   const lifecycle = lifecycleSeq
   try {
@@ -217,8 +223,7 @@ function openPoolTab() {
   activeTab.value = 'pool'
   stopPoolPoll()
   // 新建 Agent 的 CLI 选项以 Agent Hub 最新探测结果为准，进入分区时静默刷新。
-  void load({ quiet: true })
-  // 不在读页面时隐式起探测进程：CLI 事实缺失时由池区域显式「刷新 CLI 状态」
+  void load({ quiet: true }).then(maybeDetectPoolAgents)
 }
 
 function openListTab() {
@@ -398,7 +403,9 @@ onActivated(() => {
     return
   }
   // 静默刷新：保留列表内容，刷新完成后再替换，避免返回时闪一屏骨架
-  void load({ quiet: true })
+  void load({ quiet: true }).then(() => {
+    if (activeTab.value === 'pool') maybeDetectPoolAgents()
+  })
   stream.start()
   if (poolPollResume && activeTab.value === 'pool') {
     poolPollResume = false

@@ -31,8 +31,11 @@ use crate::session::store::RUN_EVENT_CAP;
 use wasmnest_plugin_api::host::HostLog;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
-/// 桥接协议版本（扩展在命令轮询回执里读；将来协议不兼容时用于显性拒绝旧扩展）
-pub const BRIDGE_PROTOCOL_VERSION: u32 = 1;
+/// 桥接协议版本（扩展在命令轮询回执里读；不兼容时显性拒绝旧扩展）。
+///
+/// 版本 2 新增 `cancel` kind（ACP 结构化运行取消当前轮）；旧 sidecar 收到
+/// `cancel` 必须回执失败，不得静默忽略。
+pub const BRIDGE_PROTOCOL_VERSION: u32 = crate::run::acp::BRIDGE_PROTOCOL_VERSION;
 
 /// 单批事件上限：扩展 150ms 合批，正常远低于此；超限是协议误用，显性拒绝
 pub const MAX_EVENT_BATCH: usize = 500;
@@ -58,9 +61,13 @@ pub fn caller_allowed(caller: &str) -> bool {
     caller == LOCAL_CALLER
 }
 
-/// 桥接支持的驱动（本轮 opencode / pi；claude / codex 只读镜像，无桥接）
+/// 桥接支持的驱动：pi / opencode（进程内扩展）与 codex / claude
+/// （ACP sidecar 实现同一套回环契约）。
+///
+/// 该函数只回答「这个 agent 是否有桥接通道」；codex / claude 是否可编排还要
+/// 看 adapter 是否已安装（`run::acp::orchestratable`），两者不可混同。
 pub fn supports_bridge(agent_id: &str) -> bool {
-    matches!(agent_id, "opencode" | "pi")
+    matches!(agent_id, "opencode" | "pi") || crate::run::acp::supports_structured(agent_id)
 }
 
 /// 认领裁决（`run-attach` 的纯逻辑；native 单测直测，wasm 侧喂 REGISTRY 快照）
@@ -182,6 +189,23 @@ fn supported_driver(record: &SessionRecord) -> Result<&str, RouteError> {
     Ok(agent)
 }
 
+/// structured run 进终态后不再接受新事件 / 新命令。
+///
+/// 只对 structured 生效：pi / opencode 的既有扩展可能在收尾阶段补推最后一帧，
+/// 改动它们会引入与本次特性无关的时序变化。
+#[cfg(target_arch = "wasm32")]
+fn assert_structured_active(record: &SessionRecord) -> Result<(), RouteError> {
+    if record.launch_mode == crate::session::model::LaunchMode::Structured
+        && record.status.is_terminal()
+    {
+        return Err(RouteError::Conflict(format!(
+            "structured run is already terminal: {}",
+            record.id
+        )));
+    }
+    Ok(())
+}
+
 /// 回环路由入口（由 `_http_endpoint` 分派；路径全等匹配）
 ///
 /// `caller` = 宿主判定的调用方档位（`_http_endpoint` 参数里的顶层 `caller` 字段）：
@@ -301,6 +325,7 @@ fn handle_run_events(host: &WasmHost, body: &Value) -> Result<Value, RouteError>
         )));
     }
     let record = load_run(host, run_id)?;
+    assert_structured_active(&record)?;
     let driver = supported_driver(&record)?;
     let now = crate::config::model::now_rfc3339();
     touch(host, run_id, &now)?;
@@ -346,7 +371,8 @@ fn handle_run_events(host: &WasmHost, body: &Value) -> Result<Value, RouteError>
 #[cfg(target_arch = "wasm32")]
 fn handle_run_commands(host: &WasmHost, body: &Value) -> Result<Value, RouteError> {
     let run_id = required_str(body, "runId")?;
-    let _record = load_run(host, run_id)?;
+    let record = load_run(host, run_id)?;
+    assert_structured_active(&record)?;
     let now = crate::config::model::now_rfc3339();
     touch(host, run_id, &now)?;
     let cutoff = stale_before(&now, COMMAND_CLAIM_STALE_SECS).map_err(RouteError::Internal)?;
@@ -375,7 +401,8 @@ fn handle_run_commands_ack(host: &WasmHost, body: &Value) -> Result<Value, Route
         .get("results")
         .and_then(Value::as_array)
         .ok_or_else(|| RouteError::BadRequest("results array required".to_string()))?;
-    let _record = load_run(host, run_id)?;
+    let record = load_run(host, run_id)?;
+    assert_structured_active(&record)?;
     let now = crate::config::model::now_rfc3339();
     touch(host, run_id, &now)?;
 
@@ -603,12 +630,18 @@ mod tests {
     }
 
     #[test]
-    fn only_opencode_and_pi_have_bridge_adapters() {
+    fn bridge_channel_support_covers_native_and_acp_agents() {
+        // 桥接「通道」判定与「可编排」判定分离：codex / claude 走 ACP sidecar，
+        // 有桥接通道；但 adapter 未就绪时 orchestratable 仍必须是 false。
         assert!(supports_bridge("opencode"));
         assert!(supports_bridge("pi"));
-        assert!(!supports_bridge("claude"));
-        assert!(!supports_bridge("codex"));
+        assert!(supports_bridge("claude"));
+        assert!(supports_bridge("codex"));
         assert!(!supports_bridge(""));
+        assert!(
+            !crate::run::acp::orchestratable("codex"),
+            "native 无宿主探针时必须 fail-closed"
+        );
     }
 
     // ==================== run-attach 认领裁决（纯函数） ====================
@@ -624,6 +657,12 @@ mod tests {
             agent_session_id: None,
             title: None,
             model: None,
+            launch_mode: crate::session::model::LaunchMode::Terminal,
+            adapter_name: None,
+            adapter_version: None,
+            sidecar_run_id: None,
+            failure_code: None,
+            failure_summary: None,
             truncated: false,
             bridge_seen_at: None,
             name: id.to_string(),

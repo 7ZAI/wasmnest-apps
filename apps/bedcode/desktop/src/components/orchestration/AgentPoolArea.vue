@@ -2,12 +2,14 @@
 /**
  * Agent 智能体：编排的「人」这一侧。
  *
- * 成员 = Agent Hub 清单中的 CLI + 模型 / 思考等级 + 标签 / 擅长 / 职责描述。编排
+ * 成员 = Agent Hub 已安装的 CLI + 模型 / 思考等级 + 标签 / 擅长 / 职责描述。编排
  * Agent 从这里选人，自动计划按职责描述匹配。CLI 清单与安装状态由 Agent 管理域
  * 下发（`orchestration.meta.agents`），前端不另造白名单。
  *
- * 类型下拉收 Agent Hub 注册表全量 CLI：未安装的标「未安装」并可先建停用配置；
- * 无桥接的 claude / codex 也能建配置，但卡片与下拉显式标「不可编排」，计划编辑器
+ * 类型下拉只收 **Agent Hub 已安装**的 CLI：新建时未安装的 CLI 不可选，模型与
+ * 思考等级也只在选中已安装 CLI 后按其实际能力清单加载。编辑已卸载成员的旧配置
+ * 时保留原 CLI 显示（禁用），既不改写历史配置，也不能把它切到另一个未安装 CLI。
+ * 无桥接的 claude / codex 仍可配置，但卡片与下拉显式标「不可编排」，计划编辑器
  * 不会把它们列为候选（编排派发仍只走桥接）。
  */
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
@@ -29,6 +31,8 @@ import type {
   AgentProfileView,
 } from '@/composables/orchestration/types'
 import { parsePluginError } from '@/utils/pluginError'
+import { useAcp, type AcpState } from '@/composables/useAcp'
+import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   /** `orchestration.meta.agents`：全量已适配 CLI；ready = 已安装，orchestratable = 有桥接 */
@@ -43,8 +47,15 @@ const emit = defineEmits<{
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key, params)
 const api = useAgentProfiles(context)
+const acp = useAcp(context)
+const toast = useToast()
 
 const profiles = ref<AgentProfileView[]>([])
+const acpState = ref<AcpState | null>(null)
+const acpEnabled = ref(true)
+const acpSaving = ref(false)
+const acpError = ref<string | null>(null)
+const installingCli = ref<string | null>(null)
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 
@@ -80,42 +91,52 @@ const form = reactive({
 const customModel = ref(false)
 const CUSTOM_MODEL = '__custom_model__'
 
-const agentChoices = computed(() => props.agents)
-const installedAgents = computed(() => agentChoices.value.filter((agent) => agent.ready))
-/** 默认选中优先选已安装且可编排的；没有已安装 CLI 时回退注册表首项（保存为停用）。 */
+/** Agent 类型的可选集 = Agent Hub 已安装的 CLI，未安装项不进入新建 / 切换候选。 */
+const agentChoices = computed(() => props.agents.filter((agent) => agent.ready))
+const installedAgents = agentChoices
+/** 默认选中优先选可编排的已安装 CLI；一个都没装时保持空值，创建入口禁用。 */
 const defaultCli = computed(() => {
   const preferred = installedAgents.value.find((agent) => agent.orchestratable)
-  return preferred?.id ?? installedAgents.value[0]?.id ?? agentChoices.value[0]?.id ?? ''
+  return preferred?.id ?? installedAgents.value[0]?.id ?? ''
 })
 
-/** 当前选中的 CLI 是否已安装：未安装时后端拒绝启用，只能保存为停用。 */
-const selectedAgent = computed(
-  () => agentChoices.value.find((agent) => agent.id === form.cli) ?? null,
-)
+/** 当前选中的 CLI 是否已安装：未安装时只允许保留原值并以停用态保存。 */
+const selectedAgent = computed(() => props.agents.find((agent) => agent.id === form.cli) ?? null)
 const selectedNotInstalled = computed(() => selectedAgent.value?.ready === false)
 
-/** 编辑禁用成员时保留当前 CLI（即使已卸载），不让「改个标签」变成换 CLI。 */
+/** 编辑已卸载成员时保留当前 CLI 作为唯一不可选项，不让「改个标签」变成换 CLI。 */
 const cliOptions = computed(() => {
-  const out = agentChoices.value.map((agent) => ({
-    value: agent.id,
-    label: !agent.ready
-      ? `${agent.displayName} (${t('orchestration.pool.cliNotInstalled')})`
-      : agent.orchestratable
+  const out: { value: string; label: string; disabled?: boolean }[] = installedAgents.value.map(
+    (agent) => ({
+      value: agent.id,
+      label: agent.orchestratable
         ? agent.displayName
         : `${agent.displayName} (${t('orchestration.pool.cliNoBridge')})`,
-  }))
+    }),
+  )
   if (form.cli && !out.some((option) => option.value === form.cli)) {
     const known = props.agents.find((agent) => agent.id === form.cli)
     out.push({
       value: form.cli,
       label: `${known?.displayName ?? form.cli} (${t('orchestration.pool.cliNotInstalled')})`,
+      disabled: true,
     })
   }
   return out
 })
 
-const thinkingOptions = computed(() =>
-  (options.value?.thinkingLevels ?? []).map((level) => ({ value: level, label: level })),
+const thinkingOptions = computed(() => {
+  const out: { value: string; label: string; disabled?: boolean }[] = (
+    options.value?.thinkingLevels ?? []
+  ).map((level) => ({ value: level, label: level }))
+  // 旧配置里的等级即使当前目录不再返回也要显性保留，避免打开编辑时看似被清空。
+  if (form.thinkingLevel && !out.some((option) => option.value === form.thinkingLevel)) {
+    out.unshift({ value: form.thinkingLevel, label: form.thinkingLevel, disabled: true })
+  }
+  return out
+})
+const thinkingSelectDisabled = computed(
+  () => selectedNotInstalled.value || !options.value || options.value.thinkingLevels.length === 0,
 )
 const modelCatalog = computed(() => options.value?.models ?? [])
 /** 目录非空才有下拉意义；claude 等没有枚举入口的 CLI 直接自由输入 */
@@ -150,6 +171,96 @@ const bridgeHint = computed(() => {
   return ''
 })
 
+/** Codex / Claude 走 ACP structured run；其它 CLI 不显示 adapter 三态。 */
+function isStructuredCli(cli: string): boolean {
+  return cli === 'codex' || cli === 'claude'
+}
+
+function adapterStateOf(profile: AgentProfileView): string {
+  return profile.adapterState || (profile.ready ? 'ready' : 'cli-missing')
+}
+
+function adapterTag(profile: AgentProfileView): string {
+  if (!isStructuredCli(profile.cli)) return ''
+  if (!acpEnabled.value) return t('orchestration.pool.acpDisabled')
+  switch (adapterStateOf(profile)) {
+    case 'adapter-missing':
+      return t('orchestration.pool.adapterMissing')
+    case 'version-mismatch':
+      return t('orchestration.pool.adapterVersionMismatch')
+    case 'disabled':
+      return t('orchestration.pool.acpDisabled')
+    default:
+      return ''
+  }
+}
+
+function needsAdapterRepair(profile: AgentProfileView): boolean {
+  if (!acpEnabled.value) return false
+  if (!profile.enabled || !profile.ready || !isStructuredCli(profile.cli)) return false
+  return ['adapter-missing', 'version-mismatch'].includes(adapterStateOf(profile))
+}
+
+function loginHint(profile: AgentProfileView): string {
+  if (!isStructuredCli(profile.cli)) return ''
+  if (profile.login === 'logged-out') return t('orchestration.pool.loginHint')
+  return ''
+}
+
+async function loadAcp(): Promise<void> {
+  try {
+    const state = await acp.state()
+    acpState.value = state
+    acpEnabled.value = state.enabled
+  } catch (error) {
+    // 探测失败不阻断池列表：卡片按「adapter 缺失」展示，用户可重试安装。
+    console.warn('[orchestration-pool] acp probe failed', error)
+    acpState.value = null
+  }
+}
+
+async function setAcpEnabled(value: boolean): Promise<void> {
+  if (acpSaving.value) return
+  acpSaving.value = true
+  acpError.value = null
+  try {
+    const result = await acp.setEnabled(value)
+    acpEnabled.value = result.enabled
+    await Promise.all([load(), loadAcp()])
+    emit('refresh')
+  } catch (error) {
+    console.error('[orchestration-pool] acp toggle failed', error)
+    acpError.value = resolveAgentProfileError(
+      context,
+      error,
+      'orchestration.pool.acpToggleFailed',
+    )
+  } finally {
+    acpSaving.value = false
+  }
+}
+
+async function installAdapter(profile: AgentProfileView): Promise<void> {
+  if (installingCli.value) return
+  installingCli.value = profile.cli
+  acpError.value = null
+  try {
+    acpState.value = await acp.install(profile.cli)
+    await load()
+    toast.success(t('orchestration.pool.adapterInstalled'))
+    emit('refresh')
+  } catch (error) {
+    console.error('[orchestration-pool] adapter install failed', error)
+    acpError.value = resolveAgentProfileError(
+      context,
+      error,
+      'orchestration.pool.adapterInstallFailed',
+    )
+  } finally {
+    installingCli.value = null
+  }
+}
+
 function onModelSelect(value: string | number) {
   if (value === CUSTOM_MODEL) {
     customModel.value = true
@@ -183,6 +294,7 @@ async function load() {
   loadError.value = null
   try {
     profiles.value = await api.list()
+    void loadAcp()
   } catch (error) {
     console.error('[orchestration-pool] load failed', error)
     loadError.value = resolveAgentProfileError(context, error, 'orchestration.pool.loadFailed')
@@ -209,6 +321,9 @@ async function loadOptions(cli: string) {
   options.value = null
   optionsError.value = null
   if (!cli) return
+  // 未安装 CLI 没有可用的模型 / 思考等级能力：不请求后端，也不展示任何目录项。
+  const agent = props.agents.find((candidate) => candidate.id === cli)
+  if (!agent?.ready) return
   try {
     options.value = await api.options(cli)
     if (!form.thinkingLevel && options.value.thinkingLevels.length === 0) {
@@ -228,6 +343,8 @@ async function loadOptions(cli: string) {
 }
 
 function openCreate() {
+  // 没有已安装 CLI 时新建没有合法 Agent 类型可选：入口保持禁用，避免提交必失败的表单。
+  if (installedAgents.value.length === 0) return
   editing.value = null
   syncing = true
   resetForm()
@@ -413,15 +530,25 @@ onMounted(load)
         <h2 class="wb-section-title">{{ t('orchestration.pool.title') }}</h2>
         <p class="orch-pool-sub">{{ t('orchestration.pool.subtitle') }}</p>
       </div>
-      <button
-        type="button"
-        class="wb-btn-primary"
-        :disabled="agentChoices.length === 0"
-        data-testid="orchestration-pool-create"
-        @click="openCreate"
-      >
-        {{ t('orchestration.pool.create') }}
-      </button>
+      <div class="flex items-center gap-4">
+        <Toggle
+          v-if="acpState"
+          :model-value="acpEnabled"
+          :label="t('orchestration.pool.acpEnabled')"
+          :disabled="acpSaving"
+          data-testid="orchestration-pool-acp-toggle"
+          @update:model-value="setAcpEnabled"
+        />
+        <button
+          type="button"
+          class="wb-btn-primary"
+          :disabled="installedAgents.length === 0"
+          data-testid="orchestration-pool-create"
+          @click="openCreate"
+        >
+          {{ t('orchestration.pool.create') }}
+        </button>
+      </div>
     </div>
 
     <div v-if="installedAgents.length === 0" class="orch-pool-banner">
@@ -445,6 +572,19 @@ onMounted(load)
       <span class="orch-pool-banner-icon">!</span>
       <span class="orch-pool-banner-text">{{ loadError }}</span>
       <button type="button" class="wb-btn-ghost orch-pool-btn-sm" @click="load">
+        {{ t('orchestration.pool.retry') }}
+      </button>
+    </div>
+
+    <div
+      v-if="acpError"
+      class="orch-pool-banner orch-pool-banner-warn"
+      data-testid="orchestration-pool-acp-error"
+      role="alert"
+    >
+      <span class="orch-pool-banner-icon">!</span>
+      <span class="orch-pool-banner-text">{{ acpError }}</span>
+      <button type="button" class="wb-btn-ghost orch-pool-btn-sm" @click="loadAcp">
         {{ t('orchestration.pool.retry') }}
       </button>
     </div>
@@ -476,7 +616,7 @@ onMounted(load)
       <button
         type="button"
         class="wb-btn-primary mt-5"
-        :disabled="agentChoices.length === 0"
+        :disabled="installedAgents.length === 0"
         data-testid="orchestration-pool-empty-create"
         @click="openCreate"
       >
@@ -520,11 +660,33 @@ onMounted(load)
                 {{ t('orchestration.pool.cliNotInstalled') }}
               </span>
               <span
-                v-else-if="!profile.orchestratable"
+                v-else-if="!profile.orchestratable && adapterTag(profile) === ''"
                 class="orch-pool-tag orch-pool-tag-warn"
                 data-testid="orchestration-pool-no-bridge"
               >
                 {{ t('orchestration.pool.noBridgeTag') }}
+              </span>
+              <span
+                v-if="adapterTag(profile)"
+                class="orch-pool-tag orch-pool-tag-warn"
+                data-testid="orchestration-pool-adapter-state"
+              >
+                {{ adapterTag(profile) }}
+              </span>
+              <span
+                v-if="isStructuredCli(profile.cli) && profile.login === 'logged-out'"
+                class="orch-pool-tag orch-pool-tag-warn"
+                :title="loginHint(profile)"
+                data-testid="orchestration-pool-login-required"
+              >
+                {{ t('orchestration.pool.loginRequired') }}
+              </span>
+              <span
+                v-else-if="profile.adapterVersion"
+                class="orch-pool-tag orch-pool-tag-muted wb-mono"
+                data-testid="orchestration-pool-adapter-version"
+              >
+                {{ t('orchestration.pool.adapterVersion', { version: profile.adapterVersion }) }}
               </span>
             </div>
             <div class="orch-pool-meta">
@@ -556,6 +718,20 @@ onMounted(load)
         </div>
 
         <div class="orch-pool-foot">
+          <button
+            v-if="needsAdapterRepair(profile)"
+            type="button"
+            class="wb-btn-ghost orch-pool-btn-sm"
+            :disabled="installingCli !== null"
+            data-testid="orchestration-pool-adapter-install"
+            @click="installAdapter(profile)"
+          >
+            {{
+              installingCli === profile.cli
+                ? t('orchestration.pool.adapterInstalling')
+                : t('orchestration.pool.adapterInstall')
+            }}
+          </button>
           <button
             type="button"
             class="wb-btn-ghost orch-pool-btn-sm"
@@ -618,7 +794,7 @@ onMounted(load)
             :options="thinkingOptions"
             :placeholder="t('orchestration.pool.thinkingDefault')"
             :help="thinkingHint"
-            :disabled="thinkingOptions.length === 0"
+            :disabled="thinkingSelectDisabled"
             testid="orchestration-pool-thinking"
           />
         </div>
@@ -646,6 +822,7 @@ onMounted(load)
             :label="t('orchestration.pool.model')"
             :placeholder="t('orchestration.pool.modelPlaceholder')"
             :help="modelInputHelp"
+            :disabled="selectedNotInstalled"
             testid="orchestration-pool-model-custom"
           />
           <p v-if="optionsError" class="orch-pool-form-hint">{{ optionsError }}</p>

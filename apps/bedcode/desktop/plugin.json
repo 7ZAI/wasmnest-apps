@@ -488,6 +488,10 @@
         "title": "Run: Events"
       },
       {
+        "id": "run.diagnostics",
+        "title": "Run: ACP Diagnostics"
+      },
+      {
         "id": "run.list",
         "title": "Run: List"
       },
@@ -718,6 +722,18 @@
       {
         "id": "agent.uninstall",
         "title": "Agent Hub: Uninstall CLI"
+      },
+      {
+        "id": "agent.acp.state",
+        "title": "Agent: ACP Adapter State"
+      },
+      {
+        "id": "agent.acp.install",
+        "title": "Agent: Install ACP Adapter"
+      },
+      {
+        "id": "agent.acp.set-enabled",
+        "title": "Agent: Enable / Disable ACP Runs"
       },
       {
         "id": "agent.profile.list",

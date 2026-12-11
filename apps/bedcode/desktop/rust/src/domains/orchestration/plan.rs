@@ -9,6 +9,16 @@ use super::model::{
 };
 use crate::agent_pool::model::AgentProfile;
 
+/// 能力缺口的下一步：ACP agent 点名 adapter 与安装入口，其他 agent 保持
+/// 既有口径（不把「缺桥接」误写成「升级平台」）。
+fn capability_repair_hint(cli: &str) -> String {
+    if crate::run::acp::supports_structured(cli) {
+        crate::run::acp::repair_hint(cli)
+    } else {
+        "bridge requires a platform bridge asset".to_string()
+    }
+}
+
 /// 把计划节点的 `agentRef` 解析为派发快照（服务端权威，覆盖前端传入值）。
 ///
 /// 返回逐节点的解析错误；**调用方必须在 `validate` 之前先跑本函数**：
@@ -42,10 +52,11 @@ pub(crate) fn bind_agents(plan: &mut Plan, profiles: &[AgentProfile]) -> Vec<Pla
                     code: PlanErrorCode::AgentUnsupported.as_str().into(),
                     node_key: Some(node.key.clone()),
                     message: format!(
-                        "agent `{}` (cli={}) lacks capability: {}; bridge 需要平台侧桥接资产",
+                        "agent `{}` (cli={}) lacks capability: {}; {}",
                         profile.name,
                         profile.cli,
-                        missing.join(", ")
+                        missing.join(", "),
+                        capability_repair_hint(&profile.cli)
                     ),
                 });
             }
@@ -253,8 +264,10 @@ pub(crate) fn validate(plan: &Plan, mode: PlanMode) -> Result<(), Vec<PlanError>
                     code: PlanErrorCode::AgentUnsupported.as_str().into(),
                     node_key: Some(node.key.clone()),
                     message: format!(
-                        "agent `{}` (cli={}) lacks capability: bridge",
-                        snapshot.profile_id, snapshot.cli
+                        "agent `{}` (cli={}) lacks capability: bridge; {}",
+                        snapshot.profile_id,
+                        snapshot.cli,
+                        capability_repair_hint(&snapshot.cli)
                     ),
                 })
             }

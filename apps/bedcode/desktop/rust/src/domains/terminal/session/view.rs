@@ -128,6 +128,13 @@ pub fn run_json(record: &SessionRecord, now: &str) -> serde_json::Value {
         // 错误描述仍留在记录本体与 `session-get` 视图，不经运行列表透出。
         "status": record.status.wire_name(),
         "model": nullable(&record.model),
+        // 运行形态与 ACP 事实：前端据此决定「开终端」还是「看只读诊断」。
+        // 旧记录缺省 terminal（字段恒在，值为字符串）。
+        "launchMode": record.launch_mode.as_str(),
+        "adapterName": nullable(&record.adapter_name),
+        "adapterVersion": nullable(&record.adapter_version),
+        "failureCode": nullable(&record.failure_code),
+        "failureSummary": nullable(&record.failure_summary),
         "createdAt": record.created_at,
         "startedAt": nullable(&record.started_at),
         "stoppedAt": nullable(&record.stopped_at),
@@ -157,6 +164,12 @@ mod tests {
             agent_session_id: Some("ses_abc".to_string()),
             title: None,
             model: None,
+            launch_mode: crate::session::model::LaunchMode::Terminal,
+            adapter_name: None,
+            adapter_version: None,
+            sidecar_run_id: None,
+            failure_code: None,
+            failure_summary: None,
             name: "dev".to_string(),
             status: SessionStatus::Running,
             created_at: "2026-09-23T00:00:00Z".to_string(),
@@ -323,6 +336,11 @@ mod tests {
             "从未连上 = null"
         );
         assert_eq!(view["bridgeConnected"], false, "无心跳 = 镜像模式");
+        assert_eq!(view["launchMode"], "terminal", "旧记录缺省 = terminal");
+        assert!(
+            view.get("adapterName").is_some_and(|v| v.is_null()),
+            "非 ACP 运行 adapter = null（键必须在）"
+        );
 
         let mut connected = record();
         connected.bridge_seen_at = Some("2026-09-23T00:00:00Z".to_string());
@@ -381,6 +399,25 @@ mod tests {
             run_json(&record, "2026-09-23T00:00:06Z")["status"],
             "stopped"
         );
+    }
+
+    /// structured run 的形态 / adapter / 失败摘要必须出现在运行视图，前端据此
+    /// 禁止「打开终端」并展示只读诊断。
+    #[test]
+    fn run_view_carries_structured_facts() {
+        let mut record = record();
+        record.launch_mode = crate::session::model::LaunchMode::Structured;
+        record.pty_id = None;
+        record.adapter_name = Some("codex-acp".to_string());
+        record.adapter_version = Some("2.13.0".to_string());
+        record.failure_code = Some("adapter-missing".to_string());
+        record.failure_summary = Some("codex-acp 2.13.0 is not installed".to_string());
+        let view = run_json(&record, "2026-09-23T00:00:06Z");
+        assert_eq!(view["launchMode"], "structured");
+        assert_eq!(view["adapterName"], "codex-acp");
+        assert_eq!(view["adapterVersion"], "2.13.0");
+        assert_eq!(view["failureCode"], "adapter-missing");
+        assert_eq!(view["failureSummary"], "codex-acp 2.13.0 is not installed");
     }
 
     /// 标题有值即透传（标题归 agent / 首条用户消息，视图不加工）

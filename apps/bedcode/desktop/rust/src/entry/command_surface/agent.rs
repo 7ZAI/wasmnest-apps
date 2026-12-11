@@ -1,5 +1,8 @@
 //! Agent 管理域命令 id（含 Agent 池的 `agent.profile.*` 命令）。
 
+pub(crate) const AGENT_ACP_INSTALL: &str = "agent.acp.install";
+pub(crate) const AGENT_ACP_SET_ENABLED: &str = "agent.acp.set-enabled";
+pub(crate) const AGENT_ACP_STATE: &str = "agent.acp.state";
 pub(crate) const AGENT_ADD_CUSTOM_SOURCE: &str = "agent.add-custom-source";
 pub(crate) const AGENT_ADD_USAGE_SOURCE: &str = "agent.add-usage-source";
 pub(crate) const AGENT_ADD_USAGE_SOURCE_PATH: &str = "agent.add-usage-source-path";

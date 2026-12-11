@@ -21,6 +21,36 @@ pub enum SessionEndTrigger {
     Restarted,
 }
 
+/// 运行形态：`terminal`（PTY 承载）与 `structured`（ACP 结构化协议承载）并列。
+///
+/// 缺省 = `terminal`：旧记录 / 旧调用方不声明形态时一律按既有终端运行解释，
+/// 不会意外进入结构化链路。创建后不可变（重试产生新运行）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchMode {
+    #[default]
+    Terminal,
+    Structured,
+}
+
+impl LaunchMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LaunchMode::Terminal => "terminal",
+            LaunchMode::Structured => "structured",
+        }
+    }
+
+    /// 读取线值；未知形态显性拒绝，不静默回落 terminal。
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw {
+            "terminal" => Ok(LaunchMode::Terminal),
+            "structured" => Ok(LaunchMode::Structured),
+            other => Err(format!("unknown launch mode: {other}")),
+        }
+    }
+}
+
 /// 会话状态（宿主 `SessionStatus` 的 wire 镜像）
 ///
 /// 本域当前**只生产** `Starting` / `Running` / `Stopping` / `Stopped` / `Error`
@@ -131,6 +161,24 @@ pub struct SessionRecord {
     /// agent 侧模型标识（驱动声明可切模型时才有值）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// 运行形态（缺省 = terminal；structured 为 ACP 编排级运行）
+    #[serde(default)]
+    pub launch_mode: LaunchMode,
+    /// structured 运行的 ACP adapter 名称（`codex-acp` / `claude-agent-acp`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_name: Option<String>,
+    /// structured 运行的 adapter 精确版本（批准快照的一部分）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_version: Option<String>,
+    /// sidecar 在宿主进程注册表里的 run-id（用于终止与对账；非 ACP 运行为空）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidecar_run_id: Option<String>,
+    /// 失败原因码（结构化词表；非失败为空）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_code: Option<String>,
+    /// 失败摘要（不含正文与凭据；只给诊断）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_summary: Option<String>,
     /// 事件账本是否被截断（超过 [`super::store::RUN_EVENT_CAP`] 后按 seq 淘汰）
     ///
     /// 落库形态是 `0/1`；语义是「历史不完整」，界面据此显示「已截断」提示

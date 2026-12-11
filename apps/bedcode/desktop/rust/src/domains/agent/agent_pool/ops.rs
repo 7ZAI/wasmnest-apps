@@ -62,6 +62,14 @@ pub(crate) fn create(
     let existing = store.list()?;
     check_capacity(&existing, None)?;
     let draft = validate(input, &existing, facts).map_err(invalid)?;
+    // 新建成员只能从 Agent Hub 已安装的 CLI 派生：停用态也不例外，否则会造出
+    // 一个从未在这台机器上存在过的执行载体。未知 CLI 已由 validate 先行拒绝。
+    if !facts.installed {
+        return Err(invalid(ProfileError::new(
+            "profile-cli-not-installed",
+            format!("agent CLI `{}` is not installed", input.cli.trim()),
+        )));
+    }
     let profile = build(now_id()?, draft, now.to_string(), now.to_string());
     store.put(&profile)?;
     Ok(profile)
@@ -83,6 +91,14 @@ pub(crate) fn update(
         .filter(|profile| profile.id != existing.id)
         .collect();
     let draft = validate(input, &others, facts).map_err(invalid)?;
+    // 已卸载成员的旧配置可以继续以停用态保存（改标签 / 职责），但不能把它
+    // 切换到另一个未安装 CLI，也不能启用（validate 会拒绝）。
+    if input.cli.trim() != existing.cli && !facts.installed {
+        return Err(invalid(ProfileError::new(
+            "profile-cli-not-installed",
+            format!("agent CLI `{}` is not installed", input.cli.trim()),
+        )));
+    }
     let profile = build(
         existing.id.clone(),
         draft,

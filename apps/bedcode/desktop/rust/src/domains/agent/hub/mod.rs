@@ -32,6 +32,7 @@ use wasmnest_plugin_api::wasm_host::WasmHost;
 mod agents;
 mod backup;
 mod detect;
+pub(crate) use detect::path_bootstrap_unix;
 mod env;
 mod install;
 mod providers;
@@ -45,8 +46,16 @@ mod usage_parse;
 mod usage_sqlite;
 mod util;
 
+/// PATH / npm prefix 注入：ACP sidecar 与 adapter 安装必须复用同一份口径，
+/// 不另建一套 Node 运行时管理。
+pub(crate) use env::{npm_prefix_path, prepend_env};
 /// 平台分派与脚本工具（供运行域的控制面复用同一份 PATH / 执行壳口径）
-pub(crate) use util::{is_windows, shell_invocation};
+pub(crate) use util::{is_windows, sh_quote, shell_invocation};
+
+/// 本插件自有数据目录（activate 成功后可用；`None` = 尚未落定，不猜）。
+pub(crate) fn data_dir() -> Option<String> {
+    DATA_DIR.get().cloned()
+}
 
 /// 供应商状态（与 `agent.get-providers-state` 同一份 `build_state` 结果，取内层 state）
 ///

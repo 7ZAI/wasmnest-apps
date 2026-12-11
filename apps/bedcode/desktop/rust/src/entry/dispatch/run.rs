@@ -16,6 +16,9 @@ pub(crate) fn dispatch(name: &str, args: serde_json::Value) -> anyhow::Result<se
         crate::command_surface::run::RUN_EVENTS => {
             run::events::list_via_host(&args).map_err(anyhow::Error::msg)
         }
+        crate::command_surface::run::RUN_DIAGNOSTICS => {
+            run::acp::diagnostics_via_host(&args).map_err(anyhow::Error::msg)
+        }
         crate::command_surface::run::RUN_SEND => {
             run::bridge::send_via_host(&args).map_err(anyhow::Error::msg)
         }

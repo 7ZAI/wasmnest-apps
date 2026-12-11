@@ -32,6 +32,8 @@ export interface AgentSnapshot {
   cli: string
   model: string | null
   thinkingLevel: string | null
+  /** ACP adapter 的批准版本（非 ACP agent 为 null/缺省） */
+  adapterVersion?: string | null
 }
 
 export interface PlanNode {
@@ -151,6 +153,7 @@ function parseAgentSnapshot(value: unknown): AgentSnapshot | null {
     cli: stringField(record, 'cli'),
     model: optionalString(record.model) ?? null,
     thinkingLevel: optionalString(record.thinkingLevel) ?? null,
+    adapterVersion: optionalString(record.adapterVersion) ?? null,
   }
 }
 

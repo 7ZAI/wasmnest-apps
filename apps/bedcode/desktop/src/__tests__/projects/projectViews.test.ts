@@ -535,6 +535,44 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect((terminal.props('session') as { id: string }).id).toBe('r-1')
   })
 
+  it('structured 运行：主面只给诊断面板，不开终端也不显示开窗入口', async () => {
+    routes[COMMANDS.RUN_LIST] = () => ({
+      runs: [
+        {
+          ...runRecord('r-acp', 'running', true),
+          agentId: 'codex',
+          launchMode: 'structured',
+          adapterName: 'codex-acp',
+          adapterVersion: '2.13.0',
+          failureCode: null,
+          failureSummary: null,
+        },
+      ],
+    })
+    routes[COMMANDS.RUN_DIAGNOSTICS] = () => ({
+      runId: 'r-acp',
+      launchMode: 'structured',
+      agentId: 'codex',
+      adapterName: 'codex-acp',
+      adapterVersion: '2.13.0',
+      agentSessionId: 'ses_abc',
+      sidecarRunId: 'sidecar-1',
+      failureCode: null,
+      failureSummary: null,
+      logPath: '/tmp/acp-r-acp.log',
+      logTail: 'event=session-ready\n',
+    })
+    const wrapper = mountView(ProjectWorkbenchView)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="run-item-structured"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="structured-run-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="run-terminal"]').exists()).toBe(false)
+    expect(wrapper.findComponent(TerminalStub).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="run-open-window"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="run-stop"]').exists()).toBe(true)
+  })
+
   it('终态运行不进运行列表：默认只把存活运行喂给终端组件', async () => {
     routes[COMMANDS.RUN_LIST] = () => ({
       runs: [runRecord('r-dead', 'error', false), runRecord('r-live', 'running', true)],
@@ -823,10 +861,11 @@ describe('ProjectWorkbenchView（项目工作台）', () => {
     expect(tabs.map((tab) => tab.attributes('data-path'))).toEqual(['src/main.ts', 'README.md'])
     expect(tabs[1].attributes('aria-selected')).toBe('true')
 
-    // 每侧只渲染激活标签的面板，切换是在同一位置替换内容
+    // 每侧只渲染激活标签的面板，切换是在同一位置替换内容；
+    // Markdown 文件默认进入渲染预览，模板内容不再是逐行源码视图
     const panels = wrapper.findAll('[data-testid="file-tab-panel"]')
     expect(panels).toHaveLength(1)
-    expect(panels[0].get('[data-testid="project-file-tab-content"]').text()).toContain(
+    expect(panels[0].get('[data-testid="project-file-tab-preview"]').text()).toContain(
       '// README.md',
     )
 

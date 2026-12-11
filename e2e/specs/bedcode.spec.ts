@@ -80,6 +80,20 @@ const E2E_PROJECT_FILE = 'bedcode-e2e.txt'
 const E2E_PROJECT_FILE_TEXT = 'bedcode e2e file tree'
 writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_FILE), `${E2E_PROJECT_FILE_TEXT}\n`)
 
+/** Markdown 锚点文件：默认进渲染预览，可切回源码行视图 */
+const E2E_PROJECT_MARKDOWN = 'bedcode-e2e.md'
+const E2E_PROJECT_MARKDOWN_TITLE = 'bedcode e2e markdown preview'
+const E2E_PROJECT_MARKDOWN_TEXT = [
+  `# ${E2E_PROJECT_MARKDOWN_TITLE}`,
+  '',
+  '- first',
+  '- second',
+].join('\n')
+writeFileSync(
+  join(E2E_PROJECT_DIR, E2E_PROJECT_MARKDOWN),
+  `${E2E_PROJECT_MARKDOWN_TEXT}\n`,
+)
+
 /** 第二个文件：标签 / 分屏 / 符号折叠用例需要可解析的多行源码 */
 const E2E_PROJECT_SOURCE = 'bedcode-e2e-source.ts'
 const E2E_PROJECT_SOURCE_TEXT = [
@@ -260,6 +274,22 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     )
     await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
     expectEqual(await text('file-tab'), E2E_PROJECT_FILE, '标签标题 = 文件名')
+
+    // Markdown 标签默认进渲染预览；预览 ↔ 源码可来回切换
+    expectEqual(
+      await clickContaining('file-tree-item', E2E_PROJECT_MARKDOWN),
+      true,
+      '目录树里有 Markdown 文件',
+    )
+    await waitForText('project-file-tab-preview', E2E_PROJECT_MARKDOWN_TITLE)
+    expectEqual(await exists('project-file-tab-content'), false, 'Markdown 默认不渲染逐行源码')
+    await click('file-markdown-view-toggle')
+    await waitForText('project-file-tab-content', E2E_PROJECT_MARKDOWN_TITLE)
+    await click('file-markdown-view-toggle')
+    await waitForText('project-file-tab-preview', E2E_PROJECT_MARKDOWN_TITLE)
+    // 回到锚点文件，后续步骤从与之前相同的标签状态继续
+    await clickContaining('file-tree-item', E2E_PROJECT_FILE)
+    await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
 
     // 切回终端：左右栏恢复；右栏只剩 Git / 变更（文件页签已移除）。
     // 页签选择会持久化，显式点 Git，不依赖上一轮停留位置。

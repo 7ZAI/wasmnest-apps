@@ -256,6 +256,7 @@ fn profile_rejection_closes_the_started_run() {
         cli: "pi".into(),
         model: Some("vendor/model-x".into()),
         thinking_level: None,
+        adapter_version: None,
     };
     request.profile = Some(&profile);
     request.control_command_id = Some(11);
@@ -373,6 +374,7 @@ fn profile() -> AgentSnapshot {
         cli: "pi".into(),
         model: Some("m1".into()),
         thinking_level: Some("high".into()),
+        adapter_version: None,
     }
 }
 

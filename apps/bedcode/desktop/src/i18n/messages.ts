@@ -1538,6 +1538,22 @@ export type MessageSchema = {
   'project.terminal.emptyHint': string
   'project.terminal.runEnded': string
   'project.terminal.runEndedHint': string
+  'project.structured.eyebrow': string
+  'project.structured.refresh': string
+  'project.structured.refreshing': string
+  'project.structured.adapter': string
+  'project.structured.adapterVersion': string
+  'project.structured.agentSession': string
+  'project.structured.sidecar': string
+  'project.structured.unknown': string
+  'project.structured.notEstablished': string
+  'project.structured.released': string
+  'project.structured.failureTitle': string
+  'project.structured.diagnostics': string
+  'project.structured.emptyLog': string
+  'project.structured.diagnosticsFailed': string
+  'project.structured.constraintNote': string
+  'project.structured.noTerminal': string
   // 拼屏（多终端同屏：只铺存活运行，最多 4 格）
   'project.terminal.tileMode': string
   'project.terminal.singleMode': string
@@ -2014,6 +2030,20 @@ export type MessageSchema = {
   'orchestration.pool.cliNotInstalled': string
   'orchestration.pool.cliNoBridge': string
   'orchestration.pool.noBridgeTag': string
+  'orchestration.pool.acpEnabled': string
+  'orchestration.pool.acpEnabledHint': string
+  'orchestration.pool.acpProbeFailed': string
+  'orchestration.pool.acpToggleFailed': string
+  'orchestration.pool.adapterMissing': string
+  'orchestration.pool.adapterVersionMismatch': string
+  'orchestration.pool.acpDisabled': string
+  'orchestration.pool.adapterInstall': string
+  'orchestration.pool.adapterInstalling': string
+  'orchestration.pool.adapterInstalled': string
+  'orchestration.pool.adapterInstallFailed': string
+  'orchestration.pool.loginRequired': string
+  'orchestration.pool.loginHint': string
+  'orchestration.pool.adapterVersion': string
   'orchestration.pool.bridgeHint': string
   'orchestration.pool.model': string
   'orchestration.pool.modelPlaceholder': string

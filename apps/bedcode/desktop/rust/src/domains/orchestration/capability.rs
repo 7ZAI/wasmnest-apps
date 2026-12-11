@@ -96,6 +96,11 @@ impl Serialize for CapabilitySet {
 }
 
 /// CLI 能力声明表：未接入或未确认的能力保持 false，不做乐观假设。
+///
+/// pi / opencode 的 Bridge 来自既有进程内扩展；codex / claude 的 Bridge 只在
+/// ACP adapter 已安装、版本匹配且开关开启时成立（`run::acp` 负责探测）。
+/// 不在能力表里写死 codex/claude 的 Bridge——adapter 缺失时计划校验必须拒绝，
+/// 而不是等派发阶段才失败。
 pub(crate) fn capabilities_for(cli: &str) -> CapabilitySet {
     match cli {
         "pi" => CapabilitySet::empty()
@@ -105,6 +110,13 @@ pub(crate) fn capabilities_for(cli: &str) -> CapabilitySet {
             .with(Capability::Bridge)
             .with(Capability::Questions)
             .with(Capability::Worktree),
+        "codex" | "claude" => {
+            let mut set = CapabilitySet::empty();
+            if crate::run::acp::orchestratable(cli) {
+                set = set.with(Capability::Bridge);
+            }
+            set
+        }
         _ => CapabilitySet::empty(),
     }
 }

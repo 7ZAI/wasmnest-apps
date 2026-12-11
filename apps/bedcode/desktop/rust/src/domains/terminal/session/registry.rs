@@ -12,7 +12,7 @@
 //! 本类型不持全局单例：wasm 门面持一份进程静态实例（[`super::REGISTRY`]），
 //! native 单测各自新建实例，互不串状态。
 
-use super::model::{SessionRecord, SessionStatus};
+use super::model::{LaunchMode, SessionRecord, SessionStatus};
 use super::ops;
 use super::store::SessionStore;
 use crate::actions::RendererSource;
@@ -237,7 +237,10 @@ impl Registry {
             .as_ref()
             .map(|m| {
                 m.values()
-                    .filter(|r| !r.status.is_terminal())
+                    // structured run 的存活由 ACP sidecar 心跳对账（热重载时
+                    // sidecar 可能还活着）；PTY 句柄对它们不适用，不能在这里
+                    // 一律收敛成 Error。
+                    .filter(|r| !r.status.is_terminal() && r.launch_mode == LaunchMode::Terminal)
                     .cloned()
                     .collect()
             })

@@ -140,6 +140,7 @@ const HOOK_SCRIPTS = [
   'codex_task_hook.py',
   'wasmnest_bridge_pi.ts',
   'wasmnest_bridge_opencode.ts',
+  'wasmnest_acp_sidecar.mjs',
 ]
 
 /** 复制存在的可选随包资源（缺失即跳过）；flatten 时压平一级路径，落资源目录根 */

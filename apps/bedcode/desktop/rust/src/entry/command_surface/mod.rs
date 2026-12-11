@@ -84,7 +84,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：165 条声明面 + 4 条内部命令。
+/// 全部命令：198 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -203,10 +203,14 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(run::RUN_AGENT_OPTIONS, Domain::Run),
     declared(run::RUN_AGENT_SET, Domain::Run),
     declared(run::RUN_EVENTS, Domain::Run),
+    declared(run::RUN_DIAGNOSTICS, Domain::Run),
     declared(run::RUN_LIST, Domain::Run),
     declared(run::RUN_SEND, Domain::Run),
     declared(run::RUN_START, Domain::Run),
     // agent
+    declared(agent::AGENT_ACP_STATE, Domain::Agent),
+    declared(agent::AGENT_ACP_INSTALL, Domain::Agent),
+    declared(agent::AGENT_ACP_SET_ENABLED, Domain::Agent),
     declared(agent::AGENT_ADD_CUSTOM_SOURCE, Domain::Agent),
     declared(agent::AGENT_ADD_USAGE_SOURCE, Domain::Agent),
     declared(agent::AGENT_ADD_USAGE_SOURCE_PATH, Domain::Agent),

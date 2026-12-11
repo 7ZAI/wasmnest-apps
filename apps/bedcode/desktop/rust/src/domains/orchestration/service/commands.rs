@@ -37,11 +37,17 @@ pub(crate) fn resolve_orchestrator(
             format!("orchestrator `{}` is disabled", profile.name),
         ));
     }
-    if !crate::run::bridge::supports_bridge(&profile.cli) {
+    let capabilities = crate::orchestration::capability::capabilities_for(&profile.cli);
+    if !crate::orchestration::capability::orchestratable(capabilities) {
+        let hint = if crate::run::acp::supports_structured(&profile.cli) {
+            crate::run::acp::repair_hint(&profile.cli)
+        } else {
+            "bridge requires a platform bridge asset".to_string()
+        };
         return Err(fail(
             ReasonCode::AgentUnsupported,
             format!(
-                "orchestrator `{}` uses `{}`, which has no bridge",
+                "orchestrator `{}` uses `{}`, which is not orchestratable: {hint}",
                 profile.name, profile.cli
             ),
         ));
