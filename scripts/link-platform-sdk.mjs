@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 把应用仓的桌面 SDK 依赖显式切到**本地平台源码**（默认走发布物，不生效）。
+// 把应用仓的桌面 / 移动 SDK 依赖显式切到**本地平台源码**（默认走发布物，不生效）。
 //
 // 用法：
-//   node scripts/link-platform-sdk.mjs               # link + 根与五个 app 的 pnpm install
+//   node scripts/link-platform-sdk.mjs               # link + 根与各端工程的 pnpm install
 //   node scripts/link-platform-sdk.mjs --status      # 只打印当前是 linked / published
 //   node scripts/link-platform-sdk.mjs --no-install  # 只写依赖 / patch / marker
 //
@@ -11,7 +11,7 @@
 //   WASMNEST_LIB_ROOT       能力仓根（默认：平台根 / 主工作树的兄弟 wasmnest-lib）
 //
 // 写入（均为工作区状态，**不可提交**）：
-//   · 根 + 五个 app 的 package.json：SDK 依赖 → file:<relative>
+//   · 根 + 各 desktop / mobile 工程的 package.json：SDK 依赖 → file:<relative>
 //   · 根 .cargo/config.toml：[patch.crates-io] + [patch."...wasmnest-lib"] 追加块
 //   · 根 .platform-sdk-link.json：marker（记录原始 spec，供 unlink 精确还原）
 // 已知缺口：SDK 发布前 pnpm-lock.yaml 仍解析到 file:；提交前跑 unlink-platform-sdk.mjs，
@@ -25,6 +25,7 @@ import {
   createLinkPlan,
   desktopAppDirs,
   inspectLinkStatus,
+  mobileAppDirs,
   resolveLibRoot,
   resolvePlatformRoot,
   runPnpmInstalls,
@@ -106,7 +107,7 @@ console.log(
 if (argv.includes('--no-install')) {
   console.log('[link-platform-sdk] 跳过 pnpm install（--no-install）；依赖已写入但 node_modules 未更新。')
 } else {
-  const dirs = [APPS_ROOT, ...desktopAppDirs(APPS_ROOT)]
+  const dirs = [APPS_ROOT, ...desktopAppDirs(APPS_ROOT), ...mobileAppDirs(APPS_ROOT)]
   console.log(`[link-platform-sdk] pnpm install --no-frozen-lockfile（${dirs.length} 个目录）...`)
   runPnpmInstalls({ dirs, spawn: spawnSync })
   console.log('[link-platform-sdk] 依赖安装完成')
