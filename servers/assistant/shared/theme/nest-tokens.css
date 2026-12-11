@@ -10,6 +10,7 @@
  */
 
 @import './nest-controls.css';
+@import './nest-page.css';
 
 .nest-app {
   --nest-bg: var(--bg-page, var(--mobile-bg-primary, #f5f4f0));

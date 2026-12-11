@@ -13,7 +13,7 @@
   "pluginType": "full",
   "type": "internal-business",
   "rustLibrary": "wasmnest_plugin_assistant",
-  "permissions": ["apps:control", "network:http", "storage", "ui:globalEntry"],
+  "permissions": ["apps:control", "network:http", "storage", "ui:back", "ui:globalEntry"],
   "contributes": {
     "commands": [
       {

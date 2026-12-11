@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import AssistantOverlay from '@nest-shared/components/AssistantOverlay.vue'
-import type { NestPrefsAdapter } from '@nest-shared/ui/prefs'
+import type { NestPrefsAdapter, NestPreferences } from '@nest-shared/ui/prefs'
 import type { AssistantInvoke } from '@nest-shared/types'
 
 const t = (key: string): string => key
@@ -34,16 +34,19 @@ function makeInvoke(): AssistantInvoke {
   }) as AssistantInvoke
 }
 
-function makePrefs(): NestPrefsAdapter {
+function makePrefs(initial: NestPreferences = {}): NestPrefsAdapter {
   return {
-    read: vi.fn(async () => ({ viewMode: 'panel' as const })),
+    read: vi.fn(async () => initial),
     write: vi.fn(async () => {}),
   }
 }
 
-function mountOverlay(overrides: Partial<{ position: { x: number; y: number } }> = {}) {
+function mountOverlay(
+  overrides: Partial<{ position: { x: number; y: number }; prefs: NestPrefsAdapter }> = {},
+) {
   const onPositionChange = vi.fn()
   const openFullView = vi.fn()
+  const prefs = overrides.prefs ?? makePrefs()
   const wrapper = mount(AssistantOverlay, {
     attachTo: document.body,
     props: {
@@ -51,7 +54,7 @@ function mountOverlay(overrides: Partial<{ position: { x: number; y: number } }>
       subscribe: () => () => {},
       t,
       lang: 'zh-CN',
-      prefs: makePrefs(),
+      prefs,
       overlay: {
         api: '1',
         position: overrides.position ?? { x: 1, y: 1 },
@@ -61,7 +64,14 @@ function mountOverlay(overrides: Partial<{ position: { x: number; y: number } }>
       },
     },
   })
-  return { wrapper, onPositionChange, openFullView }
+  return { wrapper, onPositionChange, openFullView, prefs }
+}
+
+async function openPanel(wrapper: ReturnType<typeof mountOverlay>['wrapper']): Promise<void> {
+  const ball = wrapper.find('[data-testid="nest-floatball"]')
+  await ball.trigger('pointerdown', { clientX: 0, clientY: 0 })
+  await ball.trigger('pointerup')
+  await flushPromises()
 }
 
 describe('AssistantOverlay（全局浮层）', () => {
@@ -108,5 +118,40 @@ describe('AssistantOverlay（全局浮层）', () => {
     const style = ball.attributes('style') ?? ''
     expect(style).toContain('left:')
     expect(style).toContain('top:')
+  })
+
+  it('小窗按应用偏好恢复位置', async () => {
+    const { wrapper } = mountOverlay({ prefs: makePrefs({ panel: { x: 120, y: 90 } }) })
+    await flushPromises()
+    await openPanel(wrapper)
+
+    const style = wrapper.find('[data-testid="nest-quickpanel"]').attributes('style') ?? ''
+    expect(style).toContain('left: 120px')
+    expect(style).toContain('top: 90px')
+  })
+
+  it('拖动小窗头部后写回应用偏好', async () => {
+    const { wrapper, prefs } = mountOverlay()
+    await flushPromises()
+    await openPanel(wrapper)
+
+    const head = wrapper.get('[data-testid="nest-quickpanel-drag"]')
+    await head.trigger('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await head.trigger('pointermove', { clientX: 210, clientY: 110 })
+    await head.trigger('pointerup', { clientX: 210, clientY: 110 })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+
+    expect(prefs.write).toHaveBeenCalledWith(expect.objectContaining({ panel: { x: 200, y: 100 } }))
+  })
+
+  it('非法小窗位置回退默认定位', async () => {
+    const { wrapper } = mountOverlay({
+      prefs: makePrefs({ panel: { x: Number.NaN, y: 10 } }),
+    })
+    await flushPromises()
+    await openPanel(wrapper)
+
+    const style = wrapper.find('[data-testid="nest-quickpanel"]').attributes('style') ?? ''
+    expect(style).not.toContain('NaN')
   })
 })

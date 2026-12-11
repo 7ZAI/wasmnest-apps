@@ -55,7 +55,7 @@ export interface AppMountEnv {
   onEvent?: (type: string, payload: unknown) => void
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
-  /** 壳级浮层状态快照（旧宿主不注入 = 保持应用内浮球） */
+  /** 壳级浮层状态快照（整页界面不再据此切换形态，保留字段兼容宿主注入） */
   overlay?: { supported: boolean; enabled: boolean; reason?: string }
 }
 
@@ -64,11 +64,9 @@ export interface AppMountHandle {
   setRoute?(route: string): void
   setLocale?(locale: string): void
   setTheme?(theme: string): void
-  /** 壳级浮层开关 / 装载状态变化：整页据此切换应用内浮球 */
-  setOverlayState?(state: { supported: boolean; enabled: boolean; reason?: string }): void
   /**
    * 平台返回键（工具栏 / 悬浮导航）在应用前台时先调它。
-   * 本服务单页（对话主界面），没有应用内二级面，不实现 = 平台兜底直接回主页面。
+   * 应用内二级面（设置 / 记忆 / 审计 / 侧栏）逐级后退；栈空返回 false 交回宿主。
    */
   back?(): boolean
 }
@@ -118,18 +116,14 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
       i18n.global.t(`${MESSAGE_NAMESPACE}.${key}`, params ?? {}),
     lang: env.locale === 'en' ? 'en' : 'zh-CN',
     apps: env.apps ?? null,
-    interactiveFloat: true,
     features: { voice: true, attachments: true },
-    overlayState: env.overlay
-      ? { supported: env.overlay.supported, enabled: env.overlay.enabled }
-      : undefined,
     prefs: createDesktopPrefs(env),
     providerTransfer: ProviderSharePanel,
   })
   app.use(i18n)
   const mounted = app.mount(root) as unknown as {
-    setOverlayState?: (state: { supported: boolean; enabled: boolean; reason?: string }) => void
     setLocale?: (locale: string) => void
+    back?: () => boolean
   } | null
 
   return {
@@ -141,8 +135,8 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv): Promise<App
       i18n.global.locale.value = locale
       mounted?.setLocale?.(locale)
     },
-    setOverlayState(state) {
-      mounted?.setOverlayState?.(state)
+    back() {
+      return mounted?.back?.() === true
     },
   }
 }

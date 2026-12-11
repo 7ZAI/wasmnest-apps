@@ -128,7 +128,7 @@
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | 真实宿主目验（`pnpm run dev:host`） | ⏭ 未跑 | 需要与 `host-runtime.lock.json` 匹配的宿主产物；本机 lock 与平台 SDK/WIT 版本存在既有漂移风险 |
-| 桌面 E2E（`node scripts/e2e.mjs --app assistant`） | ⏭ 未跑 | 仓库此前没有 `assistant.spec.ts`；真实宿主前置未满足。新增锚点已就绪（`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-collapse-to-float`、`nest-mascot`） |
+| 桌面 E2E（`node scripts/e2e.mjs --app assistant`） | ⏭ 未跑 | 仓库此前没有 `assistant.spec.ts`；真实宿主前置未满足。新增锚点已就绪（`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-mascot`；`nest-collapse-to-float` 已于 2026-12-11 移除，见 §8） |
 | 移动端真机 | ⏭ 未跑 | 移动端本期不启用浮球（`interactiveFloat` 缺省 false），共享组件改动需真机回归 |
 | 动效与真实流式 | ⏭ 未验 | 预览用 mock 流式与静态状态；真实 provider / 权限 / 加密链路需真实宿主 |
 | 图片 / 语音 / 附件 | ⏭ 不做 | 本期非目标，未引入 |
@@ -246,3 +246,41 @@
 | 真实宿主目验 | ⏭ 未跑 | 本机 `host-runtime.lock.json` 与平台 SDK/WIT 存在既有漂移；本轮仅做自动化与构建验证 |
 | 桌面 E2E / 真机 E2E | ⏭ 未跑 | 同上前置未满足；口令门相关锚点已删除，后续 E2E 需按新交互更新 |
 | 旧版本降级打开新库 | ⏭ 未验 | v3 库被旧版打开应命中「数据库版本高于支持」降级保护（代码路径保留），待真机核实 |
+---
+
+## 8. 2026-12-11 浮层收敛：壳级小窗可全局拖动，整页移除浮球
+
+### 8.1 变更范围
+
+- **小窗全局拖动**：壳级常驻小窗（`QuickPanel`）头部可拖动，在宿主窗口内任意移动；位置写入应用偏好 `panel`，重新装载 / 窗口缩放后保持，缺省仍落右下角。拖动与窗内按钮点击互不干扰。
+- **删除整页收起浮球**：移除对话侧栏底部的「收起为浮球」（`nest-collapse-to-float`）与 `viewMode: 'full' | 'panel'` 应用内形态。整页始终渲染完整 `nest-chat`，不再出现只显示一个浮球的应用页面。
+- **浮球归属**：浮球 / 小窗只由壳级 `contributes.globalOverlay`（`ShellOverlayHost`，宿主主页面 / 系统页常驻）装载；进入 Nest 整页时壳级浮层暂停，返回宿主主页面后恢复。
+- **清理**：删除不再使用的 `shared/ui/float-position.ts`、应用内浮球样式状态与 `assistant.float.collapse` 文案；`NestPreferences` 移除 `viewMode` / `panelOpen` / `float`，新增 `panel`。
+- **宿主机契约**：小窗位置走应用自身 `appStorage` 偏好，不新增壳侧字段；平台仓无需改动。
+
+### 8.2 锚点变化
+
+- 新增：`nest-quickpanel-drag`（小窗头部拖动区）。
+- 移除：`nest-collapse-to-float`（整页侧栏收起入口）。
+- 沿用：`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-mascot`。
+
+### 8.3 验证结果（实跑）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| 桌面单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **282 passed**（33 文件；新增小窗位置恢复 / 拖动回写 / 头部按钮不触发拖动 / 方向键移动与 live region 播报 / 非法位置回退） |
+| 移动单测 | `pnpm run test:run`（`servers/assistant/mobile`） | **71 passed**（12 文件） |
+| 桌面类型检查 | `pnpm exec vue-tsc --noEmit`（`servers/assistant/desktop`） | **0 error** |
+| 助手 lint | `pnpm exec eslint servers/assistant --ext .ts,.vue` | **0 error**（3 条既有 `one-component-per-file` warning） |
+| 桌面前端构建 | `pnpm run build:frontend`（`servers/assistant/desktop`） | **绿**，`dist/index.js` 472.59 kB（gzip 133.50 kB） |
+| 平台边界锁 | `pnpm exec vitest run src/__tests__/hostAppBoundaryLock.test.ts`（平台仓 `wasmnest-desktop`） | **7 passed**（entry.ts 契约面未断裂） |
+| 平台桌面全量 | `pnpm run test:run`（平台仓 `wasmnest-desktop`） | ⚠ 2 failed / 1182 passed；失败为 `runtimeCrateGate`（lib crate 锁）与 `useShellApps`（清单重试计时），均与本轮 assistant 改动无关 |
+| 移动类型检查 | `pnpm exec vue-tsc --noEmit`（`servers/assistant/mobile`） | ⚠ 3 个既有错误（`providerImportPanel.test.ts` / `useMobileVoiceInput.test.ts`，未改动文件），非本轮引入 |
+
+### 8.4 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主目验 | ⏭ 未跑 | 需匹配 `host-runtime.lock.json` 的宿主；小窗全窗口拖动与壳级浮层暂停需在真实宿主复验 |
+| 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts`；新锚点见 §8.2 |
+| 移动真机 | ⏭ 未跑 | 移动端仅有浮球快捷入口，本次共享 i18n / prefs 改动已跑单测，真机需回归 |

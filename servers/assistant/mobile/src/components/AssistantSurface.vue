@@ -10,7 +10,7 @@
  *   经插件事件总线推送，与桌面 Tauri listen 同语义）；
  * - 译文绑定宿主 i18n（插件 ID 前缀），语言取宿主当前 locale。
  */
-import { computed, inject, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import ChatView from '@nest-shared/components/ChatView.vue'
@@ -29,6 +29,11 @@ const t = (key: string, params?: Record<string, unknown>): string =>
   rawT(`${NAMESPACE}.${key}`, params ?? {})
 
 const context = inject<PluginContext>('pluginContext')!
+
+/** 整页实例句柄：系统返回键先交给应用内的二级面处理 */
+const chatViewRef = ref<{ back?: () => boolean } | null>(null)
+const backSubscription = context.ui.onBackPressed(() => chatViewRef.value?.back?.() === true)
+onBeforeUnmount(() => backSubscription.dispose())
 
 /**
  * 宿主注入的应用调用桥。移动宿主版本未在 PluginContext 上声明该字段时，
@@ -70,6 +75,7 @@ const createVoiceInput: VoiceInputFactory = (handlers) =>
 
 <template>
   <ChatView
+    ref="chatViewRef"
     :invoke="invoke"
     :subscribe="subscribe"
     :t="t"

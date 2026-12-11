@@ -1,0 +1,270 @@
+/**
+ * Nest 二级页面外壳（记忆 / 审计等覆盖式页面）
+ *
+ * 头部、滚动区与底部操作条共用一套几何：标题层级、左右留白、内容最大宽度
+ * 与设置面板 / 对话正文对齐。颜色与字号只取 nest-tokens 的变量，深色主题
+ * 与界面缩放自动跟随。
+ */
+
+.nest-page {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--nest-surface);
+  color: var(--nest-text);
+}
+
+.nest-page__header {
+  flex: none;
+  padding: 16px clamp(16px, 4vw, 32px);
+  border-bottom: 1px solid var(--nest-border);
+  background: var(--nest-surface);
+}
+
+.nest-page__header-inner {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nest-page__heading {
+  min-width: 0;
+}
+
+.nest-page__title {
+  margin: 0;
+  font-size: var(--nest-font-xl);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--nest-text);
+}
+
+.nest-page__subtitle {
+  max-width: 72ch;
+  margin: 4px 0 0;
+  font-size: var(--nest-font-sm);
+  line-height: 1.55;
+  color: var(--nest-muted);
+}
+
+.nest-page__close {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--nest-radius-ctl);
+  background: none;
+  color: var(--nest-muted);
+  font-size: var(--nest-font-md);
+  cursor: pointer;
+}
+
+.nest-page__close:hover,
+.nest-page__close:focus-visible {
+  background: var(--nest-surface-2);
+  color: var(--nest-text);
+}
+
+.nest-page__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px clamp(16px, 4vw, 32px) 28px;
+}
+
+.nest-page__content {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ==================== 通用控件 ==================== */
+
+.nest-page__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border: 1px solid var(--nest-border);
+  border-radius: var(--nest-radius-ctl);
+  background: transparent;
+  color: var(--nest-text);
+  font-size: var(--nest-font-sm);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.nest-page__btn--primary {
+  border-color: var(--nest-accent);
+  background: var(--nest-accent);
+  color: var(--nest-on-accent);
+}
+
+.nest-page__btn--danger {
+  border-color: var(--nest-danger);
+  color: var(--nest-danger-ink);
+}
+
+.nest-page__icon-btn {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .nest-page__icon-btn {
+    width: 44px;
+    min-width: 44px;
+  }
+}
+
+.nest-page__empty {
+  margin: 0;
+  padding: 36px 16px;
+  border: 1px dashed var(--nest-border);
+  border-radius: var(--nest-radius-card);
+  color: var(--nest-muted);
+  font-size: var(--nest-font-md);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.nest-page__error,
+.nest-page__notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--nest-radius-input);
+  font-size: var(--nest-font-sm);
+  line-height: 1.5;
+}
+
+.nest-page__error {
+  border: 1px solid var(--nest-danger);
+  background: var(--nest-danger-bg);
+  color: var(--nest-danger-ink);
+}
+
+.nest-page__notice {
+  border: 1px solid var(--nest-accent);
+  background: var(--nest-primary-soft);
+  color: var(--nest-accent);
+}
+
+/* ==================== 底部操作条 ==================== */
+
+.nest-page__footer {
+  flex: none;
+  padding: 12px clamp(16px, 4vw, 32px);
+  border-top: 1px solid var(--nest-border);
+  background: var(--nest-surface);
+}
+
+.nest-page__footer-inner {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.nest-page__footer-note {
+  font-size: var(--nest-font-sm);
+  line-height: 1.5;
+  color: var(--nest-danger-ink);
+}
+
+/* ==================== 开关 ==================== */
+
+.nest-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nest-switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.nest-switch__track {
+  box-sizing: border-box;
+  width: 40px;
+  height: 24px;
+  border: 1px solid var(--nest-border);
+  border-radius: 999px;
+  background: var(--nest-surface-2);
+  transition: background var(--nest-motion-fast) ease;
+}
+
+.nest-switch__knob {
+  position: absolute;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--nest-surface);
+  box-shadow: var(--nest-shadow-1);
+  pointer-events: none;
+  transition: transform var(--nest-motion-fast) ease;
+}
+
+.nest-switch input:checked + .nest-switch__track {
+  border-color: var(--nest-primary);
+  background: var(--nest-primary);
+}
+
+.nest-switch input:checked ~ .nest-switch__knob {
+  transform: translateX(16px);
+}
+
+.nest-switch input:focus-visible + .nest-switch__track {
+  outline: var(--nest-focus-width) solid var(--nest-focus);
+  outline-offset: var(--nest-focus-offset);
+}
+
+.nest-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 640px) {
+  .nest-page__header {
+    padding: 12px 16px;
+  }
+
+  .nest-page__header-inner {
+    align-items: center;
+  }
+
+  .nest-page__body {
+    padding: 16px 16px 24px;
+  }
+}

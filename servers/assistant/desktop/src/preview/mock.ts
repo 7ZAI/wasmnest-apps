@@ -10,7 +10,7 @@ import { emitLocalEvent } from './event-shim'
 const NOW = '2026-11-20T09:30:00.000Z'
 
 export interface MockOptions {
-  /** chat | panel | floatball | apps-unavailable */
+  /** chat | apps-unavailable */
   state: string
 }
 

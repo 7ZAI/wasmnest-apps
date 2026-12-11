@@ -101,4 +101,21 @@ describe('Nest 界面样式契约', () => {
     expect(tokens).toContain("@import './nest-controls.css'")
     expect(readAssistant('shared/theme/nest-controls.css')).toContain('min-block-size: 44px')
   })
+
+  it('记忆与审计共用二级页面外壳，字号只取主题 token', () => {
+    const tokens = readAssistant('shared/theme/nest-tokens.css')
+    const page = readAssistant('shared/theme/nest-page.css')
+
+    expect(tokens).toContain("@import './nest-page.css'")
+    expect(page).not.toMatch(/font-size:\s*[0-9]+px/)
+
+    for (const path of ['shared/components/MemoryView.vue', 'shared/components/AuditView.vue']) {
+      const source = readAssistant(path)
+      expect(source).toContain('class="nest-page ')
+      expect(source).toContain('nest-page__header')
+      expect(source).toContain('nest-page__content')
+      expect(source).toContain('nest-page__footer')
+      expect(source).not.toMatch(/font-size:\s*[0-9]+px/)
+    }
+  })
 })

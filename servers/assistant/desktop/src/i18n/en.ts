@@ -37,7 +37,9 @@ const en: MessageSchema = {
   'assistant.float.open': 'Open Nest AI 助手',
   'assistant.float.close': 'Close panel',
   'assistant.float.expand': 'Expand to full page',
-  'assistant.float.collapse': 'Collapse to bubble',
+  'assistant.float.drag': 'Move panel (arrow keys move)',
+  'assistant.float.moved': 'Panel position updated',
+
   'assistant.chat.taskTitle': 'Task',
   'assistant.chat.defaultCompanion': 'Default companion conversation (cannot be archived)',
   'assistant.chat.archived': 'Archived',
