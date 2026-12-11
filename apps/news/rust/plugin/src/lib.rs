@@ -158,6 +158,7 @@ fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
     let lifecycle = HostLifecycle;
     let bundle = Ports {
         fetch: &ports,
+        browser: &ports,
         db: &ports,
         clock: &ports,
         schedule: &ports,
@@ -335,6 +336,7 @@ fn is_desktop_only_command(name: &str) -> bool {
             | "news.archive-item-content"
             | "news.reader-stats"
             | "news.clear-reader-cache"
+            | "news.capture-page"
             | "news.list-hot-providers"
             | "news.get-hot-board"
     )
@@ -344,7 +346,11 @@ fn is_desktop_only_command(name: &str) -> bool {
 fn is_network_command(name: &str) -> bool {
     matches!(
         name,
-        "news.get-hot-board" | "news.read-item" | "news.archive-item-content" | "news.ai-summarize"
+        "news.get-hot-board"
+            | "news.read-item"
+            | "news.archive-item-content"
+            | "news.capture-page"
+            | "news.ai-summarize"
     )
 }
 
@@ -582,6 +588,14 @@ fn dispatch(
                 "archive-item-content",
             )
         }
+        "news.capture-page" => {
+            let now = resolve_now(&args, p)?;
+            let item_id = arg_str(&args, "itemId")?;
+            json(
+                reader::capture_page(p, &item_id, now).map_err(to_anyhow)?,
+                "capture-page",
+            )
+        }
         "news.reader-stats" => json(reader::reader_stats(p).map_err(to_anyhow)?, "reader-stats"),
         "news.clear-reader-cache" => {
             let mode = match arg_str(&args, "mode")?.as_str() {
@@ -809,6 +823,7 @@ mod tests {
             "news.archive-item-content",
             "news.reader-stats",
             "news.clear-reader-cache",
+            "news.capture-page",
             "news.list-fetch-log",
             "news.list-credentials",
             "news.refresh-all",
@@ -847,8 +862,8 @@ mod tests {
         let desktop = NewsPlugin::manifest();
         assert_eq!(
             desktop.contributes.commands.len(),
-            35,
-            "桌面命令面应为 32 条既有 + quota-status + 两条热榜命令"
+            36,
+            "桌面命令面应为 32 条既有 + quota-status + 两条热榜 + capture-page"
         );
 
         let mobile: serde_json::Value =
@@ -936,6 +951,7 @@ mod tests {
             "news.archive-item-content",
             "news.reader-stats",
             "news.clear-reader-cache",
+            "news.capture-page",
         ] {
             let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
                 .expect_err("移动端必须拒绝阅读命令");
@@ -1020,6 +1036,7 @@ mod tests {
             "news.get-hot-board",
             "news.read-item",
             "news.archive-item-content",
+            "news.capture-page",
             "news.ai-summarize",
         ] {
             let error = shutdown_rejection(command).expect("关闭中必须拒绝刷新/出网命令");

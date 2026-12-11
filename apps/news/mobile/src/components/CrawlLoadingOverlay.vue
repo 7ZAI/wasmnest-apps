@@ -181,12 +181,22 @@ onBeforeUnmount(() => {
     opacity: 0.3;
   }
 }
+@keyframes news-mobile-crawl-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+/* 系统减弱动态：停转，改为点的明暗呼吸——保留“进行中”语义且不做位移。 */
 @media (prefers-reduced-motion: reduce) {
   .news-mobile-crawl-orbit {
-    animation-duration: 6s;
+    animation: none;
   }
   .news-mobile-crawl-dots span {
-    animation: none;
+    animation: news-mobile-crawl-breathe 1.6s ease-in-out infinite;
   }
   .news-mobile-crawl-enter-active,
   .news-mobile-crawl-leave-active,

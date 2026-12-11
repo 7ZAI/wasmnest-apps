@@ -203,6 +203,30 @@ pub struct ReaderView {
     pub error_detail: Option<String>,
 }
 
+/// 原文快照：宿主浏览器渲染后的整页图片（data URL），不落本机库。
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSnapshotView {
+    pub item_id: String,
+    pub state: ReaderState,
+    /// `state=ready` 且成功时是 `data:image/...;base64,...`。
+    #[serde(default)]
+    pub image: Option<String>,
+    /// 实际像素宽。
+    pub width: u32,
+    /// 实际像素高。
+    pub height: u32,
+    /// 页面高度或图片体积超过上限。
+    pub truncated: bool,
+    /// 重定向后的最终地址。
+    pub final_url: String,
+    pub captured_at: i64,
+    #[serde(default)]
+    pub error_kind: Option<String>,
+    #[serde(default)]
+    pub error_detail: Option<String>,
+}
+
 /// 设置页用量。
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -665,6 +689,12 @@ pub mod error_kind {
     pub const EXTRACT_FAILED: &str = "extract.failed";
     /// 本机正文存储已达容量上限且无法继续归档。
     pub const READER_STORAGE_FULL: &str = "reader.storage_full";
+    /// 原文快照生成失败。
+    pub const READER_SNAPSHOT_FAILED: &str = "reader.snapshot_failed";
+    /// 原文快照仅桌面端可用。
+    pub const READER_SNAPSHOT_UNSUPPORTED: &str = "reader.snapshot_unsupported";
+    /// 原文快照超过体积 / 高度上限。
+    pub const READER_SNAPSHOT_TOO_LARGE: &str = "reader.snapshot_too_large";
     /// 关闭信号已生效，命令被拒绝（未出网、未落库）。
     pub const SHUTTING_DOWN: &str = "shutdown.in_progress";
 

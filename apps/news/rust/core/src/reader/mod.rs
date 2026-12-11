@@ -10,9 +10,10 @@ pub mod url;
 
 use crate::adapters::DEFAULT_USER_AGENT;
 use crate::domain::{
-    error_kind, ClearMode, ClearedStats, Item, ReaderState, ReaderStats, ReaderView,
+    error_kind, ClearMode, ClearedStats, Item, PageSnapshotView, ReaderState, ReaderStats,
+    ReaderView,
 };
-use crate::ports::{FetchRequest, FetchResponse, PortError, Ports};
+use crate::ports::{FetchRequest, FetchResponse, PortError, Ports, SnapshotRequest};
 use crate::store::{self, ContentRow};
 use extract::{ExtractError, ExtractedContent};
 
@@ -79,6 +80,82 @@ pub fn archive_item_content(
     match fetch_and_extract(p, &item, now_ms) {
         Ok(content) => store_success(p, &item, content, true, now_ms),
         Err(failure) => record_failure(p, item_id, existing, failure, now_ms),
+    }
+}
+
+/// 抓取原文快照：宿主浏览器渲染整页，返回图片 data URL；不落本机库。
+///
+/// 这是「原文查看」的按需路径，和文本阅读共用同一套阅读开关与 URL 白名单。
+/// 快照失败返回 `state=failed` 的视图，不吞掉错误原因。
+pub fn capture_page(
+    p: &Ports<'_>,
+    item_id: &str,
+    now_ms: i64,
+) -> Result<PageSnapshotView, PortError> {
+    ensure_reader_enabled(p)?;
+    let (item, _origins) = load_item(p, item_id)?;
+    if !url::content_url_allowed(&item.url) {
+        return Ok(snapshot_failed_view(
+            item_id,
+            error_kind::EXTRACT_UNSUPPORTED,
+            "the item URL is not http(s)",
+            now_ms,
+        ));
+    }
+    if p.lifecycle.shutdown_requested() {
+        return Err(PortError::with_detail(
+            error_kind::SHUTTING_DOWN,
+            "snapshot skipped during shutdown",
+        ));
+    }
+
+    let started = p.clock.now_ms().unwrap_or(now_ms);
+    let request = SnapshotRequest {
+        url: item.url.clone(),
+        timeout_ms: 30_000,
+    };
+    match p.browser.capture_page(request) {
+        Ok(page) => {
+            let finished = p.clock.now_ms().unwrap_or(now_ms);
+            p.log.log_info(&format!(
+                "news snapshot ok url={} status={} width={} height={} image_bytes={} truncated={} duration_ms={}",
+                url::redact_for_log(&item.url),
+                page.status,
+                page.width,
+                page.height,
+                page.image.len(),
+                page.truncated,
+                finished.saturating_sub(started)
+            ));
+            Ok(PageSnapshotView {
+                item_id: item_id.to_string(),
+                state: ReaderState::Ready,
+                image: Some(page.image),
+                width: page.width,
+                height: page.height,
+                truncated: page.truncated,
+                final_url: page.final_url,
+                captured_at: finished,
+                error_kind: None,
+                error_detail: None,
+            })
+        }
+        Err(error) => {
+            let failure = map_snapshot_error(error);
+            let finished = p.clock.now_ms().unwrap_or(now_ms);
+            p.log.log_warn(&format!(
+                "news snapshot failed url={} kind={} duration_ms={}",
+                url::redact_for_log(&item.url),
+                failure.kind,
+                finished.saturating_sub(started)
+            ));
+            Ok(snapshot_failed_view(
+                item_id,
+                &failure.kind,
+                &failure.detail,
+                finished,
+            ))
+        }
     }
 }
 
@@ -338,6 +415,26 @@ fn failed_view(item_id: &str, kind: &str, detail: &str, attempt_at: i64) -> Read
     }
 }
 
+fn snapshot_failed_view(
+    item_id: &str,
+    kind: &str,
+    detail: &str,
+    attempted_at: i64,
+) -> PageSnapshotView {
+    PageSnapshotView {
+        item_id: item_id.to_string(),
+        state: ReaderState::Failed,
+        image: None,
+        width: 0,
+        height: 0,
+        truncated: false,
+        final_url: String::new(),
+        captured_at: attempted_at,
+        error_kind: Some(kind.to_string()),
+        error_detail: Some(detail.to_string()),
+    }
+}
+
 fn record_failure(
     p: &Ports<'_>,
     item_id: &str,
@@ -382,6 +479,33 @@ impl From<ExtractError> for ReadFailure {
     fn from(error: ExtractError) -> Self {
         Self::new(error.code(), error.detail())
     }
+}
+
+/// 浏览器快照错误 → 阅读错误分类。授权类保持独立，能力缺失显性提示。
+fn map_snapshot_error(error: PortError) -> ReadFailure {
+    let code = error.code();
+    let kind = match code {
+        error_kind::READER_SNAPSHOT_FAILED
+        | error_kind::READER_SNAPSHOT_UNSUPPORTED
+        | error_kind::READER_SNAPSHOT_TOO_LARGE => code,
+        error_kind::NET_DENIED | "browser.denied" | "browser.blocked-private" => {
+            error_kind::NET_DENIED
+        }
+        "browser.unsupported" => error_kind::READER_SNAPSHOT_UNSUPPORTED,
+        "browser.too-large" => error_kind::READER_SNAPSHOT_TOO_LARGE,
+        "browser.invalid-request" => error_kind::INVALID_ARGUMENT,
+        "browser.http-error" => error_kind::HTTP_STATUS,
+        _ => error_kind::READER_SNAPSHOT_FAILED,
+    };
+    let detail = error.detail();
+    ReadFailure::new(
+        kind,
+        if detail.is_empty() {
+            code.to_string()
+        } else {
+            detail.to_string()
+        },
+    )
 }
 
 fn fetch_and_extract(
@@ -1037,5 +1161,92 @@ mod tests {
             store::load_favorite_flags(&test.ports()).expect("favorites"),
             vec!["item-2".to_string()]
         );
+    }
+
+    fn snapshot_page() -> crate::ports::SnapshotPage {
+        crate::ports::SnapshotPage {
+            image: "data:image/jpeg;base64,AAAA".into(),
+            width: 1_200,
+            height: 900,
+            truncated: false,
+            final_url: "https://example.com/final".into(),
+            status: 200,
+        }
+    }
+
+    #[test]
+    fn snapshot_requires_the_reader_switch() {
+        let test = setup(false);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        let error = capture_page(&test.ports(), "item-1", NOW).expect_err("disabled");
+        assert_eq!(error.code(), error_kind::READER_DISABLED);
+        assert_eq!(test.browser.calls(), 0);
+    }
+
+    #[test]
+    fn snapshot_returns_a_data_url_without_an_http_fetch() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        test.browser.enqueue_ok(snapshot_page());
+
+        let view = capture_page(&test.ports(), "item-1", NOW).expect("snapshot");
+        assert_eq!(view.state, ReaderState::Ready);
+        assert_eq!(view.image.as_deref(), Some("data:image/jpeg;base64,AAAA"));
+        assert_eq!(view.width, 1_200);
+        assert_eq!(view.height, 900);
+        assert_eq!(view.final_url, "https://example.com/final");
+        assert_eq!(test.browser.calls(), 1);
+        assert_eq!(test.fetch.calls(), 0, "快照走浏览器，不得再走 HTTP");
+        let request = test.browser.requests().into_iter().next().expect("request");
+        assert_eq!(request.url, "https://example.com/a");
+        assert_eq!(request.timeout_ms, 30_000);
+    }
+
+    #[test]
+    fn snapshot_rejects_non_http_urls_without_calling_the_browser() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "file:///etc/passwd", false);
+
+        let view = capture_page(&test.ports(), "item-1", NOW).expect("view");
+        assert_eq!(view.state, ReaderState::Failed);
+        assert_eq!(
+            view.error_kind.as_deref(),
+            Some(error_kind::EXTRACT_UNSUPPORTED)
+        );
+        assert_eq!(test.browser.calls(), 0);
+    }
+
+    #[test]
+    fn snapshot_maps_browser_errors_stably() {
+        for (browser_code, expected) in [
+            (
+                "browser.unsupported",
+                error_kind::READER_SNAPSHOT_UNSUPPORTED,
+            ),
+            ("browser.too-large", error_kind::READER_SNAPSHOT_TOO_LARGE),
+            ("browser.denied", error_kind::NET_DENIED),
+            ("browser.timeout", error_kind::READER_SNAPSHOT_FAILED),
+        ] {
+            let test = setup(true);
+            seed_item(&test, "item-1", "https://example.com/a", false);
+            test.browser
+                .enqueue_err(PortError::with_detail(browser_code, "browser said no"));
+
+            let view = capture_page(&test.ports(), "item-1", NOW).expect("failed view");
+            assert_eq!(view.state, ReaderState::Failed, "{browser_code}");
+            assert_eq!(view.error_kind.as_deref(), Some(expected), "{browser_code}");
+            assert_eq!(view.error_detail.as_deref(), Some("browser said no"));
+        }
+    }
+
+    #[test]
+    fn snapshot_is_rejected_during_shutdown() {
+        let test = setup(true);
+        seed_item(&test, "item-1", "https://example.com/a", false);
+        test.lifecycle.set(true);
+
+        let error = capture_page(&test.ports(), "item-1", NOW).expect_err("shutdown");
+        assert_eq!(error.code(), error_kind::SHUTTING_DOWN);
+        assert_eq!(test.browser.calls(), 0);
     }
 }

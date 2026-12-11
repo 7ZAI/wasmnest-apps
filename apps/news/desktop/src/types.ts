@@ -209,6 +209,20 @@ export interface ReaderStats {
   archivedBytes: number
 }
 
+/** 宿主浏览器返回的原文快照；图片是 data URL，不落本机库。 */
+export interface PageSnapshotView {
+  itemId: string
+  state: 'ready' | 'failed'
+  image?: string | null
+  width: number
+  height: number
+  truncated: boolean
+  finalUrl: string
+  capturedAt: number
+  errorKind?: string | null
+  errorDetail?: string | null
+}
+
 export interface ClearedStats {
   removed: number
   bytes: number

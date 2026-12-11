@@ -6,11 +6,12 @@
 use crate::platform;
 use wasmnest_news_core::domain::error_kind;
 use wasmnest_news_core::ports::{
-    ClipboardPort, ClockPort, DbPort, EventPort, FetchPort, FetchRequest, FetchResponse, LogPort,
-    PortError, SchedulePort,
+    BrowserPort, ClipboardPort, ClockPort, DbPort, EventPort, FetchPort, FetchRequest,
+    FetchResponse, LogPort, PortError, SchedulePort, SnapshotPage, SnapshotRequest,
 };
 use wasmnest_plugin_api::host::{
-    ConfigKey, HostClipboard, HostConfig, HostError, HostEvents, HostHttp, HostLog,
+    BrowserCaptureSpec, BrowserImageFormat, BrowserRenderRequest, BrowserWaitUntil, ConfigKey,
+    HostBrowser, HostClipboard, HostConfig, HostError, HostEvents, HostHttp, HostLog,
     HostPluginDatabase, HostTimer,
 };
 
@@ -81,6 +82,78 @@ impl<H: HostHttp + ?Sized> FetchPort for HostPorts<'_, H> {
             headers: response_headers,
         })
     }
+}
+
+impl<H: HostBrowser + ?Sized> BrowserPort for HostPorts<'_, H> {
+    fn capture_page(&self, request: SnapshotRequest) -> Result<SnapshotPage, PortError> {
+        let response = self
+            .0
+            .browser_fetch_rendered(&BrowserRenderRequest {
+                url: request.url,
+                // 原文快照需要图片与 JS 渲染后的布局，等待网络空闲更稳。
+                wait_until: BrowserWaitUntil::NetworkIdle,
+                timeout_ms: request.timeout_ms,
+                extract_page: None,
+                capture: Some(BrowserCaptureSpec {
+                    full_page: true,
+                    width: 1_200,
+                    format: BrowserImageFormat::Jpeg,
+                    quality: 72,
+                }),
+            })
+            .map_err(classify_browser_error)?;
+        let captured = response.captured.ok_or_else(|| {
+            PortError::with_detail(
+                error_kind::READER_SNAPSHOT_FAILED,
+                "host returned no capture for a snapshot request",
+            )
+        })?;
+        Ok(SnapshotPage {
+            image: captured.image,
+            width: captured.width,
+            height: captured.height,
+            truncated: captured.truncated,
+            final_url: response.final_url,
+            status: response.status,
+        })
+    }
+}
+
+/// 从宿主错误消息里取稳定浏览器码段。
+///
+/// 宿主把码放在消息的分段里（`host error -1: browser_fetch_rendered: browser.denied: ...`），
+/// 按 `": "` 分段后**精确匹配**码段，而不是对整串做 `contains`——页面 URL / 标题里
+/// 出现同名字样时不应改变分类。
+fn browser_code(message: &str) -> Option<&str> {
+    message
+        .split(": ")
+        .map(str::trim)
+        .find(|segment| segment.starts_with("browser."))
+}
+
+/// 浏览器错误分类：能力缺失 / 体积超限 / 授权拒绝各自独立，其余归快照失败。
+fn classify_browser_error(error: HostError) -> PortError {
+    let message = error.to_string();
+    let code = match browser_code(&error.message) {
+        Some(segment) if segment.starts_with("browser.unsupported") => {
+            error_kind::READER_SNAPSHOT_UNSUPPORTED
+        }
+        Some(segment) if segment.starts_with("browser.too-large") => {
+            error_kind::READER_SNAPSHOT_TOO_LARGE
+        }
+        Some(segment)
+            if segment.starts_with("browser.denied")
+                || segment.starts_with("browser.blocked-private") =>
+        {
+            error_kind::NET_DENIED
+        }
+        Some(segment) if segment.starts_with("browser.invalid-request") => {
+            error_kind::INVALID_ARGUMENT
+        }
+        Some(segment) if segment.starts_with("browser.http-error") => error_kind::HTTP_STATUS,
+        _ => error_kind::READER_SNAPSHOT_FAILED,
+    };
+    PortError::with_detail(code, message)
 }
 
 impl<H: HostPluginDatabase + ?Sized> DbPort for HostPorts<'_, H> {
@@ -307,5 +380,134 @@ mod tests {
             })
             .unwrap();
         assert_eq!(response.body, "标题");
+    }
+
+    #[derive(Default)]
+    struct FakeBrowserHost {
+        response: RefCell<Option<wasmnest_plugin_api::host::BrowserRenderResponse>>,
+        error: RefCell<Option<String>>,
+        last_request: RefCell<Option<BrowserRenderRequest>>,
+    }
+
+    impl HostBrowser for FakeBrowserHost {
+        fn browser_fetch_rendered(
+            &self,
+            request: &BrowserRenderRequest,
+        ) -> Result<wasmnest_plugin_api::host::BrowserRenderResponse, HostError> {
+            *self.last_request.borrow_mut() = Some(request.clone());
+            if let Some(message) = self.error.borrow().clone() {
+                return Err(HostError::custom(-1, message));
+            }
+            self.response
+                .borrow()
+                .clone()
+                .ok_or_else(|| HostError::custom(-1, "no fake browser response"))
+        }
+    }
+
+    #[test]
+    fn snapshot_requests_a_full_page_jpeg_and_maps_the_result() {
+        let host = FakeBrowserHost::default();
+        *host.response.borrow_mut() = Some(wasmnest_plugin_api::host::BrowserRenderResponse {
+            status: 200,
+            final_url: "https://example.com/final".into(),
+            title: Some("Title".into()),
+            text: None,
+            content_text: None,
+            truncated: false,
+            captured: Some(wasmnest_plugin_api::host::BrowserCapturedPage {
+                image: "data:image/jpeg;base64,AAAA".into(),
+                width: 1_200,
+                height: 12_020,
+                truncated: false,
+            }),
+        });
+
+        let page = HostPorts(&host)
+            .capture_page(SnapshotRequest {
+                url: "https://example.com/a".into(),
+                timeout_ms: 30_000,
+            })
+            .expect("snapshot");
+        assert_eq!(page.image, "data:image/jpeg;base64,AAAA");
+        assert_eq!(page.width, 1_200);
+        assert_eq!(page.final_url, "https://example.com/final");
+
+        let request = host.last_request.borrow().clone().expect("request");
+        assert_eq!(request.wait_until, BrowserWaitUntil::NetworkIdle);
+        assert!(request.extract_page.is_none());
+        let capture = request.capture.expect("capture spec");
+        assert!(capture.full_page);
+        assert_eq!(capture.width, 1_200);
+        assert_eq!(capture.format, BrowserImageFormat::Jpeg);
+        assert_eq!(capture.quality, 72);
+    }
+
+    #[test]
+    fn snapshot_errors_are_classified() {
+        for (message, expected) in [
+            (
+                "browser_fetch_rendered: browser.unsupported: no backend",
+                error_kind::READER_SNAPSHOT_UNSUPPORTED,
+            ),
+            (
+                "browser_fetch_rendered: browser.too-large: image too big",
+                error_kind::READER_SNAPSHOT_TOO_LARGE,
+            ),
+            (
+                "browser_fetch_rendered: browser.denied: origin denied",
+                error_kind::NET_DENIED,
+            ),
+            (
+                "browser_fetch_rendered: browser.timeout: slow",
+                error_kind::READER_SNAPSHOT_FAILED,
+            ),
+        ] {
+            let host = FakeBrowserHost::default();
+            *host.error.borrow_mut() = Some(message.to_string());
+            let error = HostPorts(&host)
+                .capture_page(SnapshotRequest {
+                    url: "https://example.com/a".into(),
+                    timeout_ms: 30_000,
+                })
+                .expect_err(message);
+            assert_eq!(error.code(), expected, "{message}");
+        }
+    }
+
+    #[test]
+    fn snapshot_code_is_read_from_the_code_segment_not_the_detail() {
+        // 详情里出现同名字样（页面正文 / URL）不得改变分类：只认码段
+        let host = FakeBrowserHost::default();
+        *host.error.borrow_mut() =
+            Some("browser_fetch_rendered: browser.timeout: body mentioned browser.denied".into());
+        let error = HostPorts(&host)
+            .capture_page(SnapshotRequest {
+                url: "https://example.com/a".into(),
+                timeout_ms: 30_000,
+            })
+            .expect_err("timeout");
+        assert_eq!(error.code(), error_kind::READER_SNAPSHOT_FAILED);
+    }
+
+    #[test]
+    fn missing_snapshot_is_a_failed_snapshot() {
+        let host = FakeBrowserHost::default();
+        *host.response.borrow_mut() = Some(wasmnest_plugin_api::host::BrowserRenderResponse {
+            status: 200,
+            final_url: "https://example.com/final".into(),
+            title: None,
+            text: None,
+            content_text: None,
+            truncated: false,
+            captured: None,
+        });
+        let error = HostPorts(&host)
+            .capture_page(SnapshotRequest {
+                url: "https://example.com/a".into(),
+                timeout_ms: 30_000,
+            })
+            .expect_err("missing capture");
+        assert_eq!(error.code(), error_kind::READER_SNAPSHOT_FAILED);
     }
 }

@@ -129,7 +129,7 @@ const en: MessageTable = {
   'news.detail.archive': 'Save to this device',
   'news.detail.archived': 'Archived',
   'news.detail.readerHint':
-    'Article text is stored locally only; images are not cached. Some sites may require sign-in or payment.',
+    'Article text is stored locally only; the original-page snapshot is generated on demand and not saved, and images are not cached. Some sites may require sign-in or payment.',
 
   'news.reader.loading': 'Fetching and extracting the article, please wait…',
   'news.reader.retry': 'Retry',
@@ -140,6 +140,15 @@ const en: MessageTable = {
   'news.reader.settingsLoadFailed':
     'Could not read the reader settings; using the last known value or the default (enabled).',
   'news.reader.openSettings': 'Open settings',
+  'news.reader.snapshot.modeLabel': 'Reading mode',
+  'news.reader.snapshot.modeText': 'Text',
+  'news.reader.snapshot.modeOriginal': 'Original',
+  'news.reader.snapshot.loading': 'Rendering the original page snapshot, please wait…',
+  'news.reader.snapshot.retry': 'Retry',
+  'news.reader.snapshot.truncated':
+    'The page is long and the snapshot was truncated; open the system browser for the full page',
+  'news.reader.snapshot.hint':
+    'The snapshot is rendered by the host browser and keeps the page images and layout. Text is not selectable; open the system browser for interactive content.',
 
   'news.settings.title': 'News settings',
   'news.settings.tab.sources': 'Sources',
@@ -344,6 +353,10 @@ const en: MessageTable = {
   'news.error.extract.too_large': 'The page is too large to read in full',
   'news.error.extract.failed': 'Article extraction failed',
   'news.error.reader.storage_full': 'Local article storage is full; clear some content',
+  'news.error.reader.snapshot_failed': 'Could not render the original page snapshot',
+  'news.error.reader.snapshot_unsupported': 'Original page snapshots are desktop-only',
+  'news.error.reader.snapshot_too_large':
+    'The original page snapshot is too large; open it in the system browser',
   'news.error.unknown': 'Unknown error',
 
   'news.toast.copied': 'Link copied',

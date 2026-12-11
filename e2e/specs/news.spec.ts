@@ -43,6 +43,7 @@ import {
   addRssSource,
   circleChip,
   closeSettings,
+  drainNetworkPrompts,
   ensureFeedView,
   firstItemTestId,
   hasText,
@@ -584,6 +585,53 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(await hasText('news-reader-usage'), true, '清理后用量仍显示')
     await waitGone('news-toast', 8_000)
     await closeSettings()
+  })
+
+  it('news-reader-07 原文快照：切换原文有显性结果，可切回文字', async function () {
+    this.timeout(180_000)
+    await openReaderSettings()
+    await setReaderEnabled(true)
+    await closeSettings()
+
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出显式空态（原文快照未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = await firstItemTestId()
+    await click(itemTestId as string)
+    await waitFor('news-detail')
+    if (!(await exists('news-reader'))) await click('news-reader-open')
+    await waitFor('news-reader')
+
+    await click('news-reader-mode-original')
+    await waitFor('news-reader-snapshot')
+    await drainNetworkPrompts(6, 800)
+    await browser.waitUntil(
+      async () =>
+        (await exists('news-reader-snapshot-image')) ||
+        (await exists('news-reader-snapshot-error')),
+      {
+        timeout: 120_000,
+        interval: 200,
+        timeoutMsg: '原文快照未进入显性就绪 / 失败态',
+      },
+    )
+    const ready = await exists('news-reader-snapshot-image')
+    const failed = await exists('news-reader-snapshot-error')
+    expectEqual(ready || failed, true, '原文快照有显性结果')
+    if (failed) {
+      expectEqual(await exists('news-reader-snapshot-retry'), true, '失败态有重试')
+    }
+
+    await click('news-reader-mode-text')
+    await waitFor('news-reader')
+    expectEqual(await visible('news-reader'), true, '可切回文字阅读')
+    await click('news-reader-back')
+    await waitGone('news-reader')
+    await click('news-detail-back')
+    await waitGone('news-detail')
   })
 
   it('圈子：新建后出现在列表，圈子视图出现同名筛选 chip 且可选中', async () => {

@@ -12,8 +12,9 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::error_kind;
 use crate::ports::{
-    AssistantBridge, ClockPort, DbPort, EventPort, FetchPort, FetchRequest, FetchResponse,
-    LifecyclePort, LogPort, NoopQuotaSection, PortError, Ports, SchedulePort,
+    AssistantBridge, BrowserPort, ClockPort, DbPort, EventPort, FetchPort, FetchRequest,
+    FetchResponse, LifecyclePort, LogPort, NoopQuotaSection, PortError, Ports, SchedulePort,
+    SnapshotPage, SnapshotRequest,
 };
 
 fn storage_error(error: rusqlite::Error) -> PortError {
@@ -236,6 +237,60 @@ impl FetchPort for FakeFetch {
     }
 }
 
+/// 可编排快照结果的浏览器替身。
+pub struct FakeBrowser {
+    requests: RefCell<Vec<SnapshotRequest>>,
+    responses: RefCell<VecDeque<Result<SnapshotPage, PortError>>>,
+}
+
+impl FakeBrowser {
+    /// 空队列：未编排的请求显性失败。
+    pub fn new() -> Self {
+        Self {
+            requests: RefCell::new(Vec::new()),
+            responses: RefCell::new(VecDeque::new()),
+        }
+    }
+
+    /// 追加一个成功快照。
+    pub fn enqueue_ok(&self, page: SnapshotPage) {
+        self.responses.borrow_mut().push_back(Ok(page));
+    }
+
+    /// 追加一个失败结果。
+    pub fn enqueue_err(&self, error: PortError) {
+        self.responses.borrow_mut().push_back(Err(error));
+    }
+
+    /// 已发出的请求数量。
+    pub fn calls(&self) -> usize {
+        self.requests.borrow().len()
+    }
+
+    /// 已发出的请求快照。
+    pub fn requests(&self) -> Vec<SnapshotRequest> {
+        self.requests.borrow().clone()
+    }
+}
+
+impl Default for FakeBrowser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BrowserPort for FakeBrowser {
+    fn capture_page(&self, request: SnapshotRequest) -> Result<SnapshotPage, PortError> {
+        self.requests.borrow_mut().push(request);
+        self.responses.borrow_mut().pop_front().unwrap_or_else(|| {
+            Err(PortError::with_detail(
+                error_kind::READER_SNAPSHOT_FAILED,
+                "no fake snapshot queued",
+            ))
+        })
+    }
+}
+
 /// 可设置的显式时钟。
 ///
 /// 内部用 `Rc<Cell<_>>` 共享：`FakeFetch` 可以持有同一个时钟的克隆，用于模拟
@@ -374,6 +429,7 @@ impl AssistantBridge for NoAssistant {}
 pub struct TestPorts {
     pub db: TestDb,
     pub fetch: FakeFetch,
+    pub browser: FakeBrowser,
     pub clock: FakeClock,
     pub log: FakeLog,
     pub events: FakeEvents,
@@ -390,6 +446,7 @@ impl TestPorts {
         Self {
             db: TestDb::new(),
             fetch: FakeFetch::new(),
+            browser: FakeBrowser::new(),
             clock: FakeClock::new(now_ms),
             log: FakeLog::default(),
             events: FakeEvents::default(),
@@ -408,6 +465,7 @@ impl TestPorts {
         Self {
             db: TestDb::new(),
             fetch,
+            browser: FakeBrowser::new(),
             clock,
             log: FakeLog::default(),
             events: FakeEvents::default(),
@@ -423,6 +481,7 @@ impl TestPorts {
     pub fn ports(&self) -> Ports<'_> {
         Ports {
             fetch: &self.fetch,
+            browser: &self.browser,
             db: &self.db,
             clock: &self.clock,
             schedule: &self.schedule,

@@ -54,6 +54,7 @@
 - 自建轻量 HTML 抽取：优先 `article` / `main` 等语义容器，按链接密度与字符数筛选，过滤导航噪声；输出结构化块（标题 / 段落 / 列表 / 引用 / 代码）。
 - 缓存策略：非归档正文 7 天，归档永久；本机正文总量软上限 128 MB，超出先淘汰最旧的非归档正文；单篇上限 256 KB / 2000 块，截断落在字符边界。
 - 失败显性：抽取失败、编码异常、容量不足、URL 不可读都有分类；刷新失败时可保留旧正文并标 `stale`。
+- 原文快照（桌面）：阅读态可切「文字 / 原文」；原文由宿主 Obscura 渲染整页 JPEG，保留图片、CSS 布局与排版，按需生成、不落本机库；超长页面截断并显性提示，互动内容仍走系统浏览器。
 - 设置页可开关阅读、查看缓存条数 / 占用并清除（非归档 / 全部）；移动端归一为关闭，不提供阅读命令。
 
 ### AI 摘要（双端，默认关闭）
@@ -114,7 +115,7 @@
 
 ## 命令面
 
-桌面 35 条、移动 28 条；移动不声明 `news.tick` 与阅读 / 热榜命令，其余同名。
+桌面 36 条、移动 28 条；移动不声明 `news.tick` 与阅读 / 热榜 / 原文快照命令，其余同名。
 
 | 用途               | 命令                                                                                                                         |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -123,7 +124,7 @@
 | 已读 / 收藏 / 链接 | `news.mark-read`、`news.set-favorite`、`news.copy-link`                                                                      |
 | 源 / 圈子          | `news.add-source`、`news.update-source`、`news.delete-source`、`news.add-circle`、`news.update-circle`、`news.delete-circle` |
 | 凭据               | `news.list-credentials`、`news.save-credential`、`news.delete-credential`                                                    |
-| 正文（桌面）       | `news.read-item`、`news.archive-item-content`、`news.reader-stats`、`news.clear-reader-cache`                                |
+| 正文（桌面）       | `news.read-item`、`news.archive-item-content`、`news.reader-stats`、`news.clear-reader-cache`、`news.capture-page`           |
 | 热榜（桌面）       | `news.list-hot-providers`、`news.get-hot-board`                                                                              |
 | 设置 / 数据        | `news.get-settings`、`news.set-settings`、`news.list-fetch-log`、`news.quota-status`、`news.export-json`                     |
 | AI / 助手          | `news.ai-summarize`、`news.today-summary`、`news.search-items`、`news.assistant-fetch`                                       |
@@ -152,11 +153,13 @@
 | 端   | 权限                      | 用途                          |
 | ---- | ------------------------- | ----------------------------- |
 | 桌面 | `network:http`            | 抓取源、热榜、正文与 AI 请求  |
+| 桌面 | `network:browser`         | 原文快照（宿主无头浏览器）    |
 | 桌面 | `storage`                 | `plugin.db` 与设置            |
 | 桌面 | `timer:schedule`          | 15 分钟定时刷新               |
 | 桌面 | `clipboard:write`         | 复制原文链接                  |
 | 桌面 | `ui:sidebar`              | 侧边栏入口                    |
 | 移动 | `network:http`、`storage` | 同上（无定时器 / 系统剪贴板） |
+| 移动 | `network:browser`        | 共享产物声明；移动宿主返回 `browser.unsupported`，命令面不暴露 |
 | 移动 | `system:open`             | 系统浏览器打开原文            |
 | 移动 | `ui:back`、`ui:route`     | 返回键与设置二级页路由        |
 

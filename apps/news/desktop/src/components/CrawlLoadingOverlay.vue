@@ -181,12 +181,24 @@ onBeforeUnmount(() => {
     opacity: 0.3;
   }
 }
+@keyframes news-crawl-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+/* 系统的「减弱动态」把旋转换成不位移的明暗呼吸（见下）；
+   宿主「动画效果」总开关是用户显式选择，保持权威——不在此处用 !important 反压。 */
+/* 系统减弱动态：停转，改为点的明暗呼吸——保留“进行中”语义且不做位移。 */
 @media (prefers-reduced-motion: reduce) {
   .news-crawl-orbit {
-    animation-duration: 6s;
+    animation: none;
   }
   .news-crawl-dots span {
-    animation: none;
+    animation: news-crawl-breathe 1.6s ease-in-out infinite;
   }
   .news-crawl-enter-active,
   .news-crawl-leave-active,

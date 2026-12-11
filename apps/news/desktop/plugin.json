@@ -18,6 +18,7 @@
   "icon": "icon.svg",
   "permissions": [
     "clipboard:write",
+    "network:browser",
     "network:http",
     "storage",
     "timer:schedule",
@@ -56,6 +57,10 @@
       {
         "id": "news.archive-item-content",
         "title": "Archive item content"
+      },
+      {
+        "id": "news.capture-page",
+        "title": "Capture original page snapshot"
       },
       {
         "id": "news.reader-stats",
@@ -102,7 +107,6 @@
         "title": "Mark item read"
       },
       {
-
         "id": "news.set-favorite",
         "title": "Favorite item"
       },

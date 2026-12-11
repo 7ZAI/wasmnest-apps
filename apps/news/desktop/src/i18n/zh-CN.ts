@@ -128,7 +128,7 @@ const zhCN = {
   'news.detail.back': '返回摘要',
   'news.detail.archive': '保存到本机',
   'news.detail.archived': '已归档',
-  'news.detail.readerHint': '正文只存本机，图片不缓存；站点可能要求登录或付费。',
+  'news.detail.readerHint': '正文只存本机；原文快照按需生成、不落盘，图片不缓存；站点可能要求登录或付费。',
 
   // ==================== 阅读态 ====================
   'news.reader.loading': '正在抓取并解析正文，请稍候…',
@@ -139,6 +139,14 @@ const zhCN = {
   'news.reader.truncated': '正文过长，已截断显示',
   'news.reader.settingsLoadFailed': '读取阅读设置失败，已按上次状态或默认开启显示。',
   'news.reader.openSettings': '去设置',
+  'news.reader.snapshot.modeLabel': '阅读方式',
+  'news.reader.snapshot.modeText': '文字',
+  'news.reader.snapshot.modeOriginal': '原文',
+  'news.reader.snapshot.loading': '正在生成原文快照，请稍候…',
+  'news.reader.snapshot.retry': '重试',
+  'news.reader.snapshot.truncated': '原文过长，快照已截断；可到系统浏览器查看完整页面',
+  'news.reader.snapshot.hint':
+    '快照由宿主浏览器渲染，保留原文图片与排版；文字不可选中，互动内容请到系统浏览器查看。',
 
   // ==================== 设置 ====================
   'news.settings.title': '新闻设置',
@@ -349,6 +357,9 @@ const zhCN = {
   'news.error.extract.too_large': '页面过大，无法完整读取',
   'news.error.extract.failed': '正文解析失败',
   'news.error.reader.storage_full': '本机正文存储已达上限，请清理',
+  'news.error.reader.snapshot_failed': '原文快照生成失败',
+  'news.error.reader.snapshot_unsupported': '原文快照仅桌面端可用',
+  'news.error.reader.snapshot_too_large': '原文快照过大，请到系统浏览器查看',
   'news.error.unknown': '未知错误',
 
   // ==================== 提示 ====================

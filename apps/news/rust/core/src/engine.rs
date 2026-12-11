@@ -2030,6 +2030,7 @@ mod tests {
         };
         let p = Ports {
             fetch: &test.fetch,
+            browser: &test.browser,
             db: &db,
             clock: &test.clock,
             schedule: &test.schedule,
@@ -2286,6 +2287,7 @@ mod tests {
         }
         let p = Ports {
             fetch: &fetch,
+            browser: &test.browser,
             db: &test.db,
             clock: &test.clock,
             schedule: &test.schedule,
