@@ -93,6 +93,21 @@ pub fn repair_hint(cli: &str) -> String {
     }
 }
 
+/// 外部 CLI（npm / node）脚本的 PATH 包装：unix 登录 shell 不读 `~/.bashrc`，
+/// nvm 等交互态 PATH 注入会丢，`npm` / `node` 直接 127；先做与 CLI 探测同源的
+/// PATH 引导，再前置 hub 自持的 node 目录与 npm prefix（Windows 只需后者）。
+fn with_path_env(script: String, windows: bool) -> String {
+    if windows {
+        crate::hub::prepend_env(script, true)
+    } else {
+        format!(
+            "{}{}",
+            crate::hub::path_bootstrap_unix(),
+            crate::hub::prepend_env(script, false)
+        )
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod host_impl {
     use super::*;
@@ -163,7 +178,7 @@ mod host_impl {
         timeout_ms: u64,
     ) -> Result<wasmnest_plugin_api::host::ProcessSyncResult, String> {
         let windows = crate::hub::is_windows();
-        let script = crate::hub::prepend_env(script, windows);
+
         let (command, args) = crate::hub::shell_invocation(script, windows);
         let request = json!({
             "command": command,
@@ -423,7 +438,8 @@ mod host_impl {
             ));
         }
         let root = npm_root()?;
-        let script = if crate::hub::is_windows() {
+        let windows = crate::hub::is_windows();
+        let script = if windows {
             format!(
                 "if not exist \"{}\" mkdir \"{}\" & npm install --prefix \"{}\" --no-save --no-package-lock --no-audit --no-fund {}@{}",
                 root, root, root, pin.npm_package, pin.pinned_version
@@ -437,7 +453,7 @@ mod host_impl {
                 pin.pinned_version
             )
         };
-        let result = run_sync(script, INSTALL_TIMEOUT_MS)?;
+        let result = run_sync(with_path_env(script, windows), INSTALL_TIMEOUT_MS)?;
         if result.timed_out || result.exit_code != Some(0) {
             return Err(format!(
                 "acp.install: npm exited {:?}: {}",
@@ -562,13 +578,13 @@ mod host_impl {
             crate::hub::data_dir().unwrap_or_else(|| ".".to_string()),
             run_id
         );
-        let script = if crate::hub::is_windows() {
+        let windows = crate::hub::is_windows();
+        let script = if windows {
             format!("node \"{sidecar}\"")
         } else {
             format!("exec node {}", crate::hub::sh_quote(&sidecar))
         };
-        let windows = crate::hub::is_windows();
-        let script = crate::hub::prepend_env(script, windows);
+        let script = with_path_env(script, windows);
         let (command, args) = crate::hub::shell_invocation(script, windows);
         let request = json!({
             "command": command,
@@ -919,5 +935,22 @@ mod tests {
         assert!(is_structured_agent("claude"));
         assert!(!is_structured_agent("pi"));
         assert!(!is_structured_agent("opencode"));
+    }
+
+    /// unix 外部 CLI 脚本必须先做 PATH 引导（登录 shell 不读 `~/.bashrc`，
+    /// nvm 等交互态 PATH 注入会丢）；Windows 走 cmd 的注册表 PATH，不拼 POSIX 片段
+    #[test]
+    fn cli_scripts_carry_path_bootstrap() {
+        let script = "npm install --prefix /tmp/x pkg@1.0.0";
+        let unix = with_path_env(script.to_string(), false);
+        assert!(
+            unix.starts_with(crate::hub::path_bootstrap_unix()),
+            "{unix}"
+        );
+        assert!(unix.ends_with(script), "{unix}");
+
+        let win = with_path_env(script.to_string(), true);
+        assert!(!win.contains("export PATH"), "{win}");
+        assert!(win.contains(script), "{win}");
     }
 }
