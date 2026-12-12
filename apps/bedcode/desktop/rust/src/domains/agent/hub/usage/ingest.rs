@@ -8,13 +8,16 @@
 use super::contract::SqliteUsage;
 use super::usage_spec;
 use crate::hub::agents;
-use crate::hub::usage_parse::ParsedSession;
+use crate::hub::usage_parse::{ParsedSession, SessionSummary};
 use serde_json::{json, Value};
 use wasmnest_plugin_api::host::{HostLog, HostPluginDatabase};
 use wasmnest_plugin_api::sql_params;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 // ==================== 适配器分派 ====================
+
+/// 嗅探表条目：声明顺序（小者先）+ head 判定 + 解析器
+type SniffEntry = (u8, fn(&[&str]) -> bool, fn(&str) -> ParsedSession);
 
 /// 按适配器名分派解析（扫描回灌与会话日志打开共用）：注册表声明了解析器的
 /// 内置格式直连解析，其余（未知 / 自定义来源 / SQLite 源）走内容嗅探降级
@@ -25,15 +28,43 @@ pub(super) fn parse_by_adapter(adapter: &str, content: &str) -> Option<ParsedSes
     Some(parse_sniffed_session(content))
 }
 
+/// 扫描专用分派：只聚合、不收集事件（summary-only 解析器）
+pub(super) fn parse_by_adapter_summary(adapter: &str, content: &str) -> Option<ParsedSession> {
+    if let Some(parse) = usage_spec(adapter).and_then(|s| s.parse_jsonl_summary) {
+        return Some(parse(content));
+    }
+    Some(parse_sniffed_session_summary(content))
+}
+
 /// 自定义来源格式嗅探：按适配器声明的顺序（`sniff_rank`，pi 先于 claude）
 /// 逐个判定内容 head，命中即用该适配器的解析器；其余未知格式退化为空事件
 /// 会话（cli_session_id 由调用方按文件名补足，详情仅原始行可读）。
 pub(super) fn parse_sniffed_session(content: &str) -> ParsedSession {
     let head: Vec<&str> = content.lines().take(64).collect();
-    let mut sniffs: Vec<(u8, fn(&[&str]) -> bool, fn(&str) -> ParsedSession)> = agents::all()
+    let mut sniffs: Vec<SniffEntry> = agents::all()
         .iter()
         .filter_map(|a| a.usage())
         .filter_map(|s| match (s.sniff, s.parse_jsonl) {
+            (Some(sniff), Some(parse)) => Some((s.sniff_rank, sniff, parse)),
+            _ => None,
+        })
+        .collect();
+    sniffs.sort_by_key(|(rank, _, _)| *rank);
+    for (_, sniff, parse) in sniffs {
+        if sniff(&head) {
+            return parse(content);
+        }
+    }
+    ParsedSession::default()
+}
+
+/// 扫描专用嗅探：命中后走 summary-only 解析器（事件流不驻留）
+pub(super) fn parse_sniffed_session_summary(content: &str) -> ParsedSession {
+    let head: Vec<&str> = content.lines().take(64).collect();
+    let mut sniffs: Vec<SniffEntry> = agents::all()
+        .iter()
+        .filter_map(|a| a.usage())
+        .filter_map(|s| match (s.sniff, s.parse_jsonl_summary) {
             (Some(sniff), Some(parse)) => Some((s.sniff_rank, sniff, parse)),
             _ => None,
         })
@@ -101,34 +132,45 @@ pub(super) fn upsert_session(
     parsed: &ParsedSession,
     now: u64,
 ) -> u32 {
+    upsert_summary(h, adapter, path, &SessionSummary::from(parsed), now)
+}
+
+/// 聚合快照落库（扫描路径；worker 输出与主插件 summary-only 解析共用）
+pub(super) fn upsert_summary(
+    h: &WasmHost,
+    adapter: &str,
+    path: &str,
+    summary: &SessionSummary,
+    now: u64,
+) -> u32 {
     // 无会话 id 的文件（如仅剩损坏行）不入库，但水位仍推进（内容没变就不会变好）
-    if parsed.cli_session_id.is_empty() {
+    if summary.cli_session_id.is_empty() {
         return 0;
     }
-    let started = parsed.started_at.unwrap_or(0);
-    let ended = parsed.ended_at.unwrap_or(started);
+    let started = summary.started_at.unwrap_or(0);
+    let ended = summary.ended_at.unwrap_or(started);
     let duration = (ended.saturating_sub(started)).max(0);
-    let dominant = parsed.dominant_model().unwrap_or("unknown");
-    let models_json = serde_json::to_string(&parsed.models).unwrap_or_else(|_| "[]".to_string());
-    let cost = parsed.cost_total;
+    let dominant = summary.dominant_model().unwrap_or("unknown");
+    let models_json = serde_json::to_string(&summary.models).unwrap_or_else(|_| "[]".to_string());
+    let cost = summary.cost_total;
     // UPDATE 与 INSERT 共用同一参数序列（?1..?17，INSERT 的 first_seen_at
     // 与 updated_at 共用 ?17）
     let params = sql_params![
         adapter,
-        parsed.cli_session_id,
-        parsed.project,
-        parsed.title,
+        summary.cli_session_id,
+        summary.project,
+        summary.title,
         path,
         started,
         ended,
         duration,
         dominant,
         models_json,
-        parsed.tokens.input,
-        parsed.tokens.output,
-        parsed.tokens.cache_read,
-        parsed.tokens.cache_write,
-        parsed.tokens.reasoning,
+        summary.tokens.input,
+        summary.tokens.output,
+        summary.tokens.cache_read,
+        summary.tokens.cache_write,
+        summary.tokens.reasoning,
         cost,
         now as i64,
     ];

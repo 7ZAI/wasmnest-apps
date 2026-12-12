@@ -54,7 +54,17 @@ pub(super) fn extract_text(content: &Value) -> Option<String> {
 }
 
 /// 单行安全解析：非法/截断 JSON 返回 None（由调用方计数 skipped_lines）
+/// 单行解析上限（字节）
+///
+/// 工具结果 / 附件行可能带超长 base64 或整段文件内容；一条 4MB 级 JSON 行
+/// 在 wasm 线性内存里会叠加「原串 + Value + 深拷贝」几份副本。超过本上限
+/// 按损坏行跳过并计入 `skipped_lines`，让扫描继续而不是把插件打崩。
+pub(crate) const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
+
 pub(crate) fn parse_line(line: &str) -> Option<Value> {
+    if line.len() > MAX_LINE_BYTES {
+        return None;
+    }
     serde_json::from_str(line.trim()).ok()
 }
 pub(super) fn truncate_text(s: &str, max: usize) -> String {
@@ -151,6 +161,10 @@ fn result_blocks_text<'a>(blocks: impl Iterator<Item = &'a Value>) -> String {
     parts.join("\n").trim().to_string()
 }
 pub(super) fn push_event(session: &mut ParsedSession, event: NormalizedEvent) {
+    // 扫描只取聚合；事件流在详情页现读现解析，不在这里驻留
+    if session.summary_only {
+        return;
+    }
     // 额度只算**实质**事件：附件已单独计数（`attachment_events`），
     // 否则附件噪音会挤掉后续 user / assistant / tool 事件
     let substantive = session
@@ -166,6 +180,9 @@ pub(super) fn push_event(session: &mut ParsedSession, event: NormalizedEvent) {
 
 /// 附件事件入流（独立子上限，见 `MAX_ATTACHMENT_EVENTS`）
 pub(super) fn push_attachment_event(session: &mut ParsedSession, event: NormalizedEvent) {
+    if session.summary_only {
+        return;
+    }
     if (session.attachment_events as usize) < MAX_ATTACHMENT_EVENTS {
         session.attachment_events += 1;
         session.events.push(event);
@@ -185,6 +202,12 @@ mod tests {
         assert!(parse_line("").is_none());
         assert!(parse_line("   ").is_none());
         assert!(parse_line("{\"a\":1}").is_some());
+    }
+
+    #[test]
+    fn line_parse_rejects_oversized_lines() {
+        let oversized = "x".repeat(MAX_LINE_BYTES + 1);
+        assert!(parse_line(&oversized).is_none());
     }
 
     // ==================== tool_result_text（数组 / 单对象 / 非内容形态） ====================

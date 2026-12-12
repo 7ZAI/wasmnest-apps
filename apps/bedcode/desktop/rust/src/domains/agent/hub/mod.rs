@@ -304,6 +304,17 @@ pub(crate) fn on_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()> {
     }
 }
 
+/// usage 扫描 worker 终态：命中返回 `true`，非 usage job 返回 `false`
+/// （由调用方继续路由到其它 worker 消费者）。
+pub(crate) fn on_usage_worker_event(event_json: &str) -> anyhow::Result<bool> {
+    usage::on_worker_event(event_json)
+}
+
+/// 周期推进 usage 扫描队列（宿主 `bedcode.tick` 每秒一次；无扫描时无操作）
+pub(crate) fn tick_usage_scan(h: &wasmnest_plugin_api::wasm_host::WasmHost) {
+    usage::tick_scan(h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,6 +346,14 @@ mod tests {
             assert!(
                 commands.iter().any(|c| c["id"].as_str() == Some(cmd)),
                 "command {cmd} missing from manifest"
+            );
+        }
+        // 内嵌 worker：扫描解析必须由 `usage` worker 承接（manifest 与 build.js 同源）
+        let workers = m["workers"].as_array().expect("workers");
+        for name in ["outline", "usage"] {
+            assert!(
+                workers.iter().any(|w| w["name"].as_str() == Some(name)),
+                "worker {name} missing from manifest"
             );
         }
     }

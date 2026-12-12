@@ -47,6 +47,13 @@
     {
       "name": "outline",
       "file": "outline.wasm"
+    },
+    {
+      "name": "usage",
+      "file": "usage.wasm",
+      "resourceOverrides": {
+        "maxMemoryBytes": 33554432
+      }
     }
   ],
   "api": [

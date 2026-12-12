@@ -31,7 +31,19 @@ const MAX_PENDING_TOOLS: usize = 256;
 /// 去 重语义：同一 assistant message（message.id）按内容块拆多行且每行
 /// 重复完整 usage，按 id 首现计入（无 usage / 无 id 的行只计事件）。
 pub(crate) fn parse_claude_session(content: &str) -> ParsedSession {
-    let mut session = ParsedSession::default();
+    parse_claude_session_inner(content, false)
+}
+
+/// 扫描专用：只聚合不收集事件
+pub(crate) fn parse_claude_session_summary(content: &str) -> ParsedSession {
+    parse_claude_session_inner(content, true)
+}
+
+fn parse_claude_session_inner(content: &str, summary_only: bool) -> ParsedSession {
+    let mut session = ParsedSession {
+        summary_only,
+        ..Default::default()
+    };
     let mut seen_ids: HashSet<String> = HashSet::new();
     let mut title: Option<String> = None;
     let mut project: Option<String> = None;
@@ -75,7 +87,7 @@ pub(crate) fn parse_claude_session(content: &str) -> ParsedSession {
 
         match kind {
             "assistant" => {
-                let msg = v.get("message").cloned().unwrap_or(Value::Null);
+                let msg = v.get("message").unwrap_or(&Value::Null);
                 let model = msg
                     .get("model")
                     .and_then(|m| m.as_str())
@@ -147,7 +159,7 @@ pub(crate) fn parse_claude_session(content: &str) -> ParsedSession {
                 );
             }
             "user" => {
-                let msg = v.get("message").cloned().unwrap_or(Value::Null);
+                let msg = v.get("message").unwrap_or(&Value::Null);
                 let is_meta = v.get("isMeta").and_then(|m| m.as_bool()).unwrap_or(false);
                 if let Some(blocks) = msg.get("content").and_then(|c| c.as_array()) {
                     // tool_result 数组块：归一为工具事件（is_error / 配对 / 非 text 占位）

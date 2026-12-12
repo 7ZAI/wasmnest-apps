@@ -238,12 +238,15 @@ impl WasmPlugin for SessionPlugin {
         hub::on_process_done(event)
     }
 
-    /// 内嵌 worker 终态回调：落符号索引并把结果推给前端。
+    /// 内嵌 worker 终态回调：usage 扫描先认领，其余落符号索引并把结果推给前端。
     ///
     /// 宿主对每个 job 只投递**终态**一条（无排队 / 运行中过程事件），事件 JSON 形如
     /// `{ jobId, state: "succeeded"|"failed"|"canceled", output?, error? }`。查不到
-    /// 归属的 jobId（插件停用 / 重新激活后的迟到回调）在 code 域内放行。
+    /// 归属的 jobId（插件停用 / 重新激活后的迟到回调）在对应域内放行。
     fn on_worker_event(event_json: &str) -> anyhow::Result<()> {
+        if crate::hub::on_usage_worker_event(event_json)? {
+            return Ok(());
+        }
         crate::code::on_worker_event_via_host(event_json)
     }
 

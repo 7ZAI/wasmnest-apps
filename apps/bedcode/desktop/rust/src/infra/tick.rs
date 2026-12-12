@@ -102,14 +102,18 @@ pub(crate) fn handle_tick(args: Value) -> anyhow::Result<Value> {
     let now_ms = resolve_now_ms(&args);
 
     let host = wasmnest_plugin_api::wasm_host::WasmHost;
-    Ok(run_unified_tick(
+    let report = run_unified_tick(
         &now_utc,
         now_ms,
         |now| task::tick_via_host(&host, now),
         |now| orchestration::tick_due_via_host(now),
         ws_terminal::drain_all_on_tick,
         voice::tick_now,
-    ))
+    );
+    // 扫描队列的周期驱动：worker 终态事件之间也要继续推进（水位未变的文件
+    // 不产生事件）；没有扫描队列时该调用立即返回。
+    crate::hub::tick_usage_scan(&host);
+    Ok(report)
 }
 
 #[cfg(test)]

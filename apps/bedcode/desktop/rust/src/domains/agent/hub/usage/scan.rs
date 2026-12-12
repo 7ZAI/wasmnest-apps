@@ -1,38 +1,67 @@
-//! 扫描异步流：枚举 → 回灌解析
+//! 扫描异步流：枚举 → 分批解析 → 终态推进
 //!
 //! `scan-usage` 以**本次扫描的实际来源根目录**为闸门（先一次批量
-//! `fs_request_auth`，拒绝才降级 auth-required——同一业务预见多个文件访问
-//! 时用批量授权代替逐个弹窗；旧版以 AUTH_KEY 固定清单为闸门，claude 会话
-//! 目录不在清单内，回灌直读静默失败）→ host-process 平台分派枚举各来源根
-//! 目录（`== 分段 ==` 标记）→ `on_process_done` 回灌：并行读文件（v20
-//! host-task `execute-batch`）→ 逐文件水位判定 + 解析 + 落库 → SQLite 源
-//! 同步（适配器声明）→ 状态推送。
+//! `fs_request_auth`，拒绝才降级 auth-required）→ host-process 平台分派枚举
+//! 各来源根目录（`== 分段 ==` 标记）→ `on_process_done` 只解析 listing、建立
+//! 扫描队列并提交首批 job，**不再在一次 guest 调用里跑完整轮回灌**。
+//!
+//! 每批文件优先提交内嵌 `usage` worker 解析（一 job 一线程一 Store，用完即
+//! 弃；worker trap/OOM 只失败该 job）。超过 worker 输入预算的文件回退到主
+//! 插件 summary-only 解析。终态经 `events-worker#on-worker-event` 回到
+//! [`on_worker_event`]，落库后推进下一批；队列清空时统一 finalize（SQLite 源
+//! 同步 + 活跃会话重算 + 状态推送）。
+//!
+//! 这样主插件在扫描期间仍能服务 `project.list` / `run.list` 等命令，前端
+//! 的项目页不会再被整段扫描占住。
 
 use super::active::compute_active_sessions;
 use super::contract::UsageSource;
 use super::ingest::{
-    file_stem, parse_by_adapter, sync_sqlite_sources, upsert_session, upsert_watermark,
+    file_stem, parse_by_adapter_summary, sync_sqlite_sources, upsert_summary, upsert_watermark,
     watermark_unchanged,
 };
 use super::schema::ensure_schema;
+use super::worker::{self, WorkerEvent};
 use super::SCAN_TIMEOUT_MS;
 use super::{emit_and_return, heal_stale_scan, read_state, write_state};
 use crate::hub::agents;
 use crate::hub::install::now_ms;
-use crate::hub::usage_parse::MAX_FILE_BYTES;
+use crate::hub::usage_parse::{SessionSummary, MAX_FILE_BYTES};
 use crate::hub::util::{is_windows, sh_quote, shell_invocation};
 use crate::hub::{host, pending, PendingRun, DATA_DIR, HOME};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
+use std::sync::{Mutex, OnceLock};
 use wasmnest_plugin_api::events::ProcessDoneEvent;
 use wasmnest_plugin_api::host::{HostFs, HostLog, HostProcess};
-use wasmnest_plugin_api::host::{HostTask, TaskPlan, TaskUnit};
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 static RUN_SEQ: AtomicU32 = AtomicU32::new(0);
 
-// ==================== 扫描（异步流：枚举 → 回灌解析） ====================
+/// 单文件提交 worker 的原始内容预算
+///
+/// worker 输入硬顶 1 MiB，JSON 转义还会膨胀；600 KiB 给转义与结构字段留出
+/// 余量。超限的文件回退到主插件 summary-only 解析，不丢数据。
+const WORKER_INPUT_BUDGET: usize = 600 * 1024;
+
+/// 同时在途的 worker job 数（宿主的 per-plugin 上限是 4，留一半给其它域）
+const SCAN_INFLIGHT_LIMIT: usize = 2;
+
+/// 单次 pump 最多处理的文件数
+///
+/// 水位未变的文件不产生 worker 事件；若没有预算，`pump` 会在一次 guest 调用里
+/// 读完整个 listing（实机 1000+ 文件 / 数百 MB），重新把插件占住。周期 tick
+/// 每秒推进一批，worker 终态事件也会推进，扫描因此保持后台化。
+const SCAN_PUMP_MAX_FILES: usize = 16;
+
+/// 单次 pump 的墙钟预算：到点即让出，把时间片留给其它命令 / tick 域
+const SCAN_PUMP_BUDGET_MS: u64 = 300;
+
+/// 连续失败的 job 上限：超过即整体落 `error`，避免 worker 产物坏了还无限重试
+const MAX_SCAN_FAILURES: u32 = 10;
+
+// ==================== 扫描（异步流：枚举 → 分批解析） ====================
 
 /// 触发增量扫描：批量授权本次扫描的实际来源根目录 → 枚举各家 JSONL →
 /// 回灌逐文件解析。扫描进行中（status == syncing）拒绝重入。
@@ -103,7 +132,7 @@ pub(crate) fn scan(h: &WasmHost) -> anyhow::Result<Value> {
 
     state["status"] = json!("syncing");
     state["error"] = json!(null);
-    // 在途心跳起点：回灌每片刷新；超窗未刷新即由 stale 守卫治愈
+    // 在途心跳起点：每批终态刷新；超窗未刷新即由 stale 守卫治愈
     state["scanStartedAt"] = json!(now_ms(h).unwrap_or(0));
     write_state(h, &state);
     h.log_info("usage scan started");
@@ -211,11 +240,11 @@ pub(super) fn scan_auth_roots(sections: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// 扫描进程回灌：读列举输出 → 逐文件水位判定 + 解析 + 落库 → 状态推送
+/// 扫描进程回灌：解析 listing → 建队列 → 提交首批 job → 终态事件推进
 ///
-/// **失败一律落终态**（2026-09-28）：内部任何 `?` 提前返回、或 pending 表里查不到
-/// 该 run（宿主未投递 / 停用清理后迟到），都不允许把 `status` 留在 `syncing`
-/// ——那是不可撤销的假状态。异常详情只进插件日志，状态只留机器可读 code。
+/// **失败一律落终态**：内部任何 `?` 提前返回、或 pending 表里查不到该 run
+/// （宿主未投递 / 停用清理后迟到），都不允许把 `status` 留在 `syncing`。
+/// 异常详情只进插件日志，状态只留机器可读 code。
 pub(crate) fn handle_scan_done(event: &ProcessDoneEvent) -> anyhow::Result<()> {
     match scan_done_inner(event) {
         Ok(()) => Ok(()),
@@ -259,6 +288,10 @@ fn scan_done_inner(event: &ProcessDoneEvent) -> anyhow::Result<()> {
     };
 
     let mut state = read_state(&h);
+    if state["status"] != json!("syncing") {
+        // 迟到回调：扫描已被取消 / 超时 / 治愈，不再启动队列
+        return Ok(());
+    }
     if event.timed_out {
         state["status"] = json!("error");
         state["error"] = json!("scan-timeout");
@@ -290,224 +323,432 @@ fn scan_done_inner(event: &ProcessDoneEvent) -> anyhow::Result<()> {
         return emit_and_return(&h, &state).map(|_| ());
     }
 
-    // 按分段（来源名）分组汇总；分段名与状态 sources 条目名一致（内置 + 自定义）。
-    // **SQLite 源（opencode）不入此累加器**：它不是文件枚举源，混进去会让
-    // files/parsed 口径失真——它的槽位由 sync_sqlite_sources 单独写。
-    let mut per_adapter: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+    let now = now_ms(&h).unwrap_or(0);
+    let per_adapter = per_adapter_counts(&state);
+    // 上一轮可能还有在途 job（超时 / 取消后迟到）：先清空归属，旧终态按未知
+    // jobId 放行，避免把旧计数记到新扫描上。
+    worker::clear();
+    {
+        let mut guard = pipeline()
+            .lock()
+            .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+        *guard = Some(ScanPipeline {
+            listing,
+            cursor: 0,
+            in_flight: 0,
+            per_adapter,
+            failures: 0,
+        });
+    }
+    state["scanStartedAt"] = json!(now);
+    write_state(&h, &state);
+    pump(&h)
+}
+
+/// SQLite 源不参与 JSONL 文件计数；其余来源预置槽位，回灌时按名累加。
+fn per_adapter_counts(state: &Value) -> HashMap<String, AdapterCounts> {
+    let mut per_adapter = HashMap::new();
     if let Some(arr) = state.get("sources").and_then(|s| s.as_array()) {
         for src in arr {
             if src.get("kind").and_then(|k| k.as_str()) == Some("sqlite") {
                 continue;
             }
             if let Some(name) = src.get("name").and_then(|n| n.as_str()) {
-                per_adapter.insert(name.to_string(), (0u32, 0u32, 0u32, 0u32));
+                per_adapter.insert(name.to_string(), AdapterCounts::default());
             }
         }
     }
-    let now = now_ms(&h).unwrap_or(0);
+    per_adapter
+}
 
-    // 会话文件读内容：v20 host-task `execute-batch` **并行**（读是主流开销——
-    // 大量 JSONL 日志文件逐个串行 fs_read 各占一次宿主调用；池线程真并发替代）。
-    // **分片读→处理→释放（2026-09-28 OOM trap 修复，2026-10-22 硬顶收紧后加密）**：
-    // wasm 线性内存硬顶 64MB（宿主 `MAX_PLUGIN_MEMORY_BYTES`），全量 listing
-    // （实机 430MB）一次驻留 + 解码副本必然 rust_oom abort；
-    // 逐片读（≤ [`SCAN_SLICE_FILES`] 文件）→ 逐文件解析落库 → 释放再读下一片，
-    // 峰值内存 = 单片内容。宿主单元结果 >1MB 截断（truncated）的大文件在
-    // 逐文件循环里**串行全量重读**（`fs_read` 无截断），逐文件即释放不累积。
-    // 解析与 DB 写保持串行：SQLite 连接单 Mutex，水位/upsert 依赖顺序处理。
-    for slice in scan_slices(&listing) {
-        // 心跳：回灌每片刷新一次（stale 守卫据此区分「慢」与「卡死」）
-        state["scanStartedAt"] = json!(now_ms(&h).unwrap_or(now));
-        write_state(&h, &state);
-        let read_results = parallel_read(&h, slice);
-        for (idx, (section, path)) in slice.iter().enumerate() {
-            let Some(slot) = per_adapter.get_mut(section.as_str()) else {
-                continue;
+// ==================== 扫描队列（跨 guest 调用持有） ====================
+
+#[derive(Default, Clone, Copy)]
+struct AdapterCounts {
+    files: u32,
+    parsed: u32,
+    skipped: u32,
+    sessions: u32,
+}
+
+struct ScanPipeline {
+    listing: Vec<(String, String)>,
+    cursor: usize,
+    in_flight: usize,
+    per_adapter: HashMap<String, AdapterCounts>,
+    failures: u32,
+}
+
+static PIPELINE: OnceLock<Mutex<Option<ScanPipeline>>> = OnceLock::new();
+
+fn pipeline() -> &'static Mutex<Option<ScanPipeline>> {
+    PIPELINE.get_or_init(|| Mutex::new(None))
+}
+
+/// 丢弃扫描队列与其在途归属；锁中毒时也要把能拿到的部分清掉，不把错误状态
+/// 变成一次 wasm trap。
+fn discard() {
+    match pipeline().lock() {
+        Ok(mut guard) => *guard = None,
+        Err(poisoned) => *poisoned.into_inner() = None,
+    }
+    worker::clear();
+}
+
+/// 推进队列：在途未满且还有文件 → 继续读/提交；全部完成 → finalize。
+///
+/// 单次调用只处理到「在途上限」或队列耗尽为止；每个文件读盘/解析都有界，
+/// 命令线程不会在扫描期间被整段长任务占住。
+fn pump(h: &WasmHost) -> anyhow::Result<()> {
+    // 状态已被取消 / 超时治愈：队列必须丢弃。否则 tick 会把后台队列继续推进，
+    // 最终 finalize 把用户看到的 error 覆盖回 ok（不可撤销的假状态）。
+    if read_state(h)["status"] != json!("syncing") {
+        discard();
+        return Ok(());
+    }
+    let began_in_flight = {
+        let guard = pipeline()
+            .lock()
+            .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+        match guard.as_ref() {
+            Some(p) => p.in_flight,
+            None => return Ok(()),
+        }
+    };
+    let mut processed = 0usize;
+    let started = now_ms(h).unwrap_or(0);
+    loop {
+        if processed >= SCAN_PUMP_MAX_FILES {
+            break;
+        }
+        let next = {
+            let mut guard = pipeline()
+                .lock()
+                .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+            let Some(p) = guard.as_mut() else {
+                return Ok(());
             };
-            slot.0 += 1;
-            // 逐文件水位：内容字节长未变 → 跳过解析（JSONL append-only）
-            let content_opt = match &read_results[idx] {
-                ReadOutcome::Content(opt) => opt.clone(),
-                ReadOutcome::Truncated => {
-                    // 大文件（宿主单元结果 >1MB 截断，产物非完整 JSON）：串行全量重读
-                    match h.fs_read(path) {
-                        Ok(opt) => opt,
-                        Err(e) => {
-                            h.log_warn(&format!("usage: read session file failed: {}", e.message));
-                            continue;
-                        }
-                    }
-                }
-                ReadOutcome::Failed(e) => {
-                    h.log_warn(&format!("usage: read session file failed: {e}"));
-                    continue;
-                }
-            };
-            let Some(content) = content_opt else {
-                continue; // 枚举与读取间隙被删除
-            };
-            let size = content.len();
-            if watermark_unchanged(&h, section, path, size) {
-                slot.2 += 1;
-                continue;
+            if p.failures > MAX_SCAN_FAILURES {
+                None
+            } else if p.in_flight >= SCAN_INFLIGHT_LIMIT || p.cursor >= p.listing.len() {
+                break;
+            } else {
+                let item = p.listing[p.cursor].clone();
+                p.cursor += 1;
+                p.in_flight += 1;
+                Some(item)
             }
-            if size > MAX_FILE_BYTES {
-                h.log_warn(&format!(
-                    "usage: session file exceeds cap, skipped, size = {size}"
-                ));
-                slot.2 += 1;
-                continue;
-            }
-            let Some(mut parsed) = parse_by_adapter(section, &content) else {
-                continue;
-            };
-            if parsed.cli_session_id.is_empty() {
-                // 无会话头（未知格式自定义来源）：以文件名兜底，保证可入库与详情定位
-                if let Some(stem) = file_stem(path) {
-                    parsed.cli_session_id = format!("file:{stem}");
-                    if parsed.title.is_none() {
-                        parsed.title = Some(stem.to_string());
-                    }
-                }
-            }
-            if parsed.skipped_lines > 0 {
-                h.log_warn(&format!(
-                    "usage: skipped unparseable lines, count = {}, adapter = {section}",
-                    parsed.skipped_lines
-                ));
-            }
-            let sessions = upsert_session(&h, section, path, &parsed, now);
-            upsert_watermark(&h, section, path, size, now);
-            slot.1 += 1;
-            slot.3 += sessions;
+        };
+        let Some((adapter, path)) = next else {
+            abort(h, "scan-failed");
+            return Ok(());
+        };
+        if let Err(e) = process_one(h, &adapter, &path) {
+            h.log_warn(&format!("usage: scan pipeline failed: {e}"));
+            abort(h, "scan-failed");
+            return Ok(());
+        }
+        processed += 1;
+        if now_ms(h).unwrap_or(started).saturating_sub(started) >= SCAN_PUMP_BUDGET_MS {
+            break;
         }
     }
 
-    // SQLite 源（票 07，当前 = opencode）：不进上面的文件枚举，在 JSONL 回灌后
-    // **同步**补一轮。失败隔离：任何错误只置该源槽位 error 态（带机器可读
-    // code 供前端 i18n），文件源结果不受影响。
-    sync_sqlite_sources(&h, &mut state, now);
+    let (done, in_flight) = {
+        let guard = pipeline()
+            .lock()
+            .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+        match guard.as_ref() {
+            Some(p) => (p.cursor >= p.listing.len() && p.in_flight == 0, p.in_flight),
+            None => return Ok(()),
+        }
+    };
+    if done {
+        finalize(h)
+    } else if processed > 0 || in_flight < began_in_flight {
+        // 只有本轮真的读了文件 / 提交了 job / 收到终态才刷新心跳。tick 每秒都会
+        // 调 pump：若无进展也刷新，等待 worker 的扫描永远不会被判失活。
+        heartbeat(h)
+    } else {
+        Ok(())
+    }
+}
 
-    // 汇总各适配器结果进状态（per_adapter 不含 opencode，故不会覆写其槽位）
+/// 周期驱动：宿主 `bedcode.tick` 每秒调用一次，推进没有 worker 事件的批次
+/// （水位未变的文件、空队列等）。没有扫描队列时立即返回。
+pub(crate) fn tick_scan(h: &WasmHost) {
+    if let Err(e) = pump(h) {
+        h.log_warn(&format!("usage: scan tick failed: {e}"));
+        abort(h, "scan-failed");
+    }
+}
+
+/// 单个文件：读盘 → 水位判定 → worker（小文件）/ 主插件 summary-only（大文件）
+fn process_one(h: &WasmHost, adapter: &str, path: &str) -> anyhow::Result<()> {
+    let Some(content) = read_session_content(h, path) else {
+        return finish(
+            adapter,
+            Finish {
+                files: 1,
+                skipped: 1,
+                ..Default::default()
+            },
+        );
+    };
+    let size = content.len();
+    if watermark_unchanged(h, adapter, path, size) {
+        return finish(
+            adapter,
+            Finish {
+                files: 1,
+                skipped: 1,
+                ..Default::default()
+            },
+        );
+    }
+    if size <= WORKER_INPUT_BUDGET {
+        match worker::submit(adapter, path, &content, size) {
+            Ok(_) => return Ok(()),
+            Err(e) => h.log_warn(&format!("usage: {e}; fallback to in-plugin parse")),
+        }
+    }
+    parse_and_finish(h, adapter, path, &content)
+}
+
+fn read_session_content(h: &WasmHost, path: &str) -> Option<String> {
+    match h.fs_read(path) {
+        Ok(Some(content)) => {
+            if content.len() > MAX_FILE_BYTES {
+                h.log_warn(&format!(
+                    "usage: session file exceeds cap, skipped, size = {}",
+                    content.len()
+                ));
+                None
+            } else {
+                Some(content)
+            }
+        }
+        // 枚举与读取间隙被删除
+        Ok(None) => None,
+        Err(e) => {
+            h.log_warn(&format!("usage: read session file failed: {}", e.message));
+            None
+        }
+    }
+}
+
+fn parse_and_finish(h: &WasmHost, adapter: &str, path: &str, content: &str) -> anyhow::Result<()> {
+    let Some(parsed) = parse_by_adapter_summary(adapter, content) else {
+        return finish(
+            adapter,
+            Finish {
+                files: 1,
+                skipped: 1,
+                ..Default::default()
+            },
+        );
+    };
+    let summary = SessionSummary::from(&parsed);
+    let sessions = ingest_summary(h, adapter, path, &summary, content.len());
+    finish(
+        adapter,
+        Finish {
+            files: 1,
+            parsed: 1,
+            sessions,
+            ..Default::default()
+        },
+    )
+}
+
+/// 落库 + 水位推进；文件名兜底会话 id（未知格式自定义来源）
+fn ingest_summary(
+    h: &WasmHost,
+    adapter: &str,
+    path: &str,
+    summary: &SessionSummary,
+    size: usize,
+) -> u32 {
+    let mut summary = summary.clone();
+    if summary.cli_session_id.is_empty() {
+        if let Some(stem) = file_stem(path) {
+            summary.cli_session_id = format!("file:{stem}");
+            if summary.title.is_none() {
+                summary.title = Some(stem.to_string());
+            }
+        }
+    }
+    if summary.skipped_lines > 0 {
+        h.log_warn(&format!(
+            "usage: skipped unparseable lines, count = {}, adapter = {adapter}",
+            summary.skipped_lines
+        ));
+    }
+    let now = now_ms(h).unwrap_or(0);
+    let sessions = upsert_summary(h, adapter, path, &summary, now);
+    upsert_watermark(h, adapter, path, size, now);
+    sessions
+}
+
+#[derive(Default)]
+struct Finish {
+    files: u32,
+    parsed: u32,
+    skipped: u32,
+    sessions: u32,
+    failure: u32,
+}
+
+fn finish(adapter: &str, done: Finish) -> anyhow::Result<()> {
+    let mut guard = pipeline()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+    let Some(p) = guard.as_mut() else {
+        return Ok(());
+    };
+    let counts = p.per_adapter.entry(adapter.to_string()).or_default();
+    counts.files += done.files;
+    counts.parsed += done.parsed;
+    counts.skipped += done.skipped;
+    counts.sessions += done.sessions;
+    p.in_flight = p.in_flight.saturating_sub(1);
+    p.failures += done.failure;
+    Ok(())
+}
+
+/// worker 终态：成功落库、失败记跳过，然后推进下一批。
+///
+/// 返回 `Ok(false)` = 不是 usage job（交给 callers 继续路由）；未知 jobId
+/// （插件停用 / 重载后的迟到回调）同样返回 `false`。
+pub(crate) fn on_worker_event(event_json: &str) -> anyhow::Result<bool> {
+    let event: WorkerEvent = serde_json::from_str(event_json)
+        .map_err(|e| anyhow::anyhow!("usage worker: malformed terminal event: {e}"))?;
+    let Some(job) = worker::take(&event.job_id) else {
+        return Ok(false);
+    };
+    let h = host();
+    if read_state(&h)["status"] != json!("syncing") {
+        // 扫描已被取消 / 超时 / 治愈：终态结果直接丢弃
+        return Ok(true);
+    }
+    match event.state.as_str() {
+        "succeeded" => {
+            // 输出缺失 / 形状不对按该 job 失败处理并继续推进。若从这里直接返回
+            // Err，在途计数不会回落、队列永久卡住（且 tick 心跳会一直续命）。
+            match event
+                .output
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<SessionSummary>(raw).ok())
+            {
+                Some(summary) => {
+                    let sessions = ingest_summary(&h, &job.adapter, &job.path, &summary, job.size);
+                    finish(
+                        &job.adapter,
+                        Finish {
+                            files: 1,
+                            parsed: 1,
+                            sessions,
+                            ..Default::default()
+                        },
+                    )?;
+                }
+                None => {
+                    h.log_warn(&format!(
+                        "usage: worker succeeded without a valid SessionSummary for {}",
+                        job.path
+                    ));
+                    finish(
+                        &job.adapter,
+                        Finish {
+                            files: 1,
+                            skipped: 1,
+                            failure: 1,
+                            ..Default::default()
+                        },
+                    )?;
+                }
+            }
+        }
+        other => {
+            h.log_warn(&format!(
+                "usage: worker job {other} for {}: {}",
+                job.path,
+                event.error.as_deref().unwrap_or("")
+            ));
+            finish(
+                &job.adapter,
+                Finish {
+                    files: 1,
+                    skipped: 1,
+                    failure: 1,
+                    ..Default::default()
+                },
+            )?;
+        }
+    }
+    pump(&h)?;
+    Ok(true)
+}
+
+fn heartbeat(h: &WasmHost) -> anyhow::Result<()> {
+    let mut state = read_state(h);
+    if state["status"] == json!("syncing") {
+        state["scanStartedAt"] = json!(now_ms(h).ok());
+        write_state(h, &state);
+    }
+    Ok(())
+}
+
+fn finalize(h: &WasmHost) -> anyhow::Result<()> {
+    let per_adapter = {
+        let mut guard = pipeline()
+            .lock()
+            .map_err(|e| anyhow::anyhow!("usage: scan pipeline poisoned: {e}"))?;
+        match guard.take() {
+            Some(p) => p.per_adapter,
+            None => return Ok(()),
+        }
+    };
+    worker::clear();
+    let mut state = read_state(h);
     if let Some(adapters) = state["adapters"].as_object_mut() {
-        for (name, (files, parsed, skipped, sessions)) in &per_adapter {
+        for (name, c) in per_adapter {
             adapters.insert(
-                name.to_string(),
-                json!({ "files": files, "parsed": parsed, "skipped": skipped, "sessions": sessions, "error": null }),
+                name,
+                json!({
+                    "files": c.files,
+                    "parsed": c.parsed,
+                    "skipped": c.skipped,
+                    "sessions": c.sessions,
+                    "error": null,
+                }),
             );
         }
     }
+    let now = now_ms(h).unwrap_or(0);
+    sync_sqlite_sources(h, &mut state, now);
     // 正在使用的项目会话：每次扫描后统一重算（claude 读 ~/.claude.json 配置，
     // 其余适配器取各自最新会话；配置不可读时回退最新会话）
-    state["activeSessions"] = json!(compute_active_sessions(&h));
+    state["activeSessions"] = json!(compute_active_sessions(h));
     state["error"] = json!(null);
     state["status"] = json!("ok");
-    state["syncedAt"] = json!(now_ms(&h).ok());
+    state["syncedAt"] = json!(now_ms(h).ok());
     state["scanStartedAt"] = json!(null);
-    write_state(&h, &state);
+    write_state(h, &state);
     h.log_info("usage scan finished");
-    emit_and_return(&h, &state).map(|_| ())
+    let _ = emit_and_return(h, &state);
+    Ok(())
 }
 
-/// 扫描分片粒度（文件数/片）——**wasm 线性内存纪律（2026-09-28 OOM trap 修复，
-/// 2026-10-22 硬顶 256MB → 128MB 后由 32 收到 16；2026-11-07 进一步收紧到
-/// 64MB 后由 16 收到 8）**：插件线性内存硬顶 64MB（宿主
-/// `MAX_PLUGIN_MEMORY_BYTES`），而宿主 `execute-batch` 一次性返回整片全部
-/// 单元结果，插件解码还会产生 2 份副本（raw + parsed/results + 解码内容）。
-/// 单片 8 文件 × 单元结果上限（~1MB）× 3 ≈ 24MB 峰值（占硬顶约 37%），
-/// 安全余量充足；同时远低于宿主单 plan 单元数上限 256。
-/// 全量 listing（实机 430MB）一次驻留必然 OOM。
-const SCAN_SLICE_FILES: usize = 8;
-
-/// 单文件读取结果（execute-batch 单元结果 → 调用方逐文件处理）
-#[derive(Clone, Debug)]
-enum ReadOutcome {
-    /// 成功；None = 枚举与读取间隙被删除（文件不存在）
-    Content(Option<String>),
-    /// 宿主 task `fs.read` 单元结果被截断（结果 JSON 编码 >1MB，宿主按
-    /// `PLUGIN_TASK_UNIT_RESULT_MAX_BYTES` 截断成**非完整 JSON**）——必须由调用方
-    /// 经串行 [`WasmHost::fs_read`] 全量重读（该路径无截断）
-    Truncated,
-    /// 宿主读失败（批次级失败 / 权限缺失 / 响应损坏 / 单元级错误）
-    Failed(String),
-}
-
-/// 分片：listing → 每片 ≤ [`SCAN_SLICE_FILES`] 的连续切片（保持原序）。
-/// 纯函数（可测）：分片粒度是 OOM 修复的回归锁——单片「读→处理→释放」
-/// 保证峰值内存 = 单片内容，与全量 listing 大小解耦。
-fn scan_slices(listing: &[(String, String)]) -> Vec<&[(String, String)]> {
-    listing.chunks(SCAN_SLICE_FILES).collect()
-}
-
-/// 并行读**一片**会话文件内容（v20 host-task `execute-batch`：`fs.read` 单元池线程
-/// 真并发）。返回按入参顺序的结果。
-///
-/// **内存纪律**：wasm 线性内存 64MB 硬顶，宿主响应整片返回 + 解码副本——
-/// 全量一次提交（此前 200 单元/片 × ~660KB 平均 ≈ 500MB 峰值）直接
-/// `rust_oom` abort trap。调用方必须经 [`scan_slices`] 分片，逐片读→处理→释放。
-/// 单元结果 >1MB 被宿主截断（`truncated` 标记，产物非完整 JSON）→
-/// [`ReadOutcome::Truncated`]，由调用方逐文件串行全量重读（不累积驻留）。
-/// 批次级失败（宿主拒绝 plan / 权限缺失 / 响应损坏）整体降级为逐条
-/// [`ReadOutcome::Failed`]——调用方按原串行路径的 `log_warn + continue` 语义
-/// 处理，不抛致命错误。
-fn parallel_read(h: &WasmHost, slice: &[(String, String)]) -> Vec<ReadOutcome> {
-    let units: Vec<TaskUnit> = slice
-        .iter()
-        .enumerate()
-        .map(|(i, (_, path))| TaskUnit::fs_read(&format!("r{i}"), path))
-        .collect();
-    let raw = match HostTask::execute_batch(h, &TaskPlan::new(units).to_json()) {
-        Ok(r) => r,
-        Err(e) => {
-            let msg = format!("usage: batch read failed: {}", e.message);
-            return (0..slice.len())
-                .map(|_| ReadOutcome::Failed(msg.clone()))
-                .collect();
-        }
-    };
-    let parsed: serde_json::Value = match serde_json::from_str(&raw) {
-        Ok(v) => v,
-        Err(_) => {
-            let msg = "usage: batch read: invalid host response".to_string();
-            return (0..slice.len())
-                .map(|_| ReadOutcome::Failed(msg.clone()))
-                .collect();
-        }
-    };
-    let results = parsed["results"].as_array().cloned().unwrap_or_default();
-    (0..slice.len())
-        .map(|i| decode_read_outcome(results.get(i)))
-        .collect()
-}
-
-/// 单条单元结果 → [`ReadOutcome`]（纯函数，可测）：
-/// - `truncated` 标记 → [`ReadOutcome::Truncated`]（截断产物非完整 JSON，禁解码）
-/// - `ok == false` → [`ReadOutcome::Failed`]（单元级错误原样透传）
-/// - `ok == true` 无 value → [`ReadOutcome::Content(None)`]（文件不存在）
-/// - `ok == true` 有 value → 解码 `Option<String>`（value 是 JSON 编码字符串）
-fn decode_read_outcome(entry: Option<&serde_json::Value>) -> ReadOutcome {
-    let Some(entry) = entry else {
-        return ReadOutcome::Failed("usage: batch read: missing unit result".to_string());
-    };
-    if entry["truncated"] == true {
-        return ReadOutcome::Truncated;
-    }
-    if entry["ok"] != true {
-        let err = entry["error"]
-            .as_str()
-            .unwrap_or("unknown batch unit error")
-            .to_string();
-        return ReadOutcome::Failed(err);
-    }
-    // fs.read 原返回 Option<String>：value 字段缺失 = None（文件不存在）；
-    // 存在 = JSON 编码字符串（`"内容"`）
-    match entry.get("value").and_then(|v| v.as_str()) {
-        None => ReadOutcome::Content(None),
-        Some(v) => match serde_json::from_str::<Option<String>>(v) {
-            Ok(opt) => ReadOutcome::Content(opt),
-            Err(e) => ReadOutcome::Failed(format!("usage: decode read result failed: {e}")),
-        },
-    }
+fn abort(h: &WasmHost, code: &str) {
+    discard();
+    let mut state = read_state(h);
+    state["status"] = json!("error");
+    state["error"] = json!(code);
+    state["scanStartedAt"] = json!(null);
+    write_state(h, &state);
+    h.log_warn(&format!("usage: scan aborted, code = {code}"));
+    let _ = emit_and_return(h, &state);
 }
 
 // ==================== Tests（纯函数单测） ====================
@@ -581,95 +822,6 @@ mod tests {
         assert!(scan_auth_roots(&[]).is_empty());
     }
 
-    /// 分片回归锁（2026-09-28 实机 bug 两个）：① 852 单元一次 execute-batch
-    /// 被宿主拒绝（`plan exceeds max units per plan (852 > 256)`）→ 零扫描；
-    /// ② 全量 430MB 内容一次驻留 + 解码副本 → wasm 线性内存 64MB 硬顶
-    /// rust_oom abort trap（`on_process_done`）。断言：listing 切成多片、
-    /// 每片 ≤ [`SCAN_SLICE_FILES`]（既是内存包络也远低于宿主 plan 上限 256）、
-    /// 原序覆盖无丢失。
-    #[test]
-    fn scan_slices_bound_memory_and_plan_units() {
-        // 空列表 → 无分片
-        assert!(scan_slices(&[]).is_empty());
-
-        // 边界：恰超一片 → 两片，尺寸 16 + 1
-        let boundary: Vec<(String, String)> = (0..(SCAN_SLICE_FILES + 1))
-            .map(|i| (format!("s{i}"), format!("/tmp/b{i}.jsonl")))
-            .collect();
-        let slices = scan_slices(&boundary);
-        assert_eq!(slices.len(), 2);
-        assert_eq!(slices[0].len(), SCAN_SLICE_FILES);
-        assert_eq!(slices[1].len(), 1);
-
-        // 实机规模（852 文件）：多片、每片不越内存包络（同时 < 宿主 plan 上限 256）
-        let bulk: Vec<(String, String)> = (0..852)
-            .map(|i| (format!("s{i}"), format!("/tmp/f{i}.jsonl")))
-            .collect();
-        let slices = scan_slices(&bulk);
-        assert!(slices.len() > 1);
-        for slice in &slices {
-            assert!(!slice.is_empty());
-            assert!(
-                slice.len() <= SCAN_SLICE_FILES,
-                "单片 {} 文件越分片粒度 {}",
-                slice.len(),
-                SCAN_SLICE_FILES
-            );
-            assert!(
-                slice.len() <= 256,
-                "单片 {} 文件越宿主 plan 单元上限",
-                slice.len()
-            );
-        }
-
-        // 原序覆盖：完整、无丢失、无乱序（调用方按此序逐文件回填）
-        let flattened: Vec<&(String, String)> = slices.iter().copied().flatten().collect();
-        assert_eq!(flattened.len(), bulk.len());
-        for (i, item) in flattened.iter().enumerate() {
-            assert_eq!(item.0, bulk[i].0);
-            assert_eq!(item.1, bulk[i].1);
-        }
-    }
-
-    /// 单元结果 → [`ReadOutcome`] 映射契约：
-    /// truncated 标记优先（截断产物非完整 JSON，禁解码）；失败原样透传；
-    /// value 缺失 = None；正常解码；缺失条目显性失败。
-    #[test]
-    fn decode_read_outcome_maps_unit_results() {
-        // truncated 标记 → Truncated（即使 ok=true 也不解码）
-        let truncated =
-            json!({ "id": "r0", "ok": true, "value": "\"……[truncated]", "truncated": true });
-        assert!(matches!(
-            decode_read_outcome(Some(&truncated)),
-            ReadOutcome::Truncated
-        ));
-
-        // 单元级失败 → Failed（错误原样透传）
-        let unit_err =
-            json!({ "id": "r1", "ok": false, "error": "fs error: file read failed: denied" });
-        assert!(matches!(
-            decode_read_outcome(Some(&unit_err)),
-            ReadOutcome::Failed(e) if e == "fs error: file read failed: denied"
-        ));
-
-        // 成功但无 value（文件不存在）→ Content(None)
-        let none = json!({ "id": "r2", "ok": true });
-        assert!(matches!(
-            decode_read_outcome(Some(&none)),
-            ReadOutcome::Content(None)
-        ));
-
-        // 成功且有 value → 解码 Option<String>（value 是 JSON 编码字符串）
-        let some = json!({ "id": "r3", "ok": true, "value": "\"hello\\n\"" });
-        assert!(matches!(
-            decode_read_outcome(Some(&some)),
-            ReadOutcome::Content(Some(s)) if s == "hello\n"
-        ));
-
-        // 缺失条目 → Failed（防越界静默）
-        assert!(matches!(decode_read_outcome(None), ReadOutcome::Failed(_)));
-    }
-
     /// 枚举分段只含 JSONL 目录：opencode 的 SQLite 库不进文件枚举
     #[test]
     fn scan_sections_excludes_sqlite_source() {
@@ -728,5 +880,19 @@ mod tests {
         assert!(sections
             .iter()
             .any(|(n, p)| n == "my-logs" && p == "/data/b"));
+    }
+
+    /// 队列预置槽位不含 SQLite 源（它的计数由 sync_sqlite_sources 单独写）
+    #[test]
+    fn per_adapter_counts_skip_sqlite_sources() {
+        let state = json!({
+            "sources": [
+                { "name": "pi", "kind": "jsonl" },
+                { "name": "opencode", "kind": "sqlite" },
+            ]
+        });
+        let counts = per_adapter_counts(&state);
+        assert!(counts.contains_key("pi"));
+        assert!(!counts.contains_key("opencode"));
     }
 }

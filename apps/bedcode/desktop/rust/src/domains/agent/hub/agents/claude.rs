@@ -15,7 +15,7 @@ use crate::hub::providers::jsonc::{ensure_container, parse_jsonc, upsert_entry};
 use crate::hub::providers::merge::{claude_env_entries, claude_env_view};
 use crate::hub::providers::paths::{bridge_paths, claude_auth_paths, claude_settings_path};
 use crate::hub::usage::contract::{UsageSource, UsageSpec};
-use crate::hub::usage_parse::parse_claude_session;
+use crate::hub::usage_parse::{parse_claude_session, parse_claude_session_summary};
 use crate::hub::HOME;
 use serde_json::{json, Value};
 use wasmnest_plugin_api::host::{HostFs, HostLog};
@@ -75,6 +75,7 @@ fn sniff(head: &[&str]) -> bool {
 pub(super) static USAGE: UsageSpec = UsageSpec {
     source: UsageSource::Jsonl(".claude/projects"),
     parse_jsonl: Some(parse_claude_session),
+    parse_jsonl_summary: Some(parse_claude_session_summary),
     sniff: Some(sniff),
     sniff_rank: 20,
     sqlite: None,

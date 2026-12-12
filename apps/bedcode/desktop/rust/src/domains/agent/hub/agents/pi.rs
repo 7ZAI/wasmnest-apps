@@ -14,7 +14,7 @@ use crate::hub::providers::merge::{merge_pi_entry, merged_model_count, pi_auth_e
 use crate::hub::providers::paths::{pi_auth_path, pi_models_path};
 use crate::hub::providers::{presets_from_pi, PresetDraft};
 use crate::hub::usage::contract::{UsageSource, UsageSpec};
-use crate::hub::usage_parse::parse_pi_session;
+use crate::hub::usage_parse::{parse_pi_session, parse_pi_session_summary};
 use serde_json::json;
 use wasmnest_plugin_api::host::{HostFs, HostLog};
 use wasmnest_plugin_api::wasm_host::WasmHost;
@@ -32,6 +32,7 @@ fn sniff(head: &[&str]) -> bool {
 pub(super) static USAGE: UsageSpec = UsageSpec {
     source: UsageSource::Jsonl(".pi/agent/sessions"),
     parse_jsonl: Some(parse_pi_session),
+    parse_jsonl_summary: Some(parse_pi_session_summary),
     sniff: Some(sniff),
     sniff_rank: 10,
     sqlite: None,

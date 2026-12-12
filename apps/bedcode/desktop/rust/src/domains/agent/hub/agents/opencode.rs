@@ -33,6 +33,7 @@ pub(super) struct Opencode;
 pub(super) static USAGE: UsageSpec = UsageSpec {
     source: UsageSource::Sqlite(crate::hub::usage_sqlite::DB_REL),
     parse_jsonl: None,
+    parse_jsonl_summary: None,
     sniff: None,
     sniff_rank: 0,
     sqlite: Some(SqliteUsage {

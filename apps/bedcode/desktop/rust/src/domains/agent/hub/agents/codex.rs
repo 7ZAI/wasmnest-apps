@@ -15,7 +15,7 @@ use crate::hub::providers::contract::{
 };
 use crate::hub::providers::paths::codex_config_path;
 use crate::hub::usage::contract::{UsageSource, UsageSpec};
-use crate::hub::usage_parse::parse_codex_session;
+use crate::hub::usage_parse::{parse_codex_session, parse_codex_session_summary};
 use wasmnest_plugin_api::host::HostFs;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
@@ -28,6 +28,7 @@ pub(super) struct Codex;
 pub(super) static USAGE: UsageSpec = UsageSpec {
     source: UsageSource::Jsonl(".codex/sessions"),
     parse_jsonl: Some(parse_codex_session),
+    parse_jsonl_summary: Some(parse_codex_session_summary),
     sniff: None,
     sniff_rank: 0,
     sqlite: None,

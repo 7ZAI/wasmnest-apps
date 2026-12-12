@@ -36,10 +36,11 @@ mod schema;
 mod sessions;
 mod sources;
 mod stats;
+mod worker;
 
 /// 命令入口面（lib.rs 路由）
 pub(crate) use clear::clear_data;
-pub(crate) use scan::{handle_scan_done, scan};
+pub(crate) use scan::{handle_scan_done, on_worker_event, scan, tick_scan};
 pub(crate) use schema::ensure_schema;
 pub(crate) use sessions::{list_sessions, read_session, read_session_by_cli_id};
 pub(crate) use sources::{
