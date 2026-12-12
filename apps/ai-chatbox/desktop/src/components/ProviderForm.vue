@@ -24,7 +24,7 @@
         v-model="form.name"
         type="text"
         data-testid="provider-form-name"
-        class="w-full h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-brand transition-colors"
+        class="w-full h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-hidden focus:border-brand transition-colors"
       />
     </div>
 
@@ -38,7 +38,7 @@
         type="text"
         placeholder="https://api.example.com/v1"
         data-testid="provider-form-base-url"
-        class="w-full h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-brand transition-colors"
+        class="w-full h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-hidden focus:border-brand transition-colors"
       />
     </div>
 
@@ -53,10 +53,10 @@
           :type="showKey ? 'text' : 'password'"
           placeholder="sk-..."
           data-testid="provider-form-api-key"
-          class="flex-1 h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-brand transition-colors"
+          class="flex-1 h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-hidden focus:border-brand transition-colors"
         />
         <button
-          class="h-[36px] px-3 text-sm rounded-btn bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors flex-shrink-0"
+          class="h-[36px] px-3 text-sm rounded-btn bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors shrink-0"
           data-testid="provider-form-api-key-toggle"
           @click="showKey = !showKey"
         >

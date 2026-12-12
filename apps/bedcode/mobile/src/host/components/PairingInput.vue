@@ -12,7 +12,7 @@
         <!-- Panel - 居中显示，使用自带数字键盘 -->
         <div
           ref="panelRef"
-          class="pairing-panel outline-none"
+          class="pairing-panel outline-hidden"
           data-testid="mobile-pairing-dialog"
           role="dialog"
           aria-modal="true"

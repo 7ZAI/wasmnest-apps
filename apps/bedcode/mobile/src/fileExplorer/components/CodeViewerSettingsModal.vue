@@ -31,7 +31,7 @@
           </div>
 
           <!-- Tab 切换：排版 / 代码主题（SegmentedTabs 收敛件，#18） -->
-          <div class="px-4 pb-3 flex-shrink-0">
+          <div class="px-4 pb-3 shrink-0">
             <SegmentedTabs
               v-model="activeTab"
               :tabs="[

@@ -11,9 +11,10 @@
  */
 @import '../../shared/theme/nest-tokens.css';
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4：content 由 @config 指向本工程 tailwind.config.js；source(none) 关掉自动探测，
+   避免从 cwd 扫到 node_modules / target 等大目录。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
 
 /* ==================== 页面基底 ==================== */
 

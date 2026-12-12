@@ -463,7 +463,7 @@ onScopeDispose(
           @click="devPanelOpen = !devPanelOpen"
         >
           <svg
-            class="w-3.5 h-3.5 flex-shrink-0"
+            class="w-3.5 h-3.5 shrink-0"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"

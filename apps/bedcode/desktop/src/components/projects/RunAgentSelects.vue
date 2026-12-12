@@ -3,7 +3,7 @@
        取不到清单时只回显当前模型；能力不可用时禁用并把原因放进 title。 -->
   <select
     v-if="showModel"
-    class="h-6 min-w-0 shrink rounded-[6px] px-1.5 cursor-pointer wb-mono bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand disabled:opacity-50 disabled:cursor-not-allowed"
+    class="h-6 min-w-0 shrink rounded-[6px] px-1.5 cursor-pointer wb-mono bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand disabled:opacity-50 disabled:cursor-not-allowed"
     :class="
       compact
         ? 'max-w-[128px] text-[calc(10px*var(--ui-scale))]'
@@ -28,7 +28,7 @@
   <!-- 思考等级：无独立等级的 agent（opencode）不渲染，避免摆一个永远空的控件 -->
   <select
     v-if="thinkingLevels.length > 0"
-    class="h-6 min-w-0 shrink rounded-[6px] px-1.5 cursor-pointer wb-mono bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand disabled:opacity-50 disabled:cursor-not-allowed"
+    class="h-6 min-w-0 shrink rounded-[6px] px-1.5 cursor-pointer wb-mono bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand disabled:opacity-50 disabled:cursor-not-allowed"
     :class="
       compact
         ? 'max-w-[84px] text-[calc(10px*var(--ui-scale))]'

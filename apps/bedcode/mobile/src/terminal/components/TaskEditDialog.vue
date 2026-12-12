@@ -4,7 +4,7 @@
       <div v-if="visible" class="fixed inset-0 z-40 flex items-center justify-center p-4 mobile-ui" data-bedcode-surface>
         <div class="absolute inset-0 bg-[var(--mobile-overlay-heavy)]" @click="emit('close')"></div>
         <div class="relative w-full max-w-lg bg-[var(--mobile-bg-card)] border border-[var(--mobile-border)] rounded-[var(--bc-radius-card)] p-6 bc-overlay-panel max-h-[85vh] flex flex-col modal-panel">
-          <div class="flex items-center justify-between mb-4 flex-shrink-0">
+          <div class="flex items-center justify-between mb-4 shrink-0">
             <h3 class="text-lg font-semibold text-[var(--mobile-text-primary)]">
               {{ task ? t('toolbox.editTask') : t('toolbox.addTaskTitle') }}
             </h3>
@@ -15,7 +15,7 @@
                 v-if="lockedDir"
                 class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--mobile-bg-primary)] border border-[var(--mobile-border-hover)] text-[var(--mobile-text-secondary)] text-xs max-w-[140px]"
               >
-                <svg class="w-3 h-3 flex-shrink-0 text-[var(--mobile-accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-3 h-3 shrink-0 text-[var(--mobile-accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                 </svg>
                 <span class="truncate">{{ lockedDirLabel }}</span>
@@ -26,11 +26,11 @@
                   class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--mobile-bg-primary)] border border-[var(--mobile-border-hover)] text-[var(--mobile-text-secondary)] text-xs hover:border-[var(--mobile-border-active)] active:opacity-80 transition-colors max-w-[clamp(100px,120px,160px)]"
                   @click="showDirDropdown = !showDirDropdown"
                 >
-                  <svg class="w-3 h-3 flex-shrink-0 text-[var(--mobile-accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg class="w-3 h-3 shrink-0 text-[var(--mobile-accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                   </svg>
                   <span class="truncate">{{ selectedDirLabel }}</span>
-                  <svg class="w-2.5 h-2.5 flex-shrink-0 transition-transform duration-200" :class="{ 'rotate-180': showDirDropdown }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg class="w-2.5 h-2.5 shrink-0 transition-transform duration-200" :class="{ 'rotate-180': showDirDropdown }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
@@ -43,11 +43,11 @@
                       :class="dir === selectedDir ? 'text-[var(--mobile-accent)]' : 'text-[var(--mobile-text-secondary)]'"
                       @click="selectedDir = dir; showDirDropdown = false"
                     >
-                      <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                       </svg>
                       <span class="truncate">{{ dir }}</span>
-                      <svg v-if="dir === selectedDir" class="w-3 h-3 flex-shrink-0 ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg v-if="dir === selectedDir" class="w-3 h-3 shrink-0 ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                       </svg>
                     </button>
@@ -55,7 +55,7 @@
                 </Transition>
               </div>
               <button
-                class="p-1.5 rounded-lg bg-[var(--mobile-accent-secondary)] border border-[var(--mobile-border-active)] text-[var(--mobile-accent)] hover:bg-[color:color-mix(in_srgb,var(--mobile-accent)_30%,transparent)] active:scale-[0.98] transition-[background-color,transform] duration-150 flex-shrink-0"
+                class="p-1.5 rounded-lg bg-[var(--mobile-accent-secondary)] border border-[var(--mobile-border-active)] text-[var(--mobile-accent)] hover:bg-[color:color-mix(in_srgb,var(--mobile-accent)_30%,transparent)] active:scale-[0.98] transition-[background-color,transform] duration-150 shrink-0"
                 :disabled="!fileExplorerSessionId"
                 @click="showFileExplorer = true"
               >
@@ -87,12 +87,12 @@
                 v-model="form.content"
                 :placeholder="t('toolbox.taskContentPlaceholder')"
                 rows="8"
-                class="w-full bg-[var(--mobile-bg-primary)] border border-[var(--mobile-border-hover)] rounded-lg px-3 py-2.5 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-disabled)] focus:outline-none focus:border-[color:color-mix(in_srgb,var(--mobile-accent)_50%,transparent)] transition-colors resize-none flex-1 min-h-[160px]"
+                class="w-full bg-[var(--mobile-bg-primary)] border border-[var(--mobile-border-hover)] rounded-lg px-3 py-2.5 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-disabled)] focus:outline-hidden focus:border-[color:color-mix(in_srgb,var(--mobile-accent)_50%,transparent)] transition-colors resize-none flex-1 min-h-[160px]"
               ></textarea>
             </div>
           </div>
 
-          <div class="flex gap-3 mt-6 flex-shrink-0">
+          <div class="flex gap-3 mt-6 shrink-0">
             <button
               class="flex-1 bg-[var(--mobile-bg-primary)] border border-[var(--mobile-border-hover)] text-[var(--mobile-text-secondary)] py-2.5 rounded-xl font-medium hover:border-[color:color-mix(in_srgb,var(--mobile-accent)_40%,transparent)] active:opacity-80 transition-colors"
               @click="emit('close')"

@@ -9,7 +9,7 @@
         t('session.settings.defaultEnvironment')
       }}</span>
       <div
-        class="flex border border-[var(--border-strong)] rounded-md overflow-hidden flex-shrink-0"
+        class="flex border border-[var(--border-strong)] rounded-md overflow-hidden shrink-0"
       >
         <button
           v-for="opt in availableEnvironmentOptions"
@@ -37,7 +37,7 @@
         type="text"
         :value="defaultCommand"
         placeholder="claude"
-        class="h-8 w-56 px-2.5 rounded-[6px] wb-mono bg-[var(--bg-page)] border border-[var(--border-strong)] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
+        class="h-8 w-56 px-2.5 rounded-[6px] wb-mono bg-[var(--bg-page)] border border-[var(--border-strong)] text-[var(--text-primary)] outline-hidden focus:border-[var(--color-primary)]"
         @change="saveCommand(($event.target as HTMLInputElement).value)"
       />
     </div>

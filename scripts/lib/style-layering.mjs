@@ -27,7 +27,8 @@
  * 覆盖宿主（同级选择器、后者胜），表现为挂载任一应用后宿主壳的字号 / 字体 / 圆角 /
  * 阴影被改掉，且应用卸载后不会恢复（注入的 `<style>` 不随卸载摘除）。
  *
- * 字号是字符串（不带 line-height）：与宿主一致，应用需要行高时用 `leading-*` 工具类。
+ * 字号是 [size, { lineHeight }] 元组：Tailwind v4 会给覆盖过的字号补默认相对行高，
+ * 不显式钉住就与 v3 的「只设字号、行高继承 :root 1.5」不同；需要别的行高时用 `leading-*`。
  */
 export const HOST_TAILWIND_THEME = deepFreeze({
   colors: {
@@ -69,13 +70,13 @@ export const HOST_TAILWIND_THEME = deepFreeze({
     },
   },
   fontSize: {
-    xs: 'calc(12px * var(--ui-scale))',
-    sm: 'calc(14px * var(--ui-scale))',
-    base: 'calc(16px * var(--ui-scale))',
-    lg: 'calc(18px * var(--ui-scale))',
-    xl: 'calc(20px * var(--ui-scale))',
-    '2xl': 'calc(24px * var(--ui-scale))',
-    '3xl': 'calc(30px * var(--ui-scale))',
+    xs: ['calc(12px * var(--ui-scale))', { lineHeight: '1.5' }],
+    sm: ['calc(14px * var(--ui-scale))', { lineHeight: '1.5' }],
+    base: ['calc(16px * var(--ui-scale))', { lineHeight: '1.5' }],
+    lg: ['calc(18px * var(--ui-scale))', { lineHeight: '1.5' }],
+    xl: ['calc(20px * var(--ui-scale))', { lineHeight: '1.5' }],
+    '2xl': ['calc(24px * var(--ui-scale))', { lineHeight: '1.5' }],
+    '3xl': ['calc(30px * var(--ui-scale))', { lineHeight: '1.5' }],
   },
   fontFamily: {
     sans: ['Inter', 'system-ui', 'sans-serif'],
@@ -177,6 +178,13 @@ function sameValue(a, b) {
   if (a === b) return true
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => sameValue(item, b[i]))
+  }
+  // 主题里的对象叶子（Tailwind v4 的 `[size, { lineHeight }]` 元组、CSS 对象写法）逐键比，
+  // 否则形状相同的两个值会被当成不同值（宿主快照在应用仓、取值在宿主仓，对象引用永远不等）。
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a)
+    if (keys.length !== Object.keys(b).length) return false
+    return keys.every((key) => key in b && sameValue(a[key], b[key]))
   }
   return false
 }

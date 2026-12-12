@@ -24,7 +24,7 @@
       <div v-else key="chat" class="flex w-full min-w-0">
         <!-- 对话列表（可折叠：展开 w-52 / 折叠 w-9 窄条） -->
         <div
-          class="flex-shrink-0 overflow-hidden transition-[width] duration-200 ease-in-out"
+          class="shrink-0 overflow-hidden transition-[width] duration-200 ease-in-out"
           :class="sidebarCollapsed ? 'w-9' : 'w-52'"
           data-testid="chat-sidebar"
           :data-collapsed="sidebarCollapsed"
@@ -58,7 +58,7 @@
             </div>
             <div class="flex items-center gap-2">
               <button
-                class="p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded transition-colors flex-shrink-0"
+                class="p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded transition-colors shrink-0"
                 :title="t('com.wasmnest.ai-chatbox.pluginSettings')"
                 data-testid="chat-settings"
                 @click="openConfigPage('settings')"
@@ -193,7 +193,7 @@
                   data-testid="rate-limit-banner"
                 >
                   <svg
-                    class="w-3.5 h-3.5 flex-shrink-0"
+                    class="w-3.5 h-3.5 shrink-0"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -215,7 +215,7 @@
                     }}
                   </span>
                   <button
-                    class="flex-shrink-0 px-2 py-0.5 text-xs rounded border border-[color-mix(in_srgb,currentColor_40%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)] transition-colors"
+                    class="shrink-0 px-2 py-0.5 text-xs rounded border border-[color-mix(in_srgb,currentColor_40%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)] transition-colors"
                     @click="abortRateLimitRetry"
                   >
                     {{ t('com.wasmnest.ai-chatbox.rateLimitStop') }}
@@ -234,7 +234,7 @@
                     :model-value="currentModelKey"
                     :options="modelOptions"
                     size="sm"
-                    class="model-picker w-64 flex-shrink-0"
+                    class="model-picker w-64 shrink-0"
                     @update:model-value="onModelChange"
                   />
                 </template>

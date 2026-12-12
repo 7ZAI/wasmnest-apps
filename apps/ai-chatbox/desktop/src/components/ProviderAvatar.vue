@@ -1,7 +1,7 @@
 <template>
   <!-- 预设品牌图标；无 presetId 时按名称首字符 + 哈希取色渲染圆形头像 -->
   <span
-    class="flex-shrink-0 rounded-full flex items-center justify-center overflow-hidden select-none"
+    class="shrink-0 rounded-full flex items-center justify-center overflow-hidden select-none"
     :style="avatarStyle"
   >
     <!-- 品牌图标内联渲染：预设品牌色经内联 style 覆盖（fill="currentColor" 继承该色）；

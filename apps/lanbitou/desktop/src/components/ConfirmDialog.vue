@@ -4,7 +4,7 @@
       class="absolute inset-0 z-[41] flex items-center justify-center p-6"
       data-testid="confirm-dialog"
     >
-      <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @mousedown="$emit('cancel')" />
+      <div class="absolute inset-0 bg-black/50 backdrop-blur-xs" @mousedown="$emit('cancel')" />
 
       <div
         ref="cardEl"

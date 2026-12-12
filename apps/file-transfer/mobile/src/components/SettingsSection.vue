@@ -181,7 +181,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
         :disabled="picking"
         @click="handlePickRoot()"
       >
-        <svg class="w-4 h-4 flex-shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
         </svg>
         {{ picking ? t('transfer.settings.picking') : t('transfer.settings.pickRoot') }}
@@ -198,23 +198,23 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
           class="settings-row"
         >
           <div class="flex items-center gap-2 flex-1 min-w-0">
-            <svg class="w-4 h-4 flex-shrink-0 text-[var(--ft-accent-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4 shrink-0 text-[var(--ft-accent-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="settings-label truncate" :title="root.name">{{ root.name }}</span>
-                <span v-if="root.kind === KIND_PRIVATE_DOWNLOADS" class="ft-free-badge flex-shrink-0">
+                <span v-if="root.kind === KIND_PRIVATE_DOWNLOADS" class="ft-free-badge shrink-0">
                   {{ t('transfer.settings.freeBadge') }}
                 </span>
               </div>
               <p class="ft-root-uri truncate" :title="root.id">{{ root.id }}</p>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 flex-shrink-0">
+          <div class="flex items-center gap-1.5 shrink-0">
             <button
               v-if="root.kind !== KIND_PRIVATE_DOWNLOADS"
-              class="flex-shrink-0 ft-settings-remove-btn"
+              class="shrink-0 ft-settings-remove-btn"
               @click="handleRemoveRoot(root.id)"
             >
               {{ t('transfer.settings.removeRoot') }}
@@ -231,7 +231,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
       <div class="settings-group">
         <div class="settings-row">
           <div class="flex items-center gap-2 flex-1 min-w-0">
-            <svg class="w-4 h-4 flex-shrink-0 text-[var(--ft-text-muted)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4 shrink-0 text-[var(--ft-text-muted)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
             <span class="settings-value flex-1 min-w-0 truncate" :class="{ 'ft-settings-unset': !(settingsApi?.settings.value.downloadDir) }">
@@ -240,7 +240,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
           </div>
           <!-- 打开下载目录：核对文件是否落盘（未授权自动降级镜像视图） -->
           <button
-            class="flex-shrink-0 ft-settings-open-btn"
+            class="shrink-0 ft-settings-open-btn"
             :disabled="openingDir"
             @click="handleOpenDownloadDir"
           >
@@ -261,7 +261,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
             <div class="settings-desc">{{ t('transfer.settings.receivingPolicyHint') }}</div>
           </div>
           <!-- 自绘分段控件（禁原生 select）：ask/accept/reject 三档 -->
-          <div class="ft-segmented flex-shrink-0" role="radiogroup">
+          <div class="ft-segmented shrink-0" role="radiogroup">
             <button
               v-for="opt in POLICY_OPTIONS"
               :key="opt.value"
@@ -282,7 +282,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
             <div class="settings-label">{{ t('transfer.settings.approvalTimeout') }}</div>
             <div class="settings-desc">10–600</div>
           </div>
-          <div class="flex items-center gap-2 flex-shrink-0">
+          <div class="flex items-center gap-2 shrink-0">
             <button class="ft-step-btn" @click="stepTimeout(-10)">−</button>
             <input
               v-model="timeoutInput"
@@ -311,7 +311,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
             <div class="settings-desc">{{ t('transfer.settings.encryptionHint') }}</div>
           </div>
           <!-- 只读档位：加密固定开启（穿透方案不变量 12），无关闭开关 -->
-          <div class="ft-segmented flex-shrink-0">
+          <div class="ft-segmented shrink-0">
             <span
               class="ft-segmented-item ft-segmented-item--active ft-segmented-item--static"
               role="status"
@@ -338,7 +338,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
               <div class="settings-label">{{ t('transfer.settings.relay') }}</div>
               <div class="settings-desc">{{ t('transfer.settings.relayHint') }}</div>
             </div>
-            <div class="ft-segmented flex-shrink-0">
+            <div class="ft-segmented shrink-0">
               <button
                 class="ft-segmented-item"
                 :class="{ 'ft-segmented-item--active': settingsApi?.settings.value.allowWan !== false }"
@@ -366,7 +366,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
               <div class="settings-label">{{ t('transfer.settings.relayThreshold') }}</div>
               <div class="settings-desc">{{ t('transfer.settings.relayThresholdHint') }}</div>
             </div>
-            <div class="flex items-center gap-2 flex-shrink-0">
+            <div class="flex items-center gap-2 shrink-0">
               <input
                 v-model="relayThresholdInput"
                 class="ft-timeout-input"
@@ -395,7 +395,7 @@ watch(() => props.settingsApi.settings.value.relayMaxBytesPerTask, syncRelayThre
             <div class="settings-label">{{ t('transfer.settings.concurrencyHint') }}</div>
             <div class="settings-desc">1–8</div>
           </div>
-          <div class="flex items-center gap-2 flex-shrink-0">
+          <div class="flex items-center gap-2 shrink-0">
             <button class="ft-step-btn" @click="stepConcurrency(-1)">−</button>
             <span class="ft-step-value" aria-live="polite">
               {{ settingsApi?.settings.value.concurrency ?? 3 }}

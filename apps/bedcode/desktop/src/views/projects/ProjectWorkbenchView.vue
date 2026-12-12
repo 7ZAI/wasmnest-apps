@@ -26,7 +26,7 @@
         </h2>
         <span
           v-if="project"
-          class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] flex-shrink-0"
+          class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] shrink-0"
         >
           {{ envBadge(project.environment) }}
         </span>
@@ -208,7 +208,7 @@
             <ul v-if="liveRuns.length > 0" class="space-y-0.5 px-1.5">
               <li v-for="run in liveRuns" :key="run.id">
                 <div
-                  class="relative rounded-[6px] pl-2 pr-1 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
+                  class="relative rounded-[6px] pl-2 pr-1 py-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[var(--border-strong)]"
                   :class="isActiveRun(run) && 'bg-[var(--bg-hover)]'"
                   role="button"
                   tabindex="0"

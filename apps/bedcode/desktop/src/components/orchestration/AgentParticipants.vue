@@ -60,7 +60,7 @@ const participants = computed<Participant[]>(() => {
       v-for="participant in participants"
       :key="participant.agentId"
       type="button"
-      class="flex min-w-0 items-center gap-2 rounded-full border px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+      class="flex min-w-0 items-center gap-2 rounded-full border px-2.5 py-1 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
       :class="
         selectedAgent === participant.agentId
           ? 'border-[var(--color-primary)] bg-[var(--color-primary-light)]'

@@ -611,7 +611,7 @@ onActivated(() => {
       <button
         id="orchestration-tab-list"
         type="button"
-        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :class="
           activeTab === 'list'
             ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
@@ -629,7 +629,7 @@ onActivated(() => {
       <button
         id="orchestration-tab-tasks"
         type="button"
-        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :class="
           activeTab === 'tasks'
             ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
@@ -647,7 +647,7 @@ onActivated(() => {
       <button
         id="orchestration-tab-pool"
         type="button"
-        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :class="
           activeTab === 'pool'
             ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
@@ -863,7 +863,7 @@ onActivated(() => {
             :key="item.id"
             role="button"
             tabindex="0"
-            class="group w-full cursor-pointer rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            class="group w-full cursor-pointer rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             data-testid="orchestration-row"
             :data-id="item.id"
             :data-kind="item.templateId ? 'task' : 'template'"
@@ -971,7 +971,7 @@ onActivated(() => {
                 <button
                   v-if="item.deletable"
                   type="button"
-                  class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                   :aria-label="t('orchestration.list.delete')"
                   :title="t('orchestration.list.delete')"
                   data-testid="orchestration-row-delete"

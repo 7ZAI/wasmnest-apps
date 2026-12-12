@@ -3,9 +3,10 @@
  * Tailwind 工具类由本工程自编译；设计 token 由宿主文档根提供。本文件不写
  * :root token 兜底（避免覆盖宿主浅色主题）。
  */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4：content 由 @config 指向本工程 tailwind.config.js；source(none) 关掉自动探测，
+   避免从 cwd 扫到 node_modules / target 等大目录。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
 
 .vision-page {
   height: 100%;

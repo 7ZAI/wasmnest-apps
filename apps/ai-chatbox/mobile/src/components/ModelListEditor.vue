@@ -9,7 +9,7 @@
       >
         <span class="flex-1 min-w-0 truncate text-[var(--font-size-base)] text-[var(--mobile-text-primary)] font-mono">{{ m }}</span>
         <button
-          class="w-10 h-10 flex items-center justify-center text-[var(--mobile-text-muted)] active:opacity-80 rounded-lg transition-opacity flex-shrink-0"
+          class="w-10 h-10 flex items-center justify-center text-[var(--mobile-text-muted)] active:opacity-80 rounded-lg transition-opacity shrink-0"
           :title="t('com.wasmnest.ai-chatbox.chat.removeModel')"
           @click="removeModel(i)"
         >
@@ -28,12 +28,12 @@
       <input
         v-model="draft"
         type="text"
-        class="flex-1 min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-none focus:border-[var(--mobile-input-focus)] transition-colors"
+        class="flex-1 min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-hidden focus:border-[var(--mobile-input-focus)] transition-colors"
         :placeholder="t('com.wasmnest.ai-chatbox.chat.modelId')"
         @keydown.enter="addModel"
       />
       <button
-        class="min-h-[44px] px-4 text-[var(--font-size-base)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity flex-shrink-0 disabled:opacity-40"
+        class="min-h-[44px] px-4 text-[var(--font-size-base)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity shrink-0 disabled:opacity-40"
         :disabled="!draft.trim()"
         @click="addModel"
       >

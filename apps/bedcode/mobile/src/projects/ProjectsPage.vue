@@ -6,7 +6,7 @@
     :data-view="currentProject ? 'detail' : 'list'"
   >
     <!-- ==================== 页头：返回 / 项目身份 / 刷新 ==================== -->
-    <div class="page-header flex-shrink-0">
+    <div class="page-header shrink-0">
       <div class="page-header-row">
         <div class="flex items-center gap-1.5 min-w-0 flex-1">
           <button
@@ -179,7 +179,7 @@
         <div
           v-if="currentProject"
           ref="detailScrollEl"
-          class="project-detail-pane absolute inset-0 overflow-auto px-4 pb-24 outline-none"
+          class="project-detail-pane absolute inset-0 overflow-auto px-4 pb-24 outline-hidden"
           data-testid="mobile-project-detail-pane"
           role="region"
           tabindex="-1"

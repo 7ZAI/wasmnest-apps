@@ -30,7 +30,7 @@
           </div>
 
           <!-- Tab 切换：外观 / 杂项配置（SegmentedTabs 收敛件，#18） -->
-          <div class="px-4 pb-3 flex-shrink-0">
+          <div class="px-4 pb-3 shrink-0">
             <SegmentedTabs
               v-model="activeTab"
               :tabs="[
@@ -119,7 +119,7 @@
                 </div>
                 <Toggle
                   :model-value="onboardingPending"
-                  class="flex-shrink-0"
+                  class="shrink-0"
                   @update:model-value="emitChange({ onboardingPending: $event })"
                 />
               </div>

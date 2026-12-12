@@ -83,7 +83,7 @@
             :min="item.min ?? 0"
             :max="item.max ?? Infinity"
             :label="t(item.labelKey)"
-            class="flex-shrink-0"
+            class="shrink-0"
             @update:model-value="onStepValue(item.key, $event)"
           />
 
@@ -94,7 +94,7 @@
                单元格高亮——a11y 不靠颜色单通道，文字 / aria-pressed 同步承载。 -->
           <div
             v-else
-            class="flex items-center gap-1 flex-shrink-0"
+            class="flex items-center gap-1 shrink-0"
             :class="(item.options?.length ?? 0) > 3 ? 'flex-wrap justify-end max-w-[62%]' : ''"
           >
             <template v-if="item.swatchPreview">
@@ -109,7 +109,7 @@
                 @click="onSelect(item.key, opt.value)"
               >
                 <span
-                  class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
+                  class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
                   aria-hidden="true"
                   :style="swatchDotStyle(opt.value, ctrl.values[item.key] === opt.value)"
                 >
@@ -186,7 +186,7 @@
           <button
             v-if="bio.hasKey.value"
             type="button"
-            class="min-h-[36px] px-4 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors flex-shrink-0 active:opacity-80"
+            class="min-h-[36px] px-4 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors shrink-0 active:opacity-80"
             :style="{
               background: 'var(--mobile-bg-primary)',
               color: 'var(--mobile-error)',
@@ -203,7 +203,7 @@
           <button
             v-else-if="bio.deviceSupported.value"
             type="button"
-            class="min-h-[36px] px-4 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors flex-shrink-0 active:opacity-80"
+            class="min-h-[36px] px-4 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors shrink-0 active:opacity-80"
             :style="{ background: 'var(--mobile-accent)', color: 'var(--mobile-text-on-accent)' }"
             :disabled="!bio.canBind.value"
             data-testid="mobile-settings-biometric-bind"

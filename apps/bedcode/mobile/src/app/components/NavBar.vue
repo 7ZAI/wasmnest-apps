@@ -1,6 +1,6 @@
 <template>
   <nav
-    class="backdrop-blur-xl flex-shrink-0"
+    class="backdrop-blur-xl shrink-0"
     :style="{ background: 'var(--mobile-nav-bg)', borderTop: '1px solid var(--mobile-group-border)', paddingBottom: `${bottomInset}px` }"
     :aria-label="t('app.nav.label')"
   >
@@ -17,7 +17,7 @@
         :data-active="tab.id === active ? 'true' : 'false'"
         @click="emit('select', tab.id)"
       >
-        <span class="flex-shrink-0">
+        <span class="shrink-0">
           <!-- 图标按页签分支而非 v-html：路径数据留在模板里可被静态检查，且不引入 innerHTML 注入面 -->
           <svg
             v-if="tab.id === 'connection'"

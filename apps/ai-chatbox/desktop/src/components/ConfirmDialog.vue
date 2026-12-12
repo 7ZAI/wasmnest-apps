@@ -4,7 +4,7 @@
     <Transition name="confirm-fade" appear>
       <div class="fixed inset-0 z-40 flex items-center justify-center p-6">
         <!-- 半透明遮罩：mousedown 遮罩关闭（弹窗主体是 sibling 且层级更高，点击不触达遮罩） -->
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @mousedown="onCancel"></div>
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs" @mousedown="onCancel"></div>
 
         <!-- 弹窗主体 -->
         <div

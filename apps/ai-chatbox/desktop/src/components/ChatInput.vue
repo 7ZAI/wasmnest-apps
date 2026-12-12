@@ -7,7 +7,7 @@
       ref="textareaRef"
       v-model="draft"
       rows="1"
-      class="w-full resize-none min-h-[32px] max-h-40 bg-transparent px-3 pt-2.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+      class="w-full resize-none min-h-[32px] max-h-40 bg-transparent px-3 pt-2.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-hidden"
       :placeholder="placeholder"
       :disabled="disabled"
       data-testid="chat-input"
@@ -24,7 +24,7 @@
       <!-- 流式期间切换为停止按钮 -->
       <button
         v-if="streaming"
-        class="w-8 h-8 flex-shrink-0 rounded-full flex items-center justify-center bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors"
+        class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors"
         :title="t('com.wasmnest.ai-chatbox.stop')"
         @click="$emit('stop')"
       >
@@ -35,7 +35,7 @@
       <!-- 发送按钮：空内容时置灰，与 ChatGPT 交互一致 -->
       <button
         v-else
-        class="w-8 h-8 flex-shrink-0 rounded-full flex items-center justify-center transition-colors disabled:pointer-events-none"
+        class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center transition-colors disabled:pointer-events-none"
         :class="
           canSend
             ? 'bg-brand text-[var(--color-primary-contrast)] hover:opacity-90'

@@ -103,7 +103,7 @@ function answer(option: string): void {
       <input
         v-model="text"
         type="text"
-        class="min-w-0 flex-1 rounded-btn border border-[var(--border)] bg-[var(--bg-page)] px-2 py-1 text-[calc(11px*var(--ui-scale))] text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="min-w-0 flex-1 rounded-btn border border-[var(--border)] bg-[var(--bg-page)] px-2 py-1 text-[calc(11px*var(--ui-scale))] text-[var(--text-primary)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :aria-label="t('orchestration.gate.customAnswer')"
         :placeholder="t('orchestration.gate.customAnswer')"
         :disabled="busy"

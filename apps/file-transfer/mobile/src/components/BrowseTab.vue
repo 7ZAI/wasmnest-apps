@@ -251,7 +251,7 @@ const pullArrowStyle = computed(() => ({
     <div v-if="currentRoot && fileEntries.length > 0" class="fv2-browse-tools">
       <span class="fv2-browse-count">{{ fileEntries.length }} · {{ formatBytes(dirTotalSize, t) }}</span>
       <button class="fv2-btn-text" @click="emit('toggle-all')">
-        <svg class="w-4 h-4 flex-shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 13l4 4L19 7" />
         </svg>
         {{ allFilesSelected ? t('transfer.table.clearSelection') : t('transfer.table.selectAll') }}
@@ -332,7 +332,7 @@ const pullArrowStyle = computed(() => ({
           </span>
           <svg
             v-else
-            class="w-4 h-4 flex-shrink-0 text-[var(--ft-text-muted)]"
+            class="w-4 h-4 shrink-0 text-[var(--ft-text-muted)]"
             aria-hidden="true"
             fill="none"
             stroke="currentColor"

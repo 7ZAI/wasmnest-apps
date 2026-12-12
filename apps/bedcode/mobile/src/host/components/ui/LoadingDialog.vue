@@ -3,7 +3,7 @@
     <Transition name="loading-dialog-fade">
       <div v-if="visible" class="fixed inset-0 z-[41] flex items-center justify-center p-4 mobile-ui" data-bedcode-surface>
         <!-- 遮罩：半透明 + 模糊，阻断底层交互 -->
-        <div class="absolute inset-0 backdrop-blur-sm" style="background: var(--mobile-overlay)"></div>
+        <div class="absolute inset-0 backdrop-blur-xs" style="background: var(--mobile-overlay)"></div>
 
         <!-- 弹窗卡片：页面保持可见，仅中央弹窗提示 -->
         <div

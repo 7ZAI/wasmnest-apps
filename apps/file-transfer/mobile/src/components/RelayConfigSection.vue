@@ -68,7 +68,7 @@ function displayAddr(addr: string): string {
             </div>
           </div>
           <button
-            class="ft-relay-mini-btn flex-shrink-0"
+            class="ft-relay-mini-btn shrink-0"
             data-testid="mobile-relay-config-reveal"
             @click="revealed = !revealed"
           >

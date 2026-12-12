@@ -82,7 +82,7 @@
           ref="renameInput"
           v-model="editingTitle"
           type="text"
-          class="flex-1 min-w-0 px-2 py-1 text-[length:var(--font-size-base)] bg-[var(--bg-input)] border border-[var(--border-input)] rounded-[var(--radius-input)] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
+          class="flex-1 min-w-0 px-2 py-1 text-[length:var(--font-size-base)] bg-[var(--bg-input)] border border-[var(--border-input)] rounded-[var(--radius-input)] text-[var(--text-primary)] outline-hidden focus:border-[var(--color-primary)]"
           :data-testid="`note-title-input-${note.id}`"
           @keydown.enter.prevent="commitRename(note.id)"
           @keydown.esc.prevent="cancelRename"

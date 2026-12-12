@@ -27,7 +27,7 @@
         :disabled="disabled"
         :readonly="readonly"
         :required="required"
-        class="w-full h-[var(--input-height)] border rounded-input px-4 transition-[border-color,box-shadow,background-color,color] duration-150 outline-none bg-[var(--bg-input)] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-brand focus:shadow-input-focus shadow-xs dark:shadow-none"
+        class="w-full h-[var(--input-height)] border rounded-input px-4 transition-[border-color,box-shadow,background-color,color] duration-150 outline-hidden bg-[var(--bg-input)] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-brand focus:shadow-input-focus shadow-xs dark:shadow-none"
         :class="[
           error ? 'border-[var(--color-danger)]' : 'border-[var(--border-input)]',
           { 'pl-10': $slots.prefix },

@@ -43,7 +43,7 @@
          ③ 水平内边距 px-6 与内容列同宽，tab 条左右缘与卡片对齐。
          早前是 inline-flex 收缩条浮在页面底色上（整条 172px、两项各 80px），
          读起来像一对工具按钮而不是页签导航。 -->
-    <div class="px-6 pt-3 pb-3 flex-shrink-0 bg-[var(--bg-card)] border-b border-[var(--border)]">
+    <div class="px-6 pt-3 pb-3 shrink-0 bg-[var(--bg-card)] border-b border-[var(--border)]">
       <div class="flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-hover)]" role="tablist">
         <button
           v-for="tab in deviceTabs"
@@ -51,7 +51,7 @@
           class="flex-1 h-8 rounded-md text-[calc(12px*var(--ui-scale))] font-medium transition-colors duration-200"
           :class="
             activeTab === tab.key
-              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
           role="tab"
@@ -203,7 +203,7 @@
                   {{ t('pairing.code.title') }}
                 </h4>
               </div>
-              <div class="flex items-center gap-2 flex-shrink-0">
+              <div class="flex items-center gap-2 shrink-0">
                 <button
                   v-if="pairingCode"
                   class="wb-btn-ghost !h-7 !px-2.5 text-[calc(11px*var(--ui-scale))]"
@@ -298,7 +298,7 @@
                   class="h-6 px-2.5 rounded-md whitespace-nowrap text-[calc(11px*var(--ui-scale))] font-medium transition-colors duration-200"
                   :class="
                     activeQrTab === tab.key
-                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   "
                   role="tab"
@@ -465,7 +465,7 @@
                 v-for="device in onlineDevices"
                 :key="device.id"
                 data-testid="paired-device-row"
-                class="px-4 py-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] hover:shadow-sm transition-shadow"
+                class="px-4 py-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] hover:shadow-xs transition-shadow"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <span class="w-2 h-2 rounded-full shrink-0 bg-[var(--color-success)]"></span>
@@ -535,7 +535,7 @@
                 v-for="device in offlineDevices"
                 :key="device.id"
                 data-testid="paired-device-row"
-                class="px-4 py-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] hover:shadow-sm transition-shadow"
+                class="px-4 py-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] hover:shadow-xs transition-shadow"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <span class="w-2 h-2 rounded-full shrink-0 bg-[var(--text-tertiary)]"></span>
@@ -600,7 +600,7 @@
                 {{ t('pairing.key.description') }}
               </p>
               <button
-                class="h-8 px-3 rounded-[6px] border border-[var(--border)] wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                class="h-8 px-3 rounded-[6px] border border-[var(--border)] wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 :disabled="isRotatingKey"
                 @click="showRotateKeyDialog = true"
               >

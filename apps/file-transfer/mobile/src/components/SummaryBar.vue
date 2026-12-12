@@ -39,11 +39,11 @@ defineEmits<{
     <Transition name="fv2-bar-swap">
       <!-- 多选操作：浏览页勾选后出现 -->
       <div v-if="mode === 'select'" key="select" class="fv2-bar-row">
-        <button class="fv2-btn-text flex-shrink-0" @click="$emit('clear-selection')">
+        <button class="fv2-btn-text shrink-0" @click="$emit('clear-selection')">
           {{ clearLabel }}
         </button>
         <button class="fv2-btn-primary flex-1" @click="$emit('download')">
-          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -66,7 +66,7 @@ defineEmits<{
         <div class="fv2-mini-body">
           <div class="fv2-mini-head">
             <span class="fv2-mini-title">{{ activeLabel }}</span>
-            <span v-if="speedLabel" class="fv2-mini-speed flex-shrink-0">{{ speedLabel }}</span>
+            <span v-if="speedLabel" class="fv2-mini-speed shrink-0">{{ speedLabel }}</span>
           </div>
           <div class="fv2-progress fv2-progress--bar">
             <div
@@ -75,7 +75,7 @@ defineEmits<{
             ></div>
           </div>
         </div>
-        <span class="fv2-mini-overall flex-shrink-0">{{ overallLabel }}</span>
+        <span class="fv2-mini-overall shrink-0">{{ overallLabel }}</span>
         <svg
           class="fv2-mini-chevron"
           aria-hidden="true"

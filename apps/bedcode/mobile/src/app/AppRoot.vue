@@ -16,7 +16,7 @@
       <!-- 重连横幅（引擎事实：重连中计数） -->
       <p
         v-if="reconnectBanner"
-        class="mx-4 mb-1 rounded-lg px-3 py-1.5 text-xs flex-shrink-0"
+        class="mx-4 mb-1 rounded-lg px-3 py-1.5 text-xs shrink-0"
         :style="{ background: 'var(--mobile-bg-card)', color: 'var(--mobile-text-secondary)' }"
       >
         {{ t('app.reconnecting') }}

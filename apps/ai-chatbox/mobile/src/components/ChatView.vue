@@ -135,7 +135,7 @@
               class="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl border border-[color-mix(in_srgb,var(--mobile-warning)_35%,transparent)] bg-[var(--mobile-warning-muted)] text-[var(--mobile-warning)]"
             >
               <svg
-                class="w-4 h-4 flex-shrink-0"
+                class="w-4 h-4 shrink-0"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -157,7 +157,7 @@
                 }}
               </span>
               <button
-                class="flex-shrink-0 h-11 px-3 text-xs rounded-lg border border-[color-mix(in_srgb,currentColor_40%,transparent)] active:bg-[color-mix(in_srgb,currentColor_12%,transparent)] transition-colors"
+                class="shrink-0 h-11 px-3 text-xs rounded-lg border border-[color-mix(in_srgb,currentColor_40%,transparent)] active:bg-[color-mix(in_srgb,currentColor_12%,transparent)] transition-colors"
                 @click="abortRateLimitRetry"
               >
                 {{ t('com.wasmnest.ai-chatbox.chat.rateLimitStop') }}

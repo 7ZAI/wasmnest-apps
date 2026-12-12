@@ -11,8 +11,13 @@
 /* 宿主共享组件（Select 等）用 Tailwind 工具类拼装，这里必须开 utilities，
    否则那些类没人生成，组件会退化成「没有样式的原生外观」。
    只开 utilities、不开 base/components：不注入 preflight 全局重置，
-   免得影响宿主自己的样式。 */
-@tailwind utilities;
+   免得影响宿主自己的样式。
+
+   Tailwind v4：preflight 与 utilities 拆成两个导入，只引 utilities 即等价于 v3 的 `@tailwind utilities`；
+   行尾的 `layer(utilities)` 把内容归入 utilities 层（v4 用原生级联层决定先后，应用 CSS 注入在
+   宿主样式表之后，同层后者胜的既有口径不变）。source(none) 关掉自动探测，content 只认 @config。 */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@config "../tailwind.config.js";
 
 /* Select 的选项面板 Teleport 到宿主文档（不在本应用 DOM 内），它的列表依赖
    宿主 preflight 对 ul 的重置；本应用只引 utilities（不引 base，免全局重置

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex items-center gap-2 px-4 pt-3 pb-3 flex-shrink-0">
+  <div class="flex items-center gap-2 px-4 pt-3 pb-3 shrink-0">
     <span class="text-base font-semibold" :style="{ color: 'var(--mobile-text-primary)' }">
       {{ title }}
     </span>

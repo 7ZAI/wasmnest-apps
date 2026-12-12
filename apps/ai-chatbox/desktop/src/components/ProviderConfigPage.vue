@@ -9,7 +9,7 @@
       class="h-12 flex items-center gap-2 px-4 border-b border-[var(--border)] bg-[var(--bg-card)]"
     >
       <button
-        class="flex-shrink-0 flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-2 py-1 -ml-2 rounded-btn transition-colors"
+        class="shrink-0 flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-2 py-1 -ml-2 rounded-btn transition-colors"
         data-testid="chat-config-back"
         @click="goBack"
       >

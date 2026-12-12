@@ -723,7 +723,7 @@ onUnmounted(() => {
                 <button
                   v-if="!templateLink.missing"
                   type="button"
-                  class="mt-1 inline-flex min-w-0 items-center gap-1 text-[calc(12px*var(--ui-scale))] text-[var(--color-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  class="mt-1 inline-flex min-w-0 items-center gap-1 text-[calc(12px*var(--ui-scale))] text-[var(--color-primary)] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                   data-testid="orchestration-detail-template"
                   @click="openTemplate"
                 >
@@ -888,7 +888,7 @@ onUnmounted(() => {
               <AgentBadge :cli="selectedAgentDisplay.cli" :name="selectedAgentDisplay.name" />
               <button
                 type="button"
-                class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                 :aria-label="t('orchestration.detail.clearAgentFilter')"
                 :title="t('orchestration.detail.clearAgentFilter')"
                 @click="selectedAgent = ''"

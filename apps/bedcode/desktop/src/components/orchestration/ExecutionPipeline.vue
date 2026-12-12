@@ -129,7 +129,7 @@ const progressText = computed(() =>
           v-for="lane in layout.lanes"
           :key="lane.nodeKey"
           type="button"
-          class="flex w-full items-center gap-2 rounded-btn px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+          class="flex w-full items-center gap-2 rounded-btn px-2 py-1.5 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
           :class="
             selectedKey === lane.nodeKey
               ? 'bg-[var(--color-primary-light)]'

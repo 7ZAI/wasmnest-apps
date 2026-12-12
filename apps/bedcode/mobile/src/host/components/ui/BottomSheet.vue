@@ -49,7 +49,7 @@
               type="text"
               data-testid="mobile-manual-input"
               :placeholder="placeholder"
-              class="w-full bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-xl px-4 py-3 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-muted)] focus:outline-none focus:border-[var(--mobile-input-focus)]"
+              class="w-full bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-xl px-4 py-3 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-muted)] focus:outline-hidden focus:border-[var(--mobile-input-focus)]"
               @keyup.enter="submit"
             />
           </div>

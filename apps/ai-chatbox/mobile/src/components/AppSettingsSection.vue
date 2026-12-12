@@ -77,12 +77,12 @@
               ></div>
               <!-- 滑块 thumb（视觉 20px；拖拽热区为整行 44px） -->
               <div
-                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${lhFillPercent} - 10px)` }"
               ></div>
             </div>
             <span
-              class="w-9 flex-shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
+              class="w-9 shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
             >
               {{ cfg.codeLineHeight.toFixed(1) }}
             </span>
@@ -271,12 +271,12 @@
                 :style="{ width: initSlider.fillPercent.value }"
               ></div>
               <div
-                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${initSlider.fillPercent.value} - 10px)` }"
               ></div>
             </div>
             <span
-              class="w-11 flex-shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
+              class="w-11 shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
             >
               {{ fmtSeconds(cfg.rateLimitInitialDelayMs) }}
             </span>
@@ -305,12 +305,12 @@
                 :style="{ width: maxSlider.fillPercent.value }"
               ></div>
               <div
-                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-5 h-5 rounded-full bg-[var(--mobile-accent)] border-2 border-[var(--mobile-bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${maxSlider.fillPercent.value} - 10px)` }"
               ></div>
             </div>
             <span
-              class="w-11 flex-shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
+              class="w-11 shrink-0 text-right text-[var(--font-size-sm)] text-[var(--mobile-text-primary)] tabular-nums"
             >
               {{ fmtSeconds(cfg.rateLimitMaxDelayMs) }}
             </span>

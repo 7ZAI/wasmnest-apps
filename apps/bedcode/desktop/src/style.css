@@ -6,9 +6,10 @@
  *   内运行）；三仓拆分时应用仓需自持 token 副本（另立 tokens.css，见 spec）。
  * - 暗色模式跟随宿主 <html class="dark">（tailwind darkMode: 'class'）。
  */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4：content 由 @config 指向本工程 tailwind.config.js；source(none) 关掉自动探测，
+   避免从 cwd 扫到 node_modules / target 等大目录。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
 
 /* 应用 Toast（vue-sonner）收进应用弹层段：sonner 自带 z-index 999999999，会压过宿主
    授权层（--z-emergency）。41 = 弹层上的浮层。 */

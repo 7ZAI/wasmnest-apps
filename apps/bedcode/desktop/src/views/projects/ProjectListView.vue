@@ -107,7 +107,7 @@
           <article
             v-for="project in projects"
             :key="project.id"
-            class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:shadow-sm transition-shadow cursor-pointer"
+            class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:shadow-xs transition-shadow cursor-pointer"
             data-testid="project-card"
             @click="enterProject(project)"
           >
@@ -118,13 +118,13 @@
               </h4>
               <span
                 v-if="project.activeRuns > 0"
-                class="wb-mono text-[calc(11px*var(--ui-scale))] px-1.5 py-0.5 rounded border border-[color-mix(in_srgb,var(--color-success)_40%,transparent)] text-[var(--color-success-ink)] flex items-center gap-1 flex-shrink-0"
+                class="wb-mono text-[calc(11px*var(--ui-scale))] px-1.5 py-0.5 rounded border border-[color-mix(in_srgb,var(--color-success)_40%,transparent)] text-[var(--color-success-ink)] flex items-center gap-1 shrink-0"
               >
                 <span class="w-1.5 h-1.5 rounded-full bg-[var(--color-success)]"></span>
                 {{ t('project.card.activeRuns', { n: project.activeRuns }) }}
               </span>
               <span
-                class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] flex-shrink-0"
+                class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] shrink-0"
               >
                 {{ envBadge(project.environment) }}
               </span>
@@ -133,7 +133,7 @@
             <!-- 路径（mono，可复制） -->
             <div class="mt-3 flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
               <svg
-                class="w-3.5 h-3.5 flex-shrink-0"
+                class="w-3.5 h-3.5 shrink-0"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"

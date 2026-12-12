@@ -8,13 +8,13 @@
         @click.self="closeOnBackdrop && close()"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"></div>
 
         <!-- Modal Content：浅色小阴影，深色靠 surface step + hairline，不用大阴影
              （2026-11-05 unslop 审核，与桌面端 Modal 同口径） -->
         <div
           ref="panelRef"
-          class="relative rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.08)] border bg-[var(--mobile-bg-card)] border-[var(--mobile-border)] modal-panel outline-none"
+          class="relative rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.08)] border bg-[var(--mobile-bg-card)] border-[var(--mobile-border)] modal-panel outline-hidden"
           :class="[sizeClass]"
           role="dialog"
           aria-modal="true"

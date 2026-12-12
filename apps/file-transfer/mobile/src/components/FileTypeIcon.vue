@@ -48,7 +48,7 @@ const spec = computed<TypeSpec>(() => {
 </script>
 
 <template>
-  <span class="icon-chip flex-shrink-0" :class="spec.chip">
+  <span class="icon-chip shrink-0" :class="spec.chip">
     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <!-- 目录 -->
       <path
