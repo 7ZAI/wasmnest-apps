@@ -163,6 +163,9 @@ const ignores = [
   // 挂载包）与 dev:host 的 .dev-host/plugins/**。压缩产物进 lint = 把机器生成的字节当源码审。
   '**/.build',
   '**/.dev-host',
+  // 本地 AI 会话 scratch / 构建探针目录：里面是解包的宿主产物、压缩 index.js 与截图，
+  // 不是源码；不剪枝会把 49 万字符的 minified 单行当源码 lint。
+  '**/.box-agent-scratch/**',
   // 本地并行工作树（`<仓根>/.worktrees/<name>`，见 scripts/platform-sdk-link.mjs 的
   // 兄弟目录口径；由 .git/info/exclude 排除）。里面是另一份完整检出（含自己的
   // node_modules），进 lint 会把别的工作树的源码当本树审，还会钻进 pnpm 的

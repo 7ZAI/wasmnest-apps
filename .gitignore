@@ -93,4 +93,6 @@ desktop.ini
 
 # CodeArts 本地任务记录 / 安全扫描工具配置（工具产物，不入库）
 .box-agent/
+# CodeArts 本地会话 scratch / 构建探针产物（不入库；目录内混有解包产物与截图）
+.box-agent-scratch/
 .security/

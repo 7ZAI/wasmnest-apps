@@ -42,6 +42,7 @@
 | --- | --- |
 | 原生 `<dialog>` + `showModal()` / `<dialog popover>` / `popovertarget` | **禁用**（`frontend-styles` 原生 UI 禁令）：系统绘制弹层不吃 token / `--ui-scale`，深浅色脱钩。用 `PluginModal` / Toast（`vue-sonner`）+ `<Teleport to="body">` + safe-stack z-index；交互逻辑可借 `reka-ui` |
 | `<select>` + `:user-invalid` / `input[type=date\|number\|color\|range]` | **禁用**：用宿主共享 `Select`（`@binblink/wasmnest-plugin-sdk-desktop/ui`）/ token 化 `TextInput` / `@vuepic/vue-datepicker` / 自绘滑块 |
+| `frontend-styles` safe-stack 表：弹层 `z-50` / 全屏 `z-[100]` / 紧急 `z-[9999]` | **以 §8.4 为准**：应用弹层段 40–43，面内局部层级 ≤ 39；50 及以上归宿主弹层，应用写同段值时叠放次序取决于样式表顺序，会与宿主弹层打架 |
 | 引入 polyfill / 条件加载第三方脚本 | 移动端产物**必须单文件**（§2.2）：不得新增动态 `import()` 分包（asset 协议下相对 chunk 解析到 scope 外必 403）；优先 CSS-only 或构建期内联 |
 | 示例里的 hex / 第三方色板 / Google Fonts | **token-bound**：颜色字体只取各 app `tailwind.config.js` / CSS token（见 `frontend-styles/TOKENS.md`） |
 | `fetch()` / `sendBeacon()` / 预加载网络资源 | 前端**不得直连网络**（§4）：HTTP / WS / 文件访问由 Rust 端发起并经权限仲裁 |
@@ -294,3 +295,51 @@ node scripts/replace-console.mjs <desktop|mobile> [appDirName]
 | monitor | servers/mobile | `index.ts` | 组件内（composable） | 宿主运行面 | ✅ | ✅ dev-shell |
 | vision | servers/mobile | `index.ts` | 组件内（composable） | 宿主运行面 | ✅ | ✅ dev-shell |
 | assistant | servers/mobile | `index.ts` | 组件内（`AssistantSurface` 包装） | 宿主运行面 | ✅ | ✅ dev-shell |
+
+---
+
+## 8. 宿主 ↔ 应用样式层级契约
+
+> 适用范围：`apps/<slug>/{desktop,mobile}` 与 `servers/<slug>/{desktop,mobile}` 的全部样式（Tailwind 配置、`.css`、SFC `<style>`）。
+> 契约代码 = `scripts/lib/style-layering.mjs`；机器判 = `scripts/__tests__/style-layering.test.mjs`（`pnpm run test:scripts`）。
+
+### 8.1 样式是怎么进文档的
+
+| | 桌面 | 移动 |
+| --- | --- | --- |
+| 应用 CSS | 挂载包 `index.js` 装载时由 `vite-plugin-css-injected-by-js` 追加 `<style>` 到 `document.head`：排在宿主样式表**之后**，卸载应用也不摘除 | `activate` 里 `?inline` 注入 `<style>` 到 `document.head`（固定 `id` / `data-*` 保证幂等；多数应用 `deactivate` 不摘除） |
+| Tailwind 工具类 | 应用自编译（各工程 `tailwind.config.js`） | **宿主**按宿主配置编译（宿主 content 扫 `apps/*/mobile/src`，不扫 `servers/*/mobile/src`） |
+| 后果 | 同名选择器、同特异性时**应用覆盖宿主**，且应用卸载后仍然生效 | 应用 CSS 同样全局生效；工具类与宿主同源 |
+
+所以「不打架」只能靠应用侧自律：**应用产物里不能出现会命中宿主元素的规则**。
+
+### 8.2 三条硬约束
+
+1. **同名工具类同值**（桌面）。宿主 Tailwind 主题定义过的名字（颜色 / 字号 / 字体 / 圆角 / 阴影），应用只能取逐字相同的值：`theme.extend` 展开 `hostTailwindTheme()`，应用自己的别名另加（合并 `colors` 时要带上宿主那份）。preflight 的取值点（`borderColor.DEFAULT`、`colors.gray.400`）应用不得自行定义——应用那份 preflight 落在整篇文档上，改了就会盖住宿主。
+2. **文档根只读**。应用 CSS 顶层的 `:root` / `html` / `body` / `*` 与裸伪元素（`::-webkit-scrollbar` 等）不得声明标准属性；只允许发布**带应用命名空间**的自定义属性（前缀 `<slug>-` / `--<slug>-`，已登记别名见 `STYLE_NAMESPACE_ALIASES`）。要设背景 / 字体就挂到应用自己的根容器上；token 确实要覆盖 Teleport 到 `body` 的弹层时才留在 `:root`。
+3. **关键帧命名空间**。`@keyframes` 名是文档级的，与选择器作用域无关：应用自己写的关键帧必须带应用前缀，Tailwind 默认名（`spin` / `ping` / `pulse` / `bounce`）不得在应用主题里重定义。SFC `<style scoped>` 的关键帧由编译器加作用域哈希，天然隔离。
+
+### 8.3 动效
+
+- 宿主桌面有全局动效总开关 `html.anim-disabled *`（`!important` 压 `animation-*` / `transition-*`）。应用**不得**对 animation / transition 用 `!important` 去抢；现有用法只在 `prefers-reduced-motion` 块里写 `animation: none !important`（让路，不是抢）。
+- 移动端没有宿主总开关，应用自己尊重 `prefers-reduced-motion`；动效只动 `transform` / `opacity`。
+- 跨边界引用宿主关键帧名的地方要登记：bedcode 桌面 `TerminalWindowView.vue` 监听 `animationend` 的 `fade-slide-up` 是**宿主**定义的关键帧名，宿主改名要同步。
+- **视图 / 页面切换统一用「旧页淡出、新页同帧就位」**：新视图第一帧就完整就位并决定容器高度；旧视图脱离布局（铺满型用 `position: absolute; inset: 0`，流内等高分支用 `top: 0; left: 0; right: 0`）、盖在新视图上只做 `opacity` 淡出。**禁止 `mode="out-in"`**（先出后进会在两视图之间留出空容器：闪底色、高度塌成 0 再弹回、滚动位置被夹回顶部）；机器判 = `scripts/__tests__/view-switching.test.mjs`。
+- 整页切换**不做位移**、不做新旧两页同时半透明的交叉（整块区域先暗一下）。宿主缺省的 `.page-*` 是 220ms 交叉 + 10px 位移，桌面应用在自己的全局样式里收窄成淡出（bedcode 桌面是整页瞬时，不动）。
+- 切换瞬间会改变布局的东西不要放在页签 / 视图容器上方：bedcode 移动端的应用级头部已移进任务 / 设置面板内部（`AppHeader`），面板区高度恒定。
+- 切换内容的滚动容器给 `scrollbar-gutter: stable`，滚动条显隐不引起横向位移。
+
+### 8.4 z 层级：宿主段位与应用侧上限
+
+宿主 z 段位已统一为双端同名同值的 token（真源 = 平台仓双端 `src/style.css` 的 `--z-*`，表见平台仓 `docs/frontend.md` §4.6）：状态栏 20 → 标题栏 30 → 悬浮导航 / 应用全局浮层 40 → 多任务 44 → 面板 45 → 宿主弹窗 50 → 右键菜单 / 通知栏 60 → 启动 / 全屏加载 100 → 授权 / 同意弹窗 9999。
+
+- **应用弹层段 = 40–43**：40 基础弹层（modal / sheet / dialog / 全屏遮罩）；41 弹层上的浮层（下拉 / 菜单 / tooltip / 加载遮罩 / toast）；42 弹层上的弹层；43 应用内最高层。整体低于宿主 44 及以上；授权弹窗双端都在 9999，应用弹层盖不住它。应用源码不写高于 43 的值。
+- 面内局部层级（页签、吸顶、输入条、面板内下拉等）留在 39 及以下。
+- 第三方弹层要显式收进段位：sonner toast 自带 `z-index: 999999999`，应用侧用 `[data-sonner-toaster] { z-index: 41 }` 压回（bedcode 桌面已加）。
+- SDK 组件（`PluginGlobalDialog` 弹层 40、`Select` 面板 41）已在平台仓源码对齐；应用吃的是已发布包，要等 SDK 发布并升级依赖后才在产物里生效。
+
+### 8.5 与 modern-web-guidance 的裁决
+
+- `css` 指南建议「核心设计变量放 `:root`」：本仓 `:root` 归宿主，应用只在文档根发布带自己命名空间前缀的 token，其余挂应用根容器。
+- `css` 指南「不要全局 reset」：应用仍带一份 Tailwind preflight（与宿主同版本、同取值，靠约束 1 机器判），这样应用在单测 / 独立预览里也自洽；代价是宿主升级 Tailwind 大版本时必须同步，快照比对会先红。
+
