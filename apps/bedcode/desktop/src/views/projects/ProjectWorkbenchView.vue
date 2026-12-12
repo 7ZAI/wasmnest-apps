@@ -2251,15 +2251,17 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 页头主视图切换：分段控件，与右侧状态区同一行；不占终端子页头的高度 */
+/* 页头主视图切换：分段控件，与右侧状态区同一行；不占终端子页头的高度。
+   底色走主题色：轨道用 primary 的淡色底，选中段用 primary 实底 + 对比文字；
+   不再用 --bg-hover 灰底——灰底在页头里几乎看不出当前停在哪一栏。 */
 .wb-main-view-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, var(--border));
   border-radius: 8px;
-  background: var(--bg-page);
+  background: var(--color-primary-light);
 }
 
 .wb-main-tab {
@@ -2276,17 +2278,27 @@ onUnmounted(() => {
 }
 
 .wb-main-tab:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--text-primary);
 }
 
 .wb-main-tab[aria-selected='true'] {
-  color: var(--text-primary);
-  background: var(--bg-hover);
+  color: var(--color-primary-contrast);
+  background: var(--color-primary);
+}
+
+.wb-main-tab[aria-selected='true']:hover {
+  background: var(--color-primary-hover);
 }
 
 .wb-main-tab:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+}
+
+/* 选中段本身就是 primary 实底：焦点环必须换对比色，否则与底色同色看不见 */
+.wb-main-tab[aria-selected='true']:focus-visible {
+  outline-color: var(--color-primary-contrast);
 }
 
 /**

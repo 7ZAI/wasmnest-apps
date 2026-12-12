@@ -1416,6 +1416,11 @@ onMounted(async () => {
   height: 16px;
   padding: 0;
 }
+.news-field input:focus-visible {
+  outline: none;
+  border-color: var(--color-info);
+  box-shadow: var(--shadow-input-focus);
+}
 .news-field small {
   font-size: var(--font-size-tag, 11px);
   color: var(--text-tertiary);

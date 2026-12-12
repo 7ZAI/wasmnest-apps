@@ -9,3 +9,38 @@
 
 /* 这里**不写** :root token 兜底：挂载包 CSS 由 JS 在宿主 style.css 之后注入，
    同特异性的 :root 会覆盖宿主的浅色 --bg-page（一挂载应用整窗变暗）。 */
+
+/* ==================== 整页切换：旧页淡出、新页同帧就位 ====================
+ *
+ * 宿主缺省的 page 过渡是 220ms 双向半透明交叉 + 10px 位移：整页切换时新旧两页同时
+ * 半透明叠在一起，整块区域先暗一下再滑上来，读起来就是「抖一下 + 闪一下」。这里只留
+ * 合成层上的淡出——新页第一帧就完整就位并决定容器高度，旧页盖在其上淡出；无空帧、
+ * 无位移、无布局变化。宿主的减弱动态与动画总开关（!important）仍然优先生效。
+ *
+ * 选择器重复写 .page-swap 是为了把特异性抬到 (0,3,0)，压过宿主带效果变体的
+ * `html[data-page-fx='…'] .page-enter-from`（0,2,1）。 */
+.page-swap.page-swap .page-enter-active {
+  transition: none;
+  will-change: auto;
+}
+
+.page-swap.page-swap .page-enter-from {
+  opacity: 1;
+  transform: none;
+}
+
+.page-swap.page-swap .page-leave-active {
+  transition: opacity 140ms ease-out;
+  will-change: opacity;
+}
+
+.page-swap.page-swap .page-leave-to {
+  opacity: 0;
+  transform: none;
+}
+
+/* 配置页三个视图各自滚动：滚动条槽位常驻，视图内容长短不同、滚动条显隐时
+   居中内容不横移。 */
+.page-swap > .view-scroll {
+  scrollbar-gutter: stable;
+}

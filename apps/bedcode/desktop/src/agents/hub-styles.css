@@ -72,10 +72,10 @@
        ⑥ 同一槽位浅/深取色相一致 ≤ 6°（切主题时身份色不变）
      最差实测：card 3.51 / pair 43.7 / sem 34.5 / pri 22.5（浅），
                 card 3.89 / pair 36.8 / sem 27.4 / pri 26.5（深） */
-  --chart-c1: #6f5b3d;
-  --chart-c2: #3b3b60;
-  --chart-c3: #509b69;
-  --chart-c4: #bf69a2;
+  --ah-chart-c1: #6f5b3d;
+  --ah-chart-c2: #3b3b60;
+  --ah-chart-c3: #509b69;
+  --ah-chart-c4: #bf69a2;
 
   /* 节奏热力图色阶（单色**顺序标度**，4 档 + 空格）：
      空格用 --bg-hover（轨道底）；四档取 GitHub 提交节奏贡献图的经典绿阶
@@ -84,10 +84,10 @@
      「若有若无」；WCAG 1.4.11 不适用于「数值另有文字通道」的标度格），
      已在 styleGuards 里以豁免登记，判据换成「亮度单调 + 顶档 ≥ 3:1 +
      每格有 title/aria 文字替代」。 */
-  --chart-heat-1: #9be9a8;
-  --chart-heat-2: #40c463;
-  --chart-heat-3: #30a14e;
-  --chart-heat-4: #216e39;
+  --ah-chart-heat-1: #9be9a8;
+  --ah-chart-heat-2: #40c463;
+  --ah-chart-heat-3: #30a14e;
+  --ah-chart-heat-4: #216e39;
 
   /* 自定义日志来源的字母徽标底色：6 档中性混色（--bg-hover 往 --text-primary
      方向按 6% 步进加深），既能按名字稳定取一档做视觉区分，又不引入
@@ -103,17 +103,17 @@
 
 :root.dark {
   /* 深色下的 c1/c2 同色相提亮（沿用票 13 实测值），c3/c4 同规则 */
-  --chart-c1: #83835a;
-  --chart-c2: #7c7ca2;
-  --chart-c3: #359756;
-  --chart-c4: #d770b4;
+  --ah-chart-c1: #83835a;
+  --ah-chart-c2: #7c7ca2;
+  --ah-chart-c3: #359756;
+  --ah-chart-c4: #d770b4;
 
   /* 热力色阶深色版：GitHub 深色贡献图绿阶（0e4429 → 006d32 → 26a641 →
      39d353；深色底上档次越高越亮，与浅色主题的「越深越多」同为单调标度） */
-  --chart-heat-1: #0e4429;
-  --chart-heat-2: #006d32;
-  --chart-heat-3: #26a641;
-  --chart-heat-4: #39d353;
+  --ah-chart-heat-1: #0e4429;
+  --ah-chart-heat-2: #006d32;
+  --ah-chart-heat-3: #26a641;
+  --ah-chart-heat-4: #39d353;
 }
 
 /* ==================== 字号层级（本插件唯一口径） ====================
@@ -848,7 +848,7 @@
 
 /* 摘掉宿主壳的统一焦点环（2026-11-13 用户反馈：skills 搜索框聚焦时「双层边框」）。
  *
- * 宿主 `shell/styles/shell.css` 有一条全局规则
+ * 宿主 `shell/styles/shell.css` 历史上有一条全局规则
  * `.shell-root :is(button, a, [tabindex], input, select, textarea, summary):focus-visible`
  * —— 特异性 0,3,0，**盖过**上面的 `.ah-input:focus { outline: none }`（0,2,0）。
  * 而应用挂载槽（AppMountSlot）就在 `.shell-root` 里，于是输入框聚焦时在
@@ -856,9 +856,10 @@
  * `outline: 2px solid rgb(37, 99, 235); outline-offset: 2px`；环色取宿主
  * `--color-info`，也不跟应用色板走），看起来就是双层边框。
  *
- * 插件输入控件已自带明确的焦点态（边框换 primary + 柔光环），故按控件类型逐条摘环。
+ * 壳侧现已把文本输入类移出该收口清单（新宿主不再画输入环）；应用仍可能跑在
+ * 旧宿主运行时上，故保留本覆盖作为防御——旧宿主下依然按得住双层边框。
  * 选择器带元素名（类型选择器）把特异性抬到 0,3,1：稳定压过壳环，既不依赖 CSS
- * 注入顺序，也不用 !important（`input` / `select` / `textarea` 都是壳环清单成员）。 */
+ * 注入顺序，也不用 !important。 */
 .ah-view input.ah-input:focus-visible,
 .ah-view select.ah-input:focus-visible,
 .ah-view textarea.ah-input:focus-visible {
@@ -1675,7 +1676,7 @@
 .ah-modal {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2096,19 +2097,19 @@
 
 /* lv0 = 空格（用轨道底）；lv1..lv4 = 色阶，亮度单调递减 */
 .ah-heat-cell.lv1 {
-  background: var(--chart-heat-1);
+  background: var(--ah-chart-heat-1);
 }
 
 .ah-heat-cell.lv2 {
-  background: var(--chart-heat-2);
+  background: var(--ah-chart-heat-2);
 }
 
 .ah-heat-cell.lv3 {
-  background: var(--chart-heat-3);
+  background: var(--ah-chart-heat-3);
 }
 
 .ah-heat-cell.lv4 {
-  background: var(--chart-heat-4);
+  background: var(--ah-chart-heat-4);
 }
 
 .ah-heat-foot {
@@ -2161,19 +2162,19 @@
 }
 
 .ah-heat-swatch.lv1 {
-  background: var(--chart-heat-1);
+  background: var(--ah-chart-heat-1);
 }
 
 .ah-heat-swatch.lv2 {
-  background: var(--chart-heat-2);
+  background: var(--ah-chart-heat-2);
 }
 
 .ah-heat-swatch.lv3 {
-  background: var(--chart-heat-3);
+  background: var(--ah-chart-heat-3);
 }
 
 .ah-heat-swatch.lv4 {
-  background: var(--chart-heat-4);
+  background: var(--ah-chart-heat-4);
 }
 
 /* ---------- CLI 占比环 ---------- */
@@ -2212,7 +2213,7 @@
 /* 面积填充：纯 token 半透明（不用 linearGradient——渐变需要全局唯一的
    SVG id，在插件注入的 HTML 里会与宿主/其他插件的 id 撞名） */
 .ah-trend-area {
-  fill: var(--chart-c1);
+  fill: var(--ah-chart-c1);
   fill-opacity: 0.2;
 }
 
@@ -2331,7 +2332,7 @@
   border-radius: var(--radius-tag);
   /* 填充用 transform: scaleX 由 0 起（见组件内 width 绑定）：内容扩张
      动画必须走 grid-template-rows/max-height，装饰条走 scaleX 不会拉变形 */
-  background: var(--chart-c1);
+  background: var(--ah-chart-c1);
 }
 
 .ah-bars-val {

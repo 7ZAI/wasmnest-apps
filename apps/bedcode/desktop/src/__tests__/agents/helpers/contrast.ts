@@ -249,7 +249,7 @@ function resolveMixed(vars: Record<string, string>, expr: string, base?: Rgb): R
   return colorMix(a, Number(mix[2]), b)
 }
 
-/** 解析插件派生的 var()（--ah-* / --chart-* 定义在 agent-hub styles.css 的 :root 块） */
+/** 解析插件派生的 var()（--ah-* / --ah-chart-* 定义在 agent-hub styles.css 的 :root 块） */
 export function resolveAh(vars: Record<string, string>, expr: string, base?: Rgb): Rgb {
   const varM = expr.trim().match(/^var\((--[\w-]+)\)$/)
   if (!varM) return resolve(vars, expr, base)
@@ -566,7 +566,7 @@ export interface ChartPairCheck {
 }
 
 /** 分类色槽（styles.css `:root` 里登记的那些；顺序即色相分组序） */
-export const CHART_SLOTS = ['--chart-c1', '--chart-c2', '--chart-c3', '--chart-c4']
+export const CHART_SLOTS = ['--ah-chart-c1', '--ah-chart-c2', '--ah-chart-c3', '--ah-chart-c4']
 
 /**
  * 分类色组校验（4 槽全组两两）：
@@ -654,7 +654,7 @@ export interface HeatRampCheck {
  * **顶档 ≥ 3:1**（最重的那一格必须看得见）。
  */
 export function runHeatRampCheck(agentHubDir = AGENT_HUB, hostStyle = HOST_STYLE): HeatRampCheck {
-  const steps = ['--chart-heat-1', '--chart-heat-2', '--chart-heat-3', '--chart-heat-4']
+  const steps = ['--ah-chart-heat-1', '--ah-chart-heat-2', '--ah-chart-heat-3', '--ah-chart-heat-4']
   const themes = loadThemes(hostStyle)
   const worstPerStep = steps.map((step) => ({ step, worst: Infinity, worstTheme: '' }))
   // 逐主题判定单调（同一主题内比较才有意义）

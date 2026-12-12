@@ -86,7 +86,7 @@ describe('Tooltip Component', () => {
     })
 
     // tooltip 内容初始不可见（v-if="visible"，visible 初始值为 false）
-    const tooltipContent = wrapper.find('.fixed.z-50')
+    const tooltipContent = wrapper.find('.fixed.z-\\[41\\]')
     expect(tooltipContent.exists()).toBe(false)
   })
 
@@ -123,7 +123,7 @@ describe('Tooltip Component', () => {
     await wrapper.vm.$nextTick()
 
     // tooltip 应该渲染到 body 中
-    const tooltip = document.querySelector('.fixed.z-50')
+    const tooltip = document.querySelector('.fixed.z-\\[41\\]')
     expect(tooltip).toBeTruthy()
   })
 
@@ -150,7 +150,7 @@ describe('Tooltip Component', () => {
     vi.advanceTimersByTime(0)
     await wrapper.vm.$nextTick()
 
-    const tooltip = document.querySelector('.fixed.z-50')
+    const tooltip = document.querySelector('.fixed.z-\\[41\\]')
     expect(tooltip).toBeTruthy()
     expect(tooltip?.classList.contains('bg-card')).toBe(true)
     expect(tooltip?.classList.contains('rounded-btn')).toBe(true)
@@ -179,7 +179,7 @@ describe('Tooltip Component', () => {
     vi.advanceTimersByTime(0)
     await wrapper.vm.$nextTick()
 
-    const tooltip = document.querySelector('.fixed.z-50')
+    const tooltip = document.querySelector('.fixed.z-\\[41\\]')
     expect(tooltip).toBeTruthy()
     expect(tooltip?.textContent).toContain('Tooltip message')
   })

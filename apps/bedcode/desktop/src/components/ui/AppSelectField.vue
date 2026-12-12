@@ -316,7 +316,7 @@ const selectedLabel = computed(() => {
  * 无最大高度（2026-12-11 实测：弹窗内只剩选中项文字，其余选项看不见）。
  */
 :global(.app-select-content) {
-  z-index: 60;
+  z-index: 41;
   min-width: var(--reka-select-trigger-width);
   max-height: var(--reka-select-content-available-height, 280px);
   overflow: hidden;

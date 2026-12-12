@@ -9,7 +9,7 @@
         <div
           v-if="visible"
           ref="tooltipRef"
-          class="fixed z-50 px-3 py-1.5 text-sm rounded-btn shadow-lg border whitespace-nowrap bg-card text-[var(--text-primary)] border-[var(--border)]"
+          class="fixed z-[41] px-3 py-1.5 text-sm rounded-btn shadow-lg border whitespace-nowrap bg-card text-[var(--text-primary)] border-[var(--border)]"
           :style="positionStyle"
         >
           {{ content }}

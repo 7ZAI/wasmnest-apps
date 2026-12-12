@@ -2,7 +2,7 @@
   <!-- 删除等破坏性操作的确认弹窗（自绘覆盖层，禁原生 confirm） -->
   <Teleport to="body">
     <Transition name="confirm-fade" appear>
-      <div class="fixed inset-0 z-[9999] flex items-center justify-center p-6">
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-6">
         <!-- 半透明遮罩：mousedown 遮罩关闭（弹窗主体是 sibling 且层级更高，点击不触达遮罩） -->
         <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @mousedown="onCancel"></div>
 

@@ -90,7 +90,7 @@ onBeforeUnmount(stopTick)
 .ft-batch-overlay {
   position: fixed;
   inset: 0;
-  z-index: 998;
+  z-index: 41;
   display: flex;
   align-items: center;
   justify-content: center;

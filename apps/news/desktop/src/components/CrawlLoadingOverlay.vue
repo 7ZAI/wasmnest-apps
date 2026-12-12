@@ -68,7 +68,7 @@ onBeforeUnmount(() => {
 .news-crawl-layer {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 40;
   display: grid;
   place-items: center;
   padding: 24px;

@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div
       v-if="modelValue"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4"
+      class="fixed inset-0 z-40 flex items-center justify-center p-4"
       @click.self="closeOnBackdrop && close()"
     >
       <!-- Backdrop：纯色遮罩，不做背景模糊——WebKit 在 opacity 过渡期间

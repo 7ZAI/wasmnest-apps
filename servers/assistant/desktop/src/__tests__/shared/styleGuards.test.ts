@@ -42,6 +42,10 @@ describe('Nest 界面样式契约', () => {
       'shared/components/ProviderSettings.vue',
       ".nest-settings__field > input:not([type='radio']):focus-visible",
     ],
+    [
+      'shared/components/AssistantSettingsPanel.vue',
+      '.nest-settings-panel__field input:focus-visible',
+    ],
     ['shared/components/MemoryView.vue', 'input.nest-memory__input:focus-visible'],
     ['shared/components/MemoryView.vue', 'textarea.nest-memory__textarea:focus-visible'],
     ['shared/components/ChatView.vue', 'input.nest-chat__rename-input:focus-visible'],

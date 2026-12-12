@@ -469,6 +469,12 @@ onMounted(() => {
   font-family: inherit;
 }
 
+.nest-settings-panel__field input:focus-visible {
+  outline: none;
+  border-color: var(--nest-accent);
+  box-shadow: var(--nest-shadow-focus);
+}
+
 .nest-settings-panel__field small {
   font-size: var(--nest-font-xs);
   color: var(--nest-faint);

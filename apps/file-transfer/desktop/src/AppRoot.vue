@@ -43,7 +43,7 @@ const hasRequest = computed(() => consent.currentRequest.value != null)
 .ft-consent-overlay {
   position: fixed;
   inset: 0;
-  z-index: 999;
+  z-index: 43;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -130,7 +130,7 @@
     <Teleport to="body">
       <div
         v-if="showRendererOverrideModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+        class="fixed inset-0 z-40 flex items-center justify-center bg-black/50"
         @click.self="cancelRendererOverride"
       >
         <div
@@ -176,7 +176,7 @@
     <Teleport to="body">
       <div
         v-if="contextMenu.visible"
-        class="fixed z-40 min-w-[132px] rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-xl"
+        class="fixed z-[41] min-w-[132px] rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-xl"
         :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         data-testid="terminal-context-menu"
         @click.stop

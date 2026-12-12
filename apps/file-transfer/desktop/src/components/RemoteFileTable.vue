@@ -72,8 +72,9 @@ function onRowDblClick(entry: RemoteEntry): void {
       </template>
     </div>
 
-    <!-- 加载 / 错误 / 空态 / 表格：状态切换交叉淡入，避免目录跳转闪烁 -->
-    <Transition name="ft-swap" mode="out-in">
+    <!-- 加载 / 错误 / 空态 / 表格：新状态同帧就位，旧状态盖在其上淡出（无空帧、无高度塌陷） -->
+    <div class="ft-swap-area">
+      <Transition name="ft-swap">
       <div v-if="loading" class="ft-loading">{{ t('transfer.table.loading') }}</div>
       <div v-else-if="errorKey" class="ft-empty">{{ t(errorKey) }}</div>
       <div v-else-if="entries.length === 0" class="ft-empty">
@@ -162,6 +163,7 @@ function onRowDblClick(entry: RemoteEntry): void {
           </tbody>
         </table>
       </div>
-    </Transition>
+      </Transition>
+    </div>
   </div>
 </template>

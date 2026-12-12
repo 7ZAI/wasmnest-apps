@@ -10,6 +10,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 应用 Toast（vue-sonner）收进应用弹层段：sonner 自带 z-index 999999999，会压过宿主
+   授权层（--z-emergency）。41 = 弹层上的浮层。 */
+[data-sonner-toaster] {
+  z-index: 41;
+}
+
 /* 这里**不写** :root token 兜底：挂载包 CSS 由 JS 在宿主 style.css 之后注入，
    同特异性的 :root 会覆盖宿主的浅色 --bg-page（实测现象：浅色主题下一挂载应用
    整窗变暗）。宿主/开发壳一定已提供 token，无需本地回退。 */

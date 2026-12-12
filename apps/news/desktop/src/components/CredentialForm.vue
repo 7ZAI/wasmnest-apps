@@ -201,8 +201,9 @@ defineExpose({
   font-size: var(--font-size-body, 13px);
 }
 .news-field input:focus-visible {
-  outline: 2px solid var(--color-info);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--color-info);
+  box-shadow: var(--shadow-input-focus);
 }
 /* 宿主共享 Select 的内部结构：标签与触发按钮对齐本应用的字段刻度 */
 .news-field :deep(.form-group) {

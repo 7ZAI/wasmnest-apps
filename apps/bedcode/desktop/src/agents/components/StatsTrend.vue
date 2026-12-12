@@ -54,10 +54,10 @@ const GEO = { w: 720, h: 180, /** 基线（底部留 2px，避免描边被裁）
 
 /** 构成堆叠的固定语义序（自下而上）；色槽 c1..c4 与图例一一对应 */
 const STACK_SERIES = [
-  { key: 'tokens_in', color: 'var(--chart-c1)' },
-  { key: 'tokens_out', color: 'var(--chart-c2)' },
-  { key: 'tokens_cache_read', color: 'var(--chart-c3)' },
-  { key: 'tokens_cache_write', color: 'var(--chart-c4)' },
+  { key: 'tokens_in', color: 'var(--ah-chart-c1)' },
+  { key: 'tokens_out', color: 'var(--ah-chart-c2)' },
+  { key: 'tokens_cache_read', color: 'var(--ah-chart-c3)' },
+  { key: 'tokens_cache_write', color: 'var(--ah-chart-c4)' },
 ] as const
 
 const n = computed(() => props.rows.length)
@@ -279,7 +279,7 @@ const tableMode = ref(false)
             v-if="mode === 'total'"
             :d="linePath"
             class="ah-trend-line"
-            stroke="var(--chart-c1)"
+            stroke="var(--ah-chart-c1)"
           />
         </svg>
         <div class="ah-trend-hits">
@@ -338,7 +338,7 @@ const tableMode = ref(false)
         </span>
       </template>
       <span v-else>
-        <span class="ah-st-k" style="background: var(--chart-c1)" />
+        <span class="ah-st-k" style="background: var(--ah-chart-c1)" />
         {{ t(`hub.st.metric.${metric}`) }}
       </span>
     </div>

@@ -307,7 +307,7 @@ function onFontSize(value: number | null): void {
 <style scoped>
 .wb-code-settings {
   position: fixed;
-  z-index: 45;
+  z-index: 40;
   width: min(320px, calc(100vw - 16px));
   max-height: min(72vh, calc(100vh - 16px));
   overflow-y: auto;
