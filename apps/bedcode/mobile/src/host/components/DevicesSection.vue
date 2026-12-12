@@ -137,9 +137,11 @@
         </div>
       </Transition>
 
-      <!-- 主内容区互斥分支（已连接 / 扫描面板 / mDNS 发现 / 历史列表）：切换时淡入淡出（mode="out-in"），
-          避免卡片硬切闪动；分支均需显式 key（同标签 div 复用会跳过过渡） -->
-      <Transition name="fade" mode="out-in">
+      <!-- 主内容区互斥分支（已连接 / 扫描面板 / mDNS 发现 / 历史列表）：新分支同帧就位并决定
+          高度，旧分支脱离布局原地淡出（无空帧、无高度塌陷）；分支均需显式 key（同标签 div
+          复用会跳过过渡） -->
+      <div class="fade-swap">
+        <Transition name="fade-swap">
         <!-- Connected: 当前设备（会话配置已迁移到会话页） -->
         <div v-if="isConnected" key="connected" class="pb-8">
           <div class="pt-2 space-y-3">
@@ -580,7 +582,8 @@
             </Transition>
           </div>
         </div>
-      </Transition>
+        </Transition>
+      </div>
     </div>
 
     <!-- Action Buttons (when not connected)：底部两枚 CTA 常驻（扫码 / 手动），不再随 mDNS
@@ -590,8 +593,9 @@
       class="flex-shrink-0 p-4 space-y-3"
       style="padding-bottom: max(1rem, var(--safe-area-bottom, 0px))"
     >
-      <!-- 相机态与默认态互斥：切换淡入淡出，避免按钮块硬切闪动 -->
-      <Transition name="fade" mode="out-in">
+      <!-- 相机态与默认态互斥：新按钮同帧就位，旧按钮块脱离布局原地淡出（无空帧、无高度塌陷） -->
+      <div class="fade-swap">
+        <Transition name="fade-swap">
         <!-- 二维码扫描：启动后按钮切换为「停止扫描」（红色） -->
         <button
           v-if="showScanner"
@@ -647,7 +651,8 @@
             {{ t('hub.manualConnect') }}
           </button>
         </div>
-      </Transition>
+        </Transition>
+      </div>
     </div>
 
     <!-- Manual Connect Dialog -->
@@ -1482,6 +1487,33 @@ function errText(e: unknown): string {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* 互斥分支切换（外层 .fade-swap 包一层 relative）：新分支同帧就位并决定容器高度，旧分支
+   脱离布局、原地淡出。不用 mode="out-in"：先出后进会在两分支之间留出 200ms 的空容器，
+   高度塌成 0 再弹回，整块页面跳一下。 */
+.fade-swap {
+  position: relative;
+}
+
+.fade-swap-leave-active {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
+}
+
+.fade-swap-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-swap-leave-active {
+    transition: none;
+  }
 }
 
 .config-list-enter-active {

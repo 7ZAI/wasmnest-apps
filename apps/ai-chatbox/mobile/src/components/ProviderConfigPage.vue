@@ -15,8 +15,10 @@
       <div class="w-16"></div>
     </header>
 
-    <!-- 视图切换：设置页 / 模板选择 / 表单（淡入 + 横向滑入，先出后进避免布局跳动） -->
-    <Transition name="view-slide" mode="out-in">
+    <!-- 视图切换：设置页 / 模板选择 / 表单。新视图同帧就位，旧视图盖在其上淡出。
+         外层 relative + flex 列：旧视图脱离布局后仍铺满「顶栏以下」的区域，新视图独占布局。 -->
+    <div class="relative flex-1 min-h-0 flex flex-col">
+      <Transition name="view-slide">
       <!-- 视图一：设置页主页（供应商折叠摘要 + 应用设置；设置归属 wasm-app） -->
       <div v-if="view === 'settings'" key="settings" class="flex-1 overflow-y-auto px-4 py-4">
         <ProviderSummarySection
@@ -73,7 +75,8 @@
           @delete="handleDelete"
         />
       </div>
-    </Transition>
+      </Transition>
+    </div>
   </div>
 </template>
 
@@ -216,16 +219,21 @@ defineExpose({ goBack })
 
 <style scoped>
 /* 视图切换（设置页 → 模板选择 → 表单）：淡入 + 横向滑入，出向轻微左移 */
-.view-slide-enter-active,
+/* 视图切换：新视图同帧就位（不做入场动画），旧视图脱离布局、盖在新视图上淡出。
+   不用 mode="out-in"：先出后进会在两视图之间留出 160ms 的空容器。 */
 .view-slide-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-.view-slide-enter-from {
-  opacity: 0;
-  transform: translateX(12px);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
 }
 .view-slide-leave-to {
   opacity: 0;
-  transform: translateX(-8px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-slide-leave-active {
+    transition: none;
+  }
 }
 </style>

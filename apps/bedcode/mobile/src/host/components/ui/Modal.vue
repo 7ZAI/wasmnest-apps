@@ -3,7 +3,7 @@
     <Transition name="center-modal">
       <div
         v-if="modelValue"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 mobile-ui"
+        class="fixed inset-0 z-40 flex items-center justify-center p-4 mobile-ui"
         data-bedcode-surface
         @click.self="closeOnBackdrop && close()"
       >

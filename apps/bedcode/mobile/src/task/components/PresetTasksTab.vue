@@ -203,7 +203,7 @@
       <Transition name="center-modal">
         <div
           v-if="showFileExplorer && fileExplorerSessionId"
-          class="fixed inset-0 z-[100] flex items-center justify-center p-[10%] mobile-ui"
+          class="fixed inset-0 z-40 flex items-center justify-center p-[10%] mobile-ui"
           data-bedcode-surface
         >
           <div

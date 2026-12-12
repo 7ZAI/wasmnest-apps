@@ -1,7 +1,7 @@
 <template>
   <div class="relative h-full flex flex-col bg-[var(--mobile-bg-primary)]">
-    <!-- 配置页 / 聊天区切换（淡入淡出 + 轻微位移，避免闪现） -->
-    <Transition name="page-fade" mode="out-in">
+    <!-- 配置页 / 聊天区切换：新页同帧就位，旧页盖在其上淡出（无空帧、无位移） -->
+    <Transition name="page-fade">
       <ProviderConfigPage
         v-if="showConfigPage"
         key="config"
@@ -471,18 +471,23 @@ onUnmounted(() => {
 .drawer-leave-to .drawer-panel {
   transform: translateX(-100%);
 }
-/* 配置页 / 聊天区切换：淡入淡出 + 轻微纵向位移（mode="out-in" 先出后进） */
-.page-fade-enter-active,
+/* 配置页 / 聊天区切换：新页同帧就位（不做入场动画），旧页脱离布局、盖在新页上淡出。
+   不用 mode="out-in"：先出后进会在两页之间留出近 200ms 的空容器（闪一下底色）；
+   旧页留在流里与新页并存又会叠出双份高度。 */
 .page-fade-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.page-fade-enter-from {
-  opacity: 0;
-  transform: translateY(4px);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
 }
 .page-fade-leave-to {
   opacity: 0;
-  transform: translateY(-2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-fade-leave-active {
+    transition: none;
+  }
 }
 /* 限流重试滑出条：自输入区上缘滑入（位移 + 淡入，250ms 缓出） */
 .retry-slide-enter-active,

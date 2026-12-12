@@ -9,42 +9,9 @@
     <TerminalView v-if="terminalSession" :session-id="terminalSession.id" :back="closeTerminal" />
 
     <template v-else>
-      <!-- ==================== 应用级头部（仅任务 / 设置页签；连接与会话页自带页头） ====================
-           旧宿主是「每页自带头部」形态：连接页「连接配对」+ 状态小字 + 雷达按钮，会话页「会话」+ 刷新。
-           本组件仅给尚未自持页头的页签（任务 / 设置）画应用级头部，避免两层头部叠在同一屏。 -->
-      <div v-if="showAppHeader" class="flex items-center gap-2 px-4 pt-3 pb-3 flex-shrink-0">
-        <span class="text-base font-semibold" :style="{ color: 'var(--mobile-text-primary)' }">
-          {{ t(headerTitleKey) }}
-        </span>
-        <!-- 连接状态：一处小字 + 一个点。状态是事实不是徽章，不给底色 -->
-        <span
-          class="flex items-center gap-1.5 shrink-0 ml-1"
-          :style="{ color: 'var(--mobile-text-muted)' }"
-          :data-connected="isConnectedState ? 'true' : 'false'"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            class="status-dot"
-            :style="{ background: isConnectedState ? 'var(--mobile-success)' : 'var(--mobile-text-disabled)' }"
-            aria-hidden="true"
-          />
-          <span class="text-[var(--font-size-sm)]">{{ t(statusTextKey) }}</span>
-        </span>
-        <div class="flex-1" />
-        <button
-          v-if="isAuthenticated"
-          type="button"
-          class="flex items-center justify-center -mr-2 min-w-[44px] min-h-[44px] rounded-[var(--bc-radius-control)] transition-colors active:opacity-70"
-          :style="{ color: 'var(--mobile-text-secondary)' }"
-          :aria-label="t('app.refresh')"
-          @click="onRefreshSessions"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-        </button>
-      </div>
+      <!-- 应用级头部（任务 / 设置页签）渲染在各自面板内部（AppHeader）：头部放在页签容器上方时，
+           它随页签出现 / 消失会让面板区高度在切页瞬间变化，正在滑出的旧面板整块上下跳一段。
+           连接页与项目页自带 page-header，不叠应用级头部。 -->
 
       <!-- 重连横幅（引擎事实：重连中计数） -->
       <p
@@ -85,15 +52,35 @@
         </div>
         <div
           v-if="isVisited('tasks')"
-          :class="['app-tab-panel absolute inset-0', panelClass('tasks')]"
+          :class="['app-tab-panel absolute inset-0 flex flex-col', panelClass('tasks')]"
         >
-          <AutoTaskToolboxView @open-connection="onSelectTab('connection')" />
+          <AppHeader
+            :title="t('app.nav.tasks')"
+            :status-text="t(statusTextKey)"
+            :connected="isConnectedState"
+            :authenticated="isAuthenticated"
+            :refresh-label="t('app.refresh')"
+            @refresh="onRefreshSessions"
+          />
+          <div class="flex-1 min-h-0 relative">
+            <AutoTaskToolboxView @open-connection="onSelectTab('connection')" />
+          </div>
         </div>
         <div
           v-if="isVisited('settings')"
-          :class="['app-tab-panel absolute inset-0 overflow-y-auto', panelClass('settings')]"
+          :class="['app-tab-panel absolute inset-0 flex flex-col', panelClass('settings')]"
         >
-          <SettingsPage />
+          <AppHeader
+            :title="t('app.title')"
+            :status-text="t(statusTextKey)"
+            :connected="isConnectedState"
+            :authenticated="isAuthenticated"
+            :refresh-label="t('app.refresh')"
+            @refresh="onRefreshSessions"
+          />
+          <div class="flex-1 min-h-0 overflow-y-auto">
+            <SettingsPage />
+          </div>
         </div>
       </div>
 
@@ -111,7 +98,7 @@
  * `com.wasmnest.bedcode`）在宿主壳内的运行面（壳 /mobile/shell →
  * 应用运行屏 → 本组件）。它承接旧宿主 `MobileLayout + MobileSwipeContainer +
  * MobileNav` 三件套的职责：
- * - 头部（标题 / 连接状态 / 刷新）与页签容器在本组件
+ * - 头部（标题 / 连接状态 / 刷新）在任务 / 设置面板内（AppHeader），页签容器在本组件
  * - 底部导航见 ./components/NavBar.vue（复刻旧宿主 MobileNav）
  * - 横滑翻页经 SDK useSwipeTabs；嵌套区（任务页三页签）越界时经
  *   ./swipeArbitration 上交本组件——旧宿主由 MobileSwipeContainer 承担的仲裁职责
@@ -138,6 +125,7 @@ import SettingsPage from '../settings/SettingsPage.vue'
 import AutoTaskToolboxView from '../task/components/AutoTaskToolboxView.vue'
 import TerminalView from '../terminal/TerminalView.vue'
 import NavBar from './components/NavBar.vue'
+import AppHeader from './components/AppHeader.vue'
 import { dockClassOf, enterSideOf, neighborTabId } from './panelDock'
 import { setSwipeDelegate } from './swipeArbitration'
 import { useAppTabs, type AppTab } from './useAppTabs'
@@ -185,26 +173,6 @@ void appSettings.load()
 
 const isAuthenticated = ctrl.isAuthenticated
 const reconnectBanner = ctrl.reconnectBanner
-
-/**
- * 应用级头部是否渲染（仅任务 / 设置页签）
- *
- * 连接页与项目页自带 `page-header`（旧宿主形态），故这两页不再叠加应用级头部；
- * 任务 / 设置尚未自持页头，仍由本组件统一标题 + 状态 + 刷新。
- */
-const showAppHeader = computed(
-  () => tabs.active.value !== 'connection' && tabs.active.value !== 'projects',
-)
-
-/**
- * 应用级头部标题键
- *
- * 任务页自称「任务」（与底部导航同一文案键，避免同屏两处叫不同名）；设置页沿用
- * `app.title` 的旧口径——本次改名只针对任务页，不顺带改设置页的页头。
- */
-const headerTitleKey = computed(() =>
-  tabs.active.value === 'tasks' ? 'app.nav.tasks' : 'app.title',
-)
 
 /** 连接状态 → 文案键（复用 host 域状态分类表，仅换 app.* 命名空间的落点） */
 const statusTextKey = computed(() => {

@@ -1,6 +1,6 @@
 <template>
   <Transition name="atp-sheet">
-    <div v-if="autoTaskPanelVisible" class="fixed inset-0 z-[100] flex items-end justify-center mobile-ui" data-bedcode-surface>
+    <div v-if="autoTaskPanelVisible" class="fixed inset-0 z-40 flex items-end justify-center mobile-ui" data-bedcode-surface>
       <div class="absolute inset-0 bg-[var(--mobile-overlay-heavy)]" @click="close"></div>
       <div class="atp-panel" :style="panelStyle">
         <!-- Header -->
@@ -208,12 +208,12 @@
     </div>
   </Transition>
 
-  <!-- 编辑任务弹窗（Teleport 脱离面板容器；z-[110] 盖住面板 z-[100]） -->
+  <!-- 编辑任务弹窗（Teleport 脱离面板容器；z-[41] 盖住面板 z-40） -->
   <Teleport to="body">
     <Transition name="atp-edit">
       <div
         v-if="editingTask"
-        class="fixed inset-0 z-[110] flex items-end justify-center mobile-ui"
+        class="fixed inset-0 z-[41] flex items-end justify-center mobile-ui"
         data-bedcode-surface
         @click.self="cancelEdit"
       >

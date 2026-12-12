@@ -3,7 +3,7 @@
     <Transition name="bottom-sheet">
     <div
       v-if="visible"
-      class="fixed inset-0 z-[var(--mobile-z-sheet)] flex items-end justify-center mobile-ui"
+      class="fixed inset-0 z-[var(--bc-z-sheet)] flex items-end justify-center mobile-ui"
       data-bedcode-surface
       @click.self="emit('close')"
     >
