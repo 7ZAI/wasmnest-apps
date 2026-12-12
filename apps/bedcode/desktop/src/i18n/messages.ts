@@ -1737,6 +1737,7 @@ export type MessageSchema = {
   'orchestration.list.create': string
   'orchestration.list.empty': string
   'orchestration.list.emptyHint': string
+  'orchestration.list.templateHint': string
   'orchestration.list.loading': string
   'orchestration.list.noMatches': string
   'orchestration.list.clearFilters': string
@@ -1750,6 +1751,32 @@ export type MessageSchema = {
   'orchestration.list.loadFailed': string
   'orchestration.list.openFailed': string
   'orchestration.list.delete': string
+  'orchestration.list.noPlanTag': string
+  // 任务：选择已有编排（工作流模板）后的一次执行
+  'orchestration.tasks.title': string
+  'orchestration.tasks.create': string
+  'orchestration.tasks.createTitle': string
+  'orchestration.tasks.empty': string
+  'orchestration.tasks.emptyHint': string
+  'orchestration.tasks.noTemplates': string
+  'orchestration.tasks.noTemplatesHint': string
+  'orchestration.tasks.goToTemplates': string
+  'orchestration.tasks.template': string
+  'orchestration.tasks.templateNodes': string
+  'orchestration.tasks.name': string
+  'orchestration.tasks.goal': string
+  'orchestration.tasks.submitHint': string
+  'orchestration.tasks.submit': string
+  'orchestration.tasks.submitting': string
+  'orchestration.tasks.cancel': string
+  'orchestration.tasks.started': string
+  'orchestration.tasks.startedWithWarning': string
+  'orchestration.tasks.planInvalid': string
+  'orchestration.tasks.createFailed': string
+  'orchestration.tasks.templateRequired': string
+  'orchestration.tasks.nameRequired': string
+  'orchestration.tasks.goalRequired': string
+  'orchestration.tasks.fromTemplate': string
   'orchestration.create.title': string
   'orchestration.create.project': string
   'orchestration.create.name': string
@@ -1778,6 +1805,8 @@ export type MessageSchema = {
   'orchestration.detail.editPlan': string
   'orchestration.detail.replan': string
   'orchestration.detail.goal': string
+  'orchestration.detail.template': string
+  'orchestration.detail.templateMissing': string
   'orchestration.detail.participants': string
   'orchestration.detail.participantActive': string
   'orchestration.detail.participantFailed': string
@@ -2125,7 +2154,9 @@ export type MessageSchema = {
   'orchestration.planError.agent-disabled': string
 
   'orchestration.tabs.list': string
+  'orchestration.tabs.tasks': string
   'orchestration.tabs.pool': string
+  'orchestration.tabs.label': string
   'orchestration.pool.refreshCli': string
   'orchestration.detail.generatePlan': string
   'orchestration.create.planFailed': string

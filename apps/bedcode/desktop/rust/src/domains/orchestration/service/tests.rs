@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{
-    answer_gate, approve, cancel, command_status, create, delete, explain, get, inbox, list, pause,
-    rebuild_projection_if_needed, recover_all, request_digest, resume, retry_node, rollup,
-    set_gate_policy, skip_node, start, start_planning, tick, tick_due, tick_with_clock,
-    update_plan, with_receipt, CreateInput, ProjectInfo, RuntimePort,
+    answer_gate, approve, cancel, command_status, create, create_task, delete, explain, get, inbox,
+    list, pause, rebuild_projection_if_needed, recover_all, request_digest, resume, retry_node,
+    rollup, set_gate_policy, skip_node, start, start_planning, tick, tick_due, tick_with_clock,
+    update_plan, with_receipt, CreateInput, CreateTaskInput, ProjectInfo, RuntimePort,
 };
 use crate::agent_pool::model::AgentProfile;
 use crate::orchestration::clock::FixedClock;
@@ -446,6 +446,175 @@ fn node_status(store: &MemoryStore, id: &str, key: &str) -> NodeStatus {
 fn tick_all(store: &MemoryStore, ports: &FakeRuntime, now: &str) {
     let report = tick(store, ports, now).unwrap();
     assert!(report.errors.is_empty(), "tick errors: {:?}", report.errors);
+}
+
+#[test]
+fn create_task_reuses_the_template_workflow_and_starts() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    let mut template_plan = golden_plan();
+    template_plan.nodes[0].prompt = "完成目标：实现断点续传".to_string();
+    create(
+        &store,
+        &ports,
+        create_input("template", template_plan, PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+
+    let created = create_task(
+        &store,
+        &ports,
+        CreateTaskInput {
+            id: "task1".to_string(),
+            template_id: "template".to_string(),
+            title: "修复登录".to_string(),
+            goal: "修复登录失败".to_string(),
+        },
+        &t(1),
+    )
+    .unwrap();
+    assert_eq!(created["status"], "running");
+    assert!(created["startError"].is_null());
+
+    let record = store.get("task1").unwrap().expect("task exists");
+    assert_eq!(record.template_id.as_deref(), Some("template"));
+    assert_eq!(record.title, "修复登录");
+    assert_eq!(record.goal, "修复登录失败");
+    assert!(record.approved());
+    let plan = record.plan.expect("plan copied");
+    assert_eq!(plan.goal, "修复登录失败");
+    // 模板目标出现在工作单里时被任务目标替换，节点不会继续按旧目标执行。
+    assert!(plan.nodes[0].prompt.contains("修复登录失败"));
+    assert!(!plan.nodes[0].prompt.contains("完成目标"));
+    // 工作流形状（依赖 / 写集 / 验收 / 节点数）原样保留。
+    assert_eq!(plan.nodes[1].depends_on, vec!["n1".to_string()]);
+    assert_eq!(
+        plan.nodes[0].write_scope,
+        vec![
+            "apps/file-transfer/desktop/src/".to_string(),
+            "apps/file-transfer/desktop/rust/".to_string(),
+        ]
+    );
+    assert_eq!(store.nodes("task1").unwrap().len(), 2);
+}
+
+#[test]
+fn create_task_rejects_a_template_without_a_plan() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        CreateInput {
+            id: "template".to_string(),
+            project_id: "p1".to_string(),
+            title: "空模板".to_string(),
+            goal: "目标".to_string(),
+            mode: PlanMode::Manual,
+            orchestrator_agent_id: None,
+            require_approval: true,
+            plan: None,
+        },
+        &t(0),
+    )
+    .unwrap();
+
+    let error = create_task(
+        &store,
+        &ports,
+        CreateTaskInput {
+            id: "task1".to_string(),
+            template_id: "template".to_string(),
+            title: "任务".to_string(),
+            goal: "目标".to_string(),
+        },
+        &t(1),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("plan-invalid:"), "{error}");
+    assert!(store.get("task1").unwrap().is_none());
+}
+
+#[test]
+fn create_task_rejects_a_task_as_template() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("template", golden_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    create_task(
+        &store,
+        &ports,
+        CreateTaskInput {
+            id: "task1".to_string(),
+            template_id: "template".to_string(),
+            title: "任务".to_string(),
+            goal: "目标".to_string(),
+        },
+        &t(1),
+    )
+    .unwrap();
+
+    let error = create_task(
+        &store,
+        &ports,
+        CreateTaskInput {
+            id: "task2".to_string(),
+            template_id: "task1".to_string(),
+            title: "任务 2".to_string(),
+            goal: "目标 2".to_string(),
+        },
+        &t(2),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("plan-invalid:"), "{error}");
+    assert!(store.get("task2").unwrap().is_none());
+}
+
+#[test]
+fn create_task_keeps_the_task_awaiting_approval_when_start_checks_fail() {
+    let store = MemoryStore::default();
+    let ports = FakeRuntime::ready();
+    create(
+        &store,
+        &ports,
+        create_input("template", golden_plan(), PlanMode::Manual),
+        &t(0),
+    )
+    .unwrap();
+    *ports.snapshot.borrow_mut() = snapshot(&[("dirty.txt", "x")]);
+
+    let created = create_task(
+        &store,
+        &ports,
+        CreateTaskInput {
+            id: "task1".to_string(),
+            template_id: "template".to_string(),
+            title: "任务".to_string(),
+            goal: "目标".to_string(),
+        },
+        &t(1),
+    )
+    .unwrap();
+    assert_eq!(created["status"], "awaiting-approval");
+    assert!(
+        created["startError"]
+            .as_str()
+            .unwrap()
+            .starts_with("working-tree-dirty:"),
+        "{created}"
+    );
+
+    let record = store.get("task1").unwrap().expect("task exists");
+    assert_eq!(record.status, OrchestrationStatus::AwaitingApproval);
+    assert!(record.approved());
+    assert_eq!(record.failure_reason, Some(ReasonCode::WorkingTreeDirty));
+    assert_eq!(store.nodes("task1").unwrap().len(), 2);
 }
 
 #[test]

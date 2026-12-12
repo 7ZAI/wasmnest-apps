@@ -38,6 +38,19 @@ export interface OrchestrationReceipt {
   planError?: PlanError[] | null
 }
 
+/** 任务创建回执：`startError` 非空表示记录已建但启动检查未通过（停在待批准）。 */
+export interface TaskReceipt extends OrchestrationReceipt {
+  startError: string | null
+}
+
+/** 由已有编排（工作流模板）创建任务 */
+export interface TaskCreateInput {
+  templateId: string
+  title: string
+  /** 任务输入：写进计划 goal，并替换节点工作单里的模板目标 */
+  goal: string
+}
+
 export interface OrchestrationDeleteReceipt {
   id: string
   deleted: boolean
@@ -64,6 +77,9 @@ export function useOrchestrations(context: PluginContext) {
 
     create: (input: OrchestrationCreateInput) =>
       execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_CREATE, input),
+
+    createTask: (input: TaskCreateInput) =>
+      execute<TaskReceipt>(COMMANDS.ORCHESTRATION_CREATE_TASK, input),
 
     updatePlan: (id: string, plan: Plan) =>
       execute<OrchestrationReceipt>(COMMANDS.ORCHESTRATION_UPDATE_PLAN, { id, plan }),

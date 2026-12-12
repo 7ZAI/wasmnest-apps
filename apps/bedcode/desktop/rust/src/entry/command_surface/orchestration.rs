@@ -6,6 +6,7 @@ pub(crate) const ORCHESTRATION_META: &str = "orchestration.meta";
 pub(crate) const ORCHESTRATION_LIST: &str = "orchestration.list";
 pub(crate) const ORCHESTRATION_GET: &str = "orchestration.get";
 pub(crate) const ORCHESTRATION_CREATE: &str = "orchestration.create";
+pub(crate) const ORCHESTRATION_CREATE_TASK: &str = "orchestration.create-task";
 pub(crate) const ORCHESTRATION_PLAN: &str = "orchestration.plan";
 pub(crate) const ORCHESTRATION_UPDATE_PLAN: &str = "orchestration.update-plan";
 pub(crate) const ORCHESTRATION_APPROVE: &str = "orchestration.approve";

@@ -716,7 +716,9 @@ const en: MessageSchema = {
   'hub.tab.logs': 'Session Logs',
 
   'orchestration.tabs.list': 'Orchestration',
+  'orchestration.tabs.tasks': 'Tasks',
   'orchestration.tabs.pool': 'Agents',
+  'orchestration.tabs.label': 'Agent orchestration sections',
   'orchestration.pool.refreshCli': 'Refresh CLI status',
   'orchestration.pool.title': 'Agents',
   'orchestration.pool.subtitle':
@@ -1549,8 +1551,7 @@ const en: MessageSchema = {
   'hub.restore.success': 'Restore completed: {agents} agents, {n} items',
   'hub.restore.failed': 'Restore failed, please retry',
   'hub.restore.error.invalidFile': 'Invalid backup file, please choose again',
-  'hub.restore.error.invalidArchive':
-    'The archive format is unsupported or the archive is corrupt',
+  'hub.restore.error.invalidArchive': 'The archive format is unsupported or the archive is corrupt',
   'hub.restore.error.authDenied': 'Access to the configuration directories was denied',
   'hub.restore.error.empty': 'No installed agent configuration to restore',
   'hub.restore.error.timeout': 'Restore timed out; reduce the configuration scope and retry',
@@ -1899,6 +1900,8 @@ const en: MessageSchema = {
   'orchestration.list.empty': 'No orchestrations yet',
   'orchestration.list.emptyHint':
     'Create one and let the agents in the pool execute a plan together.',
+  'orchestration.list.templateHint':
+    'Orchestrations are reusable workflow templates. Open Tasks, choose one, and enter a task goal to execute it.',
   'orchestration.list.loading': 'Loading orchestrations…',
   'orchestration.list.noMatches': 'No orchestrations match the current filters',
   'orchestration.list.clearFilters': 'Clear filters',
@@ -1912,6 +1915,35 @@ const en: MessageSchema = {
   'orchestration.list.loadFailed': 'Failed to load orchestrations',
   'orchestration.list.openFailed': 'Failed to open orchestration',
   'orchestration.list.delete': 'Delete orchestration',
+  'orchestration.list.noPlanTag': 'No plan',
+  'orchestration.tasks.title': 'Tasks',
+  'orchestration.tasks.create': 'New task',
+  'orchestration.tasks.createTitle': 'New task',
+  'orchestration.tasks.empty': 'No tasks yet',
+  'orchestration.tasks.emptyHint':
+    'A task reuses an existing orchestration as its workflow: choose one, enter the task goal, and run it.',
+  'orchestration.tasks.noTemplates': 'No workflow available',
+  'orchestration.tasks.noTemplatesHint':
+    'Create an orchestration with a plan first; it then becomes available as a task workflow.',
+  'orchestration.tasks.goToTemplates': 'Go to orchestrations',
+  'orchestration.tasks.template': 'Workflow (agent orchestration)',
+  'orchestration.tasks.templateNodes': '{n} nodes',
+  'orchestration.tasks.name': 'Task name',
+  'orchestration.tasks.goal': 'Task goal',
+  'orchestration.tasks.submitHint':
+    'The task is approved and started immediately. If the working tree is dirty or a CLI is not ready, it stays awaiting approval with the reason shown.',
+  'orchestration.tasks.submit': 'Create and run',
+  'orchestration.tasks.submitting': 'Creating…',
+  'orchestration.tasks.cancel': 'Cancel',
+  'orchestration.tasks.started': 'Task created and started',
+  'orchestration.tasks.startedWithWarning': 'Task created, but start checks failed: {reason}',
+  'orchestration.tasks.planInvalid':
+    'Task created, but its plan has validation errors; fix it on the detail page',
+  'orchestration.tasks.createFailed': 'Failed to create task',
+  'orchestration.tasks.templateRequired': 'Choose a workflow',
+  'orchestration.tasks.nameRequired': 'Enter a task name',
+  'orchestration.tasks.goalRequired': 'Enter a task goal',
+  'orchestration.tasks.fromTemplate': 'From “{title}”',
   'orchestration.create.title': 'New orchestration',
   'orchestration.create.project': 'Project',
   'orchestration.create.name': 'Title',
@@ -1955,6 +1987,8 @@ const en: MessageSchema = {
   'orchestration.detail.generatePlan': 'Generate plan',
   'orchestration.detail.replan': 'Replan',
   'orchestration.detail.goal': 'Goal',
+  'orchestration.detail.template': 'Source orchestration',
+  'orchestration.detail.templateMissing': 'source orchestration deleted',
   'orchestration.detail.participants': 'Participants',
   'orchestration.detail.participantActive': '{n} active',
   'orchestration.detail.participantFailed': '{n} failed',

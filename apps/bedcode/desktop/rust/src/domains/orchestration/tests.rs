@@ -18,6 +18,7 @@ fn manifest_declares_the_orchestration_command_surface() {
         "orchestration.list",
         "orchestration.get",
         "orchestration.create",
+        "orchestration.create-task",
         "orchestration.plan",
         "orchestration.update-plan",
         "orchestration.approve",

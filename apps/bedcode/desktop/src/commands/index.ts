@@ -176,6 +176,7 @@ export const COMMANDS = {
   ORCHESTRATION_LIST: 'orchestration.list',
   ORCHESTRATION_GET: 'orchestration.get',
   ORCHESTRATION_CREATE: 'orchestration.create',
+  ORCHESTRATION_CREATE_TASK: 'orchestration.create-task',
   ORCHESTRATION_PLAN: 'orchestration.plan',
   ORCHESTRATION_UPDATE_PLAN: 'orchestration.update-plan',
   ORCHESTRATION_APPROVE: 'orchestration.approve',

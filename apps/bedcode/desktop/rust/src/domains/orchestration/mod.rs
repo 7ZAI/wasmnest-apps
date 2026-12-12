@@ -90,7 +90,7 @@ mod wasm_commands {
     use super::dispatch::{CommandState, DispatchPort};
     use super::evidence::{EvidencePort, FileFingerprint, GitSnapshot};
     use super::model::{self, Plan, PlanMode, ReasonCode};
-    use super::service::{self, CreateInput, ProjectInfo, RuntimePort};
+    use super::service::{self, CreateInput, CreateTaskInput, ProjectInfo, RuntimePort};
     use super::store::OrchStore;
     use super::{PTY_QUOTA, RESERVED_PTY_SLOTS, TICK_COMMAND};
     use crate::orchestration::evidence::CommandResult;
@@ -258,6 +258,36 @@ mod wasm_commands {
                                 orchestrator_agent_id,
                                 require_approval,
                                 plan,
+                            },
+                            &receipt_now,
+                        )
+                    },
+                )
+            }
+            crate::command_surface::orchestration::ORCHESTRATION_CREATE_TASK => {
+                let template_id = arg_str(&args, "templateId")
+                    .ok_or_else(|| "orchestration.create-task: templateId required".to_string())?;
+                let title = arg_str(&args, "title").unwrap_or_default();
+                let goal = arg_str(&args, "goal").unwrap_or_default();
+                let task_id = new_id()?;
+                let digest_parts = ["create-task", template_id, title, goal];
+                let receipt_id = task_id.clone();
+                let receipt_now = now.clone();
+                with_receipt_parts(
+                    &args,
+                    "create-task",
+                    &task_id,
+                    &digest_parts,
+                    &now,
+                    move || {
+                        service::create_task(
+                            &WasmHost,
+                            &WasmHost,
+                            CreateTaskInput {
+                                id: receipt_id,
+                                template_id: template_id.to_string(),
+                                title: title.to_string(),
+                                goal: goal.to_string(),
                             },
                             &receipt_now,
                         )

@@ -111,6 +111,12 @@ export interface ListItemView {
   projectName: string
   title: string
   mode: PlanMode
+  /** 任务来源的工作流模板；null = 该行本身是编排 / 模板 */
+  templateId: string | null
+  /** 模板标题（模板已删除时为空字符串） */
+  templateTitle: string
+  /** 已有可执行计划：可作为任务的工作流模板 */
+  hasPlan: boolean
   status: OrchestrationStatus
   /** 当前计划版本已获人工批准（批准后 status 仍停在 awaiting-approval，徽章需据此换档） */
   approved: boolean
@@ -202,6 +208,9 @@ export interface OrchestrationView {
     title: string
     goal: string
     mode: PlanMode
+    /** 任务来源的工作流模板；null = 该行本身是编排 / 模板 */
+    templateId: string | null
+    templateTitle: string
     requireApproval: boolean
     orchestratorAgentId: string | null
     status: OrchestrationStatus

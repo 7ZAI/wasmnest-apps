@@ -192,7 +192,10 @@ describe('C1 工程身份五处一致', () => {
     expect(manifest.api).toContain('com.wasmnest.bedcode.consent-decide')
     // manifest.api 与 Rust trait 的 `#[api(...)]` 声明同源（宏在编译期比对，
     // 此处守「源码在但清单漏项」这一侧，避免宿主按旧清单调用）
-    const apiDeclarations = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/entry/contract/mod.rs'), 'utf-8')
+    const apiDeclarations = readFileSync(
+      resolve(PLUGIN_ROOT, 'rust/src/entry/contract/mod.rs'),
+      'utf-8',
+    )
     for (const api of manifest.api as string[]) {
       const short = api.replace('com.wasmnest.bedcode.', '')
       expect(apiDeclarations, `trait 缺 #[api("${short}")]`).toContain(`#[api("${short}")]`)
@@ -382,6 +385,7 @@ describe('C1 工程身份五处一致', () => {
       'orchestration.list',
       'orchestration.get',
       'orchestration.create',
+      'orchestration.create-task',
       'orchestration.plan',
       'orchestration.update-plan',
       'orchestration.approve',
@@ -415,7 +419,10 @@ describe('C1 工程身份五处一致', () => {
     // 档位；宿主侧契约由 http_routes.rs 自身测试锁：自洽 / none 档可交代 / 别名与旧
     // 网关表逐字一致）。此处守「退役面不得复燃 + 分派源在 Rust」两侧。
     expect(manifest.contributes.httpEndpoints).toBeUndefined()
-    const httpRoutesSource = readFileSync(resolve(PLUGIN_ROOT, 'rust/src/entry/http/routes.rs'), 'utf-8')
+    const httpRoutesSource = readFileSync(
+      resolve(PLUGIN_ROOT, 'rust/src/entry/http/routes.rs'),
+      'utf-8',
+    )
     expect(httpRoutesSource).toContain('pub const ROUTES: &[HttpRouteDecl]')
     // ROUTES 表必须覆盖旧静态清单的内部段（业务 10 + 任务 17；认证 7 条已随
     // 认证中心迁出，issue #6 切换），并新增 sessions REST 7 + terminal-bg 1

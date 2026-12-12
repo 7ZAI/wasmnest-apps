@@ -111,6 +111,20 @@ const showEditor = computed(
     (!plan.value && !!detail.value && ['draft', 'awaiting-approval'].includes(detail.value.status)),
 )
 const goalText = computed(() => detail.value?.goal?.trim() ?? '')
+/** 任务来源模板（编排）链接；普通编排没有来源，不渲染。 */
+const templateLink = computed(() => {
+  const templateId = detail.value?.templateId
+  if (!templateId) return null
+  return {
+    id: templateId,
+    title: detail.value?.templateTitle || templateId,
+    /** 模板已被删除：仍显示来源关系，但不给死链。 */
+    missing: !detail.value?.templateTitle,
+  }
+})
+function openTemplate() {
+  if (templateLink.value) void router.push(`/orchestrations/${templateLink.value.id}`)
+}
 const primaryAction = computed(() =>
   orchestrationActions.value.find((action) => ['approve', 'start', 'resume'].includes(action.kind)),
 )
@@ -330,10 +344,7 @@ async function retryNode(nodeKey: string) {
   await submitRetry(nodeKey)
 }
 
-async function submitRetry(
-  nodeKey: string,
-  options?: { force?: boolean; acknowledge?: string },
-) {
+async function submitRetry(nodeKey: string, options?: { force?: boolean; acknowledge?: string }) {
   try {
     await api.retryNode(id.value, nodeKey, options)
     forceRetry.value = null
@@ -592,9 +603,7 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 space-y-2">
               <!-- 元信息用带标签的 chip 组：点号串没有字段名，窄窗口换行后语义丢失 -->
-              <div
-                class="flex flex-wrap items-center gap-1.5 text-[calc(11px*var(--ui-scale))]"
-              >
+              <div class="flex flex-wrap items-center gap-1.5 text-[calc(11px*var(--ui-scale))]">
                 <span
                   class="inline-flex min-w-0 items-center gap-1 rounded-tag border border-[var(--border)] bg-[var(--bg-hover)] px-2 py-0.5"
                 >
@@ -705,6 +714,46 @@ onUnmounted(() => {
                   {{ goalText }}
                 </p>
               </div>
+              <div v-if="templateLink">
+                <div
+                  class="text-[calc(11px*var(--ui-scale))] font-medium text-[var(--text-tertiary)]"
+                >
+                  {{ t('orchestration.detail.template') }}
+                </div>
+                <button
+                  v-if="!templateLink.missing"
+                  type="button"
+                  class="mt-1 inline-flex min-w-0 items-center gap-1 text-[calc(12px*var(--ui-scale))] text-[var(--color-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  data-testid="orchestration-detail-template"
+                  @click="openTemplate"
+                >
+                  <svg
+                    class="h-3.5 w-3.5 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="3" width="7" height="7" rx="1.5" stroke-width="1.75" />
+                    <rect x="14" y="14" width="7" height="7" rx="1.5" stroke-width="1.75" />
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="1.75"
+                      d="M10 6.5h4a2 2 0 0 1 2 2v5.5M6.5 10v4a2 2 0 0 0 2 2H14"
+                    />
+                  </svg>
+                  <span class="truncate">{{ templateLink.title }}</span>
+                </button>
+                <p
+                  v-else
+                  class="wb-mono mt-1 text-[calc(12px*var(--ui-scale))] text-[var(--text-tertiary)]"
+                  data-testid="orchestration-detail-template-missing"
+                >
+                  {{ templateLink.title }} ·
+                  {{ t('orchestration.detail.templateMissing') }}
+                </p>
+              </div>
             </div>
             <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
               <button
@@ -765,10 +814,10 @@ onUnmounted(() => {
           >
             <div class="flex flex-wrap items-center gap-2">
               <h3 class="wb-section-title !mb-0">{{ t('orchestration.gate.policy') }}</h3>
-              <span class="wb-mono ml-auto text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]">
-                {{
-                  t(`orchestration.gate.policyValue.${gatePolicy?.policy ?? 'off'}`)
-                }}
+              <span
+                class="wb-mono ml-auto text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
+              >
+                {{ t(`orchestration.gate.policyValue.${gatePolicy?.policy ?? 'off'}`) }}
               </span>
             </div>
             <div class="mt-2 flex flex-wrap gap-2">
@@ -799,11 +848,7 @@ onUnmounted(() => {
                 <button type="button" class="wb-btn-ghost" @click="confirmGatePolicy">
                   {{ t('orchestration.gate.confirmYes') }}
                 </button>
-                <button
-                  type="button"
-                  class="wb-btn-ghost"
-                  @click="gatePolicyConfirm = false"
-                >
+                <button type="button" class="wb-btn-ghost" @click="gatePolicyConfirm = false">
                   {{ t('orchestration.gate.confirmCancel') }}
                 </button>
               </div>

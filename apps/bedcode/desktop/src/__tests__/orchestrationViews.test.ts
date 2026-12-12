@@ -23,7 +23,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('vue-sonner', () => ({
-  toast: { success: vi.fn(), info: vi.fn(), error: toastError },
+  toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: toastError },
 }))
 
 import OrchestrationListView from '@/views/orchestration/OrchestrationListView.vue'
@@ -354,6 +354,90 @@ describe('OrchestrationListView', () => {
     expect(pushMock).toHaveBeenCalledWith('/orchestrations/o-2')
     wrapper.unmount()
   })
+
+  it('任务 tab：选择已有编排作为工作流创建任务', async () => {
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) {
+        return {
+          orchestrations: [
+            {
+              id: 'tpl-1',
+              projectId: 'p1',
+              projectName: '项目',
+              title: '断点续传工作流',
+              mode: 'manual',
+              templateId: null,
+              templateTitle: '',
+              hasPlan: true,
+              status: 'awaiting-approval',
+              approved: false,
+              nodeCount: 2,
+              succeededCount: 0,
+              failedCount: 0,
+              runningCount: 0,
+              agents: [],
+              deletable: true,
+              updatedAt: '2026-11-05T00:00:00Z',
+              startedAt: null,
+              endedAt: null,
+            },
+          ],
+        }
+      }
+      if (command === COMMANDS.ORCHESTRATION_CREATE_TASK) {
+        return { id: 'task-1', status: 'running', planError: null, startError: null }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-tab-tasks"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-empty"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="task-empty-create"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-create-template"]').text()).toContain('断点续传工作流')
+    await wrapper.find('[data-testid="task-create-name"]').setValue('任务 A')
+    await wrapper.find('[data-testid="task-create-goal"]').setValue('实现登录修复')
+    await wrapper.find('[data-testid="task-create-submit"]').trigger('click')
+    await flushPromises()
+
+    const created = execute.mock.calls.filter(
+      ([command]) => command === COMMANDS.ORCHESTRATION_CREATE_TASK,
+    )
+    expect(created).toHaveLength(1)
+    expect(created[0][1]).toEqual({
+      templateId: 'tpl-1',
+      title: '任务 A',
+      goal: '实现登录修复',
+    })
+    expect(pushMock).toHaveBeenCalledWith('/orchestrations/task-1')
+    wrapper.unmount()
+  })
+
+  it('任务 tab：没有可用工作流时给出回到编排的入口', async () => {
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-tab-tasks"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-empty-go-templates"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="task-empty-go-templates"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="orchestration-empty"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })
 
 describe('删除编排', () => {
@@ -596,6 +680,28 @@ describe('OrchestrationDetailView', () => {
     await approve.trigger('click')
     await flushPromises()
     expect(execute.mock.calls.some((call) => call[0] === COMMANDS.ORCHESTRATION_APPROVE)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('任务详情显示来源编排，并可回到模板', async () => {
+    const base = execute.getMockImplementation()!
+    execute.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === COMMANDS.ORCHESTRATION_GET) {
+        const data = view('running') as { orchestration: Record<string, unknown> }
+        data.orchestration.templateId = 'tpl-1'
+        data.orchestration.templateTitle = '断点续传工作流'
+        return data
+      }
+      return base(command, args)
+    })
+    const wrapper = mountView(OrchestrationDetailView)
+    await flushPromises()
+
+    const link = wrapper.find('[data-testid="orchestration-detail-template"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toContain('断点续传工作流')
+    await link.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/orchestrations/tpl-1')
     wrapper.unmount()
   })
 
