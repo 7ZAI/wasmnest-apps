@@ -12,8 +12,10 @@
 mod github_trending;
 mod graphql;
 mod hn;
+mod people;
 mod reddit;
 mod rss;
+mod thepaper;
 mod youtube;
 
 use crate::domain::{error_kind, RawItem, SourceKind};
@@ -157,9 +159,7 @@ pub fn build_step(
         SourceKind::YoutubeRss => Ok(Step::Single(youtube::build_request(url, auth))),
         SourceKind::Reddit => Ok(Step::Single(reddit::build_request(url, auth))),
         SourceKind::GithubTrending => Ok(Step::Single(github_trending::build_request(url, auth))),
-        SourceKind::HtmlList => Err(AdapterError::invalid(
-            "html-list is reserved for built-in sources and cannot be configured",
-        )),
+        SourceKind::HtmlList => html_list_step(url, auth),
         SourceKind::Hn => Ok(Step::Index {
             request: hn::build_index_request(url, auth),
             max_children: HN_MAX_CHILDREN,
@@ -183,10 +183,43 @@ pub fn parse(
         SourceKind::Hn => hn::parse_item_detail(body, now_ms),
         SourceKind::XGraphql => graphql::parse_x(body, base_url, now_ms),
         SourceKind::IgGraphql => graphql::parse_ig(body, base_url, now_ms),
-        SourceKind::HtmlList => Err(AdapterError::invalid(
-            "html-list is reserved for built-in sources",
+        SourceKind::HtmlList => html_list_parse(body, base_url, now_ms),
+    }
+}
+
+/// `html-list` 只允许内置站点；按 host 分派到各自的网页列表解析器。
+fn html_list_step(url: &str, auth: Option<&AuthSecret>) -> Result<Step, AdapterError> {
+    match html_list_host(url) {
+        Some("www.thepaper.cn") => Ok(Step::Single(thepaper::build_request(url, auth)?)),
+        Some("www.people.com.cn") | Some("people.com.cn") => {
+            Ok(Step::Single(people::build_request(url, auth)?))
+        }
+        _ => Err(AdapterError::invalid(
+            "html-list source host is not supported",
         )),
     }
+}
+
+fn html_list_parse(
+    body: &str,
+    base_url: &str,
+    now_ms: i64,
+) -> Result<Vec<RawItem>, AdapterError> {
+    match html_list_host(base_url) {
+        Some("www.thepaper.cn") => thepaper::parse(body, base_url, now_ms),
+        Some("www.people.com.cn") | Some("people.com.cn") => {
+            people::parse(body, base_url, now_ms)
+        }
+        _ => Err(AdapterError::invalid(
+            "html-list source host is not supported",
+        )),
+    }
+}
+
+fn html_list_host(url: &str) -> Option<&str> {
+    url.trim()
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
 }
 
 /// HN 索引响应 → 条目 id 列表。
@@ -228,9 +261,10 @@ pub fn url_matches_kind(kind: SourceKind, url: &str) -> bool {
         SourceKind::Reddit => lower.contains("reddit.com"),
         SourceKind::GithubTrending => lower.contains("github.com/trending"),
         SourceKind::YoutubeRss => lower.contains("youtube.com"),
-        SourceKind::Rss | SourceKind::HtmlList | SourceKind::XGraphql | SourceKind::IgGraphql => {
-            true
+        SourceKind::HtmlList => {
+            lower.contains("thepaper.cn") || lower.contains("people.com.cn")
         }
+        SourceKind::Rss | SourceKind::XGraphql | SourceKind::IgGraphql => true,
     }
 }
 
@@ -240,8 +274,20 @@ mod tests {
 
     #[test]
     fn html_list_is_not_user_configurable() {
+        assert!(!SourceKind::HtmlList.user_selectable());
         let err = build_step(SourceKind::HtmlList, "https://example.com", None).unwrap_err();
         assert_eq!(err.kind(), error_kind::INVALID_ARGUMENT);
+    }
+
+    #[test]
+    fn html_list_dispatch_accepts_builtin_hosts() {
+        assert!(build_step(
+            SourceKind::HtmlList,
+            "https://www.thepaper.cn/channel_25950",
+            None
+        )
+        .is_ok());
+        assert!(build_step(SourceKind::HtmlList, "https://www.people.com.cn/", None).is_ok());
     }
 
     #[test]
