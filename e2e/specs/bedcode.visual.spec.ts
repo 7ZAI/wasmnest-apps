@@ -20,9 +20,12 @@ import {
   allowFsAuthPrompts,
   click,
   clickContaining,
+  clickWithin,
   exists,
   isDisabled,
+  text,
   typeInto,
+  visible,
   waitFor,
   waitForEnabled,
   waitForHostReady,
@@ -33,6 +36,8 @@ import { clickAppCard, goHome, waitForAppRoute } from '../harness/shell'
 const APP_NAME = 'BedCode'
 const SHOT_DIR = '/tmp/bedcode-orch-shots'
 const PROJECT_DIR = join(homedir(), 'bedcode-orchestration-visual')
+/** 视觉验收编排的固定标题：用于复用前清理，避免每跑一次就在列表里堆一行 */
+const VISUAL_ORCH_NAME = '编排视觉审核'
 
 mkdirSync(SHOT_DIR, { recursive: true })
 mkdirSync(PROJECT_DIR, { recursive: true })
@@ -40,6 +45,54 @@ writeFileSync(join(PROJECT_DIR, 'README.md'), '# orchestration visual seed\n')
 
 async function shot(name: string): Promise<void> {
   await browser.saveScreenshot(join(SHOT_DIR, `${name}.png`))
+}
+
+/** 编排列表异步取数：等行或空态落定，再判断有没有历史数据 */
+async function waitForOrchestrationListSettled(): Promise<void> {
+  await browser.waitUntil(
+    async () => (await exists('orchestration-row')) || (await exists('orchestration-empty')),
+    { timeout: 15_000, interval: 150, timeoutMsg: '编排列表未到稳态（既无行也无空态）' },
+  )
+}
+
+/** 当前可见的编排行文本：KeepAlive 缓存里可能还留着旧列表，不能用全量 DOM 判断 */
+function visibleOrchestrationRows(): Promise<string[]> {
+  return browser.execute(() => {
+    const els = Array.from(
+      document.querySelectorAll('[data-testid="orchestration-row"]'),
+    ) as HTMLElement[]
+    return els
+      .filter((el) => {
+        const style = window.getComputedStyle(el)
+        if (style.display === 'none' || style.visibility === 'hidden') return false
+        return el.getClientRects().length > 0
+      })
+      .map((el) => (el.textContent || '').trim())
+  })
+}
+
+/** 删除历史视觉验收编排，保持列表截图只有本次这一行（失败留下时下次也能自愈） */
+async function cleanupVisualOrchestrations(): Promise<void> {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const rows = await visibleOrchestrationRows()
+    if (!rows.some((row) => row.includes(VISUAL_ORCH_NAME))) return
+    if (!(await clickWithin('orchestration-row', VISUAL_ORCH_NAME, 'orchestration-row-delete'))) {
+      throw new Error('历史视觉验收编排存在，但行内删除按钮不可用（item.deletable=false）')
+    }
+    await waitFor('orchestration-delete-confirm')
+    await click('orchestration-delete-confirm')
+    try {
+      await browser.waitUntil(
+        async () =>
+          !(await visibleOrchestrationRows()).some((row) => row.includes(VISUAL_ORCH_NAME)),
+        { timeout: 10_000, interval: 150, timeoutMsg: '历史视觉验收编排未删除' },
+      )
+    } catch {
+      const remaining = await visibleOrchestrationRows()
+      throw new Error(`历史视觉验收编排未删除：${JSON.stringify(remaining)}`)
+    }
+  }
+  throw new Error('清理视觉验收编排超过上限（疑似删除失败）')
 }
 
 async function scrollTop(): Promise<void> {
@@ -84,8 +137,23 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
     // 本机没有 pi/opencode 时无法创建，直接跳过截图（opt-in 套件的机器前提）。
     await click('nav-orchestrations')
     await waitFor('orchestration-list')
+    await waitForOrchestrationListSettled()
+    await cleanupVisualOrchestrations()
     await click('orchestration-tab-pool')
     await waitFor('orchestration-pool')
+    // 池成员异步取数：先等卡片 / 空态 / 错误之一落定，不能把加载帧当成空池
+    // （否则已有成员时会重复建同名 Agent，保存被拒、弹窗不关）。
+    await browser.waitUntil(
+      async () =>
+        (await exists('orchestration-pool-card')) ||
+        (await exists('orchestration-pool-empty')) ||
+        (await exists('orchestration-pool-error')),
+      { timeout: 15_000, interval: 150, timeoutMsg: 'Agent 池取数未落定' },
+    )
+    if (await exists('orchestration-pool-error')) {
+      console.warn('[visual] Agent 池取数失败；跳过编排截图')
+      return
+    }
     if (!(await exists('orchestration-pool-card'))) {
       let canCreate = true
       try {
@@ -107,9 +175,17 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
       await typeInto('orchestration-pool-specialties', '前端实现, 样式还原')
       await typeInto('orchestration-pool-description', '负责前端页面实现与联调，不改 Rust 后端。')
       await click('orchestration-pool-save')
-      await waitFor('orchestration-pool-card')
-      // 保存成功的判据是弹窗退场；卡片在背景里先出现时弹窗还在过渡
+      // 保存成功的判据是弹窗退场；被拒时表单留在原地并给出错误，先辨明再断言
+      await browser.waitUntil(
+        async () =>
+          !(await visible('orchestration-pool-form')) ||
+          (await exists('orchestration-pool-form-error')),
+        { timeout: 10_000, interval: 150, timeoutMsg: 'Agent 池保存后表单既未关闭也无错误提示' },
+      )
+      const saveError = await text('orchestration-pool-form-error')
+      if (saveError) throw new Error(`Agent 池保存失败：${saveError}`)
       await waitGone('orchestration-pool-form')
+      await waitFor('orchestration-pool-card')
     }
     await shot('00-pool')
     await click('orchestration-tab-list')
@@ -117,7 +193,7 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
 
     await click('orchestration-create')
     await waitFor('orchestration-create-name')
-    await typeInto('orchestration-create-name', '编排视觉审核')
+    await typeInto('orchestration-create-name', VISUAL_ORCH_NAME)
     await typeInto('orchestration-create-goal', '验证列表与详情的层级、状态色与表单密度')
     await click('orchestration-create-submit')
     await waitFor('orchestration-detail')
@@ -157,7 +233,7 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
     try {
       await browser.setWindowSize(1024, 760)
       await shot('06-list-narrow')
-      if (await clickContaining('orchestration-row', '编排视觉审核')) {
+      if (await clickContaining('orchestration-row', VISUAL_ORCH_NAME)) {
         await waitFor('orchestration-detail')
         await waitGone('orchestration-list')
         await shot('07-detail-narrow')
@@ -165,5 +241,14 @@ describe('BedCode 编排视觉验收（opt-in）', () => {
     } catch {
       // 忽略窗口尺寸不受支持的环境
     }
+
+    // 清掉本次生成的编排：视觉验收可重复跑，列表截图不会一次比一次长
+    if (await visible('orchestration-detail')) {
+      await click('orchestration-back')
+      await waitGone('orchestration-detail')
+    }
+    await waitFor('orchestration-list')
+    await waitForOrchestrationListSettled()
+    await cleanupVisualOrchestrations()
   })
 })

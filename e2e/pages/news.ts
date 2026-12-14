@@ -31,8 +31,8 @@ export const APP_NAME_ALIASES = ['新闻', 'News'] as const
 /** 插件 id（产物目录名 / 宿主诊断里的 id） */
 export const PLUGIN_ID = 'com.wasmnest.news'
 
-/** 五段主视图 key（与 `APP_VIEWS` 同序；`hot` 只在桌面出现） */
-export const VIEW_KEYS = ['today', 'circles', 'realtime', 'saved', 'hot'] as const
+/** 三段主视图 key（与 `APP_VIEWS` 同序；`hot` 只在桌面出现） */
+export const VIEW_KEYS = ['today', 'saved', 'hot'] as const
 export type ViewKey = (typeof VIEW_KEYS)[number]
 
 /** 视图分段按钮（`role="tab"` + `aria-selected` 是选中态判据） */
@@ -363,7 +363,7 @@ export async function addCircle(name: string, weight = 1): Promise<string> {
   return waitForCircle(name)
 }
 
-/** 圈子视图里的筛选 chip（点它等 `aria-selected` 翻转） */
+/** 今日页里的圈子筛选 chip（点它等 `aria-selected` 翻转） */
 export function circleChip(id: string): string {
   return `news-chip-${id}`
 }
@@ -450,11 +450,39 @@ export async function quotaTruncatedText(): Promise<string> {
   return (await text('news-quota-truncated')) ?? ''
 }
 
-/** 设置页配额只读区内的输入控件数量（应恒为 0） */
+/** 设置页配额区内的输入控件数量（四个数字输入） */
 export function quotaSettingsInputCount(): Promise<number> {
   return browser.execute(() => {
     const root = document.querySelector('[data-testid="news-quota-settings"]')
     if (!root) return -1
     return root.querySelectorAll('input, select, textarea').length
   })
+}
+
+/** 设置页配额输入框的当前值（按字段读） */
+export function quotaInputValue(field: string): Promise<string | null> {
+  return browser.execute((name: string) => {
+    const el = document.querySelector(`[data-testid="news-quota-${name}"]`) as HTMLInputElement | null
+    return el ? el.value : null
+  }, field)
+}
+
+/** 设置页配额输入框写值并触发 input 事件（同步 Vue v-model） */
+export async function setQuotaInput(field: string, value: string): Promise<void> {
+  await browser.execute(
+    (name: string, next: string) => {
+      const el = document.querySelector(
+        `[data-testid="news-quota-${name}"]`,
+      ) as HTMLInputElement | null
+      if (!el) throw new Error(`quota input ${name} not found`)
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(el, next)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    },
+    field,
+    value,
+  )
 }

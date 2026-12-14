@@ -86,11 +86,11 @@ describe('News（真机 · 移动宿主运行面）', () => {
     }
   })
 
-  it('应用在真宿主里挂载：全屏运行面与四段顶栏就位', async function () {
+  it('应用在真宿主里挂载：全屏运行面与两段顶栏就位', async function () {
     this.timeout(120_000)
     expectEqual(await phone().visible(ROOT), true, '运行面可见')
     expectEqual(await phone().visible(FEED), true, '卡片流容器可见')
-    for (const key of ['today', 'circles', 'realtime', 'saved']) {
+    for (const key of ['today', 'saved']) {
       expectEqual(await phone().visible(tab(key)), true, `顶栏分段 ${key} 可见`)
     }
     expectEqual(await phone().attr(tab('today'), 'aria-current'), 'page', '默认落在今日')
@@ -107,22 +107,17 @@ describe('News（真机 · 移动宿主运行面）', () => {
     )
   })
 
-  it('顶部分段切换：aria-current 随点击推进', async function () {
+  it('顶部分段切换：aria-current 随点击推进，今日页呈现圈子筛选 chips', async function () {
     this.timeout(120_000)
-    await phone().tap(tab('realtime'))
-    await phone().waitForAttr(tab('realtime'), 'aria-current', 'page', 15_000)
-    expectEqual(await phone().attr(tab('today'), 'aria-current'), null, '切走后今日解除选中')
-
-    await phone().tap(tab('circles'))
-    await phone().waitForAttr(tab('circles'), 'aria-current', 'page', 15_000)
-    expectEqual(
-      await phone().visible('[data-testid="mobile-news-circle-chips"]'),
-      true,
-      '圈子筛选 chip 可见',
-    )
-
     await phone().tap(tab('saved'))
     await phone().waitForAttr(tab('saved'), 'aria-current', 'page', 15_000)
+    expectEqual(await phone().attr(tab('today'), 'aria-current'), null, '切走后今日解除选中')
+    expectEqual(
+      await phone().exists('[data-testid="mobile-news-circle-chips"]'),
+      false,
+      '收藏视图不显示圈子筛选',
+    )
+
     // 切视图会触发一次异步 load：等「卡片或空态」出现，再断言二选一。
     const deadline = Date.now() + 30_000
     let hasVisibleState = false
@@ -136,12 +131,17 @@ describe('News（真机 · 移动宿主运行面）', () => {
 
     await phone().tap(tab('today'))
     await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
+    expectEqual(
+      await phone().visible('[data-testid="mobile-news-circle-chips"]'),
+      true,
+      '今日页圈子筛选 chip 可见',
+    )
   })
 
   it('横向手势切页：运行面左右滑推进 / 回退分段', async function () {
     this.timeout(120_000)
     await phone().swipeHorizontal(FEED, 'left')
-    await phone().waitForAttr(tab('circles'), 'aria-current', 'page', 15_000)
+    await phone().waitForAttr(tab('saved'), 'aria-current', 'page', 15_000)
     await phone().swipeHorizontal(FEED, 'right')
     await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
   })
