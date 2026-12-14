@@ -1,6 +1,6 @@
 # News（`com.wasmnest.news`）
 
-个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有实时（6 小时）、收藏与平台热榜。桌面五段（含热榜与正文阅读），移动四段；两端加载同一份 wasm。
+个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有收藏与平台热榜。桌面三段（含热榜与正文阅读），移动两段；两端加载同一份 wasm。
 
 `apps/news/{desktop,mobile}` **只有前端**，Rust 全在应用级 `apps/news/rust/`——双端加载同一份 wasm 产物（`apps/news/rust/plugin` 为双端同构 crate，`rust/core` 为共享业务核）。
 
@@ -11,26 +11,24 @@
 | 宿主位置  | 宿主侧边栏「新闻」                              | 宿主壳应用列表「新闻」                                |
 | Rust 来源 | `rust/plugin`（同一 crate）                     | `rust/plugin`（`wasmnest.sharedRustManifest` 指向它） |
 | 产物      | `wasmnest_plugin_news.wasm`                     | 同一份 `.wasm`                                        |
-| 运行面    | 今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 设置整页 | 今日 / 圈子 / 实时 / 收藏四段 + 设置二级页            |
+| 运行面    | 今日（可筛选圈子）/ 收藏 / 热榜三段 + 设置整页 | 今日（可筛选圈子）/ 收藏两段 + 设置二级页            |
 
 ## 功能特性
 
 ### 信息流
 
-- **今日**：24 小时窗口，按确定性热度分排序——`新鲜度 × 源权重 × 圈子权重 × 来源数^0.75`，新鲜度以发布时间为基准、12 小时半衰期；同分按发布时间、再按 id 保证稳定。
-- **圈子**：同一批条目的圈子切法，可叠加圈子过滤；未归属的源聚合到「未分组」。
-- **实时**：6 小时窗口，按首次抓到时间倒序；顶部状态条展示各源最近抓取、退避与失败状态。
+- **今日**：24 小时窗口，按确定性热度分排序——`新鲜度 × 源权重 × 圈子权重 × 来源数^0.75`，新鲜度以发布时间为基准、12 小时半衰期；同分按发布时间、再按 id 保证稳定。顶部圈子 chips 可按兴趣圈过滤；未归属的源聚合到「未分组」。
 - **收藏**：收藏时间倒序，不设时间窗口；收藏条目不受 30 天清理影响。
 - **已读与单项操作**：单条标记已读 / 未读、收藏 / 取消收藏；不提供「全部已读」。
 - **复制与打开原文**：桌面复制走后端系统剪贴板；移动后端不支持剪贴板，前端回退 `navigator.clipboard`，失败时展示可选中链接。双端都可在系统浏览器打开原文，失败显性提示。
 
 ### 源与圈子
 
-- **八种源种类**：`rss` / `hn` / `reddit` / `github-trending` / `youtube-rss` / `html-list` / `x-graphql` / `ig-graphql`。用户可选七种；`html-list` 只服务内置榜单页，不对用户开放自定义选择器；`x-graphql` / `ig-graphql` 标为实验性。
+- **八种源种类**：`rss` / `hn` / `reddit` / `github-trending` / `youtube-rss` / `html-list` / `x-graphql` / `ig-graphql`。用户可选七种；`html-list` 只服务内置网页列表（当前为人民网首页与澎湃新闻时事频道），由 HTTP 直接解析页面数据，不对用户开放自定义选择器；`x-graphql` / `ig-graphql` 标为实验性。
 - **管理**：源的新增 / 编辑 / 删除 / 启停 / 权重 / 圈子归属；圈子的新增 / 编辑 / 删除 / 权重。桌面与移动的表单共用同一套后端校验，URL 为空、非 http(s)、重复地址都会就地拒绝。
 - **地址归一化**：YouTube 频道页自动转 `feeds/videos.xml`；订阅地址与条目 URL 归一化时剔除 `utm_*` / `fbclid` / `gclid` / `mc_eid`，其余 query 保序保留。
 - **凭据**：授权源可保存 cookie / bearer / csrf / 自定义 UA；界面只显示掩码与长度，明文保存在本机，**不进日志、不进导出 JSON**。
-- **内置数据**：3 个圈子（国内 / 科技 / 国际）与 18 个内置源（HN、GitHub Trending、Reddit r/worldnews、BBC World、The Verge、The Guardian World、3 个 YouTube 频道、9 个中文源）。中文源首次播种权重更高；种子按版本增量迁移，只补新增项，不复活用户删掉的源。
+- **内置数据**：3 个圈子（国内 / 科技 / 国际）与 20 个内置源（HN、GitHub Trending、Reddit r/worldnews、BBC World、The Verge、The Guardian World、3 个 YouTube 频道、11 个中文源，含人民网与澎湃新闻·时事网页列表）。中文源首次播种权重更高；种子按版本增量迁移，只补新增项，不复活用户删掉的源。
 
 ### 抓取与调度
 
@@ -44,8 +42,8 @@
 ### 去重、配额与清理
 
 - **两级去重**：跨源同归一化 URL 合并为一条并追加来源归属（列表显示来源数）；同源地址不同但标题指纹相同则丢弃新条目。v1 不做跨源事件聚类，不同 URL 的同一事件保持两条。
-- **入库配额**：滚动 24 小时最多新增 200 条，按源权重降序保留，超出部分显性计入 `quotaDropped`。
-- **展示配额**：今日 100 条 / 每圈 40 / 每源 15；圈子视图每圈 40 / 每源 15；实时 50 / 每源 15；收藏不限。候选池上限 500，折叠原因分「源 / 圈 / 全局」计数，界面可展开查看。
+- **入库配额**：默认滚动 24 小时最多新增 200 条，按源权重降序保留，超出部分显性计入 `quotaDropped`；桌面设置页可在 10–2000 条之间调整。
+- **展示配额**：默认今日 100 条 / 每圈 40 / 每源 15；收藏不限。桌面设置页可在限定范围内调整这三项展示上限；候选池上限 500，折叠原因分「源 / 圈 / 全局」计数，界面可展开查看。
 - **清理**：启动时删除 30 天前的非收藏条目及其关联数据；每源抓取日志保留最近 200 行。
 
 ### 正文阅读（仅桌面）
@@ -82,7 +80,7 @@
 
 ## 使用方式
 
-**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换信息流 / 热榜 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
+**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换今日 / 收藏 / 热榜，今日页顶部 chips 可筛选圈子 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
 
 **移动**：宿主壳应用列表打开「新闻」→ 顶部分段或左右滑切换 → 点卡片看详情，可收藏、标记已读、复制链接或浏览器打开 → 右下角圆球进设置二级页。
 
@@ -100,7 +98,7 @@
 | `rust/plugin/src/platform.rs`                                  | 运行期端探测：定时器与系统剪贴板只在桌面可用，未知端值显性失败                                                                                                        |
 | `rust/plugin/src/host_ports.rs`                                | 端口 trait 的宿主实现；只做类型转换与错误分类，判据全在核里                                                                                                           |
 | `rust/plugin/src/lib.rs`                                       | 激活 / 停用、命令分派、刷新与配额锁、关闭信号                                                                                                                         |
-| `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / StatusBar / QuotaBar / DetailPage / 预览面 |
+| `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / QuotaBar / DetailPage / 预览面 |
 | `desktop/src/composables/`                                     | `useNewsFeed`（列表 / 详情 / 刷新 / 收藏）/ `useSettings` / `useReader` / `useHotBoard` / `useLifecycle`                                                              |
 | `mobile/src/components/`                                       | NewsView / NewsCard / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                                             |
 | `mobile/src/composables/`                                      | `useNewsFeed` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                                           |
@@ -202,7 +200,7 @@ node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 
 
 ## 测试
 
-- **桌面单测**（15 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
+- **桌面单测**（16 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
 - **移动单测**（10 个文件）：契约、信息流与详情、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
 - **共享核 / 插件层 native 单测**：URL 归一化、去重判据、热度分与窗口、补抓 / 防抖 / 退避、展示与入库配额、RSS / Atom / JSON / 榜单解析、正文抽取与容量淘汰、AI 请求与截断、命令预算、优雅关闭、双端命令清单与平台拒绝分支。
 - **E2E**：`e2e/specs/news.spec.ts`（桌面 28 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
