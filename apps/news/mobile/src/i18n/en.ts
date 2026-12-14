@@ -5,8 +5,7 @@ import type { MessageTable } from './messages'
 
 const en: MessageTable = {
   'news.view.today': 'Today',
-  'news.view.circles': 'Circles',
-  'news.view.realtime': 'Live',
+
   'news.view.saved': 'Saved',
   'news.view.ungrouped': 'Ungrouped',
   'news.view.allCircles': 'All',
@@ -28,7 +27,7 @@ const en: MessageTable = {
 
   'news.feed.todayHint': 'Last 24 hours, ranked by heat',
   'news.feed.circlesHint': 'Filtered by circle, ranked by heat',
-  'news.feed.realtimeHint': 'Last 6 hours, newest first seen',
+
   'news.feed.savedHint': 'Saved items, never cleaned up',
   'news.feed.cutoff': 'Data as of {time}',
   'news.feed.count': '{count} items',
@@ -51,8 +50,7 @@ const en: MessageTable = {
   'news.feed.emptyToday.body': 'Add a source, or refresh to fetch the latest.',
   'news.feed.emptyCircles.title': 'This circle is empty',
   'news.feed.emptyCircles.body': 'Attach sources to this circle, or switch to another one.',
-  'news.feed.emptyRealtime.title': 'No new items in the last 6 hours',
-  'news.feed.emptyRealtime.body': 'Source status is below; refresh to fetch right now.',
+
   'news.feed.emptySaved.title': 'No saved items yet',
   'news.feed.emptySaved.body': 'Open an item and tap save to keep it here.',
   'news.feed.foldedEmptyTitle': 'Every visible item was hidden by the quota',
@@ -116,7 +114,7 @@ const en: MessageTable = {
   'news.settings.sources.kind.youtube-rss': 'YouTube channel',
   'news.settings.sources.kind.x-graphql': 'X (experimental)',
   'news.settings.sources.kind.ig-graphql': 'Instagram (experimental)',
-  'news.settings.sources.kind.html-list': 'HTML list (built-in)',
+  'news.settings.sources.kind.html-list': 'Web list (built-in)',
 
   'news.settings.sourceForm.name': 'Name',
   'news.settings.sourceForm.url': 'URL',
@@ -223,12 +221,7 @@ const en: MessageTable = {
   'news.settings.about.noNotifications':
     'v1 sends no system notifications and does not embed the original page.',
 
-  'news.status.title': 'Source status',
-  'news.status.empty': 'No enabled sources',
-  'news.status.never': 'Never fetched',
-  'news.status.failing': 'Failing',
-  'news.status.ok': 'OK',
-  'news.status.backoff': 'Backing off',
+
   'news.banner.failed': '{count} sources failed to fetch',
   'news.banner.openSettings': 'Review sources',
   'news.banner.blocked': 'Refreshed too recently, try again shortly',

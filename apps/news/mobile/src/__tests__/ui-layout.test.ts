@@ -77,7 +77,7 @@ describe('News 移动运行面新布局', () => {
     expect(wrapper.find('[data-testid="mobile-news-mark-all-read"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-back-to-top"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-crawl"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="mobile-news-status"]').exists()).toBe(false)
+
   })
 
   it('下拉时展开抓取情况，松手后收起', async () => {
@@ -105,7 +105,7 @@ describe('News 移动运行面新布局', () => {
     touch(root, 'touchmove', 120, 100)
     touch(root, 'touchend', 100, 100)
     await flushPromises()
-    expect(wrapper.get('[data-testid="mobile-news-tab-circles"]').attributes('aria-current')).toBe(
+    expect(wrapper.get('[data-testid="mobile-news-tab-saved"]').attributes('aria-current')).toBe(
       'page',
     )
 
@@ -113,7 +113,7 @@ describe('News 移动运行面新布局', () => {
     touch(root, 'touchmove', 120, 200)
     touch(root, 'touchend', 140, 260)
     await flushPromises()
-    expect(wrapper.get('[data-testid="mobile-news-tab-circles"]').attributes('aria-current')).toBe(
+    expect(wrapper.get('[data-testid="mobile-news-tab-saved"]').attributes('aria-current')).toBe(
       'page',
     )
   })

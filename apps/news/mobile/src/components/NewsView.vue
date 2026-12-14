@@ -100,7 +100,7 @@
       </div>
 
       <div
-        v-if="view === 'circles'"
+        v-if="view === 'today'"
         class="news-mobile-chips"
         data-testid="mobile-news-circle-chips"
       >
@@ -438,20 +438,21 @@ const {
 
 const HINT_KEYS: Record<FeedView, string> = {
   today: 'news.feed.todayHint',
-  circles: 'news.feed.circlesHint',
-  realtime: 'news.feed.realtimeHint',
   saved: 'news.feed.savedHint',
 }
 
-const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
+const EMPTY_KEYS = {
   today: { title: 'news.feed.emptyToday.title', body: 'news.feed.emptyToday.body' },
   circles: { title: 'news.feed.emptyCircles.title', body: 'news.feed.emptyCircles.body' },
-  realtime: { title: 'news.feed.emptyRealtime.title', body: 'news.feed.emptyRealtime.body' },
   saved: { title: 'news.feed.emptySaved.title', body: 'news.feed.emptySaved.body' },
-}
+} as const
 
-const hintKey = computed(() => HINT_KEYS[view.value])
-const emptyKeys = computed(() => EMPTY_KEYS[view.value])
+const hintKey = computed(() =>
+  view.value === 'today' && circleId.value ? 'news.feed.circlesHint' : HINT_KEYS[view.value],
+)
+const emptyKeys = computed(() =>
+  view.value === 'today' && circleId.value ? EMPTY_KEYS.circles : EMPTY_KEYS[view.value],
+)
 const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
 
 const scrollEl = ref<HTMLElement | null>(null)

@@ -7,8 +7,7 @@
 const zhCN = {
   // ==================== 视图 ====================
   'news.view.today': '今日',
-  'news.view.circles': '圈子',
-  'news.view.realtime': '实时',
+
   'news.view.saved': '收藏',
   'news.view.ungrouped': '未分组',
   'news.view.allCircles': '全部',
@@ -32,7 +31,7 @@ const zhCN = {
   // ==================== 列表头 ====================
   'news.feed.todayHint': '过去 24 小时，按热度排序',
   'news.feed.circlesHint': '按圈子过滤，组内按热度排序',
-  'news.feed.realtimeHint': '最近 6 小时，按首次抓到时间排序',
+
   'news.feed.savedHint': '收藏的条目，永不被清理',
   'news.feed.cutoff': '数据截止 {time}',
   'news.feed.count': '{count} 条',
@@ -55,8 +54,7 @@ const zhCN = {
   'news.feed.emptyToday.body': '添加一个源，或点刷新抓取最新内容。',
   'news.feed.emptyCircles.title': '这个圈子还没有内容',
   'news.feed.emptyCircles.body': '把源挂进这个圈子，或换一个圈子看看。',
-  'news.feed.emptyRealtime.title': '最近 6 小时没有新内容',
-  'news.feed.emptyRealtime.body': '源状态在下方；可以点刷新立即抓取。',
+
   'news.feed.emptySaved.title': '还没有收藏',
   'news.feed.emptySaved.body': '打开条目详情，点收藏把它留在这里。',
   'news.feed.foldedEmptyTitle': '可呈现的条目都已被配额折叠',
@@ -121,7 +119,7 @@ const zhCN = {
   'news.settings.sources.kind.youtube-rss': 'YouTube 频道',
   'news.settings.sources.kind.x-graphql': 'X（实验性）',
   'news.settings.sources.kind.ig-graphql': 'Instagram（实验性）',
-  'news.settings.sources.kind.html-list': 'HTML 榜单（内置）',
+  'news.settings.sources.kind.html-list': '网页列表（内置）',
 
   // ==================== 源表单 ====================
   'news.settings.sourceForm.name': '名称',
@@ -234,12 +232,7 @@ const zhCN = {
   'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
 
   // ==================== 状态条与横幅 ====================
-  'news.status.title': '源状态',
-  'news.status.empty': '还没有启用的源',
-  'news.status.never': '从未抓取',
-  'news.status.failing': '失败',
-  'news.status.ok': '正常',
-  'news.status.backoff': '退避中',
+
   'news.banner.failed': '{count} 个源抓取失败',
   'news.banner.openSettings': '查看源',
   'news.banner.blocked': '刷新太频繁，请稍后再试',

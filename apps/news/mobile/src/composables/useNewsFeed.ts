@@ -22,7 +22,7 @@ import type {
 import { parseError } from '../utils/errors'
 import { createLifecycleGuard, isDeactivatedRejection, type LifecycleGuard } from './useLifecycle'
 
-export const FEED_VIEWS: readonly FeedView[] = ['today', 'circles', 'realtime', 'saved']
+export const FEED_VIEWS: readonly FeedView[] = ['today', 'saved']
 
 export type CopyResult = 'copied' | 'fallback'
 
@@ -199,13 +199,15 @@ export function useNewsFeed(
     view.value = next
     page.value = null
     selected.value = null
-    if (next !== 'circles') circleId.value = null
+    // 圈子筛选只属于今日页：切到收藏时回到「全部圈子」，避免返回今日时残留旧筛选。
+    if (next !== 'today') circleId.value = null
     await load()
   }
 
+  /** 今日页的圈子筛选；不切换主视图，选中态仍停留在今日。 */
   async function selectCircle(id: string | null): Promise<void> {
     circleId.value = id
-    view.value = 'circles'
+    view.value = 'today'
     page.value = null
     selected.value = null
     await load()

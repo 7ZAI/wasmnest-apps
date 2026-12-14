@@ -5,7 +5,7 @@
  * 是跨源去重后的来源数（>= 1）。
  */
 
-export type FeedView = 'today' | 'circles' | 'realtime' | 'saved'
+export type FeedView = 'today' | 'saved'
 
 export interface NewsOrigin {
   sourceId: string
