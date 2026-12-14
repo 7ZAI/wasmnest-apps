@@ -156,6 +156,7 @@ fn origin_belongs_to_circle(origin: &Origin, sources: &[Source], target: &str) -
 pub fn feed(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<Feed, PortError> {
     let sources = store::load_sources(p)?;
     let circles = store::load_circles(p)?;
+    let settings = store::load_settings(p)?;
     let since = views::window_start(query.view, now_ms);
     let rows = store::load_items(p, since, query.view == FeedView::Saved)?;
     let candidates_capped = rows.len() == 500;
@@ -175,7 +176,7 @@ pub fn feed(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<Feed, PortE
             // 但没有来源可展示，不进视图。仅「停用」的来源不影响条目可见性。
             continue;
         }
-        if query.view == FeedView::Circles {
+        if query.view == FeedView::Today {
             if let Some(target) = &query.circle_id {
                 let hit = origins
                     .iter()
@@ -189,7 +190,7 @@ pub fn feed(p: &Ports<'_>, query: &FeedQuery, now_ms: i64) -> Result<Feed, PortE
         items.push(item);
     }
     views::sort_for_view(&mut items, query.view);
-    let (items, quota) = match quota::limits_for(query.view) {
+    let (items, quota) = match quota::limits_for(query.view, &settings.quota) {
         Some(limits) => {
             let selection = quota::select(&items, limits);
             let mut keep = vec![false; items.len()];
@@ -1063,7 +1064,8 @@ fn store_items(
 
     let window_ms = views::window_hours(FeedView::Today).unwrap_or(24) * 3_600_000;
     let new_today = store::count_new_since(p, now_ms - window_ms)?;
-    let remaining = quota::INGEST_DAILY_LIMIT.saturating_sub(new_today);
+    let ingest_limit = store::load_settings(p)?.quota.ingest_daily_limit;
+    let remaining = ingest_limit.saturating_sub(new_today);
     let mut ingest: Vec<quota::IngestCandidate> = pending
         .iter()
         .map(|candidate| quota::IngestCandidate {
@@ -1209,14 +1211,20 @@ pub fn save_settings(
             ));
         }
     }
+    if let Some(quota) = &patch.quota {
+        quota::validate_settings(quota).map_err(|message| store::invalid(message))?;
+    }
     store::save_settings(
         p,
-        enabled,
-        &base_url,
-        &model,
-        patch.reader_enabled,
-        patch.refresh_interval_minutes,
-        patch.ai_api_key.as_deref(),
+        &store::SettingsWrite {
+            ai_enabled: enabled,
+            ai_base_url: &base_url,
+            ai_model: &model,
+            reader_enabled: patch.reader_enabled,
+            refresh_interval_minutes: patch.refresh_interval_minutes,
+            quota: patch.quota.as_ref(),
+            ai_api_key: patch.ai_api_key.as_deref(),
+        },
     )
 }
 
@@ -1656,6 +1664,60 @@ mod tests {
     }
 
     #[test]
+    fn today_feed_filters_by_circle_id() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for (circle, source) in [("c-dev", "s-dev"), ("c-ai", "s-ai")] {
+            p.db.execute_params(
+                "INSERT INTO circles (id, name, weight, sort_order, created_at)
+                     VALUES (?1, ?1, 1.0, 0, 0)",
+                &[json!(circle)],
+            )
+            .expect("circle inserts");
+            seeded_source(&p, source, Some(circle), 1.0);
+            insert_item_row(&p, &format!("{source}-item"), source, now - 1_000);
+        }
+        seeded_source(&p, "s-free", None, 1.0);
+        insert_item_row(&p, "s-free-item", "s-free", now - 1_000);
+
+        let filtered = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Today,
+                circle_id: Some("c-dev".to_string()),
+            },
+            now,
+        )
+        .expect("filtered feed builds");
+        assert_eq!(filtered.items.len(), 1, "只保留目标圈子的条目");
+        assert_eq!(filtered.items[0].id, "s-dev-item");
+
+        let ungrouped = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Today,
+                circle_id: Some(UNGROUPED_CIRCLE_ID.to_string()),
+            },
+            now,
+        )
+        .expect("ungrouped feed builds");
+        assert_eq!(ungrouped.items.len(), 1, "未分组只收敛未归属源");
+        assert_eq!(ungrouped.items[0].id, "s-free-item");
+
+        let all = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Today,
+                circle_id: None,
+            },
+            now,
+        )
+        .expect("all feed builds");
+        assert_eq!(all.items.len(), 3, "不选圈子时显示全部");
+    }
+
+    #[test]
     fn feed_applies_source_circle_and_global_quota() {
         let now = 1_000_000_000_000i64;
         let test = ports(now);
@@ -1700,6 +1762,93 @@ mod tests {
         assert_eq!(quota.hidden_total, 26);
         assert_eq!(quota.hidden_total, quota.candidates - quota.shown);
         assert!(!quota.candidates_capped);
+    }
+
+    #[test]
+    fn feed_applies_saved_custom_quota() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        for circle in 0..3 {
+            p.db.execute_params(
+                "INSERT INTO circles (id, name, weight, sort_order, created_at)
+                     VALUES (?1, ?1, 1.0, ?2, 0)",
+                &[json!(format!("c{circle}")), json!(circle as i64)],
+            )
+            .expect("circle inserts");
+            for source in 0..3 {
+                let source_id = format!("c{circle}-s{source}");
+                seeded_source(&p, &source_id, Some(&format!("c{circle}")), 1.0);
+                for index in 0..14 {
+                    insert_item_row(
+                        &p,
+                        &format!("{source_id}-i{index}"),
+                        &source_id,
+                        now - 1_000,
+                    );
+                }
+            }
+        }
+
+        save_settings(
+            &p,
+            &crate::domain::SettingsPatch {
+                quota: Some(crate::domain::QuotaSettings {
+                    ingest_daily_limit: 200,
+                    today_total_limit: 10,
+                    per_circle_limit: 5,
+                    per_source_limit: 2,
+
+                }),
+                ..Default::default()
+            },
+        )
+        .expect("quota saves");
+
+        let feed = feed(
+            &p,
+            &FeedQuery {
+                view: FeedView::Today,
+                circle_id: None,
+            },
+            now,
+        )
+        .expect("feed builds");
+        assert_eq!(feed.items.len(), 10);
+        let quota = feed.quota.expect("quota report present");
+        assert_eq!(
+            quota.limits,
+            QuotaLimitsView {
+                total: Some(10),
+                per_circle: Some(5),
+                per_source: Some(2),
+            }
+        );
+        assert_eq!(quota.shown, 10);
+        assert_eq!(quota.hidden_total, quota.candidates - quota.shown);
+    }
+
+    #[test]
+    fn store_items_uses_saved_ingest_limit() {
+        let now = 1_000_000_000_000i64;
+        let test = ports(now);
+        let p = test.ports();
+        let source = seeded_source(&p, "s1", None, 1.0);
+        save_settings(
+            &p,
+            &crate::domain::SettingsPatch {
+                quota: Some(crate::domain::QuotaSettings {
+                    ingest_daily_limit: 15,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .expect("quota saves");
+
+        let raws: Vec<RawItem> = (0..30).map(|index| raw(&format!("new-{index}"))).collect();
+        let (inserted, dropped) = store_items(&p, &source, &raws, now).expect("items store");
+        assert_eq!((inserted, dropped), (15, 15));
     }
 
     #[test]

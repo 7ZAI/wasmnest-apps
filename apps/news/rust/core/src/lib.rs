@@ -49,8 +49,8 @@ pub use budget::{Budget, StopReason, COMMAND_TIME_BUDGET_MS, REFRESH_SOURCE_BUDG
 pub use commands::{CircleInput, CredentialInput, NewSource, UpdateSource};
 pub use domain::{
     AiBatchSummaryResult, AiSummaryResult, Circle, CredentialSummary, Feed, FeedQuery, FeedView,
-    FetchLogEntry, Item, Origin, RawItem, RefreshOutcome, SearchHit, Settings, SettingsPatch,
-    Source, SourceFetchResult, SourceKind, SourceState, TodaySummaryEntry,
+    FetchLogEntry, Item, Origin, QuotaSettings, RawItem, RefreshOutcome, SearchHit, Settings,
+    SettingsPatch, Source, SourceFetchResult, SourceKind, SourceState, TodaySummaryEntry,
 };
 
 pub use engine::{RefreshMode, RefreshRequest};
@@ -60,5 +60,5 @@ pub use ports::{
 };
 pub use quota::{
     limits_for, order_for_ingest, retain_for_ingest, select, IngestCandidate, QuotaLimits,
-    QuotaSelection, INGEST_DAILY_LIMIT,
+    QuotaSelection,
 };

@@ -495,10 +495,11 @@ fn dispatch(
             let _guard = lock_quota()?;
             let window_hours = FeedView::Today.window_hours().unwrap_or(24);
             let since = now - window_hours * 3_600_000;
+            let settings = engine::settings(p).map_err(to_anyhow)?;
             json(
                 QuotaStatus {
                     new_today: store::count_new_since(p, since).map_err(to_anyhow)?,
-                    ingest_limit: wasmnest_news_core::quota::INGEST_DAILY_LIMIT,
+                    ingest_limit: settings.quota.ingest_daily_limit,
                     dropped_today: store::sum_dropped_since(p, since).map_err(to_anyhow)?,
                     window_hours,
                 },

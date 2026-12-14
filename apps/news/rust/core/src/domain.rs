@@ -7,15 +7,14 @@ use serde::{Deserialize, Serialize};
 
 // ==================== 视图 ====================
 
-/// 三条视图 + 收藏。
+/// 信息流视图：今日聚合列表与收藏。
 ///
-/// 「今日 / 圈子 / 实时」是同一批信息条的三条切法；「收藏」是用户态筛选。
+/// 「今日」是全部源在 24 小时窗口内的热度排序；圈子过滤是今日页上的可选筛选，
+/// 不再是独立视图。「收藏」是用户态筛选，不设时间窗口。
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum FeedView {
     Today,
-    Circles,
-    Realtime,
     Saved,
 }
 
@@ -23,8 +22,7 @@ impl FeedView {
     /// 视图窗口（小时）。收藏不设窗口。
     pub fn window_hours(self) -> Option<i64> {
         match self {
-            FeedView::Today | FeedView::Circles => Some(24),
-            FeedView::Realtime => Some(6),
+            FeedView::Today => Some(24),
             FeedView::Saved => None,
         }
     }
@@ -35,7 +33,7 @@ impl FeedView {
 #[serde(rename_all = "camelCase")]
 pub struct FeedQuery {
     pub view: FeedView,
-    /// 圈子视图下的过滤目标；`None` = 全部圈子。
+    /// 今日视图下的圈子过滤目标；`None` = 全部圈子。收藏视图忽略该字段。
     #[serde(default)]
     pub circle_id: Option<String>,
 }
@@ -334,7 +332,7 @@ impl SourceKind {
 
     /// 用户能否在表单里手选该种类。
     ///
-    /// `html-list` 只服务内置榜单页，不对用户开放自定义选择器。
+    /// `html-list` 只服务内置网页列表，不对用户开放自定义选择器。
     pub fn user_selectable(self) -> bool {
         !matches!(self, SourceKind::HtmlList)
     }
@@ -470,6 +468,36 @@ pub const UNGROUPED_CIRCLE_ID: &str = "__ungrouped__";
 
 // ==================== 设置与凭据 ====================
 
+/// 用户可配置的配额上限。
+///
+/// 展示配额按视图取用：今日视图使用总上限、每圈与每源上限；收藏视图不限制。
+/// 入库配额按滚动 24 小时统计新增条目。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaSettings {
+    /// 每日新增入库上限（滚动 24 小时）。
+    pub ingest_daily_limit: u32,
+    /// 今日视图的展示总上限。
+    pub today_total_limit: u32,
+    /// 单一圈子的展示上限。
+    pub per_circle_limit: u32,
+    /// 单一来源的展示上限。
+    pub per_source_limit: u32,
+
+}
+
+impl Default for QuotaSettings {
+    fn default() -> Self {
+        Self {
+            ingest_daily_limit: crate::quota::DEFAULT_INGEST_DAILY_LIMIT,
+            today_total_limit: crate::quota::DEFAULT_TODAY_TOTAL_LIMIT,
+            per_circle_limit: crate::quota::DEFAULT_PER_CIRCLE_LIMIT,
+            per_source_limit: crate::quota::DEFAULT_PER_SOURCE_LIMIT,
+
+        }
+    }
+}
+
 /// 应用设置（AI 密钥只回传掩码与长度，绝不回明文）。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -485,6 +513,8 @@ pub struct Settings {
     pub reader_enabled: bool,
     /// 自动抓取间隔（分钟）：打开 / 回前台 / 定时器到点时，只抓上次成功后已超过该间隔的源。
     pub refresh_interval_minutes: u32,
+    /// 配额上限。
+    pub quota: QuotaSettings,
 }
 
 impl Default for Settings {
@@ -497,6 +527,7 @@ impl Default for Settings {
             ai_api_key_len: 0,
             reader_enabled: true,
             refresh_interval_minutes: crate::schedule::DEFAULT_REFRESH_INTERVAL_MINUTES,
+            quota: QuotaSettings::default(),
         }
     }
 }
@@ -518,6 +549,9 @@ pub struct SettingsPatch {
     /// 自动抓取间隔（分钟）；越界值由设置写入层拒绝。
     #[serde(default)]
     pub refresh_interval_minutes: Option<u32>,
+    /// 配额上限；缺省 = 不改动已保存值。
+    #[serde(default)]
+    pub quota: Option<QuotaSettings>,
 }
 
 /// 凭据清单条目（只有掩码，没有明文）。
