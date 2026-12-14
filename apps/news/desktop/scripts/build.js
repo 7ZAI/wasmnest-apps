@@ -35,7 +35,32 @@ const COMPONENTIZE_MANIFEST = componentizeManifestForBuild({
 
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-const WASM_PROFILE_DIR = `${WASM_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
+
+/**
+ * 解析 cargo 实际使用的 target 目录。
+ *
+ * 构建脚本显式传了 `--target-dir`，但部分构建环境里的 cargo 会忽略它并固定使用
+ * crate 根 `./target`（`cargo build` 会打印 ignored the configured target directory
+ * 警告）。以 `cargo metadata` 的结果为准：标准环境返回共享 target，这类环境返回
+ * 实际落点；否则组件化 / 复制会读到共享目录里的旧产物，产出与当前 SDK 不匹配的
+ * wasm（版本包 import 名不匹配，宿主动态实例化时报 linker 找不到实现）。
+ */
+function resolveCargoTargetDir() {
+  try {
+    const raw = execSync(
+      `cargo metadata --format-version 1 --no-deps --manifest-path ../rust/plugin/Cargo.toml`,
+      { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+    const targetDirectory = JSON.parse(raw).target_directory
+    if (typeof targetDirectory === 'string' && targetDirectory !== '') return targetDirectory
+  } catch {
+    // metadata 不可用：回退到脚本显式传入的共享 target（与旧行为一致）
+  }
+  return resolve(ROOT, WASM_TARGET_DIR)
+}
+
+const CARGO_TARGET_DIR = resolveCargoTargetDir()
+const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
 const argv = process.argv.slice(2)
 function flagValue(flag) {
@@ -78,18 +103,31 @@ function buildFrontend() {
 
 function buildRust() {
   console.log('\n[build] ====== Building Rust backend (WASM, unknown-unknown) ======')
-  run(
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path ../rust/plugin/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
-  )
-  const modulePath = resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
+  const buildArgs = [
+    'cargo build',
+    `--target ${WASM_TARGET}`,
+    `--target-dir "${CARGO_TARGET_DIR}"`,
+    '--no-default-features --features wasm',
+    '--manifest-path ../rust/plugin/Cargo.toml',
+    ...(DEBUG_MODE ? [] : ['--release']),
+  ]
+  run(buildArgs.join(' '))
+  const modulePath = resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
   if (!existsSync(modulePath)) {
     console.error(`[build] ERROR: core module not found at ${modulePath}`)
     process.exit(1)
   }
   console.log('\n[build] ====== Componentizing WASM (Component Model) ======')
-  run(
-    `cargo run --release --manifest-path "${COMPONENTIZE_MANIFEST}" --target-dir ${WASM_TARGET_DIR} -- "${modulePath}" -o "${modulePath}"`,
-  )
+  const componentizeArgs = [
+    'cargo run --release',
+    `--manifest-path "${COMPONENTIZE_MANIFEST}"`,
+    `--target-dir "${CARGO_TARGET_DIR}"`,
+    '--',
+    `"${modulePath}"`,
+    '-o',
+    `"${modulePath}"`,
+  ]
+  run(componentizeArgs.join(' '))
 }
 
 function copyArtifacts(opts = {}) {

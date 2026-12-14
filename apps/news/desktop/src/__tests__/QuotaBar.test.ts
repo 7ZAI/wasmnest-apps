@@ -133,7 +133,7 @@ describe('QuotaTruncation', () => {
   })
 
   it('未触顶时任何视图都不渲染', () => {
-    for (const view of ['today', 'circles', 'realtime', 'saved'] as const) {
+    for (const view of ['today', 'saved'] as const) {
       const wrapper = mountTruncation(view, {
         ...QUOTA,
         hiddenTotal: 0,

@@ -469,8 +469,13 @@
         data-news-pane="data"
         data-testid="news-settings-pane-data"
       >
+        <header class="news-pane-head">
+          <h3>{{ t('news.settings.data.title') }}</h3>
+          <p>{{ t('news.settings.data.subtitle') }}</p>
+        </header>
+
         <fieldset
-          class="news-subsection news-refresh"
+          class="news-card news-refresh"
           data-news-refresh-interval
           data-testid="news-refresh-interval"
         >
@@ -497,8 +502,29 @@
           </div>
         </fieldset>
 
-        <section class="news-subsection" data-news-quota-settings data-testid="news-quota-settings">
-          <h3>{{ t('news.quota.title') }}</h3>
+        <form
+          class="news-card"
+          data-news-quota-settings
+          data-testid="news-quota-settings"
+          @submit.prevent="submitQuota"
+        >
+          <div class="news-card-head">
+            <h4>{{ t('news.settings.quota.title') }}</h4>
+            <span
+              v-if="props.quotaStatus"
+              class="news-card-meta"
+              data-news-quota-settings-count
+            >
+              {{
+                t('news.quota.newToday', {
+                  count: props.quotaStatus.newToday,
+                  limit: props.quotaStatus.ingestLimit,
+                })
+              }}
+              ·
+              {{ t('news.quota.dropped', { count: props.quotaStatus.droppedToday }) }}
+            </span>
+          </div>
           <p
             v-if="props.quotaStatusError"
             class="news-note"
@@ -507,33 +533,89 @@
           >
             {{ t('news.quota.unavailable') }}
           </p>
-          <p v-else-if="props.quotaStatus" class="news-note" data-news-quota-settings-count>
-            {{
-              t('news.quota.newToday', {
-                count: props.quotaStatus.newToday,
-                limit: props.quotaStatus.ingestLimit,
-              })
-            }}
-            ·
-            {{ t('news.quota.dropped', { count: props.quotaStatus.droppedToday }) }}
-          </p>
-          <p class="news-note">
-            {{
-              t('news.quota.limits', {
-                today: QUOTA_LIMITS_DISPLAY.total,
-                circle: QUOTA_LIMITS_DISPLAY.perCircle,
-                source: QUOTA_LIMITS_DISPLAY.perSource,
-              })
-            }}
-          </p>
-          <p class="news-note">{{ t('news.quota.readonlyHint') }}</p>
-        </section>
+          <p class="news-note">{{ t('news.settings.quota.hint') }}</p>
 
-        <section
-          class="news-subsection"
-          data-news-reader-settings
-          data-testid="news-reader-settings"
-        >
+          <div class="news-quota-groups">
+            <fieldset class="news-quota-group">
+              <legend>{{ t('news.settings.quota.ingestTitle') }}</legend>
+              <label class="news-field news-quota-field">
+                <span>{{ t('news.settings.quota.ingestDaily') }}</span>
+                <input
+                  v-model.number="quotaDraft.ingestDailyLimit"
+                  type="number"
+                  inputmode="numeric"
+                  step="1"
+                  required
+                  :min="QUOTA_FIELD_RANGES.ingestDailyLimit.min"
+                  :max="QUOTA_FIELD_RANGES.ingestDailyLimit.max"
+                  data-news-quota-ingest
+                  data-testid="news-quota-ingestDailyLimit"
+                />
+                <small>
+                  {{ t('news.settings.quota.ingestHint') }} ·
+                  {{ quotaRangeLabel('ingestDailyLimit') }}
+                </small>
+              </label>
+            </fieldset>
+
+            <fieldset class="news-quota-group">
+              <legend>{{ t('news.settings.quota.displayTitle') }}</legend>
+              <div class="news-quota-grid">
+                <label
+                  v-for="field in QUOTA_DISPLAY_FIELDS"
+                  :key="field"
+                  class="news-field news-quota-field"
+                >
+                  <span>{{ t(QUOTA_FIELD_LABEL_KEYS[field]) }}</span>
+                  <input
+                    v-model.number="quotaDraft[field]"
+                    type="number"
+                    inputmode="numeric"
+                    step="1"
+                    required
+                    :min="QUOTA_FIELD_RANGES[field].min"
+                    :max="QUOTA_FIELD_RANGES[field].max"
+                    :data-testid="`news-quota-${field}`"
+                  />
+                  <small>{{ quotaRangeLabel(field) }}</small>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <p
+            v-if="quotaError"
+            class="news-field-error"
+            role="alert"
+            data-news-quota-error
+            data-testid="news-quota-error"
+          >
+            {{ quotaError }}
+          </p>
+          <div class="news-form-actions">
+            <button
+              type="submit"
+              class="news-primary"
+              data-news-quota-save
+              data-testid="news-quota-save"
+              :disabled="busy"
+            >
+              {{ t('news.settings.quota.save') }}
+            </button>
+            <button
+              type="button"
+              class="news-link-btn"
+              data-news-quota-reset
+              data-testid="news-quota-reset"
+              :disabled="busy"
+              @click="resetQuotaDraft"
+            >
+              {{ t('news.settings.quota.reset') }}
+            </button>
+          </div>
+        </form>
+
+        <section class="news-card" data-news-reader-settings data-testid="news-reader-settings">
           <h3>{{ t('news.settings.reader.title') }}</h3>
           <p
             v-if="props.readerSettingsWarning"
@@ -630,7 +712,7 @@
           </div>
         </section>
 
-        <section class="news-subsection">
+        <section class="news-card">
           <h3>{{ t('news.settings.autostart.title') }}</h3>
           <p class="news-autostart" data-news-autostart data-testid="news-autostart">
             <b>{{ autostartLabel }}</b>
@@ -639,7 +721,7 @@
           <p class="news-note">{{ t('news.settings.autostart.note') }}</p>
         </section>
 
-        <section class="news-subsection">
+        <section class="news-card">
           <h3>{{ t('news.settings.data.export') }}</h3>
           <p class="news-note">{{ t('news.settings.data.exportHint') }}</p>
           <p class="news-note">
@@ -695,10 +777,81 @@
 
       <!-- ==================== 关于 ==================== -->
       <section v-else data-news-pane="about" data-testid="news-settings-pane-about">
-        <p class="news-note">{{ t('news.settings.about.version', { version: version }) }}</p>
-        <h3>{{ t('news.settings.about.differencesTitle') }}</h3>
-        <p class="news-note">{{ t('news.settings.about.differences') }}</p>
-        <p class="news-note">{{ t('news.settings.about.noNotifications') }}</p>
+        <div class="news-about-hero">
+          <span class="news-about-logo" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Z" />
+              <path d="M4 22a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" />
+              <path d="M18 14h-8" />
+              <path d="M15 18h-5" />
+              <path d="M10 6h8v4h-8V6Z" />
+            </svg>
+          </span>
+          <div class="news-about-title">
+            <h3>{{ t('news.settings.about.name') }}</h3>
+            <p>{{ t('news.settings.about.tagline') }}</p>
+          </div>
+          <span
+            class="news-about-version"
+            data-news-about-version
+            data-testid="news-about-version"
+          >
+            {{ t('news.settings.about.version', { version }) }}
+          </span>
+        </div>
+
+        <div class="news-about-grid">
+          <section class="news-card">
+            <h4>{{ t('news.settings.about.featuresTitle') }}</h4>
+            <ul class="news-about-list">
+              <li>{{ t('news.settings.about.featureFeeds') }}</li>
+              <li>{{ t('news.settings.about.featureSources') }}</li>
+              <li>{{ t('news.settings.about.featureReader') }}</li>
+              <li>{{ t('news.settings.about.featureAi') }}</li>
+            </ul>
+          </section>
+
+          <section class="news-card">
+            <h4>{{ t('news.settings.about.platformsTitle') }}</h4>
+            <dl class="news-about-facts">
+              <div>
+                <dt>{{ t('news.settings.about.platformDesktopName') }}</dt>
+                <dd>{{ t('news.settings.about.platformDesktop') }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('news.settings.about.platformMobileName') }}</dt>
+                <dd>{{ t('news.settings.about.platformMobile') }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="news-card">
+            <h4>{{ t('news.settings.about.dataTitle') }}</h4>
+            <p class="news-note">{{ t('news.settings.about.dataBody') }}</p>
+            <p class="news-note">{{ t('news.settings.about.noNotifications') }}</p>
+          </section>
+
+          <section class="news-card">
+            <h4>{{ t('news.settings.about.buildTitle') }}</h4>
+            <dl class="news-about-facts">
+              <div>
+                <dt>{{ t('news.settings.about.appId') }}</dt>
+                <dd><code>com.wasmnest.news</code></dd>
+              </div>
+              <div>
+                <dt>{{ t('news.settings.about.versionLabel') }}</dt>
+                <dd>{{ version }}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
       </section>
     </div>
   </section>
@@ -716,9 +869,12 @@ import type { NewsSource } from '../types'
 import type { CircleDraft, CredentialDraft, SourceDraft } from '../composables/useSettings'
 import { useSettings } from '../composables/useSettings'
 import {
+  DEFAULT_QUOTA_SETTINGS,
   DEFAULT_REFRESH_INTERVAL_MINUTES,
-  QUOTA_LIMITS_DISPLAY,
+  QUOTA_FIELD_RANGES,
   REFRESH_INTERVAL_OPTIONS,
+  type QuotaField,
+  type QuotaSettings,
   type QuotaStatus,
 } from '../types'
 import { durationLabel, stampLabel, weightLabel } from '../utils/format'
@@ -779,6 +935,7 @@ const {
   saveAi,
   saveReaderEnabled,
   saveRefreshInterval,
+  saveQuota,
   clearReaderCache,
   summarize,
   exportJson,
@@ -796,6 +953,20 @@ const aiApiKey = ref('')
 const aiResult = ref('')
 const exportedJson = ref('')
 const refreshInterval = ref(DEFAULT_REFRESH_INTERVAL_MINUTES)
+const quotaDraft = ref<QuotaSettings>({ ...DEFAULT_QUOTA_SETTINGS })
+const quotaError = ref<string | null>(null)
+
+const QUOTA_DISPLAY_FIELDS: QuotaField[] = [
+  'todayTotalLimit',
+  'perCircleLimit',
+  'perSourceLimit',
+]
+const QUOTA_FIELD_LABEL_KEYS: Record<QuotaField, string> = {
+  ingestDailyLimit: 'news.settings.quota.ingestDaily',
+  todayTotalLimit: 'news.settings.quota.todayTotal',
+  perCircleLimit: 'news.settings.quota.perCircle',
+  perSourceLimit: 'news.settings.quota.perSource',
+}
 
 const pendingClear = ref<'unarchived' | 'all' | null>(null)
 
@@ -987,6 +1158,55 @@ async function changeRefreshInterval(minutes: number): Promise<void> {
   }
 }
 
+function quotaRangeLabel(field: QuotaField): string {
+  return t('news.settings.quota.range', QUOTA_FIELD_RANGES[field])
+}
+
+function readQuotaDraft(): QuotaSettings {
+  return {
+    ingestDailyLimit: Math.trunc(Number(quotaDraft.value.ingestDailyLimit)),
+    todayTotalLimit: Math.trunc(Number(quotaDraft.value.todayTotalLimit)),
+    perCircleLimit: Math.trunc(Number(quotaDraft.value.perCircleLimit)),
+    perSourceLimit: Math.trunc(Number(quotaDraft.value.perSourceLimit)),
+
+  }
+}
+
+function quotaValidationMessage(field: QuotaField): string {
+  const { min, max } = QUOTA_FIELD_RANGES[field]
+  return t('news.settings.quota.invalid', {
+    field: t(QUOTA_FIELD_LABEL_KEYS[field]),
+    min,
+    max,
+  })
+}
+
+async function submitQuota(): Promise<void> {
+  quotaError.value = null
+  const quota = readQuotaDraft()
+  const fields = Object.keys(QUOTA_FIELD_RANGES) as QuotaField[]
+  for (const field of fields) {
+    const { min, max } = QUOTA_FIELD_RANGES[field]
+    if (!Number.isInteger(quota[field]) || quota[field] < min || quota[field] > max) {
+      quotaError.value = quotaValidationMessage(field)
+      return
+    }
+  }
+  try {
+    await saveQuota(quota)
+    quotaDraft.value = { ...quota }
+    emit('changed')
+    emit('toast', t('news.settings.quota.saved'))
+  } catch (e) {
+    report(e)
+  }
+}
+
+function resetQuotaDraft(): void {
+  quotaDraft.value = { ...DEFAULT_QUOTA_SETTINGS }
+  quotaError.value = null
+}
+
 function requestClear(mode: 'unarchived' | 'all'): void {
   pendingClear.value = mode
 }
@@ -1087,6 +1307,7 @@ onMounted(async () => {
     aiModel.value = current.aiModel
     refreshInterval.value =
       current.refreshIntervalMinutes ?? DEFAULT_REFRESH_INTERVAL_MINUTES
+    quotaDraft.value = { ...DEFAULT_QUOTA_SETTINGS, ...(current.quota ?? {}) }
   }
   await loadAutostart()
 })
@@ -1199,6 +1420,196 @@ onMounted(async () => {
   max-width: 760px;
   margin-inline: auto;
 }
+/* ==================== 数据页：卡片式分区 ==================== */
+.news-pane-head {
+  margin: 0 0 14px;
+}
+.news-pane-head h3 {
+  margin: 0;
+  font-size: var(--font-size-h2, 15px);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.news-pane-head p {
+  margin: 4px 0 0;
+  font-size: var(--font-size-label, 12px);
+  line-height: 1.7;
+  color: var(--text-tertiary);
+}
+.news-card {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: var(--radius-card, 12px);
+  background: var(--bg-card);
+}
+.news-pane-head + .news-card,
+.news-card + .news-card {
+  margin-top: 12px;
+}
+.news-card h3,
+.news-card h4 {
+  margin: 0;
+  font-size: var(--font-size-body, 13px);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.news-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.news-card-meta {
+  font-size: var(--font-size-label, 12px);
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.news-quota-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+.news-quota-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.news-quota-group legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: var(--font-size-label, 12px);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.news-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.news-quota-field input {
+  max-width: 200px;
+}
+.news-field-error {
+  margin: 12px 0 0;
+  font-size: var(--font-size-label, 12px);
+  color: var(--color-danger-ink);
+}
+/* ==================== 关于页 ==================== */
+.news-about-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 24px;
+  border-radius: var(--radius-card, 12px);
+  background: var(--bg-card);
+}
+.news-about-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--bg-hover);
+  color: var(--color-info);
+}
+.news-about-logo svg {
+  width: 26px;
+  height: 26px;
+}
+.news-about-title {
+  min-width: 0;
+}
+.news-about-title h3 {
+  margin: 0;
+  font-size: var(--font-size-h2, 16px);
+  font-weight: 600;
+}
+.news-about-title p {
+  margin: 4px 0 0;
+  font-size: var(--font-size-label, 12px);
+  line-height: 1.7;
+  color: var(--text-tertiary);
+}
+.news-about-version {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: var(--font-size-tag, 11px);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.news-about-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.news-about-grid .news-card {
+  margin: 0;
+}
+.news-about-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.news-about-list li {
+  position: relative;
+  padding-inline-start: 14px;
+  font-size: var(--font-size-label, 12px);
+  line-height: 1.7;
+  color: var(--text-tertiary);
+}
+.news-about-list li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-info);
+}
+.news-about-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.news-about-facts div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.news-about-facts dt {
+  flex: none;
+  width: 4.5em;
+  font-size: var(--font-size-label, 12px);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.news-about-facts dd {
+  margin: 0;
+  font-size: var(--font-size-label, 12px);
+  line-height: 1.7;
+  color: var(--text-tertiary);
+}
+.news-about-facts code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-tag, 11px);
+  color: var(--text-secondary);
+}
 .news-section-head {
   display: flex;
   align-items: center;
@@ -1225,7 +1636,7 @@ onMounted(async () => {
 .news-refresh {
   margin-inline: 0;
   border: 0;
-  padding: 0;
+  padding: 16px 18px;
 }
 .news-refresh-legend {
   padding: 0;

@@ -15,6 +15,7 @@ import type {
   NewsCircle,
   NewsSettings,
   NewsSource,
+  QuotaSettings,
   ReaderStats,
   SourceFetchResult,
 } from '../types'
@@ -87,6 +88,7 @@ export interface SettingsController {
   }) => Promise<void>
   saveReaderEnabled: (enabled: boolean) => Promise<void>
   saveRefreshInterval: (minutes: number) => Promise<void>
+  saveQuota: (quota: QuotaSettings) => Promise<void>
   clearReaderCache: (mode: ClearMode) => Promise<ClearedStats>
   summarize: (itemIds: string[]) => Promise<AiBatchSummaryResult>
   exportJson: () => Promise<string>
@@ -336,6 +338,13 @@ export function useSettings(
     })
   }
 
+  async function saveQuota(quota: QuotaSettings): Promise<void> {
+    await guard(async () => {
+      await context.commands.execute('news.set-settings', { quota })
+      await loadSettings()
+    })
+  }
+
   async function clearReaderCache(mode: ClearMode): Promise<ClearedStats> {
     return guard(async () => {
       const result = (await context.commands.execute('news.clear-reader-cache', {
@@ -434,6 +443,7 @@ export function useSettings(
     saveAi,
     saveReaderEnabled,
     saveRefreshInterval,
+    saveQuota,
     clearReaderCache,
     summarize,
     exportJson,

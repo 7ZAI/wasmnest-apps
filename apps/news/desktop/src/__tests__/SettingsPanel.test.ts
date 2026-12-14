@@ -11,36 +11,42 @@ const STATUS: QuotaStatus = {
   windowHours: 24,
 }
 
-function context(): PluginContext {
-  return {
+function context(): { ctx: PluginContext; execute: ReturnType<typeof vi.fn> } {
+  const execute = vi.fn(async (command: string) => {
+    if (command === 'news.list-sources') return { sources: [] }
+    if (command === 'news.list-circles') return { circles: [] }
+    if (command === 'news.list-credentials') return { credentials: [] }
+    if (command === 'news.get-settings') {
+      return {
+        aiEnabled: false,
+        aiBaseUrl: '',
+        aiModel: '',
+        aiApiKeyTail: '',
+        aiApiKeyLen: 0,
+        readerEnabled: true,
+        refreshIntervalMinutes: 15,
+        quota: {
+          ingestDailyLimit: 200,
+          todayTotalLimit: 100,
+          perCircleLimit: 40,
+          perSourceLimit: 15,
+
+        },
+      }
+    }
+    if (command === 'news.list-fetch-log') return { entries: [] }
+    if (command === 'news.reader-stats') {
+      return { cachedCount: 0, cachedBytes: 0, archivedCount: 0, archivedBytes: 0 }
+    }
+    return {}
+  })
+  const ctx = {
     i18n: {
       t: (key: string, params?: Record<string, unknown>) =>
         params ? `${key}|${JSON.stringify(params)}` : key,
       getI18n: () => ({}),
     },
-    commands: {
-      execute: vi.fn(async (command: string) => {
-        if (command === 'news.list-sources') return { sources: [] }
-        if (command === 'news.list-circles') return { circles: [] }
-        if (command === 'news.list-credentials') return { credentials: [] }
-        if (command === 'news.get-settings') {
-          return {
-            aiEnabled: false,
-            aiBaseUrl: '',
-            aiModel: '',
-            aiApiKeyTail: '',
-            aiApiKeyLen: 0,
-            readerEnabled: true,
-            refreshIntervalMinutes: 15,
-          }
-        }
-        if (command === 'news.list-fetch-log') return { entries: [] }
-        if (command === 'news.reader-stats') {
-          return { cachedCount: 0, cachedBytes: 0, archivedCount: 0, archivedBytes: 0 }
-        }
-        return {}
-      }),
-    },
+    commands: { execute },
     events: { on: () => ({ dispose: () => {} }), emit: () => {} },
     storage: {
       get: async () => undefined,
@@ -49,6 +55,7 @@ function context(): PluginContext {
       flush: async () => {},
     },
   } as unknown as PluginContext
+  return { ctx, execute }
 }
 
 const SOURCES: NewsSource[] = [
@@ -141,6 +148,7 @@ afterEach(() => {
 })
 
 async function mountDataTab(quotaStatus: QuotaStatus | null, statusError: string | null) {
+  const { ctx, execute } = context()
   const wrapper = mount(SettingsPanel, {
     props: {
       version: '0.0.1',
@@ -148,29 +156,81 @@ async function mountDataTab(quotaStatus: QuotaStatus | null, statusError: string
       quotaStatus,
       quotaStatusError: statusError,
     },
-    global: { provide: { pluginContext: context() } },
+    global: { provide: { pluginContext: ctx } },
   })
   await flushPromises()
   await wrapper.get('[data-testid="news-settings-tab-data"]').trigger('click')
   await flushPromises()
-  return wrapper
+  return { wrapper, execute }
 }
 
 describe('SettingsPanel quota section', () => {
-  it('数据页展示只读配额计数，不提供输入控件', async () => {
-    const wrapper = await mountDataTab(STATUS, null)
+  it('数据页展示配额输入与当前用量，默认值来自设置', async () => {
+    const { wrapper } = await mountDataTab(STATUS, null)
     const section = wrapper.get('[data-testid="news-quota-settings"]')
     expect(section.text()).toContain('12')
     expect(section.text()).toContain('200')
     expect(section.text()).toContain('3')
-    expect(section.text()).toContain('news.quota.readonlyHint')
-    expect(section.findAll('input')).toHaveLength(0)
-    expect(section.findAll('select')).toHaveLength(0)
-    expect(section.findAll('button')).toHaveLength(0)
+    const inputs = section.findAll<HTMLInputElement>('input[type="number"]')
+    expect(inputs.map((input) => input.element.value)).toEqual([
+      '200',
+      '100',
+      '40',
+      '15',
+
+    ])
+  })
+
+  it('修改配额后提交完整对象', async () => {
+    const { wrapper, execute } = await mountDataTab(STATUS, null)
+    const section = wrapper.get('[data-testid="news-quota-settings"]')
+    await section.get('[data-testid="news-quota-ingestDailyLimit"]').setValue('300')
+    await section.get('[data-testid="news-quota-perSourceLimit"]').setValue('8')
+    await section.trigger('submit')
+    await flushPromises()
+
+    const call = (execute.mock.calls as unknown as Array<[string, unknown?]>).find(
+      ([command]) => command === 'news.set-settings',
+    )
+    expect(call?.[1]).toEqual({
+      quota: {
+        ingestDailyLimit: 300,
+        todayTotalLimit: 100,
+        perCircleLimit: 40,
+        perSourceLimit: 8,
+
+      },
+    })
+    expect(section.find('[data-testid="news-quota-error"]').exists()).toBe(false)
+  })
+
+  it('越界配额显示错误且不发起保存', async () => {
+    const { wrapper, execute } = await mountDataTab(STATUS, null)
+    const section = wrapper.get('[data-testid="news-quota-settings"]')
+    await section.get('[data-testid="news-quota-perSourceLimit"]').setValue('0')
+    await section.trigger('submit')
+    await flushPromises()
+
+    expect(section.find('[data-testid="news-quota-error"]').exists()).toBe(true)
+    const call = (execute.mock.calls as unknown as Array<[string, unknown?]>).find(
+      ([command]) => command === 'news.set-settings',
+    )
+    expect(call).toBeUndefined()
+  })
+
+  it('恢复默认把表单回填为默认档位', async () => {
+    const { wrapper } = await mountDataTab(STATUS, null)
+    const section = wrapper.get('[data-testid="news-quota-settings"]')
+    await section.get('[data-testid="news-quota-ingestDailyLimit"]').setValue('500')
+    await section.get('[data-testid="news-quota-reset"]').trigger('click')
+    await flushPromises()
+    expect(
+      (section.get('[data-testid="news-quota-ingestDailyLimit"]').element as HTMLInputElement).value,
+    ).toBe('200')
   })
 
   it('统计不可用时展示不可用文案而不是 0', async () => {
-    const wrapper = await mountDataTab(null, 'storage.failed: db closed')
+    const { wrapper } = await mountDataTab(null, 'storage.failed: db closed')
     const section = wrapper.get('[data-testid="news-quota-settings"]')
     expect(section.find('[data-news-quota-settings-unavailable]').exists()).toBe(true)
     expect(section.text()).toContain('news.quota.unavailable')

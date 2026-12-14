@@ -157,7 +157,7 @@
 
         <QuotaTruncation :view="view" :quota="quota" />
 
-        <div v-if="view === 'circles'" class="news-chips" role="tablist">
+        <div v-if="view === 'today'" class="news-chips" role="tablist">
           <button
             type="button"
             role="tab"
@@ -251,7 +251,6 @@
             {{ t('news.reader.settingsLoadFailed') }}
           </p>
 
-          <StatusBar v-if="view === 'realtime'" :sources="sources" :now="now" />
 
           <div v-if="loading && !items.length" class="news-loading" aria-busy="true">
             <span v-for="n in 3" :key="n" class="news-skeleton"></span>
@@ -374,7 +373,10 @@
 
 <script setup lang="ts">
 /**
- * News 桌面主界面：今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 条目详情二级页 + 设置页。
+ * News 桌面主界面：今日 / 收藏 / 热榜三段 + 条目详情二级页 + 设置页。
+ *
+ * 圈子筛选是今日页内的 chip 组，不再占据独立视图；实时视图已移除，源抓取状态
+ * 统一在设置 → 源 中查看。
  *
  * 详情是覆盖在一级视图之上的不透明层。一级视图（信息流 / 热榜 / 设置）仍按当前视图
  * 条件渲染，但**详情是否打开不参与这个条件**——所以详情打开时一级视图保持挂载，
@@ -403,7 +405,7 @@ import CrawlLoadingOverlay from './CrawlLoadingOverlay.vue'
 import DetailPage from './DetailPage.vue'
 import HotBoardPanel from './HotBoardPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
-import StatusBar from './StatusBar.vue'
+
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
 import { bootstrapNewsFeed, useNewsFeed } from '../composables/useNewsFeed'
@@ -453,6 +455,7 @@ const {
   loadCircles,
   loadSources,
   loadSettings,
+  loadQuotaStatus,
   readerEnabled,
   readerSettingsReady,
   readerSettingsWarning,
@@ -474,8 +477,8 @@ const {
   deferred,
 } = controller
 
-/** 桌面主视图顺序：四段信息流 + 平台热榜。 */
-const APP_VIEWS: readonly AppView[] = ['today', 'circles', 'realtime', 'saved', 'hot']
+/** 桌面主视图顺序：今日信息流 + 收藏 + 平台热榜。 */
+const APP_VIEWS: readonly AppView[] = ['today', 'saved', 'hot']
 const activeView = ref<AppView>('today')
 const isHot = computed(() => activeView.value === 'hot')
 
@@ -512,31 +515,31 @@ const readerEntryEnabled = computed(() => readerSettingsReady.value && readerEna
 
 const HINT_KEYS: Record<FeedView, string> = {
   today: 'news.feed.todayHint',
-  circles: 'news.feed.circlesHint',
-  realtime: 'news.feed.realtimeHint',
+
   saved: 'news.feed.savedHint',
 }
 
 /** 空态里点明可添加的源类型（真实支持的能力，取自设置页同一份 kind 文案） */
 const EMPTY_KINDS = ['rss', 'youtube-rss', 'hn', 'reddit'] as const
 
-const EMPTY_KEYS: Record<FeedView, { title: string; body: string }> = {
+const EMPTY_KEYS = {
   today: { title: 'news.feed.emptyToday.title', body: 'news.feed.emptyToday.body' },
   circles: { title: 'news.feed.emptyCircles.title', body: 'news.feed.emptyCircles.body' },
-  realtime: { title: 'news.feed.emptyRealtime.title', body: 'news.feed.emptyRealtime.body' },
   saved: { title: 'news.feed.emptySaved.title', body: 'news.feed.emptySaved.body' },
-}
+} as const
 
-const hintKey = computed(() => HINT_KEYS[view.value])
-const emptyKeys = computed(() => EMPTY_KEYS[view.value])
+const hintKey = computed(() =>
+  view.value === 'today' && circleId.value ? 'news.feed.circlesHint' : HINT_KEYS[view.value],
+)
+const emptyKeys = computed(() =>
+  view.value === 'today' && circleId.value ? EMPTY_KEYS.circles : EMPTY_KEYS[view.value],
+)
 const allFolded = computed(() => items.value.length === 0 && (quota.value?.hiddenTotal ?? 0) > 0)
 const currentTitle = computed(() => {
-  if (view.value !== 'circles') return t(`news.view.${view.value}`)
-  if (!circleId.value) return t('news.view.circles')
+  if (view.value === 'saved') return t('news.view.saved')
+  if (!circleId.value) return t('news.view.today')
   if (circleId.value === UNGROUPED_CIRCLE_ID) return t('news.view.ungrouped')
-  return (
-    circles.value.find((circle) => circle.id === circleId.value)?.name ?? t('news.view.circles')
-  )
+  return circles.value.find((circle) => circle.id === circleId.value)?.name ?? t('news.view.today')
 })
 
 const copyFallbackUrl = ref('')
@@ -729,7 +732,7 @@ function openHotSettings(): void {
 }
 
 async function onSettingsChanged(): Promise<void> {
-  await Promise.all([loadCircles(), loadSources(), load(), loadSettings()])
+  await Promise.all([loadCircles(), loadSources(), load(), loadSettings(), loadQuotaStatus()])
 }
 
 function onKeydown(event: KeyboardEvent): void {

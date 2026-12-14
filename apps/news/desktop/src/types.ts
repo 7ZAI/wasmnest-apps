@@ -5,9 +5,9 @@
  * 是跨源去重后的来源数（>= 1）。
  */
 
-export type FeedView = 'today' | 'circles' | 'realtime' | 'saved'
+export type FeedView = 'today' | 'saved'
 
-/** 桌面端主视图：四条信息流 + 平台热榜。 */
+/** 桌面端主视图：今日信息流（可筛选圈子）+ 收藏 + 平台热榜。 */
 export type AppView = FeedView | 'hot'
 
 /** 热榜平台（后端只给能力位，显示名按 id 取 i18n）。 */
@@ -163,6 +163,32 @@ export interface QuotaStatus {
   windowHours: number
 }
 
+/** 用户可配置的配额上限（与 Rust `QuotaSettings` 的 wire 形状一致）。 */
+export interface QuotaSettings {
+  ingestDailyLimit: number
+  todayTotalLimit: number
+  perCircleLimit: number
+  perSourceLimit: number
+}
+
+/** 与后端默认值一致；旧后端缺字段或读取失败时按这份兜底展示。 */
+export const DEFAULT_QUOTA_SETTINGS: QuotaSettings = {
+  ingestDailyLimit: 200,
+  todayTotalLimit: 100,
+  perCircleLimit: 40,
+  perSourceLimit: 15,
+}
+
+/** 表单可接受的配额范围；与 Rust `quota` 模块的校验常量一致。 */
+export const QUOTA_FIELD_RANGES = {
+  ingestDailyLimit: { min: 10, max: 2000 },
+  todayTotalLimit: { min: 10, max: 500 },
+  perCircleLimit: { min: 5, max: 500 },
+  perSourceLimit: { min: 1, max: 100 },
+} as const
+
+export type QuotaField = keyof typeof QUOTA_FIELD_RANGES
+
 export interface NewsSettings {
   aiEnabled: boolean
   aiBaseUrl: string
@@ -172,6 +198,8 @@ export interface NewsSettings {
   readerEnabled: boolean
   /** 自动抓取间隔（分钟）：打开 / 回前台 / 定时器到点时按此判断源是否过期。 */
   refreshIntervalMinutes: number
+  /** 配额上限；旧后端缺字段时前端按默认值展示。 */
+  quota?: QuotaSettings
 }
 
 /** 自动抓取间隔可选档位（分钟）；后端允许 5–1440，这里只暴露常用档。 */
@@ -311,7 +339,7 @@ export const SELECTABLE_KINDS = [
 
 /** 实验性种类（私有接口，随时可能失效）。 */
 export const EXPERIMENTAL_KINDS = ['x-graphql', 'ig-graphql'] as const
-/** 只读展示用的固定限额；判定真源在后端 `quota` / `quota-status`。 */
+/** 默认展示限额（后端设置缺失时的兜底）；判定真源在后端 `quota` / `quota-status`。 */
 export const QUOTA_LIMITS_DISPLAY = {
   total: 100,
   perCircle: 40,
