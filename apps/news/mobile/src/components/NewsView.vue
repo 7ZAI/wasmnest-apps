@@ -11,12 +11,12 @@
   >
     <nav class="news-mobile-tabbar" data-testid="mobile-news-tabbar">
       <button
-        v-for="key in FEED_VIEWS"
+        v-for="key in APP_VIEWS"
         :key="key"
         type="button"
         class="news-mobile-tab"
-        :class="{ on: view === key && !selected }"
-        :aria-current="view === key && !selected ? 'page' : undefined"
+        :class="{ on: activeView === key && !selected && !selectedHot }"
+        :aria-current="activeView === key && !selected && !selectedHot ? 'page' : undefined"
         :data-mobile-news-view="key"
         :data-testid="`mobile-news-tab-${key}`"
         @click="onSelectView(key)"
@@ -31,149 +31,204 @@
       data-mobile-news-feed
       data-testid="mobile-news-feed"
     >
-      <div
-        class="news-mobile-pull"
-        :class="{ on: pullActive }"
-        :style="{ height: `${pullDistance}px` }"
-        :data-news-pulling="pullActive"
-        data-mobile-news-pull
-        data-testid="mobile-news-pull"
-      >
-        <span>
-          {{
-            refreshing
-              ? t('news.toolbar.refreshing')
-              : pullDistance >= PULL_TRIGGER
-                ? t('news.pull.release')
-                : t('news.pull.down')
-          }}
-        </span>
-      </div>
-
-      <!-- 抓取情况只在下拉时展开：默认首屏直接呈现新闻，不被配额 / 状态说明占版面 -->
-      <div v-if="pullActive" class="news-mobile-crawl" data-testid="mobile-news-crawl">
-        <p class="news-mobile-note">
-          <span>{{ t(hintKey) }}</span>
-          <span
-            v-if="generatedAt"
-            class="news-mobile-cutoff"
-            data-mobile-news-cutoff
-            data-testid="mobile-news-cutoff"
-          >
-            {{ t('news.feed.cutoff', { time: clockLabel(generatedAt) }) }}
-          </span>
-        </p>
-        <QuotaBar
-          v-if="view !== 'saved'"
-          :quota="quota"
-          :status="quotaStatus"
-          :status-error="quotaStatusError"
-        />
-        <QuotaTruncation :view="view" :quota="quota" />
-        <p
-          v-if="deferred > 0"
-          class="news-mobile-note"
-          role="status"
-          data-mobile-news-deferred
-          data-testid="mobile-news-deferred"
-        >
-          {{ t('news.banner.deferred', { count: deferred }) }}
-        </p>
-        <div
-          v-if="failedSources.length"
-          class="news-mobile-banner"
-          role="status"
-          data-mobile-news-banner
-          data-testid="mobile-news-banner"
-        >
-          <span>{{ t('news.pull.failed', { count: failedSources.length }) }}</span>
-          <button
-            type="button"
-            class="news-mobile-link-btn"
-            data-mobile-news-banner-open
-            data-testid="mobile-news-banner-open"
-            @click="openSettings"
-          >
-            {{ t('news.banner.openSettings') }}
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="view === 'today'"
-        class="news-mobile-chips"
-        data-testid="mobile-news-circle-chips"
-      >
-        <button
-          type="button"
-          class="news-mobile-chip"
-          :class="{ on: circleId === null }"
-          data-mobile-news-circle="all"
-          data-testid="mobile-news-circle-all"
-          @click="selectCircle(null)"
-        >
-          {{ t('news.view.allCircles') }}
-        </button>
-        <button
-          v-for="circle in circles"
-          :key="circle.id"
-          type="button"
-          class="news-mobile-chip"
-          :class="{ on: circleId === circle.id }"
-          :data-mobile-news-circle="circle.id"
-          :data-testid="`mobile-news-circle-${circle.id}`"
-          @click="selectCircle(circle.id)"
-        >
-          {{ circle.name }}
-        </button>
-        <button
-          type="button"
-          class="news-mobile-chip"
-          :class="{ on: circleId === UNGROUPED_CIRCLE_ID }"
-          data-mobile-news-circle="ungrouped"
-          data-testid="mobile-news-circle-ungrouped"
-          @click="selectCircle(UNGROUPED_CIRCLE_ID)"
-        >
-          {{ t('news.view.ungrouped') }}
-        </button>
-      </div>
-
-      <p
-        v-if="error"
-        class="news-mobile-error"
-        role="alert"
-        data-mobile-news-error
-        data-testid="mobile-news-error"
-      >
-        {{ t('news.error.loadFeed', { detail: errorTextOf(t, error) }) }}
-      </p>
+      <HotBoardPanel
+        v-if="activeView === 'hot'"
+        :providers="hotProviders"
+        :provider="hotProvider"
+        :board="hotBoard"
+        :loading="hotLoading"
+        :error="hotError"
+        @select="selectHotProvider"
+        @refresh="refreshHot"
+        @open="openHotDetail"
+        @open-settings="openHotSettings"
+      />
 
       <template v-else>
-        <div v-if="loading && !items.length" class="news-mobile-empty" aria-busy="true"></div>
+        <div
+          class="news-mobile-pull"
+          :class="{ on: pullActive }"
+          :style="{ height: `${pullDistance}px` }"
+          :data-news-pulling="pullActive"
+          data-mobile-news-pull
+          data-testid="mobile-news-pull"
+        >
+          <span>
+            {{
+              refreshing
+                ? t('news.toolbar.refreshing')
+                : pullDistance >= PULL_TRIGGER
+                  ? t('news.pull.release')
+                  : t('news.pull.down')
+            }}
+          </span>
+        </div>
+
+        <!-- 抓取情况只在下拉时展开：默认首屏直接呈现新闻，不被配额 / 状态说明占版面 -->
+        <div v-if="pullActive" class="news-mobile-crawl" data-testid="mobile-news-crawl">
+          <p class="news-mobile-note">
+            <span>{{ t(hintKey) }}</span>
+            <span
+              v-if="generatedAt"
+              class="news-mobile-cutoff"
+              data-mobile-news-cutoff
+              data-testid="mobile-news-cutoff"
+            >
+              {{ t('news.feed.cutoff', { time: clockLabel(generatedAt) }) }}
+            </span>
+          </p>
+          <QuotaBar
+            v-if="view !== 'saved'"
+            :quota="quota"
+            :status="quotaStatus"
+            :status-error="quotaStatusError"
+          />
+          <QuotaTruncation :view="view" :quota="quota" />
+          <p
+            v-if="deferred > 0"
+            class="news-mobile-note"
+            role="status"
+            data-mobile-news-deferred
+            data-testid="mobile-news-deferred"
+          >
+            {{ t('news.banner.deferred', { count: deferred }) }}
+          </p>
+          <div
+            v-if="failedSources.length"
+            class="news-mobile-banner"
+            role="status"
+            data-mobile-news-banner
+            data-testid="mobile-news-banner"
+          >
+            <span>{{ t('news.pull.failed', { count: failedSources.length }) }}</span>
+            <button
+              type="button"
+              class="news-mobile-link-btn"
+              data-mobile-news-banner-open
+              data-testid="mobile-news-banner-open"
+              @click="openSettings"
+            >
+              {{ t('news.banner.openSettings') }}
+            </button>
+          </div>
+        </div>
 
         <div
-          v-else-if="!items.length"
-          class="news-mobile-empty"
-          data-mobile-news-empty
-          data-testid="mobile-news-empty"
+          v-if="view === 'today'"
+          class="news-mobile-chips"
+          data-testid="mobile-news-circle-chips"
         >
-          <b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
-          <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
           <button
             type="button"
-            class="news-mobile-primary"
-            data-mobile-news-empty-add
-            data-testid="mobile-news-empty-add"
-            @click="openSettings"
+            class="news-mobile-chip"
+            :class="{ on: circleId === null }"
+            data-mobile-news-circle="all"
+            data-testid="mobile-news-circle-all"
+            @click="selectCircle(null)"
           >
-            {{ t('news.feed.addSource') }}
+            {{ t('news.view.allCircles') }}
+          </button>
+          <button
+            v-for="circle in circles"
+            :key="circle.id"
+            type="button"
+            class="news-mobile-chip"
+            :class="{ on: circleId === circle.id }"
+            :data-mobile-news-circle="circle.id"
+            :data-testid="`mobile-news-circle-${circle.id}`"
+            @click="selectCircle(circle.id)"
+          >
+            {{ circle.name }}
+          </button>
+          <button
+            type="button"
+            class="news-mobile-chip"
+            :class="{ on: circleId === UNGROUPED_CIRCLE_ID }"
+            data-mobile-news-circle="ungrouped"
+            data-testid="mobile-news-circle-ungrouped"
+            @click="selectCircle(UNGROUPED_CIRCLE_ID)"
+          >
+            {{ t('news.view.ungrouped') }}
           </button>
         </div>
 
-        <div v-else data-mobile-news-cards data-testid="mobile-news-cards">
-          <NewsCard v-for="item in items" :key="item.id" :item="item" :now="now" @open="openItem" />
-        </div>
+        <p
+          v-if="error"
+          class="news-mobile-error"
+          role="alert"
+          data-mobile-news-error
+          data-testid="mobile-news-error"
+        >
+          {{ t('news.error.loadFeed', { detail: errorTextOf(t, error) }) }}
+        </p>
+
+        <template v-else>
+          <div v-if="loading && !items.length" class="news-mobile-empty" aria-busy="true"></div>
+
+          <div
+            v-else-if="!items.length"
+            class="news-mobile-empty"
+            data-mobile-news-empty
+            data-testid="mobile-news-empty"
+          >
+            <b>{{ t(allFolded ? 'news.feed.foldedEmptyTitle' : emptyKeys.title) }}</b>
+            <span>{{ t(allFolded ? 'news.feed.foldedEmptyBody' : emptyKeys.body) }}</span>
+            <button
+              type="button"
+              class="news-mobile-primary"
+              data-mobile-news-empty-add
+              data-testid="mobile-news-empty-add"
+              @click="openSettings"
+            >
+              {{ t('news.feed.addSource') }}
+            </button>
+          </div>
+
+          <div v-else data-mobile-news-cards data-testid="mobile-news-cards">
+            <NewsCard
+              v-for="item in items"
+              :key="item.id"
+              :item="item"
+              :now="now"
+              @open="openItem"
+            />
+          </div>
+        </template>
       </template>
+    </div>
+
+    <div
+      v-if="selectedHot"
+      class="news-mobile-detail"
+      data-mobile-news-hot-detail
+      data-testid="mobile-news-hot-detail"
+    >
+      <div class="news-mobile-detail-head">
+        <button
+          type="button"
+          class="news-mobile-icon-btn"
+          :aria-label="t('news.toolbar.back')"
+          data-mobile-news-hot-detail-back
+          data-testid="mobile-news-hot-detail-back"
+          @click="closeHotDetail"
+        >
+          ←
+        </button>
+        <b class="news-mobile-detail-title">{{ t('news.hot.detail.title') }}</b>
+      </div>
+      <div ref="hotDetailScrollEl" class="news-mobile-detail-body">
+        <HotDetail
+          :item="selectedHot"
+          :provider-name="hotProviderName"
+          @copy="copyLink"
+          @open-external="openExternal"
+        />
+      </div>
+      <BackToTopButton
+        mode="detail"
+        :target="hotDetailScrollEl"
+        test-id="mobile-news-hot-detail-back-to-top"
+      />
     </div>
 
     <div
@@ -300,7 +355,7 @@
 
     <!-- 右下角圆球操作：顶栏只留分段，设置收进拇指区 -->
     <div
-      v-if="!selected"
+      v-if="!selected && !selectedHot"
       class="news-mobile-fabs"
       data-news-swipe-ignore
       data-mobile-news-fabs
@@ -387,17 +442,20 @@
  * 返回键：详情浮层由 `onBackPressed` 消费；设置是宿主二级页，由宿主逐级返回。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { computed, inject, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import NewsCard from './NewsCard.vue'
 import BackToTopButton from './BackToTopButton.vue'
 import CrawlLoadingOverlay from './CrawlLoadingOverlay.vue'
+import HotBoardPanel from './HotBoardPanel.vue'
+import HotDetail from './HotDetail.vue'
 import QuotaBar from './QuotaBar.vue'
 import QuotaTruncation from './QuotaTruncation.vue'
-import { bootstrapNewsFeed, FEED_VIEWS, useNewsFeed } from '../composables/useNewsFeed'
+import { bootstrapNewsFeed, useNewsFeed } from '../composables/useNewsFeed'
+import { useHotBoard } from '../composables/useHotBoard'
 import { createLifecycleGuard } from '../composables/useLifecycle'
 import { createSwipeTracker } from '../composables/useSwipe'
-import { UNGROUPED_CIRCLE_ID, type FeedView } from '../types'
+import { UNGROUPED_CIRCLE_ID, type AppView, type FeedView, type HotEntry } from '../types'
 import { clockLabel, relativeLabel } from '../utils/format'
 import { errorText as errorTextOf } from '../utils/errors'
 
@@ -435,6 +493,34 @@ const {
   tickNow,
   deferred,
 } = controller
+
+/** 移动端主视图顺序：今日信息流 + 平台热榜 + 收藏。 */
+const APP_VIEWS: readonly AppView[] = ['today', 'hot', 'saved']
+const activeView = ref<AppView>('today')
+const isHot = computed(() => activeView.value === 'hot')
+
+const {
+  providers: hotProviders,
+  provider: hotProvider,
+  board: hotBoard,
+  loading: hotLoading,
+  error: hotError,
+  ensureLoaded: ensureHotLoaded,
+  selectProvider: selectHotProvider,
+  refresh: refreshHot,
+} = useHotBoard(context, guard)
+
+const selectedHot = ref<HotEntry | null>(null)
+const hotDetailScrollEl = ref<HTMLElement | null>(null)
+const hotProviderName = computed(() =>
+  hotProvider.value ? t(`news.hot.provider.${hotProvider.value}`) : '',
+)
+
+// feed 视图是分段高亮的真源：圈子 chip 等路径只切 `view`，
+// 这里单向同步，避免顶部分段高亮与实际内容漂移。
+watch(view, (next) => {
+  if (next !== activeView.value) activeView.value = next
+})
 
 const HINT_KEYS: Record<FeedView, string> = {
   today: 'news.feed.todayHint',
@@ -476,8 +562,30 @@ function relativeOf(at: number): string {
   return label.count == null ? t(label.key) : t(label.key, { count: label.count })
 }
 
-function onSelectView(next: FeedView): void {
+function onSelectView(next: AppView): void {
+  if (next === 'hot') {
+    activeView.value = 'hot'
+    closeItem()
+    closeHotDetail()
+    void ensureHotLoaded()
+    return
+  }
+  activeView.value = next
+  closeHotDetail()
   void setView(next)
+}
+
+function openHotDetail(entry: HotEntry): void {
+  selectedHot.value = entry
+}
+
+function closeHotDetail(): void {
+  selectedHot.value = null
+}
+
+function openHotSettings(): void {
+  closeHotDetail()
+  openSettings()
 }
 
 function openSettings(): void {
@@ -496,10 +604,13 @@ function onTouchStart(event: TouchEvent): void {
   swipe.reset()
   pulling = false
   pullDistance.value = 0
-  if (selected.value || copyFallbackUrl.value || event.touches.length !== 1) return
+  if (selected.value || selectedHot.value || copyFallbackUrl.value || event.touches.length !== 1)
+    return
   if (isSwipeIgnored(event.target)) return
   const point = event.touches[0]
   swipe.start(point.clientX, point.clientY)
+  // 热榜只响应左右翻页，不启用下拉刷新；榜单刷新由面板内的按钮负责。
+  if (isHot.value) return
   const el = scrollEl.value
   // 列表滚到顶才允许下拉；横向翻页与滚动位置无关。
   if (!el || el.scrollTop <= 0) {
@@ -527,9 +638,9 @@ async function onTouchEnd(event: TouchEvent): Promise<void> {
   const point = event.changedTouches[0]
   const direction = point ? swipe.end(point.clientX, point.clientY) : null
   if (direction) {
-    const index = FEED_VIEWS.indexOf(view.value)
+    const index = APP_VIEWS.indexOf(activeView.value)
     const next = index + (direction === 'left' ? 1 : -1)
-    if (next >= 0 && next < FEED_VIEWS.length) onSelectView(FEED_VIEWS[next])
+    if (next >= 0 && next < APP_VIEWS.length) onSelectView(APP_VIEWS[next])
     pulling = false
     pullDistance.value = 0
     return
@@ -557,6 +668,10 @@ function showToast(text: string): void {
 
 async function onRefresh(): Promise<void> {
   if (!guard.isActive()) return
+  if (isHot.value) {
+    await refreshHot()
+    return
+  }
   const outcome = await refresh()
   if (!outcome || !guard.isActive()) return
   if (outcome.blocked) {
@@ -632,6 +747,10 @@ onMounted(() => {
   backSub = context.ui.onBackPressed(() => {
     if (copyFallbackUrl.value) {
       copyFallbackUrl.value = ''
+      return true
+    }
+    if (selectedHot.value) {
+      closeHotDetail()
       return true
     }
     if (selected.value) {

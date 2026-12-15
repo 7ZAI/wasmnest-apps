@@ -16,7 +16,7 @@
    Tailwind v4：preflight 与 utilities 拆成两个导入，只引 utilities 即等价于 v3 的 `@tailwind utilities`；
    行尾的 `layer(utilities)` 把内容归入 utilities 层（v4 用原生级联层决定先后，应用 CSS 注入在
    宿主样式表之后，同层后者胜的既有口径不变）。source(none) 关掉自动探测，content 只认 @config。 */
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @config "../tailwind.config.js";
 
 /* Select 的选项面板 Teleport 到宿主文档（不在本应用 DOM 内），它的列表依赖
@@ -55,7 +55,7 @@ div.fixed > ul {
 }
 
 /* ==================== 顶栏（文字分段 + 下划线） ==================== */
-/* 三列网格：左右两侧的槽位等宽，四段导航才能相对整条顶栏真正居中，
+/* 三列网格：左右两侧的槽位等宽，三段导航才能相对整条顶栏真正居中，
    而不是被右侧工具按钮挤偏。 */
 .news-top {
   display: grid;

@@ -1,6 +1,6 @@
 # News（`com.wasmnest.news`）
 
-个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有收藏与平台热榜。桌面三段（含热榜与正文阅读），移动两段；两端加载同一份 wasm。
+个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有收藏与平台热榜。双端三段（桌面另含正文阅读）；两端加载同一份 wasm。
 
 `apps/news/{desktop,mobile}` **只有前端**，Rust 全在应用级 `apps/news/rust/`——双端加载同一份 wasm 产物（`apps/news/rust/plugin` 为双端同构 crate，`rust/core` 为共享业务核）。
 
@@ -11,7 +11,7 @@
 | 宿主位置  | 宿主侧边栏「新闻」                              | 宿主壳应用列表「新闻」                                |
 | Rust 来源 | `rust/plugin`（同一 crate）                     | `rust/plugin`（`wasmnest.sharedRustManifest` 指向它） |
 | 产物      | `wasmnest_plugin_news.wasm`                     | 同一份 `.wasm`                                        |
-| 运行面    | 今日（可筛选圈子）/ 收藏 / 热榜三段 + 设置整页 | 今日（可筛选圈子）/ 收藏两段 + 设置二级页            |
+| 运行面    | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置整页 | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置二级页      |
 
 ## 功能特性
 
@@ -62,7 +62,7 @@
 - 关闭时**不存在任何 AI 请求**；失败按鉴权 / 网络 / 结构分类，不伪造摘要。
 - 助手代抓路径保留为显性不可用（`news.assistant-fetch`），不静默回退。
 
-### 平台热榜（仅桌面）
+### 平台热榜（双端）
 
 - 14 个平台：知乎 / B 站 / 百度 / 头条 / V2EX / 掘金 / 澎湃 / 少数派为公开榜；微博 / 抖音 / 小红书 / X / Instagram / YouTube 需要登录态凭据。
 - 榜单按平台保存点时刻快照：成功缓存 10 分钟，失败复用窗口 2 分钟；刷新失败保留上一次成功快照并标 `stale`，不显示空榜。
@@ -80,9 +80,9 @@
 
 ## 使用方式
 
-**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换今日 / 收藏 / 热榜，今日页顶部 chips 可筛选圈子 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
+**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换今日 / 热榜 / 收藏，今日页顶部 chips 可筛选圈子 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
 
-**移动**：宿主壳应用列表打开「新闻」→ 顶部分段或左右滑切换 → 点卡片看详情，可收藏、标记已读、复制链接或浏览器打开 → 右下角圆球进设置二级页。
+**移动**：宿主壳应用列表打开「新闻」→ 顶部分段或左右滑切换今日 / 热榜 / 收藏 → 点卡片或热榜条目看详情，可收藏、标记已读、复制链接或浏览器打开 → 右下角圆球进设置二级页。
 
 ## 实现结构
 
@@ -100,20 +100,20 @@
 | `rust/plugin/src/lib.rs`                                       | 激活 / 停用、命令分派、刷新与配额锁、关闭信号                                                                                                                         |
 | `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / QuotaBar / DetailPage / 预览面 |
 | `desktop/src/composables/`                                     | `useNewsFeed`（列表 / 详情 / 刷新 / 收藏）/ `useSettings` / `useReader` / `useHotBoard` / `useLifecycle`                                                              |
-| `mobile/src/components/`                                       | NewsView / NewsCard / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                                             |
-| `mobile/src/composables/`                                      | `useNewsFeed` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                                           |
+| `mobile/src/components/`                                       | NewsView / NewsCard / HotBoardPanel / HotDetail / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                   |
+| `mobile/src/composables/`                                      | `useNewsFeed` / `useHotBoard` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                          |
 
 ### 关键约定
 
 - **核不读时钟**：所有需要「现在」的判据（窗口、退避、排序）都接显式 `now_ms`，native 单测可用任意时间点直测。
 - **核零 SDK 依赖**：出网、库、剪贴板、定时器全经端口；插件层 1:1 委派，不在适配层做业务判据。
-- **双端单产物**：移动端在运行期探测平台后拒绝阅读与热榜命令（在参数解析前报 `unknown command`）；桌面才注册定时器与系统剪贴板。失败不伪装成功。
+- **双端单产物**：移动端在运行期探测平台后拒绝阅读与原文快照命令（在参数解析前报 `unknown command`）；桌面才注册定时器与系统剪贴板。热榜命令双端同名可用。失败不伪装成功。
 - **错误契约**：命令失败统一 `Err`，消息形如 `<分类码>: <原因>`；抓取失败不是命令错误，`news.refresh-*` 以结果字段返回并按源展示。
 - **构建目标**：双端共享产物源使用 `wasm32-unknown-unknown` + SDK `componentize` 工具，不使用桌面常见的 wasip3 直出；移动端 `build` 直接指向平台仓 `wasmnest-mobile/scripts/plugin-build.js`（SDK CLI 不读 `sharedRustManifest`）。
 
 ## 命令面
 
-桌面 36 条、移动 28 条；移动不声明 `news.tick` 与阅读 / 热榜 / 原文快照命令，其余同名。
+桌面 36 条、移动 30 条；移动不声明 `news.tick` 与阅读 / 原文快照命令，其余同名。
 
 | 用途               | 命令                                                                                                                         |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -123,7 +123,7 @@
 | 源 / 圈子          | `news.add-source`、`news.update-source`、`news.delete-source`、`news.add-circle`、`news.update-circle`、`news.delete-circle` |
 | 凭据               | `news.list-credentials`、`news.save-credential`、`news.delete-credential`                                                    |
 | 正文（桌面）       | `news.read-item`、`news.archive-item-content`、`news.reader-stats`、`news.clear-reader-cache`、`news.capture-page`           |
-| 热榜（桌面）       | `news.list-hot-providers`、`news.get-hot-board`                                                                              |
+| 热榜（双端）       | `news.list-hot-providers`、`news.get-hot-board`                                                                              |
 | 设置 / 数据        | `news.get-settings`、`news.set-settings`、`news.list-fetch-log`、`news.quota-status`、`news.export-json`                     |
 | AI / 助手          | `news.ai-summarize`、`news.today-summary`、`news.search-items`、`news.assistant-fetch`                                       |
 
@@ -161,7 +161,7 @@
 | 移动 | `system:open`             | 系统浏览器打开原文            |
 | 移动 | `ui:back`、`ui:route`     | 返回键与设置二级页路由        |
 
-移动端另声明 `preauthUrls`，覆盖全部内置源域名与 OpenAI 兼容端点，减少运行期逐次授权弹窗；首次访问未预授权的自定义域名仍会触发宿主授权询问。热榜仅桌面提供，不在移动预授权面内。
+移动端另声明 `preauthUrls`，覆盖全部内置源域名、热榜平台域名与 OpenAI 兼容端点，减少运行期逐次授权弹窗；首次访问未预授权的自定义域名仍会触发宿主授权询问。
 
 ## 开发与构建
 
@@ -201,9 +201,9 @@ node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 
 ## 测试
 
 - **桌面单测**（16 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
-- **移动单测**（10 个文件）：契约、信息流与详情、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
+- **移动单测**（11 个文件）：契约、信息流与详情、热榜、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
 - **共享核 / 插件层 native 单测**：URL 归一化、去重判据、热度分与窗口、补抓 / 防抖 / 退避、展示与入库配额、RSS / Atom / JSON / 榜单解析、正文抽取与容量淘汰、AI 请求与截断、命令预算、优雅关闭、双端命令清单与平台拒绝分支。
-- **E2E**：`e2e/specs/news.spec.ts`（桌面 28 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
+- **E2E**：`e2e/specs/news.spec.ts`（桌面 30 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
 
 ## 排障
 
@@ -212,7 +212,7 @@ node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 
 | 首屏空、源全失败       | 首次访问域名时拒绝了宿主网络授权，或源地址不可达。到设置 → 日志看分类与 HTTP 状态，再在源列表点「立即重试」      |
 | 刷新只处理了一部分源   | 单次命令 15 秒 / 6 源预算，剩余源显性延后；再触发一次或等下一轮                                                  |
 | 授权源一直失败         | X / Instagram 为实验性源，接口或凭据字段会变；确认 cookie / bearer / csrf 完整，过期后重新录入，不降级为匿名抓取 |
-| 桌面能读正文、移动不能 | 预期：正文阅读与热榜仅桌面提供，移动端归一关闭阅读且不声明相关命令                                               |
+| 桌面能读正文、移动不能 | 预期：正文阅读仅桌面提供，移动端归一关闭阅读且不声明相关命令；热榜双端一致                     |
 | AI 摘要按钮不可用      | AI 默认关闭；先在设置 → AI 打开开关并保存端点 / 模型 / Key                                                       |
 | 热榜显示「可能已过期」 | 本次刷新失败，界面保留上一份成功快照；看错误分类并重试或补凭据                                                   |
 | 升级后多出中文源       | 种子版本增量迁移（v2 / v3）只补新增项；用户删掉的旧默认源不会复活                                                |

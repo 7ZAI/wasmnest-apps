@@ -17,6 +17,7 @@ const KNOWN_CODES = [
   'net.failed',
   'http.status',
   'auth.expired',
+  'auth.required',
   'parse.no_feed',
   'parse.unexpected_shape',
   'rate.limited',

@@ -86,11 +86,11 @@ describe('News（真机 · 移动宿主运行面）', () => {
     }
   })
 
-  it('应用在真宿主里挂载：全屏运行面与两段顶栏就位', async function () {
+  it('应用在真宿主里挂载：全屏运行面与三段顶栏就位', async function () {
     this.timeout(120_000)
     expectEqual(await phone().visible(ROOT), true, '运行面可见')
     expectEqual(await phone().visible(FEED), true, '卡片流容器可见')
-    for (const key of ['today', 'saved']) {
+    for (const key of ['today', 'hot', 'saved']) {
       expectEqual(await phone().visible(tab(key)), true, `顶栏分段 ${key} 可见`)
     }
     expectEqual(await phone().attr(tab('today'), 'aria-current'), 'page', '默认落在今日')
@@ -109,9 +109,13 @@ describe('News（真机 · 移动宿主运行面）', () => {
 
   it('顶部分段切换：aria-current 随点击推进，今日页呈现圈子筛选 chips', async function () {
     this.timeout(120_000)
+    await phone().tap(tab('hot'))
+    await phone().waitForAttr(tab('hot'), 'aria-current', 'page', 15_000)
+    expectEqual(await phone().attr(tab('today'), 'aria-current'), null, '切走后今日解除选中')
+    expectEqual(await phone().visible('[data-testid="mobile-news-hot"]'), true, '热榜面板可见')
+
     await phone().tap(tab('saved'))
     await phone().waitForAttr(tab('saved'), 'aria-current', 'page', 15_000)
-    expectEqual(await phone().attr(tab('today'), 'aria-current'), null, '切走后今日解除选中')
     expectEqual(
       await phone().exists('[data-testid="mobile-news-circle-chips"]'),
       false,
@@ -141,7 +145,11 @@ describe('News（真机 · 移动宿主运行面）', () => {
   it('横向手势切页：运行面左右滑推进 / 回退分段', async function () {
     this.timeout(120_000)
     await phone().swipeHorizontal(FEED, 'left')
+    await phone().waitForAttr(tab('hot'), 'aria-current', 'page', 15_000)
+    await phone().swipeHorizontal(FEED, 'left')
     await phone().waitForAttr(tab('saved'), 'aria-current', 'page', 15_000)
+    await phone().swipeHorizontal(FEED, 'right')
+    await phone().waitForAttr(tab('hot'), 'aria-current', 'page', 15_000)
     await phone().swipeHorizontal(FEED, 'right')
     await phone().waitForAttr(tab('today'), 'aria-current', 'page', 15_000)
   })

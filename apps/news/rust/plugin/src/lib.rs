@@ -328,7 +328,7 @@ fn normalize_settings_patch(patch: &mut SettingsPatch, platform: Option<Platform
     }
 }
 
-/// 只在桌面开放的命令：移动端宿主没有对应界面 / 定时器语境，调用一律按未知命令拒绝。
+/// 只在桌面开放的命令：移动端宿主没有正文阅读与原文快照语境，调用一律按未知命令拒绝。
 fn is_desktop_only_command(name: &str) -> bool {
     matches!(
         name,
@@ -337,8 +337,6 @@ fn is_desktop_only_command(name: &str) -> bool {
             | "news.reader-stats"
             | "news.clear-reader-cache"
             | "news.capture-page"
-            | "news.list-hot-providers"
-            | "news.get-hot-board"
     )
 }
 
@@ -875,8 +873,8 @@ mod tests {
             .expect("mobile commands is an array");
         assert_eq!(
             commands.len(),
-            28,
-            "移动命令面应为 27 条既有 + quota-status"
+            30,
+            "移动命令面应为 28 条既有 + 两条热榜"
         );
         assert!(
             !commands
@@ -884,6 +882,14 @@ mod tests {
                 .any(|command| command["id"].as_str() == Some("news.preview-source")),
             "移动不得声明网页源试抓命令"
         );
+        for command in ["news.list-hot-providers", "news.get-hot-board"] {
+            assert!(
+                commands
+                    .iter()
+                    .any(|entry| entry["id"].as_str() == Some(command)),
+                "移动必须声明热榜命令 {command}"
+            );
+        }
         assert!(
             !commands.iter().any(|command| {
                 command["id"]
@@ -965,18 +971,9 @@ mod tests {
     }
 
     #[test]
-    fn hot_commands_are_rejected_before_argument_parsing_on_mobile() {
-        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
-        platform::set_for_test(Some(Platform::Mobile));
-        for command in ["news.list-hot-providers", "news.get-hot-board"] {
-            let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
-                .expect_err("移动端必须拒绝热榜命令");
-            assert!(
-                err.to_string().contains("unknown command"),
-                "command {command}: {err}"
-            );
-        }
-        platform::set_for_test(None);
+    fn hot_commands_are_available_on_mobile() {
+        assert!(!is_desktop_only_command("news.list-hot-providers"));
+        assert!(!is_desktop_only_command("news.get-hot-board"));
     }
 
     #[test]

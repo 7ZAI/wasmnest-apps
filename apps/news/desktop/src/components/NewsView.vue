@@ -251,7 +251,6 @@
             {{ t('news.reader.settingsLoadFailed') }}
           </p>
 
-
           <div v-if="loading && !items.length" class="news-loading" aria-busy="true">
             <span v-for="n in 3" :key="n" class="news-skeleton"></span>
           </div>
@@ -373,7 +372,7 @@
 
 <script setup lang="ts">
 /**
- * News 桌面主界面：今日 / 收藏 / 热榜三段 + 条目详情二级页 + 设置页。
+ * News 桌面主界面：今日 / 热榜 / 收藏三段 + 条目详情二级页 + 设置页。
  *
  * 圈子筛选是今日页内的 chip 组，不再占据独立视图；实时视图已移除，源抓取状态
  * 统一在设置 → 源 中查看。
@@ -477,8 +476,8 @@ const {
   deferred,
 } = controller
 
-/** 桌面主视图顺序：今日信息流 + 收藏 + 平台热榜。 */
-const APP_VIEWS: readonly AppView[] = ['today', 'saved', 'hot']
+/** 桌面主视图顺序：今日信息流 + 平台热榜 + 收藏。 */
+const APP_VIEWS: readonly AppView[] = ['today', 'hot', 'saved']
 const activeView = ref<AppView>('today')
 const isHot = computed(() => activeView.value === 'hot')
 

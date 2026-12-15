@@ -31,8 +31,8 @@ export const APP_NAME_ALIASES = ['新闻', 'News'] as const
 /** 插件 id（产物目录名 / 宿主诊断里的 id） */
 export const PLUGIN_ID = 'com.wasmnest.news'
 
-/** 三段主视图 key（与 `APP_VIEWS` 同序；`hot` 只在桌面出现） */
-export const VIEW_KEYS = ['today', 'saved', 'hot'] as const
+/** 三段主视图 key（与 `APP_VIEWS` 同序：今日 / 热榜 / 收藏） */
+export const VIEW_KEYS = ['today', 'hot', 'saved'] as const
 export type ViewKey = (typeof VIEW_KEYS)[number]
 
 /** 视图分段按钮（`role="tab"` + `aria-selected` 是选中态判据） */
@@ -156,16 +156,15 @@ export async function openSettingsTab(key: SettingsTab): Promise<void> {
 /** 阅读开关的 DOM 勾选态（`checked` 是 property，不是 attribute） */
 export function readerEnabledState(): Promise<boolean> {
   return browser.execute(() => {
-    const el = document.querySelector('[data-testid="news-reader-enabled"]') as HTMLInputElement | null
+    const el = document.querySelector(
+      '[data-testid="news-reader-enabled"]',
+    ) as HTMLInputElement | null
     return el ? el.checked : false
   })
 }
 
 /** 等阅读开关到达指定勾选态 */
-export async function waitForReaderEnabled(
-  expected: boolean,
-  timeout = 10_000,
-): Promise<void> {
+export async function waitForReaderEnabled(expected: boolean, timeout = 10_000): Promise<void> {
   await browser.waitUntil(async () => (await readerEnabledState()) === expected, {
     timeout,
     interval: 120,
@@ -280,7 +279,9 @@ export async function pickSelectOption(candidates: string[]): Promise<void> {
       const panels = Array.from(document.querySelectorAll('div.fixed')).filter((el) => {
         const style = window.getComputedStyle(el)
         return (
-          style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          el.getClientRects().length > 0
         )
       })
       for (const panel of panels) {
@@ -355,9 +356,7 @@ export async function addCircle(name: string, weight = 1): Promise<string> {
   } catch {
     // 表单不关闭时把可见错误带出来：否则只看到超时，无法区分「校验拦下」与「命令失败」。
     const formError = await text('news-circle-form-error')
-    throw new Error(
-      `圈子表单未关闭${formError ? `：${formError}` : '（表单没有可见错误文案）'}`,
-    )
+    throw new Error(`圈子表单未关闭${formError ? `：${formError}` : '（表单没有可见错误文案）'}`)
   }
   await waitGone('news-circle-dialog')
   return waitForCircle(name)
@@ -462,7 +461,9 @@ export function quotaSettingsInputCount(): Promise<number> {
 /** 设置页配额输入框的当前值（按字段读） */
 export function quotaInputValue(field: string): Promise<string | null> {
   return browser.execute((name: string) => {
-    const el = document.querySelector(`[data-testid="news-quota-${name}"]`) as HTMLInputElement | null
+    const el = document.querySelector(
+      `[data-testid="news-quota-${name}"]`,
+    ) as HTMLInputElement | null
     return el ? el.value : null
   }, field)
 }
