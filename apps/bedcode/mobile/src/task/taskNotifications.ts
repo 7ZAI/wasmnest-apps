@@ -1,7 +1,8 @@
 /**
  * 运行提醒：桌面端同步过来的任务状态在移动端弹系统通知
  *
- * 信号来自 `ws_sync_task_status_changed`（桌面 wasm 广播经宿主转发）：
+ * 信号来自宿主零解析透传的 `ws_plugin_event` 中的 `task:status-changed`
+ * （桌面 wasm 广播的原始事件名与载荷由本应用消费）：
  * `asking` = agent 等待用户确认 / 回答问题，`completed` = 这一轮任务结束。
  * 其余状态不弹通知。
  *
@@ -119,8 +120,10 @@ export function startTaskNotifications(
   if (!injectedSettings) void useAppSettings(context).load()
 
   const subscription = context.events.on(
-    'ws_sync_task_status_changed',
-    (payload: MobileTaskStatusPayload) => {
+    'ws_plugin_event',
+    (envelope: { event?: string; payload?: MobileTaskStatusPayload }) => {
+      if (envelope?.event !== 'task:status-changed') return
+      const payload = envelope.payload
       const kind = runNotificationKind(payload?.task_status)
       if (!kind || !isBackground()) return
 
