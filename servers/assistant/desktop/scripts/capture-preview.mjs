@@ -6,7 +6,7 @@
  *
  * 用法：
  *   node scripts/capture-preview.mjs --state chat --theme light --name s0-chat-light
- *   node scripts/capture-preview.mjs --state panel --theme dark --viewport 800x600
+ *   node scripts/capture-preview.mjs --state apps-unavailable --theme dark --viewport 800x600
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'

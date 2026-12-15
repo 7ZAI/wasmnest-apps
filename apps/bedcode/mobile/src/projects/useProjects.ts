@@ -13,7 +13,7 @@
  *   300ms 合并后按当前页刷新——运行是会话的投影，事件仍由会话域发出；
  * - 相对时间由 30s ticker 推进，不为每一行挂独立定时器。
  */
-import { computed, ref, type Ref } from 'vue'
+import { computed, reactive, ref, type Ref } from 'vue'
 import type { Disposable, PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import { getMobileApi } from '@binblink/wasmnest-plugin-sdk-mobile'
 import {
@@ -29,6 +29,25 @@ import { refreshSessionDirectory } from '../host/sessionDirectory'
 /** 错误对象 → 展示文本（i18n key 或原始 message；与 host 域同口径） */
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * 停止宽限期：点击停止后先进入「即将停止」，在这段时间内可撤销。
+ *
+ * 不用确认弹窗：停止是可解释的单一动作，弹窗只增加一次点击；宽限期让动作
+ * 立即有反馈，同时保留反悔入口。终端是整页沉浸态，进入终端会卸载项目页，
+ * 所以待停止状态与定时器放在模块级，卸载后仍会按时执行。
+ */
+export const STOP_GRACE_MS = 5000
+
+const pendingStopIds = reactive(new Set<string>())
+const pendingStopTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** 取消所有待执行的停止（断开连接 / 测试隔离） */
+export function clearPendingStops(): void {
+  for (const timer of pendingStopTimers.values()) clearTimeout(timer)
+  pendingStopTimers.clear()
+  pendingStopIds.clear()
 }
 
 /**
@@ -174,10 +193,11 @@ export function useProjects(context: PluginContext) {
     await openProject(project)
   }
 
-  /** 断开连接 / 退出登录：清掉详情选择、列表与错误槽（不取数） */
+  /** 断开连接 / 退出登录：清掉详情选择、列表、待停止动作与错误槽（不取数） */
   function resetSelection(): void {
     currentProject.value = null
     clearRememberedProject()
+    clearPendingStops()
     runs.value = []
     projects.value = []
     loadedProjects.value = false
@@ -227,9 +247,49 @@ export function useProjects(context: PluginContext) {
     }
   }
 
+  /** 立即执行停止（宽限期结束后的最终动作） */
   async function stopRun(run: RunView): Promise<void> {
     await stopRunCommand(context, run.id)
-    await refreshCurrent()
+    await refreshSessionDirectory({ force: true }).catch((error) => {
+      logger.warn(`[projects] refresh session directory after stop failed: ${errText(error)}`)
+    })
+    await refreshCurrent().catch((error) => {
+      // 停止已成功：刷新失败不反向报成「停止失败」
+      logger.warn(`[projects] refresh after stop failed: ${errText(error)}`)
+    })
+  }
+
+  /**
+   * 请求停止：先进入「即将停止」，宽限期内可撤销，到时才真正执行。
+   *
+   * 状态与定时器是模块级的：用户点完停止立刻进入终端（项目页卸载）时，
+   * 停止仍会按时发生；重新挂载项目页也能看到该运行处于待停止态。
+   */
+  function requestStop(run: RunView): void {
+    if (pendingStopTimers.has(run.id)) return
+    pendingStopIds.add(run.id)
+    const timer = setTimeout(() => {
+      pendingStopTimers.delete(run.id)
+      pendingStopIds.delete(run.id)
+      void stopRun(run)
+        .then(() => {
+          context.dialogs?.showToast(context.i18n.t('project.run.stoppedOk'), 'success')
+        })
+        .catch((error) => {
+          logger.error(`[projects] stop run failed: ${errText(error)}`)
+          context.dialogs?.showToast(context.i18n.t('project.run.stopFailed'), 'error')
+        })
+    }, STOP_GRACE_MS)
+    pendingStopTimers.set(run.id, timer)
+  }
+
+  /** 撤销待停止：清掉定时器，运行回到正常可操作状态 */
+  function cancelStop(runId: string): void {
+    const timer = pendingStopTimers.get(runId)
+    if (!timer) return
+    clearTimeout(timer)
+    pendingStopTimers.delete(runId)
+    pendingStopIds.delete(runId)
   }
 
   // ==================== 生命周期 ====================
@@ -315,6 +375,9 @@ export function useProjects(context: PluginContext) {
     loadAgents,
     startRun,
     stopRun,
+    requestStop,
+    cancelStop,
+    pendingStopIds,
     subscribe,
     startTicker,
     stopTicker,

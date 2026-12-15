@@ -23,7 +23,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('vue-sonner', () => ({
-  toast: { success: vi.fn(), info: vi.fn(), error: toastError },
+  toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: toastError },
 }))
 
 import OrchestrationListView from '@/views/orchestration/OrchestrationListView.vue'
@@ -197,6 +197,9 @@ function view(status: string) {
   }
 }
 
+/** 当前挂载视图订阅的 Agent Hub 探测事件（测试内手动推送）。 */
+let detectionHandler: ((payload: unknown) => void) | null = null
+
 function makeContext(): PluginContext {
   const translate = (key: string, params?: Record<string, unknown>) => {
     if (!params) return key
@@ -215,7 +218,17 @@ function makeContext(): PluginContext {
       predictTerminalSize: async () => ({ cols: 120, rows: 30 }),
     },
     storage: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    events: { on: () => ({ dispose: () => {} }), emit: () => {} },
+    events: {
+      on: (name: string, handler: (payload: unknown) => void) => {
+        if (name === 'plugin:bedcode:detection') detectionHandler = handler
+        return {
+          dispose: () => {
+            if (detectionHandler === handler) detectionHandler = null
+          },
+        }
+      },
+      emit: () => {},
+    },
   } as unknown as PluginContext
 }
 
@@ -231,6 +244,7 @@ function mountView(component: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  detectionHandler = null
   execute.mockImplementation(async (command: string) => {
     switch (command) {
       case COMMANDS.ORCHESTRATION_META:
@@ -340,6 +354,90 @@ describe('OrchestrationListView', () => {
     expect(pushMock).toHaveBeenCalledWith('/orchestrations/o-2')
     wrapper.unmount()
   })
+
+  it('任务 tab：选择已有编排作为工作流创建任务', async () => {
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) {
+        return {
+          orchestrations: [
+            {
+              id: 'tpl-1',
+              projectId: 'p1',
+              projectName: '项目',
+              title: '断点续传工作流',
+              mode: 'manual',
+              templateId: null,
+              templateTitle: '',
+              hasPlan: true,
+              status: 'awaiting-approval',
+              approved: false,
+              nodeCount: 2,
+              succeededCount: 0,
+              failedCount: 0,
+              runningCount: 0,
+              agents: [],
+              deletable: true,
+              updatedAt: '2026-11-05T00:00:00Z',
+              startedAt: null,
+              endedAt: null,
+            },
+          ],
+        }
+      }
+      if (command === COMMANDS.ORCHESTRATION_CREATE_TASK) {
+        return { id: 'task-1', status: 'running', planError: null, startError: null }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-tab-tasks"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-empty"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="task-empty-create"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-create-template"]').text()).toContain('断点续传工作流')
+    await wrapper.find('[data-testid="task-create-name"]').setValue('任务 A')
+    await wrapper.find('[data-testid="task-create-goal"]').setValue('实现登录修复')
+    await wrapper.find('[data-testid="task-create-submit"]').trigger('click')
+    await flushPromises()
+
+    const created = execute.mock.calls.filter(
+      ([command]) => command === COMMANDS.ORCHESTRATION_CREATE_TASK,
+    )
+    expect(created).toHaveLength(1)
+    expect(created[0][1]).toEqual({
+      templateId: 'tpl-1',
+      title: '任务 A',
+      goal: '实现登录修复',
+    })
+    expect(pushMock).toHaveBeenCalledWith('/orchestrations/task-1')
+    wrapper.unmount()
+  })
+
+  it('任务 tab：没有可用工作流时给出回到编排的入口', async () => {
+    execute.mockImplementation(async (command: string) => {
+      if (command === COMMANDS.ORCHESTRATION_META) return meta
+      if (command === COMMANDS.PROJECT_LIST) return { projects: [{ id: 'p1', name: '项目' }] }
+      if (command === COMMANDS.ORCHESTRATION_LIST) return { orchestrations: [] }
+      throw new Error(`unexpected command: ${command}`)
+    })
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="orchestration-tab-tasks"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="task-empty-go-templates"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="task-empty-go-templates"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="orchestration-empty"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })
 
 describe('删除编排', () => {
@@ -352,9 +450,9 @@ describe('删除编排', () => {
     await deleteButton.trigger('click')
     await flushPromises()
     expect(pushMock).not.toHaveBeenCalledWith('/orchestrations/o-1')
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(false)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      false,
+    )
 
     await wrapper.find('[data-testid="orchestration-delete-confirm"]').trigger('click')
     await flushPromises()
@@ -409,15 +507,15 @@ describe('删除编排', () => {
 
     await wrapper.find('[data-testid="orchestration-delete"]').trigger('click')
     await flushPromises()
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(false)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      false,
+    )
 
     await wrapper.find('[data-testid="orchestration-detail-delete-confirm"]').trigger('click')
     await flushPromises()
-    expect(
-      execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE),
-    ).toBe(true)
+    expect(execute.mock.calls.some(([command]) => command === COMMANDS.ORCHESTRATION_DELETE)).toBe(
+      true,
+    )
     expect(pushMock).toHaveBeenCalledWith('/orchestrations')
     wrapper.unmount()
   })
@@ -496,6 +594,28 @@ describe('OrchestrationListView（池轮询生命周期）', () => {
     wrapper.unmount()
   })
 
+  it('进入 Agent 分区且尚无探测结论时自动探测一次，之后不重复', async () => {
+    mockCommands(async () => ({}))
+    const wrapper = mountCachedList()
+    await vi.advanceTimersByTimeAsync(0)
+    const detectCount = () =>
+      execute.mock.calls.filter(([command]) => command === COMMANDS.AGENT_DETECT).length
+    expect(detectCount()).toBe(0)
+
+    await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    expect(detectCount()).toBe(1)
+
+    await wrapper.find('[data-testid="orchestration-tab-list"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.find('[data-testid="orchestration-tab-pool"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    expect(detectCount()).toBe(1)
+    wrapper.unmount()
+  })
+
   it('探测期间被 KeepAlive 切走：回来后不再起轮询', async () => {
     let resolveDetect: (() => void) | null = null
     mockCommands(
@@ -563,6 +683,28 @@ describe('OrchestrationDetailView', () => {
     wrapper.unmount()
   })
 
+  it('任务详情显示来源编排，并可回到模板', async () => {
+    const base = execute.getMockImplementation()!
+    execute.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === COMMANDS.ORCHESTRATION_GET) {
+        const data = view('running') as { orchestration: Record<string, unknown> }
+        data.orchestration.templateId = 'tpl-1'
+        data.orchestration.templateTitle = '断点续传工作流'
+        return data
+      }
+      return base(command, args)
+    })
+    const wrapper = mountView(OrchestrationDetailView)
+    await flushPromises()
+
+    const link = wrapper.find('[data-testid="orchestration-detail-template"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toContain('断点续传工作流')
+    await link.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/orchestrations/tpl-1')
+    wrapper.unmount()
+  })
+
   it('编辑计划保存走 update-plan；审阅者节点带 verdict 验收', async () => {
     const wrapper = mountView(OrchestrationDetailView)
     await flushPromises()
@@ -573,7 +715,9 @@ describe('OrchestrationDetailView', () => {
 
     await wrapper.find('[data-testid="orchestration-plan-save"]').trigger('click')
     await flushPromises()
-    const calls = execute.mock.calls.filter((call) => call[0] === COMMANDS.ORCHESTRATION_UPDATE_PLAN)
+    const calls = execute.mock.calls.filter(
+      (call) => call[0] === COMMANDS.ORCHESTRATION_UPDATE_PLAN,
+    )
     expect(calls).toHaveLength(1)
     expect((calls[0][1] as { plan: { nodes: unknown[] } }).plan.nodes).toHaveLength(2)
     wrapper.unmount()
@@ -611,7 +755,9 @@ describe('OrchestrationDetailView', () => {
     const wrapper = mountView(OrchestrationDetailView)
     await flushPromises()
 
-    const calls = execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_EVENTS)
+    const calls = execute.mock.calls.filter(
+      ([command]) => command === COMMANDS.ORCHESTRATION_EVENTS,
+    )
     expect(calls[0][1]).toMatchObject({ afterSeq: 0, limit: 500 })
     expect(calls[1][1]).toMatchObject({ afterSeq: 500, limit: 500 })
     expect(wrapper.findComponent(OrchestrationTimeline).props('events')).toHaveLength(501)
@@ -705,7 +851,11 @@ describe('PlanEditor（轮询不覆盖用户输入）', () => {
       .findAllComponents(AppSelectField)
       .find((entry) => entry.props('testid') === 'orchestration-plan-node-agent')
     expect(field).toBeTruthy()
-    const options = field?.props('options') as { value: string; label: string; disabled?: boolean }[]
+    const options = field?.props('options') as {
+      value: string
+      label: string
+      disabled?: boolean
+    }[]
     const claude = options.find((option) => option.value === 'ap-claude')
     expect(claude?.disabled).toBe(true)
     expect(claude?.label).toContain('无桥接')
@@ -856,9 +1006,7 @@ describe('列表筛选与图节点可读性', () => {
   it('筛选下拉带可见标签（项目 / 状态），不只靠占位符', async () => {
     const wrapper = mountView(OrchestrationListView)
     await flushPromises()
-    const labels = wrapper
-      .findAllComponents(AppSelectField)
-      .map((field) => field.props('label'))
+    const labels = wrapper.findAllComponents(AppSelectField).map((field) => field.props('label'))
     expect(labels).toContain('项目')
     expect(labels).toContain('状态')
     wrapper.unmount()
@@ -876,5 +1024,30 @@ describe('列表筛选与图节点可读性', () => {
     const first = wrapper.findAll('[data-testid="orchestration-workflow-node"]')[0]
     expect(first.text()).toContain('n1')
     wrapper.unmount()
+  })
+})
+describe('Agent Hub 探测收敛后动态刷新池清单', () => {
+  it('探测中不刷新，收敛后静默刷新 meta', async () => {
+    const wrapper = mountView(OrchestrationListView)
+    await flushPromises()
+    const metaCalls = () =>
+      execute.mock.calls.filter(([command]) => command === COMMANDS.ORCHESTRATION_META).length
+    const before = metaCalls()
+    expect(before).toBeGreaterThan(0)
+    expect(detectionHandler).toBeTypeOf('function')
+
+    detectionHandler?.({ envStatus: 'detecting', clis: { pi: { status: 'detecting' } } })
+    await flushPromises()
+    expect(metaCalls()).toBe(before)
+
+    detectionHandler?.({
+      envStatus: 'ok',
+      clis: { pi: { status: 'ok' }, opencode: { status: 'ok' } },
+    })
+    await flushPromises()
+    expect(metaCalls()).toBe(before + 1)
+
+    wrapper.unmount()
+    expect(detectionHandler).toBeNull()
   })
 })

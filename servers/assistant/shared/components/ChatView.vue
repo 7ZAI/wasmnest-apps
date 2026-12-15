@@ -2,7 +2,7 @@
 /**
  * Nest 全屏会话页（共享组件，双端同构 · 票 08 / spec §5.7）
  *
- * 布局：会话列表（侧栏）+ 消息流 + 输入区 + 供应商设置（侧滑面板）。
+ * 布局：会话列表（侧栏）+ 消息流 + 输入区 + 设置（覆盖对话区的侧滑抽屉）。
  * 挂载后直接进对话：本地加密密钥自动生成并随应用激活载入，用户无感。
  *
  * 端差异只有两个注入点：`invoke`（命令调用面）与 `subscribe`（事件订阅），
@@ -29,16 +29,9 @@ import FirstRunNotice from './FirstRunNotice.vue'
 import MemoryView from './MemoryView.vue'
 import ToolCards from './ToolCards.vue'
 import AuditView from './AuditView.vue'
-import FloatBall from './FloatBall.vue'
-import QuickPanel from './QuickPanel.vue'
 import { ChatPreconditionError, NestChatSession } from '../chat/session'
 import { deriveMascotState } from '../ui/mascot-state'
-import {
-  clampFloatPosition,
-  resolveDefaultFloatPosition,
-  type FloatContainer,
-} from '../ui/float-position'
-import type { NestPrefsAdapter, NestViewMode } from '../ui/prefs'
+import type { NestPrefsAdapter } from '../ui/prefs'
 import { NONCE_BYTES, randomHex, ensureEncryptionKey, formatCommandError } from '../crypto'
 import {
   ASSISTANT_PROVIDERS_DELETE_COMMAND,
@@ -71,16 +64,7 @@ const props = defineProps<{
   lang: 'zh-CN' | 'en'
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
-  /**
-   * 是否启用浮球 / 小窗形态。桌面入口传 true，移动端不传（保持整页）。
-   */
-  interactiveFloat?: boolean
-  /**
-   * 壳级浮层状态（可选）。支持且开启时整页不再渲染应用内浮球，避免双浮球；
-   * 壳在开关切换时通过 setOverlayState 动态通知。
-   */
-  overlayState?: { supported: boolean; enabled: boolean }
-  /** 界面偏好适配器；缺省时不持久化形态与浮球位置 */
+  /** 界面偏好适配器；缺省时不读取动效偏好 */
   prefs?: NestPrefsAdapter
   /** 桌面增强能力开关（附件 / 语音）；移动端不传则对应入口不渲染 */
   features?: { voice?: boolean; attachments?: boolean }
@@ -93,26 +77,16 @@ const props = defineProps<{
 }>()
 
 const showSettings = ref(false)
+/** 设置抽屉根节点：打开后把焦点交给其中的关闭按钮 */
+const settingsLayerRef = ref<HTMLElement | null>(null)
+/** 打开设置前的焦点元素，关闭抽屉后归还给键盘用户 */
+let settingsTrigger: HTMLElement | null = null
+
 /** 窄窗口下的侧栏抽屉开关；宽窗口由样式强制常驻 */
 const sidebarOpen = ref(false)
 const currentLang = ref<'zh-CN' | 'en'>(props.lang)
 let disposed = false
 
-/** 应用内浮球是否可用：桌面入口允许 + 壳级浮层未接管 */
-const floatAvailable = ref(
-  Boolean(props.interactiveFloat) && !(props.overlayState?.supported && props.overlayState.enabled),
-)
-
-function setOverlayState(state: { supported: boolean; enabled: boolean }): void {
-  floatAvailable.value = Boolean(props.interactiveFloat) && !(state.supported && state.enabled)
-  // 应用内浮球被壳级浮层接管时必须回到整页形态：否则此前持久化的
-  // viewMode='panel' 会让整页既不渲染会话区、也不渲染浮球，形成空白页。
-  if (!floatAvailable.value && viewMode.value === 'panel') {
-    viewMode.value = 'full'
-    panelOpen.value = false
-    persistPreferences()
-  }
-}
 
 function setLocale(locale: string): void {
   if (locale !== 'zh-CN' && locale !== 'en') return
@@ -120,10 +94,55 @@ function setLocale(locale: string): void {
   session?.setLanguage(locale)
 }
 
-/** 打开设置 / 记忆 / 审计时收起会话侧栏，避免覆盖层与抽屉叠在一起 */
+/** 打开设置抽屉：记录触发焦点、收起侧栏，并把焦点移入抽屉关闭按钮 */
 function openSettings(): void {
+  if (showSettings.value) return
+  const active = document.activeElement
+  settingsTrigger = active instanceof HTMLElement ? active : null
   showSettings.value = true
   sidebarOpen.value = false
+  void nextTick(() => {
+    settingsLayerRef.value
+      ?.querySelector<HTMLElement>('[data-testid="nest-settings-close"]')
+      ?.focus({ preventScroll: true })
+  })
+}
+
+/** 收起设置抽屉；焦点立即交还给打开它的控件，不等离场动画 */
+function closeSettings(): void {
+  if (!showSettings.value) return
+  showSettings.value = false
+  const target = settingsTrigger
+  settingsTrigger = null
+  if (target?.isConnected) target.focus({ preventScroll: true })
+}
+
+/** 平台返回键：先退应用内二级面，栈空才交回宿主 */
+function back(): boolean {
+  if (showSettings.value) {
+    closeSettings()
+    return true
+  }
+  if (showMemory.value) {
+    showMemory.value = false
+    return true
+  }
+  if (showAudit.value) {
+    showAudit.value = false
+    return true
+  }
+  if (sidebarOpen.value) {
+    sidebarOpen.value = false
+    return true
+  }
+
+  return false
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !showSettings.value) return
+  event.preventDefault()
+  closeSettings()
 }
 
 function openMemory(): void {
@@ -136,99 +155,25 @@ function openAudit(): void {
   sidebarOpen.value = false
 }
 
-defineExpose({ setOverlayState, setLocale })
+defineExpose({ setLocale, back })
 
-const FLOAT_SIZE = 52
-const rootRef = ref<HTMLElement | null>(null)
 /** 消息流实例：键盘 / 安全区变化后保持底部对齐 */
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
 /** 根容器为移动端让出底部键盘 / 安全区 */
 const rootStyle = computed(() =>
   (props.bottomInset ?? 0) > 0 ? { paddingBottom: `${props.bottomInset}px` } : undefined,
 )
-/** 整页 / 浮球小窗两种形态共用同一个会话实例 */
-const viewMode = ref<NestViewMode>('full')
-const panelOpen = ref(false)
-const floatPos = ref({ x: 0, y: 0 })
 const motionEnabled = ref(true)
-let prefsTimer: ReturnType<typeof setTimeout> | null = null
-
-function containerBox(): FloatContainer {
-  const element = rootRef.value
-  return { width: element?.clientWidth ?? 1024, height: element?.clientHeight ?? 700 }
-}
-
-function applyFloatPosition(next: { x: number; y: number }): void {
-  floatPos.value = clampFloatPosition(next, containerBox(), {
-    width: FLOAT_SIZE,
-    height: FLOAT_SIZE,
-  })
-}
-
-function persistPreferences(delay = 0): void {
-  const adapter = props.prefs
-  if (!adapter) return
-  if (prefsTimer) clearTimeout(prefsTimer)
-  prefsTimer = setTimeout(() => {
-    void adapter
-      .write({
-        viewMode: viewMode.value,
-        panelOpen: panelOpen.value,
-        float: floatPos.value,
-        motionEnabled: motionEnabled.value,
-      })
-      .catch((error) => console.warn('[nest] 界面偏好写入失败：', error))
-  }, delay)
-}
 
 async function loadPreferences(): Promise<void> {
-  applyFloatPosition(
-    resolveDefaultFloatPosition(containerBox(), { width: FLOAT_SIZE, height: FLOAT_SIZE }),
-  )
-  if (!floatAvailable.value || !props.prefs) return
+  if (!props.prefs) return
   try {
     const saved = await props.prefs.read()
     if (disposed) return
-    if (!saved) return
-    viewMode.value = saved.viewMode === 'panel' ? 'panel' : 'full'
-    motionEnabled.value = saved.motionEnabled ?? true
-    panelOpen.value = saved.panelOpen ?? false
-    if (saved.float) applyFloatPosition(saved.float)
+    motionEnabled.value = saved?.motionEnabled ?? true
   } catch (error) {
-    if (!disposed) console.warn('[nest] 界面偏好读取失败，使用整页形态：', error)
+    if (!disposed) console.warn('[nest] 界面偏好读取失败，使用默认动效：', error)
   }
-}
-
-function collapseToFloat(): void {
-  viewMode.value = 'panel'
-  panelOpen.value = false
-  persistPreferences()
-}
-
-function expandToFull(): void {
-  viewMode.value = 'full'
-  panelOpen.value = false
-  persistPreferences()
-}
-
-function toggleFloat(): void {
-  viewMode.value = 'panel'
-  panelOpen.value = !panelOpen.value
-  persistPreferences()
-}
-
-function closePanel(): void {
-  panelOpen.value = false
-  persistPreferences()
-}
-
-function moveFloat(x: number, y: number): void {
-  applyFloatPosition({ x, y })
-  persistPreferences(200)
-}
-
-function onViewportResize(): void {
-  applyFloatPosition(floatPos.value)
 }
 const composerError = ref('')
 const providers = ref<ProviderRecord[]>([])
@@ -673,7 +618,8 @@ async function onProviderImported(): Promise<void> {
 onMounted(() => {
   void bootstrap()
   void loadPreferences()
-  window.addEventListener('resize', onViewportResize)
+
+  window.addEventListener('keydown', onGlobalKeydown)
 })
 
 watch(
@@ -685,16 +631,19 @@ watch(
 
 onBeforeUnmount(() => {
   disposed = true
-  if (prefsTimer) clearTimeout(prefsTimer)
-  window.removeEventListener('resize', onViewportResize)
+
+  window.removeEventListener('keydown', onGlobalKeydown)
   disposeSession()
 })
 </script>
 
 <template>
-  <div ref="rootRef" class="nest-chat nest-app" :style="rootStyle">
-    <template v-if="viewMode === 'full' || !floatAvailable">
-      <div class="nest-chat__body" data-testid="nest-chat">
+  <div
+    class="nest-chat nest-app"
+    :class="{ 'nest-chat--motion-off': !motionEnabled }"
+    :style="rootStyle"
+  >
+    <div class="nest-chat__body" data-testid="nest-chat">
         <button
           v-if="!showMemory && !showAudit && !showSettings"
           type="button"
@@ -736,9 +685,9 @@ onBeforeUnmount(() => {
         <AuditView v-if="showAudit" :invoke="invoke" :t="t" @close="showAudit = false" />
         <!-- 会话列表侧栏 -->
         <aside
-          v-if="!showSettings"
           class="nest-chat__sidebar"
           :class="{ 'nest-chat__sidebar--open': sidebarOpen }"
+          :inert="showSettings ? true : undefined"
           data-testid="nest-sidebar"
         >
           <button
@@ -952,42 +901,12 @@ onBeforeUnmount(() => {
               </svg>
               {{ t('assistant.audit.title') }}
             </button>
-            <button
-              v-if="floatAvailable"
-              type="button"
-              class="nest-chat__settings-btn"
-              data-testid="nest-collapse-to-float"
-              @click="collapseToFloat"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-                <rect
-                  x="3.5"
-                  y="5"
-                  width="17"
-                  height="14"
-                  rx="2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                />
-                <rect
-                  x="12"
-                  y="11"
-                  width="6.5"
-                  height="6"
-                  rx="1"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                />
-              </svg>
-              {{ t('assistant.float.collapse') }}
-            </button>
+
           </div>
         </aside>
 
         <!-- 主区：消息流 + 工具卡片 + 输入区 -->
-        <main class="nest-chat__main">
+        <main class="nest-chat__main" :inert="showSettings ? true : undefined">
           <FirstRunNotice
             v-if="noticeVisible"
             :title="t('assistant.notice.title')"
@@ -1027,7 +946,7 @@ onBeforeUnmount(() => {
             :t="t"
             @send="onSend"
             @stop="onStop"
-            @open-settings="showSettings = true"
+            @open-settings="openSettings"
             @pick-attachments="onPickAttachments"
             @remove-attachment="onRemoveAttachment"
             @voice-toggle="onVoiceToggle"
@@ -1035,68 +954,41 @@ onBeforeUnmount(() => {
           />
         </main>
 
-        <!-- 供应商设置面板 -->
-        <ProviderSettings
-          v-if="showSettings"
-          :providers="providers"
-          :key-set="keySet"
-          :t="t"
-          @upsert="onUpsertProvider"
-          @delete="onDeleteProvider"
-          @set-default="onSetDefault"
-          @close="showSettings = false"
-        >
-          <template #transfer>
-            <component
-              :is="providerTransfer"
-              v-if="providerTransfer"
-              :invoke="invoke"
-              :t="t"
+        <!-- 设置抽屉：覆盖整个对话区，从右侧滑入 / 滑出 -->
+        <Transition name="nest-settings-drawer" :css="motionEnabled">
+          <div
+            v-if="showSettings"
+            ref="settingsLayerRef"
+            class="nest-chat__settings-layer"
+            data-testid="nest-settings-layer"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('assistant.settings.title')"
+          >
+            <ProviderSettings
               :providers="providers"
-              @imported="onProviderImported"
-            />
-          </template>
-        </ProviderSettings>
+              :key-set="keySet"
+              :t="t"
+              @upsert="onUpsertProvider"
+              @delete="onDeleteProvider"
+              @set-default="onSetDefault"
+              @close="closeSettings"
+            >
+              <template #transfer>
+                <component
+                  :is="providerTransfer"
+                  v-if="providerTransfer"
+                  :invoke="invoke"
+                  :t="t"
+                  :providers="providers"
+                  @imported="onProviderImported"
+                />
+              </template>
+            </ProviderSettings>
+          </div>
+        </Transition>
       </div>
-    </template>
 
-    <QuickPanel
-      v-if="floatAvailable && panelOpen && viewMode === 'panel'"
-      :messages="messages"
-      :streaming="streaming"
-      :mascot-state="mascotState"
-      :error-message="composerError"
-      :motion-enabled="motionEnabled"
-      :attachments="features?.attachments ? attachments.items.value : undefined"
-      :attachments-picking="attachments.picking.value"
-      :voice-phase="voiceState?.phase"
-      :voice-elapsed-seconds="voiceState?.elapsedSeconds"
-      :voice-partial-text="voiceState?.partialText"
-      :voice-result-text="voiceState?.resultText"
-      :voice-retryable="voiceState?.retryable"
-      :t="t"
-      @close="closePanel"
-      @expand="expandToFull"
-      @send="onSend"
-      @stop="onStop"
-      @retry="onRetry"
-      @pick-attachments="onPickAttachments"
-      @remove-attachment="onRemoveAttachment"
-      @voice-toggle="onVoiceToggle"
-      @voice-retry="onVoiceRetry"
-    />
-    <FloatBall
-      v-if="floatAvailable && viewMode === 'panel'"
-      :state="mascotState"
-      :x="floatPos.x"
-      :y="floatPos.y"
-      :expanded="panelOpen"
-      :motion-enabled="motionEnabled"
-      :size="FLOAT_SIZE"
-      :label="t('assistant.float.open')"
-      @toggle="toggleFloat"
-      @move="moveFloat"
-    />
   </div>
 </template>
 
@@ -1115,6 +1007,7 @@ onBeforeUnmount(() => {
   display: flex;
   min-height: 0;
   position: relative;
+  overflow: hidden;
 }
 
 .nest-chat__sidebar {
@@ -1337,6 +1230,63 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-width: 0;
 }
+
+/* 设置抽屉：覆盖整个对话区（含会话侧栏），从右侧滑入 / 滑出。
+ * 对话区不做位移或透明度动画：整块内容参与合成会在 WebKitGTK 上产生大面积
+ * 重绘（首帧变暗、随后骤跳），看起来就是闪一下。抽屉自身是独立合成层，
+ * 只移动 transform，内容随层一起滑入，不叠加二次入场动画。 */
+.nest-chat__settings-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  min-width: 0;
+  background: var(--nest-surface);
+  border-left: 1px solid var(--nest-border);
+  box-shadow: -28px 0 56px -36px rgba(0, 0, 0, 0.32);
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nest-settings-drawer-enter-active {
+    animation: nest-settings-slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .nest-settings-drawer-leave-active {
+    animation: nest-settings-slide-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+.nest-settings-drawer-enter-from,
+.nest-settings-drawer-leave-to {
+  transform: translate3d(100%, 0, 0);
+}
+
+@keyframes nest-settings-slide-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nest-settings-slide-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.nest-chat--motion-off .nest-settings-drawer-enter-active,
+.nest-chat--motion-off .nest-settings-drawer-leave-active {
+  animation: none;
+}
+
 
 /* 记忆提取失败提示：与输入区同宽居中，不抢输入卡的主视觉 */
 .nest-memory-notice {

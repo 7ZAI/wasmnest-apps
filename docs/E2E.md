@@ -75,10 +75,12 @@ WebDriver 注入的脚本能直接访问 app 内部节点。
 | --- | --- | --- | --- |
 | 宿主**含 wdio 插件的二进制** | 全部 | packed：解析器给得出（`node scripts/fetch-host.mjs` 或本机 `host:pack`）；cargo：`src-tauri/target/debug/wasmnest-desktop` | wdio 插件只在 `#[cfg(debug_assertions)]` 注册，release 产物**没有**它（平台仓有锁测试保证） |
 | 宿主前端 **dev server** | 仅 cargo | `http://localhost:1420/` 可达 | 不启服务时页面是 `about:blank` → 报 `Tauri plugin not available`（极易误判成「插件没装」）；packed 前端已嵌进二进制，不需要 |
-| **tauri-driver** + **WebKitWebDriver**（Linux） | 全部 | `which tauri-driver` / `which WebKitWebDriver` | driver 起不来（`sudo apt install libwebkit2gtk-4.1-dev webkit2gtk-driver`，包名随发行版） |
+| 宿主前端**来源与模式匹配** | packed / runtime | `host-version.json` 的 `builtBy` 不含 `skip-build`（含则 1420 必须有 dev server） | `host:pack --skip-build` 复用的是 `src-tauri/target/debug` 二进制（走 `devUrl`）：packed 不启 dev server ⇒ 页面 `about:blank`，报「宿主 webview 未就绪（页面空白）」 |
+| **tauri-driver** + **WebKitWebDriver**（Linux） | 全部 | `which tauri-driver` / `which WebKitWebDriver`，且 `WebKitWebDriver` 无参数运行会打印 `Usage:`（共享库可加载） | driver 起不来（`sudo apt install libwebkit2gtk-4.1-dev webkit2gtk-driver`，包名随发行版）；`LD_LIBRARY_PATH` 注入旧 libstdc++ 时会在 exec 阶段失败，表现为 `tauri-driver ... failed to become ready within 10000ms` |
 | **host-runtime.lock.json** | 全部（packed/cargo 版本比对） | 文件在场且含 hostRuntime 段 | 无法校验 witVersion / mountContract ⇒ 显性报错，指引跑 `node scripts/ci/sync-host-lock.mjs` |
 
-`scripts/e2e.mjs` 对以上都做**显性预检**（缺则打印修复指引并退出，不静默降级）。
+`scripts/e2e.mjs` 对以上都做**显性预检**（缺则打印修复指引并退出，不静默降级）：
+WebKitWebDriver 会真跑一次启动探测（不只看 `which`）；packed / runtime 若拿到 `skip-build` 复用的 dev 宿主且 1420 不可达，直接点名而不是等 WebDriver 的 90s session 超时。
 
 ```bash
 node scripts/e2e.mjs --app bedcode                         # packed（默认）
@@ -239,6 +241,8 @@ origin 文本（必含 `://`）定位，页脚按钮固定顺序（以后都拒�
 - 机器相关的分支要**显式两分支都成立**：例如「未授权 → 入口禁用 + 横幅可见」「已授权 → 入口可展开表单」
 - 不假设其他 app 是否存在：单跑与全量都成立（运行器为每个 app 建独立 staging，但用户数据里
   仍可能有历史插件 / 配对 / 共享目录）
+- 不依赖上一条用例的副作用：需要项目时按目录幂等确保（`ensureE2EProject`），
+  列表先等「目标条目」出现再点击，不能把异步加载帧当成「没有数据」
 
 ### 6.2 文案断言跨语言
 
@@ -293,6 +297,9 @@ export function labelSet(key: keyof typeof zhCN): string[] {
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | `Tauri plugin not available` | **页面没加载**：宿主前端 dev server 没起（debug 二进制走 `devUrl`）。`scripts/e2e.mjs` 会自动起；手工跑 wdio 时先 `cd <平台仓>/wasmnest-desktop && pnpm run dev` |
+| `宿主 webview 未就绪（页面空白）` | 先看宿主是不是 `host:pack --skip-build` 复用的 dev 二进制（`host-version.json` 的 `builtBy`）：它走 `devUrl`，packed 模式不启 dev server。重打宿主（`pnpm run host:pack`，不带 `--skip-build`）、临时 `pnpm run dev`，或改用 `--host-mode cargo` |
+| `tauri-driver ... failed to become ready within 10000ms` | 先手动跑 `/usr/bin/WebKitWebDriver`：若报 `GLIBCXX ... not found`，是 `LD_LIBRARY_PATH` 注入了旧 libstdc++，用 `env -u LD_LIBRARY_PATH node scripts/e2e.mjs ...` 重跑；若 4444 端口被上次残留的 tauri-driver 占用，先结束该进程 |
+| `无法启动 wdio（pnpm）` | pnpm 不在 PATH：进入应用仓根 `corepack enable`（或把 pnpm 所在目录加进 PATH）后重跑；不要绕过预检手工拼 wdio 命令 |
 | `宿主 debug 二进制不存在` | 构建：`<平台仓>/wasmnest-desktop && cargo build --manifest-path src-tauri/Cargo.toml`（release 产物**不能**跑 E2E） |
 | `未找到 tauri-driver / WebKitWebDriver` | `cargo install tauri-driver` / `apt install webkit2gtk-driver` |
 | `主屏找不到应用卡「X」` | app 产物没落进隔离目录（看运行器日志「产物已就位」）；或当前语言下的显示名与 `nameI18n` / 回退 `name` 不一致 |

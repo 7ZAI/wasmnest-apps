@@ -158,6 +158,7 @@ fn with_ports<R>(h: &WasmHost, f: impl FnOnce(&Ports<'_>) -> R) -> R {
     let lifecycle = HostLifecycle;
     let bundle = Ports {
         fetch: &ports,
+        browser: &ports,
         db: &ports,
         clock: &ports,
         schedule: &ports,
@@ -327,7 +328,7 @@ fn normalize_settings_patch(patch: &mut SettingsPatch, platform: Option<Platform
     }
 }
 
-/// 只在桌面开放的命令：移动端宿主没有对应界面 / 定时器语境，调用一律按未知命令拒绝。
+/// 只在桌面开放的命令：移动端宿主没有正文阅读与原文快照语境，调用一律按未知命令拒绝。
 fn is_desktop_only_command(name: &str) -> bool {
     matches!(
         name,
@@ -335,8 +336,7 @@ fn is_desktop_only_command(name: &str) -> bool {
             | "news.archive-item-content"
             | "news.reader-stats"
             | "news.clear-reader-cache"
-            | "news.list-hot-providers"
-            | "news.get-hot-board"
+            | "news.capture-page"
     )
 }
 
@@ -344,7 +344,11 @@ fn is_desktop_only_command(name: &str) -> bool {
 fn is_network_command(name: &str) -> bool {
     matches!(
         name,
-        "news.get-hot-board" | "news.read-item" | "news.archive-item-content" | "news.ai-summarize"
+        "news.get-hot-board"
+            | "news.read-item"
+            | "news.archive-item-content"
+            | "news.capture-page"
+            | "news.ai-summarize"
     )
 }
 
@@ -489,10 +493,11 @@ fn dispatch(
             let _guard = lock_quota()?;
             let window_hours = FeedView::Today.window_hours().unwrap_or(24);
             let since = now - window_hours * 3_600_000;
+            let settings = engine::settings(p).map_err(to_anyhow)?;
             json(
                 QuotaStatus {
                     new_today: store::count_new_since(p, since).map_err(to_anyhow)?,
-                    ingest_limit: wasmnest_news_core::quota::INGEST_DAILY_LIMIT,
+                    ingest_limit: settings.quota.ingest_daily_limit,
                     dropped_today: store::sum_dropped_since(p, since).map_err(to_anyhow)?,
                     window_hours,
                 },
@@ -580,6 +585,14 @@ fn dispatch(
             json(
                 reader::archive_item_content(p, &item_id, now).map_err(to_anyhow)?,
                 "archive-item-content",
+            )
+        }
+        "news.capture-page" => {
+            let now = resolve_now(&args, p)?;
+            let item_id = arg_str(&args, "itemId")?;
+            json(
+                reader::capture_page(p, &item_id, now).map_err(to_anyhow)?,
+                "capture-page",
             )
         }
         "news.reader-stats" => json(reader::reader_stats(p).map_err(to_anyhow)?, "reader-stats"),
@@ -809,6 +822,7 @@ mod tests {
             "news.archive-item-content",
             "news.reader-stats",
             "news.clear-reader-cache",
+            "news.capture-page",
             "news.list-fetch-log",
             "news.list-credentials",
             "news.refresh-all",
@@ -847,8 +861,8 @@ mod tests {
         let desktop = NewsPlugin::manifest();
         assert_eq!(
             desktop.contributes.commands.len(),
-            35,
-            "桌面命令面应为 32 条既有 + quota-status + 两条热榜命令"
+            36,
+            "桌面命令面应为 32 条既有 + quota-status + 两条热榜 + capture-page"
         );
 
         let mobile: serde_json::Value =
@@ -859,8 +873,8 @@ mod tests {
             .expect("mobile commands is an array");
         assert_eq!(
             commands.len(),
-            28,
-            "移动命令面应为 27 条既有 + quota-status"
+            30,
+            "移动命令面应为 28 条既有 + 两条热榜"
         );
         assert!(
             !commands
@@ -868,6 +882,14 @@ mod tests {
                 .any(|command| command["id"].as_str() == Some("news.preview-source")),
             "移动不得声明网页源试抓命令"
         );
+        for command in ["news.list-hot-providers", "news.get-hot-board"] {
+            assert!(
+                commands
+                    .iter()
+                    .any(|entry| entry["id"].as_str() == Some(command)),
+                "移动必须声明热榜命令 {command}"
+            );
+        }
         assert!(
             !commands.iter().any(|command| {
                 command["id"]
@@ -936,6 +958,7 @@ mod tests {
             "news.archive-item-content",
             "news.reader-stats",
             "news.clear-reader-cache",
+            "news.capture-page",
         ] {
             let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
                 .expect_err("移动端必须拒绝阅读命令");
@@ -948,18 +971,9 @@ mod tests {
     }
 
     #[test]
-    fn hot_commands_are_rejected_before_argument_parsing_on_mobile() {
-        let _guard = platform::TEST_LOCK.lock().expect("platform test lock");
-        platform::set_for_test(Some(Platform::Mobile));
-        for command in ["news.list-hot-providers", "news.get-hot-board"] {
-            let err = NewsPlugin::invoke_command(command, serde_json::json!({}))
-                .expect_err("移动端必须拒绝热榜命令");
-            assert!(
-                err.to_string().contains("unknown command"),
-                "command {command}: {err}"
-            );
-        }
-        platform::set_for_test(None);
+    fn hot_commands_are_available_on_mobile() {
+        assert!(!is_desktop_only_command("news.list-hot-providers"));
+        assert!(!is_desktop_only_command("news.get-hot-board"));
     }
 
     #[test]
@@ -1020,6 +1034,7 @@ mod tests {
             "news.get-hot-board",
             "news.read-item",
             "news.archive-item-content",
+            "news.capture-page",
             "news.ai-summarize",
         ] {
             let error = shutdown_rejection(command).expect("关闭中必须拒绝刷新/出网命令");

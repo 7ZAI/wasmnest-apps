@@ -40,7 +40,7 @@ function makeInvoke(overrides: Record<string, unknown> = {}) {
 function makePrefs(initial: { motionEnabled?: boolean } = {}) {
   const writes: unknown[] = []
   const prefs: NestPrefsAdapter = {
-    read: vi.fn(async () => ({ viewMode: 'full' as const, ...initial })),
+    read: vi.fn(async () => ({ ...initial })),
     write: vi.fn(async (value) => {
       writes.push(value)
     }),

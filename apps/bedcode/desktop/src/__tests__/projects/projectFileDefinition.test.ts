@@ -84,10 +84,20 @@ function mountWorkspace(): VueWrapper {
   return wrapper
 }
 
+/** 行内第一个文本节点：行号是伪元素、代码包在内容容器里，插入点只能落在文本节点上 */
+function firstTextNode(root: Node): Node | null {
+  if (root.nodeType === 3) return root
+  for (const child of Array.from(root.childNodes)) {
+    const found = firstTextNode(child)
+    if (found) return found
+  }
+  return null
+}
+
 /** 把浏览器插入点固定在某个行元素的指定字符偏移处（列 = offset + 1） */
 function stubCaret(lineEl: Element, offset: number): void {
   ;(document as Document & { caretRangeFromPoint?: unknown }).caretRangeFromPoint = () => {
-    const node = lineEl.firstChild
+    const node = firstTextNode(lineEl)
     if (!node) return null
     const range = document.createRange()
     range.setStart(node, offset)

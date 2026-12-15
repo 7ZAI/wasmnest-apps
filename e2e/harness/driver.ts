@@ -309,6 +309,41 @@ export async function waitForCount(
   })
 }
 
+/**
+ * 等待同 testid 里文本包含 needle 的元素出现且可见
+ *
+ * 列表数据是异步取的：`waitFor('projects-view')` 只证明壳在，卡片可能还在加载。
+ * 按「目标条目本身」等待，避免在加载帧上点到空；也避免把「还在加载」误判成
+ * 「没有该项目」而重复创建。
+ */
+export async function waitForContaining(
+  testid: string,
+  needle: string,
+  timeout = DEFAULT_TIMEOUT,
+): Promise<void> {
+  await browser.waitUntil(
+    async () =>
+      await browser.execute(
+        (t: string, n: string) => {
+          const els = Array.from(document.querySelectorAll(`[data-testid="${t}"]`)) as HTMLElement[]
+          return els.some((el) => {
+            if (!(el.textContent || '').includes(n)) return false
+            const style = window.getComputedStyle(el)
+            if (style.display === 'none' || style.visibility === 'hidden') return false
+            return el.getClientRects().length > 0
+          })
+        },
+        testid,
+        needle,
+      ),
+    {
+      timeout,
+      interval: 150,
+      timeoutMsg: `等待列表项包含「${needle}」超时：[data-testid="${testid}"]`,
+    },
+  )
+}
+
 /** 等待元素文本包含子串 */
 export async function waitForText(
   testid: string,

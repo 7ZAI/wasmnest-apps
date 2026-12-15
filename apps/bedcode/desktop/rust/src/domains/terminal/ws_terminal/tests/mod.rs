@@ -2,6 +2,7 @@
 
 mod drain;
 mod frames;
+mod pump;
 mod structure;
 mod watermark;
 

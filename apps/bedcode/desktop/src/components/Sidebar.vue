@@ -1,6 +1,6 @@
 <template>
   <aside
-    class="bg-[var(--bg-sidebar)] flex flex-col border-r border-[var(--border)] flex-shrink-0 relative"
+    class="bg-[var(--bg-sidebar)] flex flex-col border-r border-[var(--border)] shrink-0 relative"
     :style="{
       width: isResizing
         ? `${dragWidth}px`
@@ -23,14 +23,14 @@
             :data-testid="`nav-${item.id}`"
             :class="[
               isActive(item)
-                ? 'bg-[var(--bg-card)] font-medium text-[var(--text-primary)] shadow-sm'
+                ? 'bg-[var(--bg-card)] font-medium text-[var(--text-primary)] shadow-xs'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
               collapsed ? 'justify-center px-0' : 'px-2.5',
             ]"
             :title="collapsed ? itemLabel(item) : undefined"
           >
             <svg
-              class="w-4 h-4 flex-shrink-0"
+              class="w-4 h-4 shrink-0"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -58,7 +58,7 @@
         class="flex items-center gap-2 px-1.5 h-8 rounded-md hover:bg-[var(--bg-hover)] transition-colors"
       >
         <span
-          class="w-2 h-2 rounded-full flex-shrink-0 transition-colors duration-200"
+          class="w-2 h-2 rounded-full shrink-0 transition-colors duration-200"
           :class="statusDotClass"
         ></span>
         <span class="flex-1 min-w-0 text-xs font-medium text-[var(--text-secondary)] truncate">{{

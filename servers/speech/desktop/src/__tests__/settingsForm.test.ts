@@ -16,18 +16,19 @@ function form(overrides: Partial<SettingsForm> = {}): SettingsForm {
 describe('speech settings form', () => {
   it('round-trips settings into the form without the key', () => {
     const settings = {
-      mode: 'local-only' as const,
-      local: { enabled: false, modelId: 'turbo', language: 'zh' },
       remote: {
         enabled: true,
+        provider: 'openai' as const,
         endpoint: 'https://api.example.com/v1/audio/transcriptions',
         adapter: 'openai-compatible',
         model: 'whisper-1',
+        language: 'zh',
       },
     }
     const next = formFromSettings(settings)
-    expect(next.mode).toBe('local-only')
-    expect(next.localModel).toBe('turbo')
+    expect(next.remoteEnabled).toBe(true)
+    expect(next.provider).toBe('openai')
+    expect(next.remoteLanguage).toBe('zh')
     expect(next.apiKey).toBe('')
     expect(next.clearKey).toBe(false)
   })
@@ -69,6 +70,13 @@ describe('speech settings form', () => {
     expect(buildPatch(form({ clearKey: true })).apiKey).toBe('')
   })
 
+  it('no longer writes retired local-recognition fields', () => {
+    const patch = buildPatch(form())
+    expect('mode' in patch).toBe(false)
+    expect('local' in patch).toBe(false)
+    expect((patch.remote as { language: string }).language).toBe('auto')
+  })
+
   it('trims endpoint and model in the patch', () => {
     const patch = buildPatch(
       form({
@@ -84,14 +92,13 @@ describe('speech settings form', () => {
 
   it('maps the xfyun provider from settings and drops the legacy dwa field', () => {
     const next = formFromSettings({
-      mode: 'auto',
-      local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: true,
         provider: 'xfyun-rtasr',
         endpoint: XFYUN_DEFAULT_ENDPOINT,
         adapter: 'openai-compatible',
         model: 'rtasr',
+        language: 'auto',
         xfyun: { language: 'zh' },
       },
     })

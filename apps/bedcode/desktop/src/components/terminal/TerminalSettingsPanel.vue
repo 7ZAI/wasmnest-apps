@@ -47,7 +47,7 @@
             >{{ t('session.terminal.theme') }}</span
           >
           <select
-            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
             :value="theme"
             data-testid="terminal-theme-select"
             @change="emit('update:theme', ($event.target as HTMLSelectElement).value)"
@@ -67,7 +67,7 @@
             >{{ t('session.terminal.fontSize') }}</span
           >
           <select
-            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
             :value="fontSize"
             data-testid="terminal-font-size-select"
             @change="emit('update:fontSize', Number(($event.target as HTMLSelectElement).value))"
@@ -87,7 +87,7 @@
             >{{ t('session.terminal.letterSpacing') }}</span
           >
           <select
-            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+            class="w-full h-8 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
             :value="letterSpacing"
             data-testid="terminal-letter-spacing-select"
             @change="

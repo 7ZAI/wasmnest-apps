@@ -1417,7 +1417,7 @@ pub const CALLER_GATED_ENDPOINTS: &[&str] = &["task-status", "session-mode"];
 /// 免凭证端点的调用方准入（纯判定，native 可测）
 ///
 /// `auth: none` 只表达「不验签」，不等于「LAN 面公开」：宿主 HTTP 服务绑
-/// `0.0.0.0`（`wasmnest-server-base::constants::BIND_ADDRESS`），本机之外的同网段
+/// `0.0.0.0`（`wasmnest-base::constants::BIND_ADDRESS`），本机之外的同网段
 /// 设备今天就能匿名直调。按**最小可达面**收口（T17）：
 /// - `task-status`：消费方只有 hook 脚本与桌面 WebView（都固定环回）→ 认 `localhost`；
 /// - `session-mode`：hook 之外还有移动端（`mobileApi.httpRequest` 由宿主壳代发、

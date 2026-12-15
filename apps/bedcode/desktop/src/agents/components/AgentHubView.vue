@@ -18,6 +18,8 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import '../hub-styles.css'
 import { DATEPICKER_THEME_OVERRIDES } from '../datepickerTheme'
 import { useDetection } from '../composables/useDetection'
+import { useBackup } from '../composables/useBackup'
+import { useRestore } from '../composables/useRestore'
 
 // hub 专属 datepicker 覆盖（依赖 --ah-ctl-* token，见 hub-styles.css）：
 // 全局一次性注入，须晚于宿主/vendor 的 datepicker 基础样式（模块求值时机满足）
@@ -44,7 +46,11 @@ import NodeBootstrapDialog from './NodeBootstrapDialog.vue'
 import LaunchSessionDialog from './LaunchSessionDialog.vue'
 import { useLaunchSession } from '../composables/useLaunchSession'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import NodeRemoveDialog from './NodeRemoveDialog.vue'
+import BackupDialog from './BackupDialog.vue'
+import RestoreDialog from './RestoreDialog.vue'
+import { resolvePluginErrorText } from '@/utils/pluginError'
 
 const context = inject<PluginContext>('pluginContext')!
 const {
@@ -65,6 +71,88 @@ const catalog = useAgentCatalog(context)
 
 const router = useRouter()
 const launch = useLaunchSession(context)
+const backup = useBackup(context)
+const restore = useRestore(context)
+
+// ==================== 配置一键备份 / 还原 ====================
+
+const backupOpen = ref(false)
+const backupError = ref<string | null>(null)
+
+function openBackup() {
+  backupError.value = null
+  backupOpen.value = true
+  void backup.load().catch((e) => {
+    backupError.value = resolvePluginErrorText(context, e, 'hub.backup.failed')
+  })
+}
+
+async function handleBackupPick() {
+  const picked = await backup.pickDir()
+  if (!picked) return
+  backupError.value = null
+  // 目录由宿主选择器返回，覆盖计划里的默认值（弹窗内输入框随之回填）
+  if (backup.plan.value) backup.plan.value = { ...backup.plan.value, defaultDir: picked }
+}
+
+async function handleBackupRun(dir: string) {
+  backupError.value = null
+  try {
+    const result = await backup.run(dir)
+    toast.success(context.i18n.t('hub.backup.success', { path: result.path }))
+  } catch (e) {
+    console.error('[Agent Hub] run-backup failed', e)
+    backupError.value = resolvePluginErrorText(context, e, 'hub.backup.failed')
+  }
+}
+
+// ==================== 配置一键还原 ====================
+
+const restoreOpen = ref(false)
+const restoreError = ref<string | null>(null)
+/** 最近一次选中的归档（再次打开时按它刷新计划与安装判定） */
+const restoreArchive = ref('')
+
+function openRestore() {
+  restoreError.value = null
+  restoreOpen.value = true
+  void restore
+    .load(restoreArchive.value || undefined)
+    .catch((e) => {
+      restoreError.value = resolvePluginErrorText(context, e, 'hub.restore.failed')
+    })
+}
+
+async function handleRestorePick() {
+  const picked = await restore.pickFile()
+  if (!picked) return
+  restoreError.value = null
+  restoreArchive.value = picked
+  try {
+    await restore.load(picked)
+  } catch (e) {
+    restoreError.value = resolvePluginErrorText(context, e, 'hub.restore.error.invalidArchive')
+  }
+}
+
+async function handleRestoreRun(archive: string) {
+  restoreError.value = null
+  try {
+    const result = await restore.run(archive)
+    toast.success(
+      context.i18n.t('hub.restore.success', {
+        agents: result.restoredAgents.length,
+        n: result.itemCount,
+      }),
+    )
+    // 归档同时覆盖各 CLI 配置与中心预设：两个读面按新配置重扫
+    void providers.refresh()
+    void skills.refresh()
+  } catch (e) {
+    console.error('[Agent Hub] run-restore failed', e)
+    restoreError.value = resolvePluginErrorText(context, e, 'hub.restore.failed')
+  }
+}
 
 /** agent 卡片「启动会话」：按 cliId 找展示清单描述并打开弹窗 */
 function handleLaunch(cli: CliId): void {
@@ -262,20 +350,40 @@ const sessionStates = computed(() => {
       <span class="ah-banner-ic">⚠</span>
       <span class="ah-banner-text">{{ context.i18n.t('hub.agents.degraded') }}</span>
     </div>
-    <div class="ah-tabs" role="tablist" data-testid="hub-tabs">
-      <button
-        v-for="tab in tabs"
-        :key="tab.id"
-        type="button"
-        class="ah-tab"
-        :class="{ active: activeTab === tab.id }"
-        role="tab"
-        :aria-selected="activeTab === tab.id"
-        :data-testid="`hub-tab-${tab.id}`"
-        @click="activeTab = tab.id"
-      >
-        {{ tab.label }}
-      </button>
+    <div class="ah-hub-head">
+      <div class="ah-tabs" role="tablist" data-testid="hub-tabs">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="ah-tab"
+          :class="{ active: activeTab === tab.id }"
+          role="tab"
+          :aria-selected="activeTab === tab.id"
+          :data-testid="`hub-tab-${tab.id}`"
+          @click="activeTab = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <div class="ah-hub-actions">
+        <button
+          type="button"
+          class="ah-btn ah-btn-ghost ah-btn-sm"
+          data-testid="hub-backup-open"
+          @click="openBackup"
+        >
+          {{ context.i18n.t('hub.backup.action') }}
+        </button>
+        <button
+          type="button"
+          class="ah-btn ah-btn-ghost ah-btn-sm"
+          data-testid="hub-restore-open"
+          @click="openRestore"
+        >
+          {{ context.i18n.t('hub.restore.action') }}
+        </button>
+      </div>
     </div>
 
     <!-- 分区切换：过渡容器 page-swap 必须包在分段栏下方（.ah-view 本身还含顶部分段栏，
@@ -359,6 +467,29 @@ const sessionStates = computed(() => {
       :error="removeError"
       @close="removeOpen = false"
       @confirm="confirmRemove"
+    />
+    <!-- 配置一键备份（含供应商明文 key；弹窗常驻安全提示） -->
+    <BackupDialog
+      :open="backupOpen"
+      :plan="backup.plan.value"
+      :loading="backup.loading.value"
+      :running="backup.running.value"
+      :error="backupError"
+      @close="backupOpen = false"
+      @pick="handleBackupPick"
+      @run="handleBackupRun"
+    />
+    <!-- 配置一键还原（只覆盖当前已安装 Agent；弹窗常驻覆盖提示） -->
+    <RestoreDialog
+      :open="restoreOpen"
+      :plan="restore.plan.value"
+      :last="restore.last.value"
+      :loading="restore.loading.value"
+      :running="restore.running.value"
+      :error="restoreError"
+      @close="restoreOpen = false"
+      @pick="handleRestorePick"
+      @run="handleRestoreRun"
     />
   </div>
 </template>

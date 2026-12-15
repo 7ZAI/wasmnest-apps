@@ -1,13 +1,12 @@
 //! Speech 服务的纯逻辑核
 //!
-//! 这里不碰宿主、不碰 wasm、不依赖 SDK：音频形状校验、设置合并、通道路由、
+//! 这里不碰宿主、不碰 wasm、不依赖 SDK：音频形状校验、设置合并、远端就绪判定、
 //! 错误分类与讯飞会话编排全部是可单测的纯函数。wasm 插件只做编排与宿主调用。
 
 pub mod audio;
 pub mod error;
 pub mod mobile;
 pub mod request;
-pub mod route;
 pub mod settings;
 pub mod share;
 pub mod xfyun;
@@ -29,10 +28,7 @@ pub use mobile::{
     XFYUN_DEFAULT_ENDPOINT, XFYUN_DEFAULT_MODEL,
 };
 pub use request::{parse_request, TranscribeInput};
-pub use route::{choose_channel, Channel};
-pub use settings::{
-    LocalSettings, Mode, Provider, RemoteSettings, SettingsPatch, SpeechSettings, XfyunSettings,
-};
+pub use settings::{Provider, RemoteSettings, SettingsPatch, SpeechSettings, XfyunSettings};
 pub use share::{
     create_remote_share, parse_share_uri, validate_share, RemoteShareView, ShareCredentials,
     SpeechRemoteShare, API_KEY_MAX_CHARS, API_KEY_MIN_CHARS, SHARE_URI_PREFIX, SHARE_URI_PREFIX_V1,

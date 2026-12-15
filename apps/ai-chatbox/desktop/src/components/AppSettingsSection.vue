@@ -60,10 +60,10 @@
           <span class="text-sm text-[var(--text-primary)]">
             {{ t('com.wasmnest.ai-chatbox.codeLineHeight') }}
           </span>
-          <div class="flex items-center gap-3 w-64 flex-shrink-0">
+          <div class="flex items-center gap-3 w-64 shrink-0">
             <div
               ref="lineHeightTrack"
-              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
+              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
               role="slider"
               tabindex="0"
               :aria-label="t('com.wasmnest.ai-chatbox.codeLineHeight')"
@@ -87,7 +87,7 @@
                 :style="{ width: lineHeightSlider.fillPercent.value }"
               ></div>
               <div
-                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${lineHeightSlider.fillPercent.value} - 7px)` }"
               ></div>
             </div>
@@ -106,7 +106,7 @@
             {{ t('com.wasmnest.ai-chatbox.codeTheme') }}
           </span>
           <Select
-            class="w-44 flex-shrink-0"
+            class="w-44 shrink-0"
             size="sm"
             :model-value="config.codeTheme"
             :options="themeOptions"
@@ -231,10 +231,10 @@
           <span class="text-sm text-[var(--text-primary)]">
             {{ t('com.wasmnest.ai-chatbox.rateLimitInitialDelay') }}
           </span>
-          <div class="flex items-center gap-3 w-64 flex-shrink-0">
+          <div class="flex items-center gap-3 w-64 shrink-0">
             <div
               ref="initialDelayTrack"
-              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
+              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
               role="slider"
               tabindex="0"
               :aria-label="t('com.wasmnest.ai-chatbox.rateLimitInitialDelay')"
@@ -258,7 +258,7 @@
                 :style="{ width: initialDelaySlider.fillPercent.value }"
               ></div>
               <div
-                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${initialDelaySlider.fillPercent.value} - 7px)` }"
               ></div>
             </div>
@@ -276,10 +276,10 @@
           <span class="text-sm text-[var(--text-primary)]">
             {{ t('com.wasmnest.ai-chatbox.rateLimitMaxDelay') }}
           </span>
-          <div class="flex items-center gap-3 w-64 flex-shrink-0">
+          <div class="flex items-center gap-3 w-64 shrink-0">
             <div
               ref="maxDelayTrack"
-              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
+              class="relative h-6 flex-1 min-w-0 flex items-center cursor-pointer touch-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] rounded-full"
               role="slider"
               tabindex="0"
               :aria-label="t('com.wasmnest.ai-chatbox.rateLimitMaxDelay')"
@@ -303,7 +303,7 @@
                 :style="{ width: maxDelaySlider.fillPercent.value }"
               ></div>
               <div
-                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-sm pointer-events-none"
+                class="absolute w-3.5 h-3.5 rounded-full bg-brand border-2 border-[var(--bg-card)] shadow-xs pointer-events-none"
                 :style="{ left: `calc(${maxDelaySlider.fillPercent.value} - 7px)` }"
               ></div>
             </div>

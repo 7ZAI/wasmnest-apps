@@ -35,7 +35,7 @@ defineEmits<{
   left: 0;
   right: 0;
   bottom: calc(100% + 0.5rem);
-  z-index: 50;
+  z-index: 35;
   background: var(--mobile-bg-card);
   border: 1px solid var(--mobile-border);
   border-radius: var(--bc-radius-card);

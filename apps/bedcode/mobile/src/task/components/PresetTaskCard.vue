@@ -1,7 +1,7 @@
 <template>
   <div class="group-row preset-card">
     <!-- 左侧任务图标（装饰性；执行入口在右侧操作组，点击卡片本身也走执行） -->
-    <span class="bc-icon-box flex-shrink-0">
+    <span class="bc-icon-box shrink-0">
       <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <!-- 与底部导航「任务」页签同一个任务板图标，让两处语义对得上 -->
         <path
@@ -18,15 +18,15 @@
     <div class="flex-1 min-w-0 cursor-pointer" @click="$emit('tap')">
       <div class="group-row-title truncate">{{ task.content }}</div>
       <div class="preset-meta mt-0.5 flex items-center gap-2 min-w-0">
-        <span class="flex-shrink-0 font-mono">{{ formattedDate }}</span>
+        <span class="shrink-0 font-mono">{{ formattedDate }}</span>
         <span class="truncate" data-testid="preset-target">{{ target }}</span>
-        <span class="preset-status flex-shrink-0" :style="statusStyle">{{ statusText }}</span>
+        <span class="preset-status shrink-0" :style="statusStyle">{{ statusText }}</span>
       </div>
     </div>
 
     <!-- 右侧操作组：执行是主操作（accent 底线），编辑 / 删除走中性；
          删除的危险色留给确认弹窗里的那一下，不挂在常驻按钮上 -->
-    <div class="flex items-center flex-shrink-0 ml-1" @click.stop>
+    <div class="flex items-center shrink-0 ml-1" @click.stop>
       <button class="action-btn action-execute" :title="t('preset.execute')" @click="emit('execute')">
         <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path

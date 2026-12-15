@@ -6,9 +6,16 @@
  *   内运行）；三仓拆分时应用仓需自持 token 副本（另立 tokens.css，见 spec）。
  * - 暗色模式跟随宿主 <html class="dark">（tailwind darkMode: 'class'）。
  */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4：content 由 @config 指向本工程 tailwind.config.js；source(none) 关掉自动探测，
+   避免从 cwd 扫到 node_modules / target 等大目录。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
+
+/* 应用 Toast（vue-sonner）收进应用弹层段：sonner 自带 z-index 999999999，会压过宿主
+   授权层（--z-emergency）。41 = 弹层上的浮层。 */
+[data-sonner-toaster] {
+  z-index: 41;
+}
 
 /* 这里**不写** :root token 兜底：挂载包 CSS 由 JS 在宿主 style.css 之后注入，
    同特异性的 :root 会覆盖宿主的浅色 --bg-page（实测现象：浅色主题下一挂载应用
@@ -23,6 +30,31 @@
  * - 深浅色仍由宿主 :root.dark 决定，各色板只补“深色下的同名变量组”；
  * - 改色板 = 在此加一组 `.app-theme-root[data-palette='x']` + useAppPalette 白名单。
  */
+
+/* ==================== Git 改动状态色（文件树状态标识） ====================
+ *
+ * 取 VS Code 的 Git 装饰色语义：修改 / 新增 / 未跟踪 / 删除 / 重命名 / 冲突。
+ * 浅色取深一档、深色取亮一档，保证小号状态字母在侧栏底色上仍有 >= 4.5:1 对比。
+ * 颜色不是唯一信息：字母 / 数字同时表达状态。
+ */
+
+.app-theme-root {
+  --git-modified: #7a4a02;
+  --git-added: #006400;
+  --git-untracked: #006400;
+  --git-deleted: #8a0505;
+  --git-renamed: #006400;
+  --git-conflicted: #8a0505;
+}
+
+.dark .app-theme-root {
+  --git-modified: #e2c08d;
+  --git-added: #81b88b;
+  --git-untracked: #73c991;
+  --git-deleted: #ff9d8a;
+  --git-renamed: #73c991;
+  --git-conflicted: #ff9d8a;
+}
 
 /* ==================== 色板：cool（冷灰调） ==================== */
 

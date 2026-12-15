@@ -424,7 +424,7 @@ mod tests {
     /// ADR 0033 之前的 wire 格式冻结向量（无 `kid`）
     ///
     /// **2026-10-22 重算**：签发者标识随产品改名从 `BedCode` 改为 `WasmNest`
-    /// （[`JWT_ISSUER`] 与能力仓 `wasmnest-server-base::constants::JWT_ISSUER` 同值），
+    /// （[`JWT_ISSUER`] 与能力仓 `wasmnest-base::constants::JWT_ISSUER` 同值），
     /// 旧向量因此不再由本实现产出。`iss` 不参与验签（[`verify_with_key`] 只校验
     /// `alg` / 签名 / `exp`），改名前的 token 仍可验；本向量继续锚定「既有字段顺序 /
     /// 名称 / header 序列化不变」。

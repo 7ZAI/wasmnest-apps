@@ -1,4 +1,4 @@
-//! 排序与窗口：三条视图共用的确定性热度分。
+//! 排序与窗口：今日与收藏视图共用的确定性热度分。
 //!
 //! ```text
 //! freshness = exp(-age_hours / 12)
@@ -79,12 +79,6 @@ pub fn compare_by_score(a: &Item, b: &Item) -> Ordering {
         .then_with(|| a.id.cmp(&b.id))
 }
 
-/// 实时：首次抓到时间倒序（再同则按 id 升序）。
-pub fn compare_by_first_seen(a: &Item, b: &Item) -> Ordering {
-    b.first_seen_at
-        .cmp(&a.first_seen_at)
-        .then_with(|| a.id.cmp(&b.id))
-}
 
 /// 收藏：收藏时间倒序（未收藏的排最后），同一时刻按发布时间倒序。
 pub fn compare_by_favorited(a: &Item, b: &Item) -> Ordering {
@@ -108,8 +102,7 @@ pub fn window_hours(view: FeedView) -> Option<i64> {
 /// 按视图排序（窗口过滤由调用方在取数 SQL 里完成，这里只排）。
 pub fn sort_for_view(items: &mut [Item], view: FeedView) {
     match view {
-        FeedView::Today | FeedView::Circles => items.sort_by(compare_by_score),
-        FeedView::Realtime => items.sort_by(compare_by_first_seen),
+        FeedView::Today => items.sort_by(compare_by_score),
         FeedView::Saved => items.sort_by(compare_by_favorited),
     }
 }
@@ -201,29 +194,11 @@ mod tests {
     }
 
     #[test]
-    fn realtime_sorts_by_first_seen_desc() {
-        let mut items = vec![
-            item("a", 1, 10, 0.0),
-            item("b", 9, 30, 0.0),
-            item("c", 5, 20, 0.0),
-        ];
-        sort_for_view(&mut items, FeedView::Realtime);
-        assert_eq!(
-            items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-            vec!["b", "c", "a"]
-        );
-    }
-
-    #[test]
     fn window_hours_match_design() {
         let now = 1_000_000_000_000;
         assert_eq!(
             window_start(FeedView::Today, now),
             Some(now - 24 * 3_600_000)
-        );
-        assert_eq!(
-            window_start(FeedView::Realtime, now),
-            Some(now - 6 * 3_600_000)
         );
         assert_eq!(window_start(FeedView::Saved, now), None);
     }

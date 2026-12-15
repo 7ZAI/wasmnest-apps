@@ -593,6 +593,133 @@ export interface ProvidersDomainState {
   }
 }
 
+// ==================== 配置备份域（guest backup 同构） ====================
+
+/** 备份条目分类（wire 字符串，界面文案走 i18n `hub.backup.kind.*`） */
+export type BackupItemKind = 'settings' | 'providers' | 'mcp' | 'skills' | 'plugins'
+
+/** 单个 agent 的备份范围（available=false 表示本机没有可备份的配置） */
+export interface BackupAgentPlan {
+  id: CliId
+  displayName: string
+  available: boolean
+  kinds: BackupItemKind[]
+  /** 家目录相对路径（仅展示，不用于前端读写） */
+  paths: string[]
+}
+
+/** 上次备份结果（host-storage `backup.last`） */
+export interface BackupLastResult {
+  ok: boolean
+  path: string | null
+  bytes: number | null
+  finishedAt: number | null
+  agents: string[]
+  itemCount: number
+  error: string | null
+}
+
+/** `agent.get-backup-plan` 返回的完整计划 */
+export interface BackupPlan {
+  /** 默认保存目录（Downloads / Documents / 家目录） */
+  defaultDir: string
+  agents: BackupAgentPlan[]
+  shared: {
+    available: boolean
+    kinds: BackupItemKind[]
+    paths: string[]
+  }
+  /** 中心供应商预设条数（随归档导出，含明文 key） */
+  presetCount: number
+  last: BackupLastResult | null
+}
+
+/** `agent.run-backup` 成功回执 */
+export interface RunBackupResult {
+  ok: boolean
+  path: string
+  bytes: number
+  agents: string[]
+  itemCount: number
+}
+
+// ==================== 配置还原域（guest backup::restore 同构） ====================
+
+/** 当前机器的安装判定（PATH 探测无结论时回落探测状态） */
+export type RestoreInstallState = 'installed' | 'not-installed' | 'unknown'
+
+/** 归档内一个 agent 的还原范围与跳过原因 */
+export interface RestoreAgentPlan {
+  id: CliId
+  displayName: string
+  installed: boolean
+  installState: RestoreInstallState
+  restorable: boolean
+  kinds: BackupItemKind[]
+  /** 归档清单里的文件条数 */
+  fileCount: number
+  /** 清单有、归档内缺失的条数（损坏或被裁剪的包） */
+  missingCount: number
+  /** null = 可还原；否则是显式跳过原因 */
+  skipReason: 'not-installed' | 'unknown-install' | 'missing-files' | null
+}
+
+/** 备份归档中的共享技能库范围 */
+export interface RestoreSharedPlan {
+  available: boolean
+  restorable: boolean
+  kinds: BackupItemKind[]
+  pathCount: number
+}
+
+/** `agent.get-restore-plan` 返回的完整还原计划 */
+export interface RestorePlan {
+  archive: string
+  bytes: number
+  createdAt: number
+  createdAtUtc: string
+  sourcePlatform: string
+  /** 归档来源平台与当前机器不同（配置结构可能需人工复核） */
+  crossPlatform: boolean
+  agents: RestoreAgentPlan[]
+  /** 归档含当前版本不认识的 agent（不还原，仅提示） */
+  unknownAgents: string[]
+  shared: RestoreSharedPlan
+  /** 归档内可写回中心库的供应商预设条数 */
+  presetCount: number
+  /** 本次会真正还原的 agent 数（0 = 空态，禁用开始按钮） */
+  restorableCount: number
+}
+
+/** 上次还原结果（host-storage `restore.last`） */
+export interface RestoreLastResult {
+  ok: boolean
+  archive: string | null
+  restoredAgents: string[]
+  skippedAgents: { id: string; reason: string }[]
+  itemCount: number
+  presetCount: number
+  finishedAt: number | null
+  error: string | null
+}
+
+/** `agent.get-restore-plan` 的完整回执（archive 为空时 plan=null） */
+export interface RestorePlanResponse {
+  plan: RestorePlan | null
+  last: RestoreLastResult | null
+}
+
+/** `agent.run-restore` 成功回执 */
+export interface RunRestoreResult {
+  ok: boolean
+  archive: string
+  restoredAgents: string[]
+  skippedAgents: { id: string; reason: string }[]
+  itemCount: number
+  presetCount: number
+  last: RestoreLastResult
+}
+
 // ==================== 使用统计与会话日志域（票据 06，guest usage.rs 同构） ====================
 
 /**

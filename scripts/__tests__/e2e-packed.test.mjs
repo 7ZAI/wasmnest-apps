@@ -15,6 +15,7 @@ import {
   HOST_MODES,
   cargoHostBin,
   hostExpectations,
+  hostNeedsDevServer,
   needsDevServer,
   planArtifactCopy,
   planBuildArgs,
@@ -41,6 +42,18 @@ test('needsDevServer：只有 cargo 起宿主前端 dev server', () => {
   assert.equal(needsDevServer('cargo'), true)
   assert.equal(needsDevServer('packed'), false, 'packed 起 dev server = 前端来源不真实')
   assert.equal(needsDevServer('runtime'), false)
+})
+
+test('hostNeedsDevServer：只认产物自述的 skip-build（复用 debug 二进制走 devUrl）', () => {
+  assert.equal(hostNeedsDevServer({ builtBy: 'skip-build(reuse src-tauri/target/debug)' }), true)
+  assert.equal(hostNeedsDevServer({ builtBy: 'tauri build --debug --no-bundle' }), false)
+  assert.equal(
+    hostNeedsDevServer({ builtBy: 'cargo(+vite dist)' }),
+    false,
+    '--via-cargo 会把 shell-dist 嵌进二进制，仍是 packed 形态',
+  )
+  assert.equal(hostNeedsDevServer({}), false)
+  assert.equal(hostNeedsDevServer(null), false)
 })
 
 test('cargoHostBin：指向平台 src-tauri debug；平台根缺失时给出路', () => {

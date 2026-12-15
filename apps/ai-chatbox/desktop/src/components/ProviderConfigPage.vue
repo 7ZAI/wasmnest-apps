@@ -9,7 +9,7 @@
       class="h-12 flex items-center gap-2 px-4 border-b border-[var(--border)] bg-[var(--bg-card)]"
     >
       <button
-        class="flex-shrink-0 flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-2 py-1 -ml-2 rounded-btn transition-colors"
+        class="shrink-0 flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-2 py-1 -ml-2 rounded-btn transition-colors"
         data-testid="chat-config-back"
         @click="goBack"
       >
@@ -38,7 +38,7 @@
     <div class="page-swap flex-1 flex flex-col min-h-0">
       <Transition name="page">
         <!-- 视图一：设置页主页（供应商折叠摘要 + 应用设置；设置归属 wasm-app） -->
-        <div v-if="view === 'settings'" key="settings" class="flex-1 overflow-y-auto p-4">
+        <div v-if="view === 'settings'" key="settings" class="view-scroll flex-1 overflow-y-auto p-4">
           <div class="max-w-3xl mx-auto space-y-5">
             <ProviderSummarySection
               :providers="providers"
@@ -54,7 +54,7 @@
         <div
           v-else-if="view === 'templates'"
           key="templates"
-          class="flex-1 overflow-y-auto p-4"
+          class="view-scroll flex-1 overflow-y-auto p-4"
           data-testid="chat-config-templates"
         >
           <p class="text-xs text-[var(--text-secondary)] mb-3">
@@ -100,7 +100,7 @@
         </div>
 
         <!-- 视图三：表单（预设回填或全空；编辑已有实例） -->
-        <div v-else key="form" class="flex-1 overflow-y-auto p-6">
+        <div v-else key="form" class="view-scroll flex-1 overflow-y-auto p-6">
           <ProviderForm
             :key="formKey"
             :mode="editingMode"

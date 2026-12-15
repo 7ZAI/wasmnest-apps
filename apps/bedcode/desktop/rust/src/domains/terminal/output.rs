@@ -502,8 +502,8 @@ pub fn notify_pty_id(payload: &serde_json::Value) -> Option<&str> {
 
 /// 处理 `<owner>::pty:output` 通知：`ptyId` → `sessionId` → 前端事件（P2）
 ///
-/// 返回解析出的 `sessionId`（供调用方驱动 **WS 终端连接的 drain**——同一份
-/// 限频唤醒对两条消费路径都有用，见 `ws_terminal::drain_session`）。
+/// 返回解析出的 `sessionId`（当前唯一消费者是插件前端；WS 连接的字节由宿主
+/// 搬运流自主推送，不再依赖本通知）。
 ///
 /// 反查不到会话时只留 debug 日志——正常竞态（spawn 之后登记之前、会话刚移除），
 /// 此刻前端也没有接入输出源，丢了不影响正确性。

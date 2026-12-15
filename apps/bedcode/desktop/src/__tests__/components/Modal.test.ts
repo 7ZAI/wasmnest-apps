@@ -52,7 +52,7 @@ describe('Modal Component', () => {
     await wrapper.vm.$nextTick()
 
     // Check if modal is rendered in body (teleport target)
-    const modalElement = document.querySelector('.fixed.inset-0.z-50')
+    const modalElement = document.querySelector('.fixed.inset-0.z-40')
     expect(modalElement).toBeTruthy()
     expect(modalElement?.textContent).toContain('Test Modal')
     expect(modalElement?.textContent).toContain('Modal Content')
@@ -104,7 +104,7 @@ describe('Modal Component', () => {
     await wrapper.vm.$nextTick()
 
     // Find the outer container (overlay) - click on it directly
-    const overlay = document.querySelector('.fixed.inset-0.z-50') as HTMLDivElement
+    const overlay = document.querySelector('.fixed.inset-0.z-40') as HTMLDivElement
     expect(overlay).toBeTruthy()
 
     // Simulate click on the outer container (not on the modal content)
@@ -133,7 +133,7 @@ describe('Modal Component', () => {
     await wrapper.vm.$nextTick()
 
     // Click on the outer container
-    const overlay = document.querySelector('.fixed.inset-0.z-50') as HTMLDivElement
+    const overlay = document.querySelector('.fixed.inset-0.z-40') as HTMLDivElement
     overlay?.click()
     await wrapper.vm.$nextTick()
 

@@ -439,6 +439,13 @@ pub fn restart_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Va
     // 编排职责 1：存在性预检——「会话不存在」同步可见
     let record = crate::session::record_via_host(&request.session_id)?
         .ok_or_else(|| format!("会话不存在：{}", request.session_id))?;
+    if record.launch_mode == crate::session::model::LaunchMode::Structured {
+        // structured run 的会话与 adapter 进程一一绑定；同 id 重建会伪装成
+        // 「同一会话复活」。重试必须新建 run / 新会话。
+        return Err(
+            "structured run cannot be restarted in place; start a new run instead".to_string(),
+        );
+    }
     let config_id = record.config_id.clone();
     let name = record.name.clone();
     if config_id.is_empty() {
@@ -581,7 +588,14 @@ pub fn close_via_host(draft_json: &serde_json::Value) -> Result<serde_json::Valu
     if request.session_id.trim().is_empty() {
         return Err("empty sessionId".to_string());
     }
-    crate::session::close_via_pty(&request.session_id, None)?;
+    let record = crate::session::record_via_host(&request.session_id)?
+        .ok_or_else(|| format!("会话不存在：{}", request.session_id))?;
+    if record.launch_mode == crate::session::model::LaunchMode::Structured {
+        // structured run 没有 PTY：经 ACP 取消 + 进程组回收，不经 close_via_pty。
+        crate::run::acp::close_via_host(&request.session_id)?;
+    } else {
+        crate::session::close_via_pty(&request.session_id, None)?;
+    }
     Ok(serde_json::json!({ "sessionId": request.session_id, "stopped": true }))
 }
 

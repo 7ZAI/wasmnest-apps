@@ -15,6 +15,7 @@ fn orchestration(id: &str) -> OrchestrationRecord {
         title: "编排".to_string(),
         goal: "目标".to_string(),
         mode: PlanMode::Manual,
+        template_id: None,
         require_approval: true,
         orchestrator_agent_id: None,
         status: OrchestrationStatus::AwaitingApproval,

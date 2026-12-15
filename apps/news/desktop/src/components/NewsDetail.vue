@@ -11,6 +11,29 @@
         >
           {{ t('news.detail.back') }}
         </button>
+
+        <div class="news-reader-modes" role="group" :aria-label="t('news.reader.snapshot.modeLabel')">
+          <button
+            type="button"
+            class="news-reader-mode-btn"
+            :class="{ on: readerTab === 'text' }"
+            :aria-pressed="readerTab === 'text'"
+            data-testid="news-reader-mode-text"
+            @click="showText"
+          >
+            {{ t('news.reader.snapshot.modeText') }}
+          </button>
+          <button
+            type="button"
+            class="news-reader-mode-btn"
+            :class="{ on: readerTab === 'original' }"
+            :aria-pressed="readerTab === 'original'"
+            data-testid="news-reader-mode-original"
+            @click="showOriginal"
+          >
+            {{ t('news.reader.snapshot.modeOriginal') }}
+          </button>
+        </div>
         <button
           type="button"
           class="news-btn"
@@ -49,7 +72,7 @@
           {{ item.read ? t('news.detail.markUnread') : t('news.detail.markRead') }}
         </button>
         <button
-          v-if="view?.state === 'ready' && !view.archived"
+          v-if="readerTab === 'text' && view?.state === 'ready' && !view.archived"
           type="button"
           class="news-btn"
           data-news-reader-archive
@@ -59,7 +82,7 @@
           {{ t('news.detail.archive') }}
         </button>
         <span
-          v-if="view?.archived"
+          v-if="readerTab === 'text' && view?.archived"
           class="news-reader-badge"
           data-testid="news-reader-archived"
         >
@@ -67,6 +90,7 @@
         </span>
       </div>
       <NewsReader
+        v-if="readerTab === 'text'"
         ref="readerRef"
         :view="view"
         :loading="status === 'loading'"
@@ -75,6 +99,18 @@
         @retry="retryReader"
         @copy="emit('copy', item.url)"
         @open-external="emit('open-external', item.url)"
+        @open-settings="emit('open-settings')"
+      />
+      <NewsPageSnapshot
+        v-else
+        ref="snapshotRef"
+        :view="snapshotView"
+        :status="snapshotStatus"
+        :error="snapshotError"
+        :item-title="item.title"
+        :item-url="item.url"
+        @retry="retrySnapshot"
+        @open-external="(url) => emit('open-external', url)"
         @open-settings="emit('open-settings')"
       />
     </template>
@@ -186,7 +222,9 @@
 import { inject, nextTick, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import type { DetailMode, NewsItem, NewsOrigin } from '../types'
+import { usePageSnapshot } from '../composables/usePageSnapshot'
 import { useReader } from '../composables/useReader'
+import NewsPageSnapshot from './NewsPageSnapshot.vue'
 import NewsReader from './NewsReader.vue'
 
 const props = defineProps<{
@@ -212,7 +250,10 @@ const t = (key: string, params?: Record<string, unknown>) => context.i18n.t(key,
 
 const readButton = ref<HTMLButtonElement | null>(null)
 const readerRef = ref<{ focus: () => void } | null>(null)
+const snapshotRef = ref<{ focus: () => void } | null>(null)
+const readerTab = ref<'text' | 'original'>('text')
 const reader = useReader(context)
+const pageSnapshot = usePageSnapshot(context)
 const {
   status,
   view,
@@ -222,16 +263,48 @@ const {
   retry: retryReaderContent,
   reset: resetReader,
 } = reader
+const {
+  status: snapshotStatus,
+  view: snapshotView,
+  error: snapshotError,
+  load: loadSnapshot,
+  retry: retrySnapshotContent,
+  reset: resetSnapshot,
+} = pageSnapshot
 
 async function openReader(): Promise<void> {
   emit('enter-reader')
+  readerTab.value = 'text'
+  resetSnapshot()
   await nextTick()
   await openReaderContent(props.item.id)
   await nextTick()
   readerRef.value?.focus()
 }
 
+async function showText(): Promise<void> {
+  if (readerTab.value === 'text') return
+  readerTab.value = 'text'
+  await nextTick()
+  readerRef.value?.focus()
+}
+
+async function showOriginal(): Promise<void> {
+  readerTab.value = 'original'
+  await loadSnapshot(props.item.id)
+  await nextTick()
+  snapshotRef.value?.focus()
+}
+
+async function retrySnapshot(): Promise<void> {
+  await retrySnapshotContent(props.item.id)
+  await nextTick()
+  snapshotRef.value?.focus()
+}
+
 function backToSummary(): void {
+  readerTab.value = 'text'
+  resetSnapshot()
   emit('back-summary')
 }
 
@@ -262,6 +335,8 @@ watch(
       lastItemId = id
       autoOpened = false
       resetReader()
+      resetSnapshot()
+      readerTab.value = 'text'
     }
     if (autoOpened || !readerEnabled || sourceKind !== 'rss') return
     autoOpened = true
@@ -273,7 +348,11 @@ watch(
 watch(
   () => props.readerEnabled,
   (enabled) => {
-    if (!enabled && props.mode === 'reader') emit('back-summary')
+    if (!enabled && props.mode === 'reader') {
+      readerTab.value = 'text'
+      resetSnapshot()
+      emit('back-summary')
+    }
   },
 )
 
@@ -282,6 +361,8 @@ watch(
   async (next, previous) => {
     if (previous === 'reader' && next === 'summary') {
       resetReader()
+      resetSnapshot()
+      readerTab.value = 'text'
       await nextTick()
       readButton.value?.focus()
     }

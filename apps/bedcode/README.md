@@ -19,7 +19,7 @@
 - **设备配对**：6 位数字配对码（默认 TTL 60s，可配）与 QR token 的生命周期（生成 / 状态 / 校验 / 清除）、首连确认、可信设备视图与撤销、设备在线态与会话数合并视图
 - **连接历史**：连接建立 / 关闭记录，随会话事件驱动落库
 - **会话中心**：会话配置（`session_configs`）+ 创建编排 + 动作（重启 / 改名 / 移除 / 尺寸裁决）；PTY 配额 `ptyQuota: 8`；终端用 xterm，支持独立窗口
-- **Agent 管理**（原 agent-hub 并入）：Node.js 环境引导与移除、CLI 探测 / 安装 / 更新 / 卸载、供应商预设导入与下发 CLI、用量统计（会话级扫描 + 趋势 / 分布 / 热力）、Skill 扫描 / 导入 / 编辑 / 分发、安装卡片「启动会话」直达会话配置
+- **Agent 管理**（原 agent-hub 并入）：Node.js 环境引导与移除、CLI 探测 / 安装 / 更新 / 卸载、供应商预设导入与下发 CLI、用量统计（会话级扫描 + 趋势 / 分布 / 热力）、Skill 扫描 / 导入 / 编辑 / 分发、安装卡片「启动会话」直达会话配置、已安装 Agent 配置一键备份 / 还原（Skills / 供应商 / 插件 / 设置与 MCP 打包为 `tar.gz`，换机后按已安装 Agent 恢复）
 - **Agent 集成注入**：会话创建时按 agent 类型写项目 hooks —— claude（`.claude/settings.json` + `auto_task_hook.py`）、pi（`.pi/extensions/`）、opencode（`.opencode/plugins/`）、codex（`.codex/hooks.json`）；模板版本变化触发重写，会话结束可清理
 - **Agent 任务**：任务按「项目 × Agent」绑定（`task_queue` / `task_preset` / `task_scheduled` 落 `project_id + agent_id`，有活跃运行直接投递，无运行则挂起等运行启动）、任务队列（终端工具栏弹窗）、预设任务（一次性消耗）、定时任务（到点自动拉起运行）、任务历史与统计、自动执行 / 自动授权开关
 - **设置**：业务四分组（外观色板 / 配对 / 链路加密 / 会话），平台分组（外观深浅色 / 系统 / 日志 / 授权 / 关于）留在宿主 `/sys/settings`
@@ -82,7 +82,7 @@
 | 配对 / 信任 / 同意 | `pairing/` `trust/` `consent/` `policy/` | 配对码与 QR、可信设备、首连确认、策略导出 |
 | 认证记录 | `auth_records/` | 设备与连接历史的本地副本（`auth_*` 表）；真源已迁 `com.wasmnest.auth-center`，副本待删 |
 | 项目 | `project/` | 一级容器（目录 + 执行环境）、容器迁移（`sessions` → `runs`、配置 → 项目）、`project.*` 命令面（含 `project.pick-dir` 目录选择） |
-| 运行 | `run/` `session/` `config/` `launch.rs` `actions.rs` | `run.start`（项目 + agent → 取/建启动参数 → 走唯一启动链）、运行登记（表 `runs`）、配置真源、创建编排、动作与尺寸裁决 |
+| 运行 | `run/` `session/` `config/` `launch.rs` `actions.rs` | `run.start`（项目 + agent → 取/建启动参数 → 走唯一启动链）、运行登记（表 `runs`）、配置真源、创建编排、动作与尺寸裁决；`run/acp` 为 Codex / Claude 的 ACP structured run（adapter 探测/安装、sidecar、取消与诊断） |
 | 终端传输 | `ws_terminal.rs` `ws_control.rs` `ws_events.rs` `sessions_http.rs` | 两个 WS 端点（`terminal` / `session-control`，均 JWT）+ HTTP 面 |
 | 任务 | `task/{agent,hooks,queue,preset,scheduled,state,config_queue}.rs` | Agent registry、hooks 注入、队列调度、预设与定时 |
 | Agent 管理 | `hub/` | CLI 探测、用量解析（SQLite 只读扫描）、供应商预设 |
@@ -93,7 +93,7 @@
 
 | 面 | 规模 | 说明 |
 | --- | --- | --- |
-| 命令（`contributes.commands`） | 83 | `project.*`（项目容器）+ `run.*`（`run.list` / `run.start`）+ `session.*`（运行 / 任务域，冻结为兼容投影）+ `agent.*`（Agent 管理域） |
+| 命令（`contributes.commands`） | 198 | `project.*`（项目容器）+ `run.*`（列表 / 启动 / 发送 / 诊断）+ `session.*`（运行 / 任务域，冻结为兼容投影）+ `agent.*`（Agent 管理与 `agent.acp.*` 依赖面） |
 | 互调 api（`plugin.json.api`） | 34 | 配对码 / QR / 信任 / consent / 配置 / 设备 / 连接记录 / 会话；供对侧与认证中心消费 |
 | WS 端点 | 2 | `terminal`（终端流）、`session-control`（控制面），均 `auth: jwt` |
 | 广播事件（`provides`） | 5 | `task:status-changed` / `session:mode-changed` / `task:queue-changed` / `task:scheduled-changed` / `task:preset-changed` |
@@ -104,7 +104,7 @@
 桌面业务状态全部自持于**插件私有库**（`host-plugin-database`），宿主只给无业务语义的原语。表按域分组：
 
 - 项目域：`projects`（唯一键 `(environment, working_dir)`）
-- 运行域：`session_configs`（降级为「项目 × agent 的启动参数」）、`runs`（由 `sessions` 账本式重命名 + 补容器列）、`session_annotations`、`run_events`（归一事件账本，写入方随桥接落地）、`permission_audit`（权限代传审计）
+- 运行域：`session_configs`（降级为「项目 × agent 的启动参数」）、`runs`（由 `sessions` 账本式重命名 + 补容器列；含 `launch_mode` / adapter 版本 / sidecar 句柄 / 失败码）、`session_annotations`、`run_events`（归一事件账本，桥接与 ACP 共用）、`permission_audit`（权限代传审计）
 - 任务域：`task_queue`、`task_config_queues`、`task_history`、`task_preset`、`task_scheduled`、`task_session_mapping`、`task_session_settings`
 - Agent 管理域：`provider_preset`、`usage_session`、`parse_watermark`、`quick_actions`
 - 认证记录：`auth_pairings`、`auth_biometric_keys`、`auth_connection_history`（`com.wasmnest.auth-center` 为真源，本地副本待后续票删除）

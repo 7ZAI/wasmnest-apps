@@ -259,15 +259,20 @@ function previewEnv(): AppPreviewEnv {
 }
 
 describe('mountApp 契约', () => {
-  it('挂载后渲染五段入口（含热榜），卸载后清空 DOM', async () => {
+  it('挂载后渲染三段入口（含热榜），卸载后清空 DOM', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
     const handle = await mountApp(root, mountEnv())
 
     await vi.waitFor(() => {
-      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(3)
     })
+    expect(
+      Array.from(root.querySelectorAll('[data-news-view]')).map((tab) =>
+        tab.getAttribute('data-news-view'),
+      ),
+    ).toEqual(['today', 'hot', 'saved'])
     expect(root.querySelector('[data-news-view="saved"]')?.textContent).toContain('收藏')
     expect(root.querySelector('[data-news-view="hot"]')?.textContent).toContain('热榜')
 
@@ -400,13 +405,13 @@ describe('mountApp 契约', () => {
       expect(env.appInvoke).toHaveBeenCalled()
     })
 
-    const realtime = root.querySelector<HTMLButtonElement>('[data-news-view="realtime"]')!
-    realtime.click()
+    const saved = root.querySelector<HTMLButtonElement>('[data-news-view="saved"]')!
+    saved.click()
 
     await vi.waitFor(() => {
       expect(env.appInvoke).toHaveBeenCalledWith(
         'news.list-feed',
-        expect.objectContaining({ view: 'realtime' }),
+        expect.objectContaining({ view: 'saved' }),
       )
     })
 
@@ -439,20 +444,20 @@ describe('mountApp 契约', () => {
     root.querySelector<HTMLButtonElement>('[data-news-settings-back]')!.click()
     await vi.waitFor(() => {
       expect(root.querySelector('[data-news-settings]')).toBeNull()
-      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(3)
     })
 
     await handle.unmount()
     root.remove()
   })
 
-  it('英文 locale 下五段与空态走英文，无中文残留', async () => {
+  it('英文 locale 下三段与空态走英文，无中文残留', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
     const handle = await mountApp(root, mountEnv({ locale: 'en' }))
     await vi.waitFor(() => {
-      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(5)
+      expect(root.querySelectorAll('[data-news-view]')).toHaveLength(3)
     })
     const text = root.textContent ?? ''
     expect(text).toContain('Today')
@@ -510,9 +515,7 @@ describe('mountApp 契约', () => {
 
     const handle = await mountApp(root, env)
     await vi.waitFor(() => {
-      expect(
-        root.querySelector('[data-testid="news-reader-settings-warning"]'),
-      ).not.toBeNull()
+      expect(root.querySelector('[data-testid="news-reader-settings-warning"]')).not.toBeNull()
     })
     await vi.waitFor(() => {
       expect(root.querySelector('[data-news-empty]')).not.toBeNull()
@@ -583,9 +586,7 @@ describe('详情二级页行为', () => {
     const list = root.querySelector<HTMLElement>('[data-testid="news-feed"]')!
     expect(list.hasAttribute('inert')).toBe(true)
     await vi.waitFor(() => {
-      expect(document.activeElement).toBe(
-        root.querySelector('[data-testid="news-detail-heading"]'),
-      )
+      expect(document.activeElement).toBe(root.querySelector('[data-testid="news-detail-heading"]'))
     })
 
     root.querySelector<HTMLButtonElement>('[data-testid="news-detail-back"]')!.click()

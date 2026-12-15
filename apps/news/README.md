@@ -1,6 +1,6 @@
 # News（`com.wasmnest.news`）
 
-个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有实时（6 小时）、收藏与平台热榜。桌面五段（含热榜与正文阅读），移动四段；两端加载同一份 wasm。
+个人新闻聚合：按源与圈子汇集 24 小时内的信息条，另有收藏与平台热榜。双端三段（桌面另含正文阅读）；两端加载同一份 wasm。
 
 `apps/news/{desktop,mobile}` **只有前端**，Rust 全在应用级 `apps/news/rust/`——双端加载同一份 wasm 产物（`apps/news/rust/plugin` 为双端同构 crate，`rust/core` 为共享业务核）。
 
@@ -11,26 +11,24 @@
 | 宿主位置  | 宿主侧边栏「新闻」                              | 宿主壳应用列表「新闻」                                |
 | Rust 来源 | `rust/plugin`（同一 crate）                     | `rust/plugin`（`wasmnest.sharedRustManifest` 指向它） |
 | 产物      | `wasmnest_plugin_news.wasm`                     | 同一份 `.wasm`                                        |
-| 运行面    | 今日 / 圈子 / 实时 / 收藏 / 热榜五段 + 设置整页 | 今日 / 圈子 / 实时 / 收藏四段 + 设置二级页            |
+| 运行面    | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置整页 | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置二级页      |
 
 ## 功能特性
 
 ### 信息流
 
-- **今日**：24 小时窗口，按确定性热度分排序——`新鲜度 × 源权重 × 圈子权重 × 来源数^0.75`，新鲜度以发布时间为基准、12 小时半衰期；同分按发布时间、再按 id 保证稳定。
-- **圈子**：同一批条目的圈子切法，可叠加圈子过滤；未归属的源聚合到「未分组」。
-- **实时**：6 小时窗口，按首次抓到时间倒序；顶部状态条展示各源最近抓取、退避与失败状态。
+- **今日**：24 小时窗口，按确定性热度分排序——`新鲜度 × 源权重 × 圈子权重 × 来源数^0.75`，新鲜度以发布时间为基准、12 小时半衰期；同分按发布时间、再按 id 保证稳定。顶部圈子 chips 可按兴趣圈过滤；未归属的源聚合到「未分组」。
 - **收藏**：收藏时间倒序，不设时间窗口；收藏条目不受 30 天清理影响。
 - **已读与单项操作**：单条标记已读 / 未读、收藏 / 取消收藏；不提供「全部已读」。
 - **复制与打开原文**：桌面复制走后端系统剪贴板；移动后端不支持剪贴板，前端回退 `navigator.clipboard`，失败时展示可选中链接。双端都可在系统浏览器打开原文，失败显性提示。
 
 ### 源与圈子
 
-- **八种源种类**：`rss` / `hn` / `reddit` / `github-trending` / `youtube-rss` / `html-list` / `x-graphql` / `ig-graphql`。用户可选七种；`html-list` 只服务内置榜单页，不对用户开放自定义选择器；`x-graphql` / `ig-graphql` 标为实验性。
+- **八种源种类**：`rss` / `hn` / `reddit` / `github-trending` / `youtube-rss` / `html-list` / `x-graphql` / `ig-graphql`。用户可选七种；`html-list` 只服务内置网页列表（当前为人民网首页与澎湃新闻时事频道），由 HTTP 直接解析页面数据，不对用户开放自定义选择器；`x-graphql` / `ig-graphql` 标为实验性。
 - **管理**：源的新增 / 编辑 / 删除 / 启停 / 权重 / 圈子归属；圈子的新增 / 编辑 / 删除 / 权重。桌面与移动的表单共用同一套后端校验，URL 为空、非 http(s)、重复地址都会就地拒绝。
 - **地址归一化**：YouTube 频道页自动转 `feeds/videos.xml`；订阅地址与条目 URL 归一化时剔除 `utm_*` / `fbclid` / `gclid` / `mc_eid`，其余 query 保序保留。
 - **凭据**：授权源可保存 cookie / bearer / csrf / 自定义 UA；界面只显示掩码与长度，明文保存在本机，**不进日志、不进导出 JSON**。
-- **内置数据**：3 个圈子（国内 / 科技 / 国际）与 18 个内置源（HN、GitHub Trending、Reddit r/worldnews、BBC World、The Verge、The Guardian World、3 个 YouTube 频道、9 个中文源）。中文源首次播种权重更高；种子按版本增量迁移，只补新增项，不复活用户删掉的源。
+- **内置数据**：3 个圈子（国内 / 科技 / 国际）与 20 个内置源（HN、GitHub Trending、Reddit r/worldnews、BBC World、The Verge、The Guardian World、3 个 YouTube 频道、11 个中文源，含人民网与澎湃新闻·时事网页列表）。中文源首次播种权重更高；种子按版本增量迁移，只补新增项，不复活用户删掉的源。
 
 ### 抓取与调度
 
@@ -44,8 +42,8 @@
 ### 去重、配额与清理
 
 - **两级去重**：跨源同归一化 URL 合并为一条并追加来源归属（列表显示来源数）；同源地址不同但标题指纹相同则丢弃新条目。v1 不做跨源事件聚类，不同 URL 的同一事件保持两条。
-- **入库配额**：滚动 24 小时最多新增 200 条，按源权重降序保留，超出部分显性计入 `quotaDropped`。
-- **展示配额**：今日 100 条 / 每圈 40 / 每源 15；圈子视图每圈 40 / 每源 15；实时 50 / 每源 15；收藏不限。候选池上限 500，折叠原因分「源 / 圈 / 全局」计数，界面可展开查看。
+- **入库配额**：默认滚动 24 小时最多新增 200 条，按源权重降序保留，超出部分显性计入 `quotaDropped`；桌面设置页可在 10–2000 条之间调整。
+- **展示配额**：默认今日 100 条 / 每圈 40 / 每源 15；收藏不限。桌面设置页可在限定范围内调整这三项展示上限；候选池上限 500，折叠原因分「源 / 圈 / 全局」计数，界面可展开查看。
 - **清理**：启动时删除 30 天前的非收藏条目及其关联数据；每源抓取日志保留最近 200 行。
 
 ### 正文阅读（仅桌面）
@@ -54,6 +52,7 @@
 - 自建轻量 HTML 抽取：优先 `article` / `main` 等语义容器，按链接密度与字符数筛选，过滤导航噪声；输出结构化块（标题 / 段落 / 列表 / 引用 / 代码）。
 - 缓存策略：非归档正文 7 天，归档永久；本机正文总量软上限 128 MB，超出先淘汰最旧的非归档正文；单篇上限 256 KB / 2000 块，截断落在字符边界。
 - 失败显性：抽取失败、编码异常、容量不足、URL 不可读都有分类；刷新失败时可保留旧正文并标 `stale`。
+- 原文快照（桌面）：阅读态可切「文字 / 原文」；原文由宿主 Obscura 渲染整页 JPEG，保留图片、CSS 布局与排版，按需生成、不落本机库；超长页面截断并显性提示，互动内容仍走系统浏览器。
 - 设置页可开关阅读、查看缓存条数 / 占用并清除（非归档 / 全部）；移动端归一为关闭，不提供阅读命令。
 
 ### AI 摘要（双端，默认关闭）
@@ -63,7 +62,7 @@
 - 关闭时**不存在任何 AI 请求**；失败按鉴权 / 网络 / 结构分类，不伪造摘要。
 - 助手代抓路径保留为显性不可用（`news.assistant-fetch`），不静默回退。
 
-### 平台热榜（仅桌面）
+### 平台热榜（双端）
 
 - 14 个平台：知乎 / B 站 / 百度 / 头条 / V2EX / 掘金 / 澎湃 / 少数派为公开榜；微博 / 抖音 / 小红书 / X / Instagram / YouTube 需要登录态凭据。
 - 榜单按平台保存点时刻快照：成功缓存 10 分钟，失败复用窗口 2 分钟；刷新失败保留上一次成功快照并标 `stale`，不显示空榜。
@@ -81,9 +80,9 @@
 
 ## 使用方式
 
-**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换信息流 / 热榜 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
+**桌面**：侧边栏「新闻」→ 默认落在「今日」→ 顶部分段切换今日 / 热榜 / 收藏，今日页顶部 chips 可筛选圈子 → 点卡片看摘要与来源，可进正文阅读；右上齿轮进设置，管理源、圈子、凭据、AI、抓取日志、配额、正文缓存与导出。
 
-**移动**：宿主壳应用列表打开「新闻」→ 顶部分段或左右滑切换 → 点卡片看详情，可收藏、标记已读、复制链接或浏览器打开 → 右下角圆球进设置二级页。
+**移动**：宿主壳应用列表打开「新闻」→ 顶部分段或左右滑切换今日 / 热榜 / 收藏 → 点卡片或热榜条目看详情，可收藏、标记已读、复制链接或浏览器打开 → 右下角圆球进设置二级页。
 
 ## 实现结构
 
@@ -99,22 +98,22 @@
 | `rust/plugin/src/platform.rs`                                  | 运行期端探测：定时器与系统剪贴板只在桌面可用，未知端值显性失败                                                                                                        |
 | `rust/plugin/src/host_ports.rs`                                | 端口 trait 的宿主实现；只做类型转换与错误分类，判据全在核里                                                                                                           |
 | `rust/plugin/src/lib.rs`                                       | 激活 / 停用、命令分派、刷新与配额锁、关闭信号                                                                                                                         |
-| `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / StatusBar / QuotaBar / DetailPage / 预览面 |
+| `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / QuotaBar / DetailPage / 预览面 |
 | `desktop/src/composables/`                                     | `useNewsFeed`（列表 / 详情 / 刷新 / 收藏）/ `useSettings` / `useReader` / `useHotBoard` / `useLifecycle`                                                              |
-| `mobile/src/components/`                                       | NewsView / NewsCard / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                                             |
-| `mobile/src/composables/`                                      | `useNewsFeed` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                                           |
+| `mobile/src/components/`                                       | NewsView / NewsCard / HotBoardPanel / HotDetail / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                   |
+| `mobile/src/composables/`                                      | `useNewsFeed` / `useHotBoard` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                          |
 
 ### 关键约定
 
 - **核不读时钟**：所有需要「现在」的判据（窗口、退避、排序）都接显式 `now_ms`，native 单测可用任意时间点直测。
 - **核零 SDK 依赖**：出网、库、剪贴板、定时器全经端口；插件层 1:1 委派，不在适配层做业务判据。
-- **双端单产物**：移动端在运行期探测平台后拒绝阅读与热榜命令（在参数解析前报 `unknown command`）；桌面才注册定时器与系统剪贴板。失败不伪装成功。
+- **双端单产物**：移动端在运行期探测平台后拒绝阅读与原文快照命令（在参数解析前报 `unknown command`）；桌面才注册定时器与系统剪贴板。热榜命令双端同名可用。失败不伪装成功。
 - **错误契约**：命令失败统一 `Err`，消息形如 `<分类码>: <原因>`；抓取失败不是命令错误，`news.refresh-*` 以结果字段返回并按源展示。
 - **构建目标**：双端共享产物源使用 `wasm32-unknown-unknown` + SDK `componentize` 工具，不使用桌面常见的 wasip3 直出；移动端 `build` 直接指向平台仓 `wasmnest-mobile/scripts/plugin-build.js`（SDK CLI 不读 `sharedRustManifest`）。
 
 ## 命令面
 
-桌面 35 条、移动 28 条；移动不声明 `news.tick` 与阅读 / 热榜命令，其余同名。
+桌面 36 条、移动 30 条；移动不声明 `news.tick` 与阅读 / 原文快照命令，其余同名。
 
 | 用途               | 命令                                                                                                                         |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -123,8 +122,8 @@
 | 已读 / 收藏 / 链接 | `news.mark-read`、`news.set-favorite`、`news.copy-link`                                                                      |
 | 源 / 圈子          | `news.add-source`、`news.update-source`、`news.delete-source`、`news.add-circle`、`news.update-circle`、`news.delete-circle` |
 | 凭据               | `news.list-credentials`、`news.save-credential`、`news.delete-credential`                                                    |
-| 正文（桌面）       | `news.read-item`、`news.archive-item-content`、`news.reader-stats`、`news.clear-reader-cache`                                |
-| 热榜（桌面）       | `news.list-hot-providers`、`news.get-hot-board`                                                                              |
+| 正文（桌面）       | `news.read-item`、`news.archive-item-content`、`news.reader-stats`、`news.clear-reader-cache`、`news.capture-page`           |
+| 热榜（双端）       | `news.list-hot-providers`、`news.get-hot-board`                                                                              |
 | 设置 / 数据        | `news.get-settings`、`news.set-settings`、`news.list-fetch-log`、`news.quota-status`、`news.export-json`                     |
 | AI / 助手          | `news.ai-summarize`、`news.today-summary`、`news.search-items`、`news.assistant-fetch`                                       |
 
@@ -152,15 +151,17 @@
 | 端   | 权限                      | 用途                          |
 | ---- | ------------------------- | ----------------------------- |
 | 桌面 | `network:http`            | 抓取源、热榜、正文与 AI 请求  |
+| 桌面 | `network:browser`         | 原文快照（宿主无头浏览器）    |
 | 桌面 | `storage`                 | `plugin.db` 与设置            |
 | 桌面 | `timer:schedule`          | 15 分钟定时刷新               |
 | 桌面 | `clipboard:write`         | 复制原文链接                  |
 | 桌面 | `ui:sidebar`              | 侧边栏入口                    |
 | 移动 | `network:http`、`storage` | 同上（无定时器 / 系统剪贴板） |
+| 移动 | `network:browser`        | 共享产物声明；移动宿主返回 `browser.unsupported`，命令面不暴露 |
 | 移动 | `system:open`             | 系统浏览器打开原文            |
 | 移动 | `ui:back`、`ui:route`     | 返回键与设置二级页路由        |
 
-移动端另声明 `preauthUrls`，覆盖全部内置源域名与 OpenAI 兼容端点，减少运行期逐次授权弹窗；首次访问未预授权的自定义域名仍会触发宿主授权询问。热榜仅桌面提供，不在移动预授权面内。
+移动端另声明 `preauthUrls`，覆盖全部内置源域名、热榜平台域名与 OpenAI 兼容端点，减少运行期逐次授权弹窗；首次访问未预授权的自定义域名仍会触发宿主授权询问。
 
 ## 开发与构建
 
@@ -199,10 +200,10 @@ node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 
 
 ## 测试
 
-- **桌面单测**（15 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
-- **移动单测**（10 个文件）：契约、信息流与详情、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
+- **桌面单测**（16 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
+- **移动单测**（11 个文件）：契约、信息流与详情、热榜、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
 - **共享核 / 插件层 native 单测**：URL 归一化、去重判据、热度分与窗口、补抓 / 防抖 / 退避、展示与入库配额、RSS / Atom / JSON / 榜单解析、正文抽取与容量淘汰、AI 请求与截断、命令预算、优雅关闭、双端命令清单与平台拒绝分支。
-- **E2E**：`e2e/specs/news.spec.ts`（桌面 28 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
+- **E2E**：`e2e/specs/news.spec.ts`（桌面 30 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
 
 ## 排障
 
@@ -211,7 +212,7 @@ node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 
 | 首屏空、源全失败       | 首次访问域名时拒绝了宿主网络授权，或源地址不可达。到设置 → 日志看分类与 HTTP 状态，再在源列表点「立即重试」      |
 | 刷新只处理了一部分源   | 单次命令 15 秒 / 6 源预算，剩余源显性延后；再触发一次或等下一轮                                                  |
 | 授权源一直失败         | X / Instagram 为实验性源，接口或凭据字段会变；确认 cookie / bearer / csrf 完整，过期后重新录入，不降级为匿名抓取 |
-| 桌面能读正文、移动不能 | 预期：正文阅读与热榜仅桌面提供，移动端归一关闭阅读且不声明相关命令                                               |
+| 桌面能读正文、移动不能 | 预期：正文阅读仅桌面提供，移动端归一关闭阅读且不声明相关命令；热榜双端一致                     |
 | AI 摘要按钮不可用      | AI 默认关闭；先在设置 → AI 打开开关并保存端点 / 模型 / Key                                                       |
 | 热榜显示「可能已过期」 | 本次刷新失败，界面保留上一份成功快照；看错误分类并重试或补凭据                                                   |
 | 升级后多出中文源       | 种子版本增量迁移（v2 / v3）只补新增项；用户删掉的旧默认源不会复活                                                |

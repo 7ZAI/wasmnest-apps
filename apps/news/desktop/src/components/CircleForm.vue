@@ -167,8 +167,9 @@ defineExpose({
   font-size: var(--font-size-body, 13px);
 }
 .news-field input:focus-visible {
-  outline: 2px solid var(--color-info);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--color-info);
+  box-shadow: var(--shadow-input-focus);
 }
 .news-form-error {
   margin: 0;

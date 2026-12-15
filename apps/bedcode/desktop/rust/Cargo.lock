@@ -434,9 +434,8 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "wasmnest-base",
  "wasmnest-plugin-api",
- "wasmnest-server-base",
- "wasmnest-server-core",
  "wasmnest-server-http",
  "wasmnest-server-websocket",
 ]
@@ -3617,79 +3616,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmnest-contract"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcf5287bebeab7429065f323bf5ab2d6917a4d6f68505f453cbf9f3b50d6f511"
-
-[[package]]
-name = "wasmnest-crypto-engine"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccff4d67cf0f8a3bdca962c1a9d53c7de11d226269d0f5da65bb238174f20e01"
+name = "wasmnest-base"
+version = "0.0.1"
 dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "chacha20poly1305",
- "hkdf",
- "rand 0.8.8",
- "rsa",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "x25519-dalek",
-]
-
-[[package]]
-name = "wasmnest-link-crypto"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31974765db0e95dd8a5cff3e493b7957f1b24ae1b7b389c763af7fa598696416"
-dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "hkdf",
- "rand_core 0.6.4",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "x25519-dalek",
-]
-
-[[package]]
-name = "wasmnest-plugin-api"
-version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfb17876bc941b274114cdb11c4adaf254dcba0be04154dbf3010f7c36b7415b"
-dependencies = [
- "anyhow",
- "inventory",
- "serde",
- "serde_json",
- "wasmnest-plugin-api-macros",
- "wit-bindgen",
-]
-
-[[package]]
-name = "wasmnest-plugin-api-macros"
-version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e61464813716ab694fcaca4efb22eac5f9570c7c00893df331616ca391eaf383"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde_json",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "wasmnest-server-base"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0c0b5bf8945a5614aa3fd566fb2f6afe4bf131267e2de90e82a3dffc85bab3c"
-dependencies = [
+ "actix-cors",
+ "actix-service",
+ "actix-web",
  "anyhow",
  "async-trait",
  "flume",
@@ -3705,32 +3637,50 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmnest-server-core"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3dccdbbda141d4235deac43f267d825341230fe25bd8222de57965a829eb10a4"
+name = "wasmnest-contract"
+version = "0.0.1"
+
+[[package]]
+name = "wasmnest-crypto-engine"
+version = "0.0.1"
 dependencies = [
- "actix-cors",
- "actix-service",
- "actix-web",
+ "aes-gcm",
  "base64 0.22.1",
- "chrono",
- "hex",
- "rusqlite",
+ "chacha20poly1305",
+ "hkdf",
+ "rand 0.8.8",
+ "rsa",
+ "serde",
+ "sha2",
+ "thiserror",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "wasmnest-plugin-api"
+version = "0.0.4"
+dependencies = [
+ "anyhow",
+ "inventory",
  "serde",
  "serde_json",
- "tokio",
- "tracing",
- "wasmnest-crypto-engine",
- "wasmnest-link-crypto",
- "wasmnest-server-base",
+ "wasmnest-plugin-api-macros",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "wasmnest-plugin-api-macros"
+version = "0.0.4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
 name = "wasmnest-server-http"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d3eb338cfd14e3c405045fea4bcd40dec6d729559e82a80d252d5390f357477"
+version = "0.0.1"
 dependencies = [
  "actix-service",
  "actix-web",
@@ -3743,30 +3693,47 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "wasmnest-server-base",
- "wasmnest-server-core",
+ "wasmnest-base",
+ "wasmnest-server-link-crypto",
+]
+
+[[package]]
+name = "wasmnest-server-link-crypto"
+version = "0.0.1"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "hkdf",
+ "rand_core 0.6.4",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tracing",
+ "wasmnest-base",
+ "wasmnest-crypto-engine",
+ "x25519-dalek",
 ]
 
 [[package]]
 name = "wasmnest-server-websocket"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2d392d717826a671c0249f29f1750e90bf6a03def9d1dab4cb14425a7ba2b59"
+version = "0.0.1"
 dependencies = [
  "actix",
  "actix-web",
  "actix-web-actors",
  "async-trait",
  "chrono",
- "futures-util",
  "serde",
  "serde_json",
  "tokio",
- "tokio-tungstenite",
  "tracing",
  "uuid",
- "wasmnest-server-base",
- "wasmnest-server-core",
+ "wasmnest-base",
+ "wasmnest-server-link-crypto",
 ]
 
 [[package]]

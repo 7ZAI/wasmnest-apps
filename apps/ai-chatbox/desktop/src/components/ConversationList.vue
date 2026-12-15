@@ -92,7 +92,7 @@
                 }
               "
               v-model="renameDraft"
-              class="flex-1 min-w-0 px-1.5 py-0.5 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-brand rounded focus:outline-none"
+              class="flex-1 min-w-0 px-1.5 py-0.5 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-brand rounded focus:outline-hidden"
               @keydown.enter="commitRename(conv)"
               @keydown.esc="editingId = null"
               @click.stop
@@ -108,7 +108,7 @@
 
           <!-- 操作（悬停显示） -->
           <span
-            class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center flex-shrink-0"
+            class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center shrink-0"
           >
             <button
               class="p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] rounded"

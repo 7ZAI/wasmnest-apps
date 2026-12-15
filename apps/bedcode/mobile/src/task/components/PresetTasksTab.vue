@@ -41,7 +41,7 @@
                 @click="openPicker('project')"
               >
                 <svg
-                  class="w-3.5 h-3.5 flex-shrink-0"
+                  class="w-3.5 h-3.5 shrink-0"
                   style="color: var(--mobile-text-muted)"
                   fill="none"
                   stroke="currentColor"
@@ -58,7 +58,7 @@
                   selectedProjectName || t('preset.projectPlaceholder')
                 }}</span>
                 <svg
-                  class="w-3 h-3 flex-shrink-0 ml-auto"
+                  class="w-3 h-3 shrink-0 ml-auto"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -85,7 +85,7 @@
                   selectedAgentName || t('preset.agentPlaceholder')
                 }}</span>
                 <svg
-                  class="w-3 h-3 flex-shrink-0 ml-auto"
+                  class="w-3 h-3 shrink-0 ml-auto"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -101,7 +101,7 @@
             </div>
             <!-- 从侧栏插入引用：次级动作，中性底；禁用时靠透明度表达 -->
             <button
-              class="flex-shrink-0 flex items-center justify-center rounded-[var(--bc-radius-control)] transition-colors active:opacity-70 disabled:opacity-40"
+              class="shrink-0 flex items-center justify-center rounded-[var(--bc-radius-control)] transition-colors active:opacity-70 disabled:opacity-40"
               style="
                 background: var(--mobile-bg-primary);
                 border: 1px solid var(--mobile-border);
@@ -203,7 +203,7 @@
       <Transition name="center-modal">
         <div
           v-if="showFileExplorer && fileExplorerSessionId"
-          class="fixed inset-0 z-[100] flex items-center justify-center p-[10%] mobile-ui"
+          class="fixed inset-0 z-40 flex items-center justify-center p-[10%] mobile-ui"
           data-bedcode-surface
         >
           <div

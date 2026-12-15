@@ -84,7 +84,7 @@ const fn internal(
     }
 }
 
-/// 全部命令：165 条声明面 + 4 条内部命令。
+/// 全部命令：199 条声明面 + 4 条内部命令。
 pub(crate) const COMMANDS: &[CommandSpec] = &[
     // session
     declared(session::SESSION_STATUS, Domain::Session),
@@ -203,10 +203,14 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(run::RUN_AGENT_OPTIONS, Domain::Run),
     declared(run::RUN_AGENT_SET, Domain::Run),
     declared(run::RUN_EVENTS, Domain::Run),
+    declared(run::RUN_DIAGNOSTICS, Domain::Run),
     declared(run::RUN_LIST, Domain::Run),
     declared(run::RUN_SEND, Domain::Run),
     declared(run::RUN_START, Domain::Run),
     // agent
+    declared(agent::AGENT_ACP_STATE, Domain::Agent),
+    declared(agent::AGENT_ACP_INSTALL, Domain::Agent),
+    declared(agent::AGENT_ACP_SET_ENABLED, Domain::Agent),
     declared(agent::AGENT_ADD_CUSTOM_SOURCE, Domain::Agent),
     declared(agent::AGENT_ADD_USAGE_SOURCE, Domain::Agent),
     declared(agent::AGENT_ADD_USAGE_SOURCE_PATH, Domain::Agent),
@@ -223,10 +227,12 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(agent::AGENT_DETECT, Domain::Agent),
     declared(agent::AGENT_DISTRIBUTE_SKILL, Domain::Agent),
     declared(agent::AGENT_FETCH_MODELS, Domain::Agent),
+    declared(agent::AGENT_GET_BACKUP_PLAN, Domain::Agent),
     declared(agent::AGENT_GET_BOOTSTRAP_STATE, Domain::Agent),
     declared(agent::AGENT_GET_INSTALL_STATE, Domain::Agent),
     declared(agent::AGENT_GET_PROVIDERS_STATE, Domain::Agent),
     declared(agent::AGENT_GET_RESUME_COMMAND, Domain::Agent),
+    declared(agent::AGENT_GET_RESTORE_PLAN, Domain::Agent),
     declared(agent::AGENT_GET_RUN_OUTPUT, Domain::Agent),
     declared(agent::AGENT_GET_SKILLS_STATE, Domain::Agent),
     declared(agent::AGENT_GET_STATE, Domain::Agent),
@@ -240,6 +246,8 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(agent::AGENT_LIST_AGENTS, Domain::Agent),
     declared(agent::AGENT_LIST_USAGE_SESSIONS, Domain::Agent),
     declared(agent::AGENT_LIST_USAGE_SOURCES, Domain::Agent),
+    declared(agent::AGENT_PICK_BACKUP_DIR, Domain::Agent),
+    declared(agent::AGENT_PICK_RESTORE_FILE, Domain::Agent),
     declared(agent::AGENT_PICK_SOURCE_DIR, Domain::Agent),
     declared(agent::AGENT_READ_SKILL, Domain::Agent),
     declared(agent::AGENT_READ_USAGE_SESSION, Domain::Agent),
@@ -249,6 +257,8 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(agent::AGENT_REMOVE_USAGE_SOURCE_PATH, Domain::Agent),
     declared(agent::AGENT_REQUEST_AUTH, Domain::Agent),
     declared(agent::AGENT_RESTORE_NPMRC, Domain::Agent),
+    declared(agent::AGENT_RUN_BACKUP, Domain::Agent),
+    declared(agent::AGENT_RUN_RESTORE, Domain::Agent),
     declared(agent::AGENT_SAVE_PRESET, Domain::Agent),
     declared(agent::AGENT_SAVE_SKILL, Domain::Agent),
     declared(agent::AGENT_SCAN_SKILLS, Domain::Agent),
@@ -267,6 +277,10 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
     declared(orchestration::ORCHESTRATION_LIST, Domain::Orchestration),
     declared(orchestration::ORCHESTRATION_GET, Domain::Orchestration),
     declared(orchestration::ORCHESTRATION_CREATE, Domain::Orchestration),
+    declared(
+        orchestration::ORCHESTRATION_CREATE_TASK,
+        Domain::Orchestration,
+    ),
     declared(orchestration::ORCHESTRATION_PLAN, Domain::Orchestration),
     declared(
         orchestration::ORCHESTRATION_UPDATE_PLAN,

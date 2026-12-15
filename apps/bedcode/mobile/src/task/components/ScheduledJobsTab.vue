@@ -47,7 +47,7 @@
           @click="openPicker('project')"
         >
           <span>{{ selectedProjectName || t('scheduled.create.projectPlaceholder') }}</span>
-          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -65,7 +65,7 @@
           @click="openPicker('agent')"
         >
           <span>{{ selectedAgentName || t('scheduled.create.agentPlaceholder') }}</span>
-          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               stroke-linecap="round"
               stroke-linejoin="round"

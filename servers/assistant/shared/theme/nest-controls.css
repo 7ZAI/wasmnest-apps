@@ -25,8 +25,10 @@
   filter: brightness(0.96);
 }
 
-.nest-app
-  :where(button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible) {
+/* 输入类控件（单行 input）自带 1px 边框，焦点态统一用「边框换强调色 + 柔光环」，
+   不再叠一圈实色外环：文本输入点入即匹配 :focus-visible，外环会和边框叠成两层。
+   多行文本保留下面的基线环，具体输入区（会话输入框、记忆编辑框）自行抑制。 */
+.nest-app :where(button:focus-visible, summary:focus-visible, textarea:focus-visible) {
   outline: var(--nest-focus-width) solid var(--nest-focus);
   outline-offset: var(--nest-focus-offset);
 }

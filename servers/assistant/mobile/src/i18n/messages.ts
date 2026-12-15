@@ -46,7 +46,9 @@ export type MessageSchema = {
   'assistant.float.open': string
   'assistant.float.close': string
   'assistant.float.expand': string
-  'assistant.float.collapse': string
+  'assistant.float.drag': string
+  'assistant.float.moved': string
+
   'assistant.chat.taskTitle': string
   'assistant.chat.defaultCompanion': string
   'assistant.chat.archived': string

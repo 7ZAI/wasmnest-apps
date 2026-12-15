@@ -5,8 +5,7 @@ import type { MessageTable } from './messages'
 
 const en: MessageTable = {
   'news.view.today': 'Today',
-  'news.view.circles': 'Circles',
-  'news.view.realtime': 'Live',
+  'news.view.hot': 'Trending',
   'news.view.saved': 'Saved',
   'news.view.ungrouped': 'Ungrouped',
   'news.view.allCircles': 'All',
@@ -28,7 +27,7 @@ const en: MessageTable = {
 
   'news.feed.todayHint': 'Last 24 hours, ranked by heat',
   'news.feed.circlesHint': 'Filtered by circle, ranked by heat',
-  'news.feed.realtimeHint': 'Last 6 hours, newest first seen',
+
   'news.feed.savedHint': 'Saved items, never cleaned up',
   'news.feed.cutoff': 'Data as of {time}',
   'news.feed.count': '{count} items',
@@ -51,13 +50,55 @@ const en: MessageTable = {
   'news.feed.emptyToday.body': 'Add a source, or refresh to fetch the latest.',
   'news.feed.emptyCircles.title': 'This circle is empty',
   'news.feed.emptyCircles.body': 'Attach sources to this circle, or switch to another one.',
-  'news.feed.emptyRealtime.title': 'No new items in the last 6 hours',
-  'news.feed.emptyRealtime.body': 'Source status is below; refresh to fetch right now.',
+
   'news.feed.emptySaved.title': 'No saved items yet',
   'news.feed.emptySaved.body': 'Open an item and tap save to keep it here.',
   'news.feed.foldedEmptyTitle': 'Every visible item was hidden by the quota',
   'news.feed.foldedEmptyBody': 'Switch circles, or wait for the next fetch.',
   'news.feed.addSource': 'Add a source',
+
+  // ==================== Trending ====================
+  'news.hot.title': 'Platform trending',
+  'news.hot.hint': 'Public rankings, cached for 10 minutes per platform',
+  'news.hot.providers': 'Trending platforms',
+  'news.hot.provider.zhihu': 'Zhihu',
+  'news.hot.provider.bilibili': 'Bilibili',
+  'news.hot.provider.baidu': 'Baidu',
+  'news.hot.provider.toutiao': 'Toutiao',
+  'news.hot.provider.v2ex': 'V2EX',
+  'news.hot.provider.juejin': 'Juejin',
+  'news.hot.provider.thepaper': 'The Paper',
+  'news.hot.provider.sspai': 'SSPAI',
+  'news.hot.provider.weibo': 'Weibo',
+  'news.hot.provider.douyin': 'Douyin',
+  'news.hot.provider.xiaohongshu': 'Xiaohongshu',
+  'news.hot.provider.x': 'X trends',
+  'news.hot.provider.instagram': 'Instagram',
+  'news.hot.provider.youtube': 'YouTube',
+  'news.hot.count': '{count} items',
+  'news.hot.refresh': 'Refresh trending',
+  'news.hot.refreshing': 'Refreshing trending',
+  'news.hot.updated': 'Updated {time}',
+  'news.hot.stale': 'Refresh failed; showing the last snapshot',
+  'news.hot.errorTitle': 'Could not read this board',
+  'news.hot.empty': 'No entries in this board yet',
+  'news.hot.emptyBody': 'Try again later, or pick another platform.',
+  'news.hot.retry': 'Retry',
+  'news.hot.openSettings': 'Open settings',
+  'news.hot.sourceNote':
+    'Data comes from each platform’s public rankings; rights remain with the platform.',
+  'news.hot.authMissing': 'Login credential required',
+  'news.hot.authReady': 'Credential configured',
+  'news.hot.authHint':
+    'Add that platform’s browser cookie in Settings → Sources → Credentials, then refresh. Credentials stay on this device.',
+  'news.hot.detail.title': 'Trending item',
+  'news.hot.detail.backToList': 'Back to trending',
+  'news.hot.detail.rank': 'Rank {rank}',
+  'news.hot.detail.noSummary':
+    'This platform provides no summary; open the original page in your system browser.',
+  'news.hot.detail.copy': 'Copy link',
+  'news.hot.detail.openHint':
+    'The app does not render the original page; open it in your system browser.',
 
   'news.card.sources': '{count} sources',
   'news.card.unread': 'Unread',
@@ -116,7 +157,7 @@ const en: MessageTable = {
   'news.settings.sources.kind.youtube-rss': 'YouTube channel',
   'news.settings.sources.kind.x-graphql': 'X (experimental)',
   'news.settings.sources.kind.ig-graphql': 'Instagram (experimental)',
-  'news.settings.sources.kind.html-list': 'HTML list (built-in)',
+  'news.settings.sources.kind.html-list': 'Web list (built-in)',
 
   'news.settings.sourceForm.name': 'Name',
   'news.settings.sourceForm.url': 'URL',
@@ -223,12 +264,6 @@ const en: MessageTable = {
   'news.settings.about.noNotifications':
     'v1 sends no system notifications and does not embed the original page.',
 
-  'news.status.title': 'Source status',
-  'news.status.empty': 'No enabled sources',
-  'news.status.never': 'Never fetched',
-  'news.status.failing': 'Failing',
-  'news.status.ok': 'OK',
-  'news.status.backoff': 'Backing off',
   'news.banner.failed': '{count} sources failed to fetch',
   'news.banner.openSettings': 'Review sources',
   'news.banner.blocked': 'Refreshed too recently, try again shortly',
@@ -239,6 +274,7 @@ const en: MessageTable = {
   'news.error.net.failed': 'Network unreachable',
   'news.error.http.status': 'The source returned an HTTP error',
   'news.error.auth.expired': 'Sign-in expired',
+  'news.error.auth.required': 'A login credential is required for this platform',
   'news.error.parse.no_feed': 'Not a recognizable feed',
   'news.error.parse.unexpected_shape': 'The source structure may have changed',
   'news.error.rate.limited': 'Rate limited',

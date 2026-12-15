@@ -10,6 +10,7 @@ import {
   onUnmounted,
   reactive,
   ref,
+  nextTick,
 } from 'vue'
 import { useRouter } from 'vue-router'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
@@ -41,8 +42,14 @@ const router = useRouter()
 const api = useOrchestrations(context)
 
 const meta = ref<MetaView | null>(null)
-/** 编排域内的两个区域：编排列表 / Agent 智能体 */
-const activeTab = ref<'list' | 'pool'>('list')
+/**
+ * 编排域内的三个区域：
+ * - list：编排 = 可复用的工作流模板；
+ * - tasks：任务 = 选择一条编排（工作流）后的一次执行；
+ * - pool：Agent 智能体池。
+ */
+const activeTab = ref<'list' | 'tasks' | 'pool'>('list')
+const TAB_ORDER: Array<'list' | 'tasks' | 'pool'> = ['list', 'tasks', 'pool']
 let poolPollTimer: ReturnType<typeof setInterval> | null = null
 const projects = ref<ProjectOption[]>([])
 const items = ref<ListItemView[]>([])
@@ -71,16 +78,43 @@ const orchestratorOptions = computed(() =>
 )
 const isAutoMode = computed(() => createForm.mode === 'auto')
 const poolAgents = computed(() => meta.value?.agents ?? [])
-const hasReadyCli = computed(() => poolAgents.value.some((agent) => agent.ready))
+
+/** 编排 = 工作流模板：没有来源模板的行 */
+const templates = computed(() => items.value.filter((item) => !item.templateId))
+/** 任务 = 从模板派生的一次执行：有来源模板的行 */
+const tasks = computed(() => items.value.filter((item) => !!item.templateId))
+/** 当前 tab 的数据源（list / tasks 共用同一套行渲染） */
+const tabItems = computed(() => (activeTab.value === 'tasks' ? tasks.value : templates.value))
 
 const filtered = computed(() =>
-  items.value.filter((item) => {
+  tabItems.value.filter((item) => {
     if (filterProject.value && item.projectId !== filterProject.value) return false
     if (filterStatus.value && item.status !== filterStatus.value) return false
     return true
   }),
 )
 const hasFilters = computed(() => !!filterProject.value || !!filterStatus.value)
+
+/** 可作为任务工作流的模板：必须有已保存且校验通过的计划 */
+const templateOptions = computed(() =>
+  templates.value
+    .filter((item) => item.hasPlan)
+    .map((item) => ({
+      value: item.id,
+      label: item.title,
+    })),
+)
+
+const showTaskCreate = ref(false)
+const taskSubmitting = ref(false)
+const taskForm = reactive({
+  templateId: '',
+  title: '',
+  goal: '',
+})
+const selectedTemplate = computed(
+  () => templates.value.find((item) => item.id === taskForm.templateId) ?? null,
+)
 
 const projectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -99,7 +133,7 @@ const modeOptions = computed(() => [
 let lastRollupKey = ''
 const stream = useOrchestrationStream({
   intervalMs: 3000,
-  isActive: () => activeTab.value === 'list',
+  isActive: () => activeTab.value !== 'pool',
   poll: async () => {
     const rollup = await api.rollup()
     const key = rollup.map((entry) => `${entry.id}:${entry.seq}:${entry.updatedAt}`).join('|')
@@ -134,6 +168,23 @@ async function load(options: { quiet?: boolean } = {}) {
   }
 }
 
+/**
+ * Agent Hub 探测是异步进程、逐项回灌：类型下拉必须随检测结果动态补齐。
+ * 只在整批探测收敛后静默刷新 meta——探测中的中间态不覆盖用户已选。
+ */
+const detectionSubscription = context.events.on('plugin:bedcode:detection', (payload: unknown) => {
+  const state = payload as {
+    envStatus?: string
+    clis?: Record<string, { status?: string } | undefined>
+  } | null
+  const detecting =
+    state?.envStatus === 'detecting' ||
+    Object.values(state?.clis ?? {}).some((cli) => cli?.status === 'detecting')
+  if (detecting) return
+  stopPoolPoll()
+  void load({ quiet: true })
+})
+
 let poolPollSeq = 0
 let poolPollInFlight = false
 /** 卸载 / 失活代次：await 期间组件可能已离开，回来后不得再留下定时器 */
@@ -166,7 +217,9 @@ function startPoolPoll() {
         console.error('[orchestration] meta refresh failed', error)
       } finally {
         poolPollInFlight = false
-        if (seq === poolPollSeq && (hasReadyCli.value || Date.now() - startedAt > 45_000)) {
+        // 单项就绪不代表整批探测收敛（旧逻辑在这里提前停表，会把后完成
+        // 的 CLI 永久挡在下拉外）；只留超时兜底，收敛由探测事件停表。
+        if (seq === poolPollSeq && Date.now() - startedAt > 45_000) {
           stopPoolPoll()
         }
       }
@@ -176,9 +229,19 @@ function startPoolPoll() {
 
 /**
  * Agent 智能体的 CLI 事实来自 hub 探测（`orchestration.meta.agents.ready`）。
- * 探测是异步进程：进入池区域且尚无就绪 CLI 时显式触发一次，并轮询 meta
- * 直到探测收敛（45s 上限）；不把「未探测」误呈现成「没安装」。
+ * 探测是异步进程：进入池区域且注册表非空但尚无任何已安装结论时显式触发一次，
+ * 并轮询 meta 直到探测收敛（45s 上限）；不把「未探测」误呈现成「没安装」。
  */
+let poolDetectAttempted = false
+
+function maybeDetectPoolAgents() {
+  if (poolDetectAttempted) return
+  if (poolAgents.value.length === 0) return
+  if (poolAgents.value.some((agent) => agent.ready)) return
+  poolDetectAttempted = true
+  void refreshPoolAgents()
+}
+
 async function refreshPoolAgents() {
   const lifecycle = lifecycleSeq
   try {
@@ -195,8 +258,7 @@ function openPoolTab() {
   activeTab.value = 'pool'
   stopPoolPoll()
   // 新建 Agent 的 CLI 选项以 Agent Hub 最新探测结果为准，进入分区时静默刷新。
-  void load({ quiet: true })
-  // 不在读页面时隐式起探测进程：CLI 事实缺失时由池区域显式「刷新 CLI 状态」
+  void load({ quiet: true }).then(maybeDetectPoolAgents)
 }
 
 function openListTab() {
@@ -205,11 +267,37 @@ function openListTab() {
   stream.start()
 }
 
+function openTasksTab() {
+  activeTab.value = 'tasks'
+  stopPoolPoll()
+  stream.start()
+}
+
+/** 方向键在三个 tab 间移动焦点并激活（与选中的视觉状态保持一致）。 */
+function onTabKeydown(event: KeyboardEvent, current: 'list' | 'tasks' | 'pool') {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const index = TAB_ORDER.indexOf(current)
+  let next = index
+  if (event.key === 'ArrowLeft') next = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length
+  else if (event.key === 'ArrowRight') next = (index + 1) % TAB_ORDER.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = TAB_ORDER.length - 1
+  const target = TAB_ORDER[next]
+  if (target === 'pool') openPoolTab()
+  else if (target === 'tasks') openTasksTab()
+  else openListTab()
+  void nextTick(() => {
+    document.querySelector<HTMLElement>(`[data-testid="orchestration-tab-${target}"]`)?.focus()
+  })
+}
+
 onUnmounted(() => {
   lifecycleSeq += 1
   poolPollResume = false
   stopPoolPoll()
   stream.stop()
+  detectionSubscription.dispose()
 })
 onDeactivated(() => {
   lifecycleSeq += 1
@@ -269,6 +357,55 @@ async function submitCreate() {
     toast.error(resolvePluginErrorText(context, error, 'orchestration.create.failed'))
   } finally {
     submitting.value = false
+  }
+}
+
+function openTaskCreate() {
+  taskForm.templateId = templateOptions.value[0]?.value ?? ''
+  taskForm.title = selectedTemplate.value?.title ?? ''
+  taskForm.goal = ''
+  showTaskCreate.value = true
+}
+
+function goToTemplates() {
+  showTaskCreate.value = false
+  openListTab()
+}
+
+async function submitTask() {
+  if (!taskForm.templateId) {
+    toast.error(t('orchestration.tasks.templateRequired'))
+    return
+  }
+  if (!taskForm.title.trim()) {
+    toast.error(t('orchestration.tasks.nameRequired'))
+    return
+  }
+  if (!taskForm.goal.trim()) {
+    toast.error(t('orchestration.tasks.goalRequired'))
+    return
+  }
+  taskSubmitting.value = true
+  try {
+    const receipt = await api.createTask({
+      templateId: taskForm.templateId,
+      title: taskForm.title.trim(),
+      goal: taskForm.goal.trim(),
+    })
+    showTaskCreate.value = false
+    if (receipt.startError) {
+      toast.warning(t('orchestration.tasks.startedWithWarning', { reason: receipt.startError }))
+    } else if (receipt.planError?.length) {
+      toast.warning(t('orchestration.tasks.planInvalid'))
+    } else {
+      toast.success(t('orchestration.tasks.started'))
+    }
+    await router.push(`/orchestrations/${receipt.id}`)
+  } catch (error) {
+    console.error('[orchestration] create task failed', error)
+    toast.error(resolvePluginErrorText(context, error, 'orchestration.tasks.createFailed'))
+  } finally {
+    taskSubmitting.value = false
   }
 }
 
@@ -375,7 +512,9 @@ onActivated(() => {
     return
   }
   // 静默刷新：保留列表内容，刷新完成后再替换，避免返回时闪一屏骨架
-  void load({ quiet: true })
+  void load({ quiet: true }).then(() => {
+    if (activeTab.value === 'pool') maybeDetectPoolAgents()
+  })
   stream.start()
   if (poolPollResume && activeTab.value === 'pool') {
     poolPollResume = false
@@ -406,23 +545,29 @@ onActivated(() => {
         <h2
           class="truncate text-[calc(13px*var(--ui-scale))] font-semibold text-[var(--text-primary)]"
         >
-          {{ t('orchestration.list.title') }}
+          {{
+            activeTab === 'tasks'
+              ? t('orchestration.tasks.title')
+              : activeTab === 'pool'
+                ? t('orchestration.tabs.pool')
+                : t('orchestration.list.title')
+          }}
         </h2>
         <span
-          v-if="items.length"
+          v-if="tabItems.length"
           class="wb-mono rounded-full bg-[var(--bg-hover)] px-1.5 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-secondary)]"
-          >{{ items.length }}</span
+          >{{ tabItems.length }}</span
         >
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <span
-          v-if="activeTab === 'list' && stream.degraded"
+          v-if="activeTab !== 'pool' && stream.degraded"
           class="wb-mono rounded-full border border-[var(--border)] bg-[var(--bg-page)] px-2 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
           data-testid="orchestration-realtime-degraded"
           >{{ t('orchestration.list.realtimeDegraded') }}</span
         >
         <button
-          v-if="activeTab === 'list'"
+          v-if="activeTab !== 'pool'"
           class="wb-btn-ghost"
           data-testid="orchestration-refresh"
           @click="load()"
@@ -438,10 +583,10 @@ onActivated(() => {
           {{ t('orchestration.list.refresh') }}
         </button>
         <button
-          v-if="activeTab === 'list'"
+          v-if="activeTab !== 'pool'"
           class="wb-btn-primary"
-          data-testid="orchestration-create"
-          @click="openCreate"
+          :data-testid="activeTab === 'tasks' ? 'task-create' : 'orchestration-create'"
+          @click="activeTab === 'tasks' ? openTaskCreate() : openCreate()"
         >
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
@@ -451,15 +596,22 @@ onActivated(() => {
               d="M12 4v16m8-8H4"
             />
           </svg>
-          {{ t('orchestration.list.create') }}
+          {{
+            activeTab === 'tasks' ? t('orchestration.tasks.create') : t('orchestration.list.create')
+          }}
         </button>
       </div>
     </div>
 
-    <div class="flex gap-1 border-b border-[var(--border)] px-6" role="tablist">
+    <div
+      class="flex gap-1 border-b border-[var(--border)] px-6"
+      role="tablist"
+      :aria-label="t('orchestration.tabs.label')"
+    >
       <button
+        id="orchestration-tab-list"
         type="button"
-        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :class="
           activeTab === 'list'
             ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
@@ -467,14 +619,35 @@ onActivated(() => {
         "
         role="tab"
         :aria-selected="activeTab === 'list'"
+        :tabindex="activeTab === 'list' ? 0 : -1"
         data-testid="orchestration-tab-list"
+        @keydown="onTabKeydown($event, 'list')"
         @click="openListTab"
       >
         {{ t('orchestration.tabs.list') }}
       </button>
       <button
+        id="orchestration-tab-tasks"
         type="button"
-        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        :class="
+          activeTab === 'tasks'
+            ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
+            : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        "
+        role="tab"
+        :aria-selected="activeTab === 'tasks'"
+        :tabindex="activeTab === 'tasks' ? 0 : -1"
+        data-testid="orchestration-tab-tasks"
+        @keydown="onTabKeydown($event, 'tasks')"
+        @click="openTasksTab"
+      >
+        {{ t('orchestration.tabs.tasks') }}
+      </button>
+      <button
+        id="orchestration-tab-pool"
+        type="button"
+        class="relative -mb-px border-b-2 px-3 py-2 text-[calc(12px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         :class="
           activeTab === 'pool'
             ? 'border-[var(--color-primary)] font-medium text-[var(--color-primary)]'
@@ -482,15 +655,28 @@ onActivated(() => {
         "
         role="tab"
         :aria-selected="activeTab === 'pool'"
+        :tabindex="activeTab === 'pool' ? 0 : -1"
         data-testid="orchestration-tab-pool"
+        @keydown="onTabKeydown($event, 'pool')"
         @click="openPoolTab"
       >
         {{ t('orchestration.tabs.pool') }}
       </button>
     </div>
 
-    <div v-if="activeTab === 'list'" class="flex-1 overflow-auto px-6 py-6">
+    <div
+      v-if="activeTab !== 'pool'"
+      class="flex-1 overflow-auto px-6 py-6"
+      role="tabpanel"
+      :aria-labelledby="`orchestration-tab-${activeTab}`"
+    >
       <div class="mx-auto max-w-5xl">
+        <p
+          v-if="activeTab === 'list'"
+          class="mb-3 text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+        >
+          {{ t('orchestration.list.templateHint') }}
+        </p>
         <!-- 筛选条放在内容区：wb-toolbar 固定 48px 高，窄窗口下筛选与动作同排会溢出 -->
         <div class="mb-4 flex flex-wrap items-center gap-2">
           <AppSelectField
@@ -516,10 +702,10 @@ onActivated(() => {
           </button>
           <span class="flex-1"></span>
           <span
-            v-if="items.length"
+            v-if="tabItems.length"
             class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
           >
-            {{ filtered.length }} / {{ items.length }}
+            {{ filtered.length }} / {{ tabItems.length }}
           </span>
         </div>
 
@@ -550,9 +736,9 @@ onActivated(() => {
           </p>
         </div>
 
-        <!-- 空态：没有任何编排 -->
+        <!-- 空态：没有任何编排（工作流模板） -->
         <div
-          v-else-if="items.length === 0"
+          v-else-if="activeTab === 'list' && templates.length === 0"
           class="flex flex-col items-center justify-center py-20"
           data-testid="orchestration-empty"
         >
@@ -589,6 +775,62 @@ onActivated(() => {
           </button>
         </div>
 
+        <!-- 空态：还没有任务。有可用模板时直接开任务；没有模板时给出回到编排的路径。 -->
+        <div
+          v-else-if="activeTab === 'tasks' && tasks.length === 0"
+          class="flex flex-col items-center justify-center py-20"
+          data-testid="task-empty"
+        >
+          <div
+            class="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+          >
+            <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"
+              />
+            </svg>
+          </div>
+          <p class="text-sm font-medium text-[var(--text-primary)]">
+            {{ t('orchestration.tasks.empty') }}
+          </p>
+          <p class="mt-1 max-w-md text-center text-xs text-[var(--text-secondary)]">
+            {{ t('orchestration.tasks.emptyHint') }}
+          </p>
+          <button
+            v-if="templateOptions.length"
+            class="wb-btn-primary mt-5"
+            data-testid="task-empty-create"
+            @click="openTaskCreate"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.75"
+                d="M12 4v16m8-8H4"
+              />
+            </svg>
+            {{ t('orchestration.tasks.create') }}
+          </button>
+          <button
+            v-else
+            class="wb-btn-primary mt-5"
+            data-testid="task-empty-go-templates"
+            @click="openListTab"
+          >
+            {{ t('orchestration.tasks.goToTemplates') }}
+          </button>
+          <p
+            v-if="!templateOptions.length"
+            class="mt-3 max-w-md text-center text-xs text-[var(--text-secondary)]"
+          >
+            {{ t('orchestration.tasks.noTemplatesHint') }}
+          </p>
+        </div>
+
         <!-- 空态：筛选后无结果（与「没有编排」区分，避免误导用户去新建） -->
         <div
           v-else-if="filtered.length === 0"
@@ -621,9 +863,10 @@ onActivated(() => {
             :key="item.id"
             role="button"
             tabindex="0"
-            class="group w-full cursor-pointer rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            class="group w-full cursor-pointer rounded-card border border-[var(--border)] bg-[var(--bg-card)] p-4 text-left shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-[var(--border-strong)] hover:shadow-card-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             data-testid="orchestration-row"
             :data-id="item.id"
+            :data-kind="item.templateId ? 'task' : 'template'"
             :data-status="item.status"
             @click="open(item)"
             @keydown="onRowKeydown($event, item)"
@@ -637,8 +880,15 @@ onActivated(() => {
                     {{ item.title }}
                   </span>
                   <span
+                    v-if="!item.templateId"
                     class="wb-mono rounded-tag border border-[var(--border)] px-1.5 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
                     >{{ modeLabel(item.mode) }}</span
+                  >
+                  <span
+                    v-if="!item.templateId && !item.hasPlan"
+                    class="wb-mono rounded-tag border border-[var(--border)] px-1.5 py-0.5 text-[calc(10px*var(--ui-scale))] text-[var(--text-tertiary)]"
+                    data-testid="orchestration-row-no-plan"
+                    >{{ t('orchestration.list.noPlanTag') }}</span
                   >
                   <StatusBadge :status="item.status" :approved="item.approved" />
                 </div>
@@ -660,6 +910,34 @@ onActivated(() => {
                       />
                     </svg>
                     {{ item.projectName }}
+                  </span>
+                  <span
+                    v-if="item.templateId"
+                    class="wb-mono inline-flex max-w-[16rem] items-center gap-1 text-[var(--text-tertiary)]"
+                    :title="item.templateTitle || item.templateId"
+                    data-testid="orchestration-row-template"
+                  >
+                    <svg
+                      class="h-3 w-3 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="3" width="7" height="7" rx="1.5" stroke-width="1.75" />
+                      <rect x="14" y="14" width="7" height="7" rx="1.5" stroke-width="1.75" />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.75"
+                        d="M10 6.5h4a2 2 0 0 1 2 2v5.5M6.5 10v4a2 2 0 0 0 2 2H14"
+                      />
+                    </svg>
+                    <span class="truncate">{{
+                      t('orchestration.tasks.fromTemplate', {
+                        title: item.templateTitle || item.templateId,
+                      })
+                    }}</span>
                   </span>
                   <span class="wb-mono">{{
                     t('orchestration.list.progress', {
@@ -693,7 +971,7 @@ onActivated(() => {
                 <button
                   v-if="item.deletable"
                   type="button"
-                  class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                   :aria-label="t('orchestration.list.delete')"
                   :title="t('orchestration.list.delete')"
                   data-testid="orchestration-row-delete"
@@ -753,7 +1031,12 @@ onActivated(() => {
       </div>
     </div>
 
-    <div v-else class="flex-1 overflow-auto">
+    <div
+      v-else
+      class="flex-1 overflow-auto"
+      role="tabpanel"
+      aria-labelledby="orchestration-tab-pool"
+    >
       <AgentPoolArea
         :agents="poolAgents"
         @refresh="refreshPoolAgents"
@@ -761,6 +1044,79 @@ onActivated(() => {
         @open-orchestration="openOrchestration"
       />
     </div>
+
+    <PluginModal v-model="showTaskCreate" :title="t('orchestration.tasks.createTitle')" size="md">
+      <div
+        v-if="templateOptions.length === 0"
+        class="space-y-3"
+        data-testid="task-create-no-templates"
+      >
+        <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">
+          {{ t('orchestration.tasks.noTemplates') }}
+        </p>
+        <p class="text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)]">
+          {{ t('orchestration.tasks.noTemplatesHint') }}
+        </p>
+        <button type="button" class="wb-btn-ghost" @click="goToTemplates">
+          {{ t('orchestration.tasks.goToTemplates') }}
+        </button>
+      </div>
+      <div v-else class="space-y-4">
+        <AppSelectField
+          v-model="taskForm.templateId"
+          :label="t('orchestration.tasks.template')"
+          :options="templateOptions"
+          required
+          testid="task-create-template"
+        />
+        <p
+          v-if="selectedTemplate"
+          class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]"
+          data-testid="task-create-template-summary"
+        >
+          <span class="wb-mono">{{ selectedTemplate.projectName }}</span>
+          <span aria-hidden="true">·</span>
+          <span class="wb-mono">{{
+            t('orchestration.tasks.templateNodes', { n: selectedTemplate.nodeCount })
+          }}</span>
+        </p>
+        <AppTextField
+          v-model="taskForm.title"
+          :label="t('orchestration.tasks.name')"
+          required
+          testid="task-create-name"
+        />
+        <AppTextField
+          v-model="taskForm.goal"
+          :label="t('orchestration.tasks.goal')"
+          multiline
+          :rows="4"
+          required
+          testid="task-create-goal"
+        />
+        <p class="text-[calc(11px*var(--ui-scale))] text-[var(--text-tertiary)]">
+          {{ t('orchestration.tasks.submitHint') }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button class="wb-btn-ghost" @click="showTaskCreate = false">
+            {{ t('orchestration.tasks.cancel') }}
+          </button>
+          <button
+            class="wb-btn-primary"
+            :disabled="taskSubmitting || templateOptions.length === 0"
+            :aria-busy="taskSubmitting"
+            data-testid="task-create-submit"
+            @click="submitTask"
+          >
+            {{
+              taskSubmitting ? t('orchestration.tasks.submitting') : t('orchestration.tasks.submit')
+            }}
+          </button>
+        </div>
+      </template>
+    </PluginModal>
 
     <PluginModal v-model="showDelete" :title="t('orchestration.delete.title')" size="sm">
       <p class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">

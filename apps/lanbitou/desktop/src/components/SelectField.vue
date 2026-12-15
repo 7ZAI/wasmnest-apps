@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
 
 .select-panel {
   position: fixed;
-  z-index: 70;
+  z-index: 42;
   overflow: hidden;
   border: 1px solid var(--border-input);
   border-radius: var(--radius-input);

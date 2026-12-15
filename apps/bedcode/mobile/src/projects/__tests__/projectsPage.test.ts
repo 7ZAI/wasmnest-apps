@@ -5,7 +5,7 @@
  * - 项目卡渲染 / 进入项目后按 projectId 取运行；
  * - 活跃运行点击 → prewarm + emit open-terminal；终态运行不进列表；
  * - 新建运行 → 选 agent → `bedcode.start-run` → 打开新运行终端；
- * - missing agent 不启动；停止运行先确认再走 `bedcode.stop-session`；
+ * - missing agent 不启动；停止运行先进宽限期（可撤销），到时再走 `bedcode.stop-session`；
  * - 未认证空态 → 去连接；系统返回键详情 → 列表；
  * - 中英文案键集合一致。
  *
@@ -16,7 +16,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
 import ProjectsPage from '../ProjectsPage.vue'
-import { clearRememberedProject } from '../useProjects'
+import { STOP_GRACE_MS, clearPendingStops, clearRememberedProject } from '../useProjects'
 import { messagesEn, messagesZhCN } from '../i18n'
 import {
   installMockMobileApi,
@@ -145,6 +145,7 @@ function commandCalls(command: string): any[][] {
 
 beforeEach(() => {
   clearRememberedProject()
+  clearPendingStops()
   api = installMockMobileApi({ isPaired: true, isConnected: true })
   installRouters()
   ctx = makePluginContext(routers)
@@ -276,6 +277,20 @@ describe('项目详情与运行', () => {
     wrapper.unmount()
   })
 
+  it('运行已进入 stopping：显示停止中，不再重复给停止动作', async () => {
+    routers['bedcode.list-runs'] = () => ({
+      code: 0,
+      data: { runs: [runView({ status: 'stopping' })] },
+    })
+    const wrapper = mountPage()
+    await settle()
+    await enterProject(wrapper)
+
+    expect(wrapper.text()).toContain('project.status.stopping')
+    expect(wrapper.find('button[title="project.run.stop"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('点活跃运行：prewarm 传输面 + emit open-terminal（sessionId 即 runId）', async () => {
     const wrapper = mountPage()
     await settle()
@@ -316,9 +331,11 @@ describe('项目详情与运行', () => {
 
     // P0-1：启动时随请求带上本端预估网格（桌面端据此建 PTY，手机启动的
     // 运行不再先画一屏 120 列；正统端由桌面从 JWT 取，前端不传 sourceDevice）
-    const startCall = (ctx.commands.execute as unknown as {
-      mock: { calls: [string, Record<string, unknown>][] }
-    }).mock.calls.find(([id]) => id === 'bedcode.start-run')
+    const startCall = (
+      ctx.commands.execute as unknown as {
+        mock: { calls: [string, Record<string, unknown>][] }
+      }
+    ).mock.calls.find(([id]) => id === 'bedcode.start-run')
     expect(startCall?.[1]).toMatchObject({ projectId: 'p-1', agentId: 'pi' })
     expect(startCall?.[1].cols).toBeGreaterThan(0)
     expect(startCall?.[1].rows).toBeGreaterThan(0)
@@ -347,10 +364,7 @@ describe('项目详情与运行', () => {
     await settle()
 
     expect(wrapper.emitted('open-terminal')).toBeUndefined()
-    expect(ctx.dialogs.showToast).toHaveBeenCalledWith(
-      'project.run.startedInBackground',
-      'success',
-    )
+    expect(ctx.dialogs.showToast).toHaveBeenCalledWith('project.run.startedInBackground', 'success')
     wrapper.unmount()
   })
 
@@ -382,33 +396,72 @@ describe('项目详情与运行', () => {
     wrapper.unmount()
   })
 
-  it('停止运行：确认后走 stop-session 并重取运行', async () => {
-    const wrapper = mountPage()
-    await settle()
-    await enterProject(wrapper)
+  it('停止运行：点击后进入宽限期，行内可撤销；到时才真正停止', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mountPage()
+      await settle()
+      await enterProject(wrapper)
 
-    const before = commandCalls('bedcode.list-runs').length
-    await wrapper.find('button[title="project.run.stop"]').trigger('click')
-    await settle()
+      const before = commandCalls('bedcode.list-runs').length
+      await wrapper.find('button[title="project.run.stop"]').trigger('click')
+      await settle()
 
-    expect(ctx.dialogs.showConfirm).toHaveBeenCalled()
-    expect(ctx.commands.execute).toHaveBeenCalledWith('bedcode.stop-session', { sessionId: 'r-1' })
-    expect(commandCalls('bedcode.list-runs').length).toBeGreaterThan(before)
-    expect(ctx.dialogs.showToast).toHaveBeenCalledWith('project.run.stoppedOk', 'success')
-    wrapper.unmount()
+      // 立即反馈：行进入待停止态，停止按钮变成「撤销」；此时还没有真的停止
+      expect(wrapper.find('.run-row--pending').exists()).toBe(true)
+      expect(wrapper.find('.run-undo').text()).toContain('project.run.undoStop')
+      expect(ctx.commands.execute).not.toHaveBeenCalledWith(
+        'bedcode.stop-session',
+        expect.anything(),
+      )
+
+      // 撤销：回到正常状态，不发停止命令
+      await wrapper.find('.run-undo').trigger('click')
+      await settle()
+      expect(wrapper.find('.run-row--pending').exists()).toBe(false)
+      expect(ctx.commands.execute).not.toHaveBeenCalledWith(
+        'bedcode.stop-session',
+        expect.anything(),
+      )
+
+      // 再次点击并等过宽限期：真正停止并重取运行
+      await wrapper.find('button[title="project.run.stop"]').trigger('click')
+      await settle()
+      await vi.advanceTimersByTimeAsync(STOP_GRACE_MS)
+      await settle()
+
+      expect(ctx.commands.execute).toHaveBeenCalledWith('bedcode.stop-session', {
+        sessionId: 'r-1',
+      })
+      expect(commandCalls('bedcode.list-runs').length).toBeGreaterThan(before)
+      expect(ctx.dialogs.showToast).toHaveBeenCalledWith('project.run.stoppedOk', 'success')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('停止确认取消：不发 stop-session', async () => {
-    ;(ctx.dialogs.showConfirm as any).mockResolvedValueOnce(false)
-    const wrapper = mountPage()
-    await settle()
-    await enterProject(wrapper)
+  it('停止宽限期内进入终端（页面卸载）：停止仍会按时执行', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mountPage()
+      await settle()
+      await enterProject(wrapper)
 
-    await wrapper.find('button[title="project.run.stop"]').trigger('click')
-    await settle()
+      await wrapper.find('button[title="project.run.stop"]').trigger('click')
+      await settle()
+      wrapper.unmount()
 
-    expect(ctx.commands.execute).not.toHaveBeenCalledWith('bedcode.stop-session', expect.anything())
-    wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(STOP_GRACE_MS)
+      await settle()
+
+      expect(ctx.commands.execute).toHaveBeenCalledWith('bedcode.stop-session', {
+        sessionId: 'r-1',
+      })
+    } finally {
+      clearPendingStops()
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -422,7 +475,9 @@ describe('未认证与返回键', () => {
     expect(wrapper.text()).toContain('project.notConnectedHint')
     expect(commandCalls('bedcode.list-projects')).toHaveLength(0)
 
-    const button = wrapper.findAll('button').find((item) => item.text().includes('hub.qrConnect'))
+    const button = wrapper
+      .findAll('button')
+      .find((item) => item.text().includes('project.notConnectedAction'))
     expect(button).toBeTruthy()
     await button!.trigger('click')
     expect(wrapper.emitted('open-connection')).toBeTruthy()
@@ -443,6 +498,33 @@ describe('未认证与返回键', () => {
     await settle()
     expect(commandCalls('bedcode.list-projects').length).toBeGreaterThan(callsBefore)
     expect(wrapper.findAll('.project-card')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('进入详情：列表保留在 DOM 并置为 inert；返回后滚动位置不变', async () => {
+    const wrapper = mountPage()
+    await settle()
+
+    const listPane = wrapper.find('[data-testid="mobile-project-list-pane"]')
+    const listEl = listPane.element as HTMLElement
+    listEl.scrollTop = 120
+
+    await enterProject(wrapper)
+
+    // 详情是覆盖层：列表没有被卸载，只是不可交互 / 不可见
+    expect(wrapper.find('[data-testid="mobile-project-detail-pane"]').exists()).toBe(true)
+    const after = wrapper.find('[data-testid="mobile-project-list-pane"]')
+    expect(after.exists()).toBe(true)
+    expect(after.element).toBe(listEl)
+    expect(listEl.getAttribute('inert')).not.toBeNull()
+    expect(listEl.getAttribute('aria-hidden')).toBe('true')
+
+    ;(wrapper.vm as any).goBack()
+    await settle()
+
+    expect(wrapper.find('[data-testid="mobile-project-detail-pane"]').exists()).toBe(false)
+    expect(listEl.getAttribute('inert')).toBeNull()
+    expect(listEl.scrollTop).toBe(120)
     wrapper.unmount()
   })
 

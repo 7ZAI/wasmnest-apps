@@ -42,6 +42,10 @@ describe('Nest 界面样式契约', () => {
       'shared/components/ProviderSettings.vue',
       ".nest-settings__field > input:not([type='radio']):focus-visible",
     ],
+    [
+      'shared/components/AssistantSettingsPanel.vue',
+      '.nest-settings-panel__field input:focus-visible',
+    ],
     ['shared/components/MemoryView.vue', 'input.nest-memory__input:focus-visible'],
     ['shared/components/MemoryView.vue', 'textarea.nest-memory__textarea:focus-visible'],
     ['shared/components/ChatView.vue', 'input.nest-chat__rename-input:focus-visible'],
@@ -100,5 +104,22 @@ describe('Nest 界面样式契约', () => {
     expect(mobileEntry).toContain("import '../../shared/theme/nest-tokens.css'")
     expect(tokens).toContain("@import './nest-controls.css'")
     expect(readAssistant('shared/theme/nest-controls.css')).toContain('min-block-size: 44px')
+  })
+
+  it('记忆与审计共用二级页面外壳，字号只取主题 token', () => {
+    const tokens = readAssistant('shared/theme/nest-tokens.css')
+    const page = readAssistant('shared/theme/nest-page.css')
+
+    expect(tokens).toContain("@import './nest-page.css'")
+    expect(page).not.toMatch(/font-size:\s*[0-9]+px/)
+
+    for (const path of ['shared/components/MemoryView.vue', 'shared/components/AuditView.vue']) {
+      const source = readAssistant(path)
+      expect(source).toContain('class="nest-page ')
+      expect(source).toContain('nest-page__header')
+      expect(source).toContain('nest-page__content')
+      expect(source).toContain('nest-page__footer')
+      expect(source).not.toMatch(/font-size:\s*[0-9]+px/)
+    }
   })
 })

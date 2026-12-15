@@ -74,12 +74,56 @@ mod wasm_commands {
         let state = crate::hub::invoke_command("agent.get-state", Value::Null)
             .map_err(|e| e.to_string())?;
         let clis = &state["state"]["clis"];
+        // 探针失败不伪造「已就绪」：ACP agent 按 adapter-missing 展示，用户可重试。
+        let acp = crate::run::acp::probe_via_host().unwrap_or_else(|_| json!({ "clis": {} }));
         Ok(profiles
             .into_iter()
-            .map(|profile| AgentProfileView {
-                ready: clis[profile.cli.as_str()]["installed"] == Value::Bool(true),
-                orchestratable: crate::run::bridge::supports_bridge(&profile.cli),
-                profile,
+            .map(|profile| {
+                let cli = profile.cli.as_str();
+                let ready = clis[cli]["installed"] == Value::Bool(true);
+                let structured = crate::run::acp::supports_structured(cli);
+                let entry = &acp["clis"][cli];
+                let adapter_installed = if structured {
+                    entry["adapterInstalled"] == Value::Bool(true)
+                } else {
+                    ready
+                };
+                let adapter_version = if structured {
+                    entry["adapterVersion"].as_str().map(str::to_string)
+                } else {
+                    None
+                };
+                let adapter_state = if structured {
+                    entry["state"]
+                        .as_str()
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or(if ready {
+                            "adapter-missing"
+                        } else {
+                            "cli-missing"
+                        })
+                        .to_string()
+                } else if ready {
+                    "ready".to_string()
+                } else {
+                    "cli-missing".to_string()
+                };
+                let login = if structured {
+                    entry["login"].as_str().unwrap_or("unknown").to_string()
+                } else {
+                    "unknown".to_string()
+                };
+                AgentProfileView {
+                    ready,
+                    orchestratable: crate::orchestration::capability::orchestratable(
+                        crate::orchestration::capability::capabilities_for(cli),
+                    ),
+                    adapter_installed,
+                    adapter_version,
+                    adapter_state,
+                    login,
+                    profile,
+                }
             })
             .collect())
     }

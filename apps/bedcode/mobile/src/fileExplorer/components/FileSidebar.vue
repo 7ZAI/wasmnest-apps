@@ -773,7 +773,7 @@ onUnmounted(() => {
   background: var(--mobile-bg-tertiary);
   border: 1px solid var(--mobile-border);
   border-radius: var(--bc-radius-control);
-  z-index: 40;
+  z-index: 35;
   /* 分层跟随应用口径：深色无投影，浅色一层小投影（悬浮列表不靠硬投影抬起来） */
   box-shadow: var(--bc-overlay-shadow);
   overflow: hidden;

@@ -5,9 +5,11 @@ import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import i18n from '@/i18n'
 import AgentPoolArea from '@/components/orchestration/AgentPoolArea.vue'
 import AppSelectField from '@/components/ui/AppSelectField.vue'
+
 import type { AgentOption, AgentProfileView } from '@/composables/orchestration/types'
 
 const execute = vi.fn()
+let acpEnabled = true
 
 const PROFILE: AgentProfileView = {
   id: 'ap-frontend',
@@ -21,8 +23,51 @@ const PROFILE: AgentProfileView = {
   enabled: true,
   ready: true,
   orchestratable: true,
+  adapterInstalled: true,
+  adapterVersion: null,
+  adapterState: 'ready',
+  login: 'unknown',
   createdAt: '2026-11-05T00:00:00Z',
   updatedAt: '2026-11-05T00:00:00Z',
+}
+
+const CODEX_PROFILE: AgentProfileView = {
+  ...PROFILE,
+  id: 'ap-codex',
+  name: 'Codex 实现',
+  cli: 'codex',
+  model: 'gpt-6-astra',
+  thinkingLevel: 'high',
+  orchestratable: false,
+  adapterInstalled: false,
+  adapterVersion: null,
+  adapterState: 'adapter-missing',
+  login: 'logged-out',
+}
+
+const ACP_STATE = {
+  enabled: true,
+  protocolVersion: 2,
+  sidecar: { source: 'wasmnest_acp_sidecar.mjs', version: 'test' },
+  clis: {
+    codex: {
+      cli: 'codex',
+      displayName: 'Codex',
+      installed: true,
+      adapterName: 'codex-acp',
+      npmPackage: '@agentclientprotocol/codex-acp',
+      pinnedVersion: '2.13.0',
+      adapterInstalled: false,
+      adapterVersion: null,
+      versionMatched: false,
+      adapterEntry: null,
+      login: 'logged-out',
+      state: 'adapter-missing',
+      lastProbeAt: '2026-12-11T10:00:00Z',
+      lastError: 'adapter-missing',
+      source: 'npm',
+    },
+  },
 }
 
 const CLI_OPTIONS: AgentOption[] = [
@@ -60,7 +105,7 @@ function makeContext(): PluginContext {
 }
 
 function mountPool(profiles: AgentProfileView[], clis: AgentOption[] = CLI_OPTIONS) {
-  execute.mockImplementation(async (command: string) => {
+  execute.mockImplementation(async (command: string, args?: { enabled?: boolean }) => {
     switch (command) {
       case COMMANDS.AGENT_PROFILE_LIST:
         return { profiles }
@@ -74,6 +119,13 @@ function mountPool(profiles: AgentProfileView[], clis: AgentOption[] = CLI_OPTIO
           models: [{ value: 'anthropic/claude-sonnet-4.5', label: 'sonnet', source: 'catalog' }],
           thinkingLevels: ['low', 'high'],
         }
+      case COMMANDS.AGENT_ACP_STATE:
+        return { ...ACP_STATE, enabled: acpEnabled }
+      case COMMANDS.AGENT_ACP_INSTALL:
+        return { ...ACP_STATE, enabled: acpEnabled }
+      case COMMANDS.AGENT_ACP_SET_ENABLED:
+        acpEnabled = args?.enabled !== false
+        return { enabled: acpEnabled }
       default:
         throw new Error(`unexpected command: ${command}`)
     }
@@ -90,6 +142,7 @@ function mountPool(profiles: AgentProfileView[], clis: AgentOption[] = CLI_OPTIO
 
 beforeEach(() => {
   vi.clearAllMocks()
+  acpEnabled = true
 })
 
 describe('AgentPoolArea', () => {
@@ -107,11 +160,11 @@ describe('AgentPoolArea', () => {
     wrapper.unmount()
   })
 
-  it('空态与无可用 CLI 的提示互斥，并可显式刷新 CLI', async () => {
+  it('空态与无已安装 CLI 的提示互斥，并可显式刷新 CLI', async () => {
     const empty = mountPool([])
     await flushPromises()
     expect(empty.find('[data-testid="orchestration-pool-empty"]').exists()).toBe(true)
-    // 空态给可点的创建入口（有就绪 CLI 时可用），点击直接进创建表单
+    // 注册表里已有已安装 CLI，空态给可点的创建入口
     const emptyCreate = empty.find('[data-testid="orchestration-pool-empty-create"]')
     expect(emptyCreate.exists()).toBe(true)
     expect(emptyCreate.attributes('disabled')).toBeUndefined()
@@ -125,18 +178,21 @@ describe('AgentPoolArea', () => {
     )
     await flushPromises()
     expect(noCli.text()).toContain('orchestration.pool.noCli')
-    expect(
-      noCli.find('[data-testid="orchestration-pool-create"]').attributes('disabled'),
-    ).toBeDefined()
+    // 一个已安装 CLI 都没有时不能新建：Agent 类型没有合法可选项
+    expect(noCli.find('[data-testid="orchestration-pool-create"]').attributes('disabled')).toBe('')
     expect(
       noCli.find('[data-testid="orchestration-pool-empty-create"]').attributes('disabled'),
-    ).toBeDefined()
+    ).toBe('')
     await noCli.find('[data-testid="orchestration-pool-refresh-cli"]').trigger('click')
     expect(noCli.emitted('refresh')).toHaveLength(1)
+
+    await noCli.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+    expect(noCli.find('[data-testid="orchestration-pool-form"]').exists()).toBe(false)
     noCli.unmount()
   })
 
-  it('仅 Pi 已安装时，新建 Agent 的 CLI 下拉只包含 Pi', async () => {
+  it('Agent 类型下拉只列 Agent Hub 已安装 CLI', async () => {
     const wrapper = mountPool([])
     await flushPromises()
 
@@ -152,7 +208,7 @@ describe('AgentPoolArea', () => {
     wrapper.unmount()
   })
 
-  it('多个 CLI 已安装时，新建 Agent 下拉使用 Agent Hub 的已安装清单', async () => {
+  it('未安装 CLI 不进入类型下拉，无桥接的已安装 CLI 保留标注', async () => {
     const wrapper = mountPool(
       [],
       [
@@ -172,9 +228,53 @@ describe('AgentPoolArea', () => {
       .find((field) => field.props('testid') === 'orchestration-pool-cli')
     const options = cliField?.props('options') as { value: string; label: string }[]
     expect(options.map((option) => option.value)).toEqual(['pi', 'opencode', 'claude'])
+    expect(options.find((option) => option.value === 'codex')).toBeUndefined()
     expect(options.find((option) => option.value === 'claude')?.label).toContain(
       'orchestration.pool.cliNoBridge',
     )
+    wrapper.unmount()
+  })
+
+  it('编辑已卸载成员：保留原 CLI 且不请求模型 / 思考等级清单', async () => {
+    const offline: AgentProfileView = {
+      ...PROFILE,
+      cli: 'opencode',
+      model: null,
+      thinkingLevel: null,
+      enabled: false,
+      ready: false,
+    }
+    const wrapper = mountPool([offline])
+    await flushPromises()
+    execute.mockClear()
+
+    await wrapper.find('[data-testid="orchestration-pool-edit"]').trigger('click')
+    await flushPromises()
+
+    const cliField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-cli')
+    const options = cliField?.props('options') as {
+      value: string
+      label: string
+      disabled?: boolean
+    }[]
+    expect(options.map((option) => option.value)).toEqual(['pi', 'opencode'])
+    const kept = options.find((option) => option.value === 'opencode')
+    expect(kept?.disabled).toBe(true)
+    expect(kept?.label).toContain('orchestration.pool.cliNotInstalled')
+    expect(cliField?.props('modelValue')).toBe('opencode')
+    // 未安装 CLI 没有可用的能力清单：不发 options 请求，思考下拉为空，模型输入禁用
+    expect(
+      execute.mock.calls.filter(([command]) => command === COMMANDS.AGENT_PROFILE_OPTIONS),
+    ).toHaveLength(0)
+    const thinkingField = wrapper
+      .findAllComponents(AppSelectField)
+      .find((field) => field.props('testid') === 'orchestration-pool-thinking')
+    expect(thinkingField?.props('disabled')).toBe(true)
+    expect(
+      wrapper.find('[data-testid="orchestration-pool-model-custom"]').attributes('disabled'),
+    ).toBe('')
     wrapper.unmount()
   })
 
@@ -386,6 +486,69 @@ describe('AgentPoolArea', () => {
     wrapper.unmount()
   })
 
+  it('思考等级与模型选项跟随当前已安装 CLI 的能力清单', async () => {
+    const wrapper = mountPool(
+      [],
+      [
+        { id: 'pi', displayName: 'Pi', ready: true, orchestratable: true },
+        { id: 'opencode', displayName: 'OpenCode', ready: true, orchestratable: true },
+      ],
+    )
+    await flushPromises()
+    execute.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === COMMANDS.AGENT_PROFILE_LIST) return { profiles: [] }
+      if (command === COMMANDS.AGENT_PROFILE_OPTIONS) {
+        const cli = String((args as { cli?: string } | undefined)?.cli ?? '')
+        return cli === 'pi'
+          ? {
+              cli,
+              installed: true,
+              bridgeCapable: true,
+              models: [
+                { value: 'anthropic/claude-sonnet-4.5', label: 'sonnet', source: 'catalog' },
+              ],
+              thinkingLevels: ['low', 'high'],
+            }
+          : {
+              cli,
+              installed: true,
+              bridgeCapable: true,
+              models: [{ value: 'opencode/gpt-5', label: 'gpt-5', source: 'catalog' }],
+              thinkingLevels: [],
+            }
+      }
+      throw new Error(`unexpected command: ${command}`)
+    })
+
+    await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
+    await flushPromises()
+
+    const fieldByTestId = (testid: string) =>
+      wrapper.findAllComponents(AppSelectField).find((field) => field.props('testid') === testid)
+    let thinking = fieldByTestId('orchestration-pool-thinking')
+    expect((thinking?.props('options') as { value: string }[]).map((o) => o.value)).toEqual([
+      'low',
+      'high',
+    ])
+    let model = fieldByTestId('orchestration-pool-model')
+    expect((model?.props('options') as { value: string }[]).map((o) => o.value)).toEqual([
+      'anthropic/claude-sonnet-4.5',
+      '__custom_model__',
+    ])
+
+    await fieldByTestId('orchestration-pool-cli')?.vm.$emit('update:modelValue', 'opencode')
+    await flushPromises()
+
+    thinking = fieldByTestId('orchestration-pool-thinking')
+    expect(thinking?.props('disabled')).toBe(true)
+    model = fieldByTestId('orchestration-pool-model')
+    expect((model?.props('options') as { value: string }[]).map((o) => o.value)).toEqual([
+      'opencode/gpt-5',
+      '__custom_model__',
+    ])
+    wrapper.unmount()
+  })
+
   it('目录为空（无枚举入口的 CLI）直接给自由输入', async () => {
     const wrapper = mountPool([])
     await flushPromises()
@@ -439,7 +602,7 @@ describe('AgentPoolArea', () => {
     await wrapper.find('[data-testid="orchestration-pool-create"]').trigger('click')
     await flushPromises()
 
-    // 默认仍优先可编排的 pi（opencode 未安装）
+    // 默认仍优先可编排的 pi（opencode 未安装，不在类型候选内）
     const cliField = wrapper
       .findAllComponents(AppSelectField)
       .find((field) => field.props('testid') === 'orchestration-pool-cli')
@@ -573,6 +736,41 @@ describe('AgentPoolArea', () => {
 
     expect(wrapper.find('[data-testid="orchestration-pool-delete-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="orchestration-pool-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ACP agent 显示 adapter 缺失 / 未登录，并提供安装入口', async () => {
+    const wrapper = mountPool(
+      [CODEX_PROFILE],
+      [
+        ...CLI_OPTIONS,
+        { id: 'codex', displayName: 'Codex', ready: true, orchestratable: false },
+      ],
+    )
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-testid="orchestration-pool-adapter-state"]').exists(),
+    ).toBe(true)
+    expect(
+      wrapper.find('[data-testid="orchestration-pool-login-required"]').exists(),
+    ).toBe(true)
+    const install = wrapper.find('[data-testid="orchestration-pool-adapter-install"]')
+    expect(install.exists()).toBe(true)
+    await install.trigger('click')
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_ACP_INSTALL, { cli: 'codex' })
+    wrapper.unmount()
+  })
+
+  it('ACP 总开关关闭时调用 set-enabled', async () => {
+    const wrapper = mountPool([PROFILE])
+    await flushPromises()
+    const toggle = wrapper.find('[data-testid="orchestration-pool-acp-toggle"] input')
+    expect(toggle.exists()).toBe(true)
+    await toggle.setValue(false)
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_ACP_SET_ENABLED, { enabled: false })
     wrapper.unmount()
   })
 })

@@ -14,7 +14,7 @@
  * - S4 豁免项必须写明理由，且理由非空（不留「静默不过」）
  * - S5 模板里用到的每个 `ah-*` 类都能在 styles.css 找到规则（死类/漏样式守门）
  * - S6 插件样式里不再出现 `--text-secondary` / `--color-warning` 直接当文字色
- * - S7 不写死第三方 hex 色板（`--chart-*` 与 Avatar 档位是显式登记的例外）
+ * - S7 不写死第三方 hex 色板（`--ah-chart-*` 与 Avatar 档位是显式登记的例外）
  * - S8 不再出现 `100vh` 魔数（弹窗 `max-height` 是唯一合法例外，因为它 Teleport 到 body）
  */
 
@@ -110,7 +110,7 @@ describe('S2 无文本图形对比度（WCAG 1.4.11）', () => {
 
 describe('S3 分类色组可区分度（4 槽：输入 / 输出 / 缓存读 / 缓存写）', () => {
   it('槽位清单就是 4 个（新增分类必须同步登记）', () => {
-    expect(chart.slots).toEqual(['--chart-c1', '--chart-c2', '--chart-c3', '--chart-c4'])
+    expect(chart.slots).toEqual(['--ah-chart-c1', '--ah-chart-c2', '--ah-chart-c3', '--ah-chart-c4'])
   })
 
   it('任意两槽 ΔE(CIE76) ≥ 25（全组两两，不是只比相邻）', () => {
@@ -135,7 +135,7 @@ describe('S3 分类色组可区分度（4 槽：输入 / 输出 / 缓存读 / �
 
 describe('S3-5 热力图顺序标度（低档豁免的代价：标度本身必须成立）', () => {
   it('四档齐全', () => {
-    expect(heat.steps).toEqual(['--chart-heat-1', '--chart-heat-2', '--chart-heat-3', '--chart-heat-4'])
+    expect(heat.steps).toEqual(['--ah-chart-heat-1', '--ah-chart-heat-2', '--ah-chart-heat-3', '--ah-chart-heat-4'])
   })
 
   it('亮度严格单调（读者才能把「更深 = 更多」记成一条规则）', () => {
@@ -211,7 +211,7 @@ describe('S6 语义 token 不直接当文字色', () => {
 })
 
 describe('S7 无写死第三方色板', () => {
-  /** 允许写死的：--chart-* 数据色、Avatar 档位、品牌 chip 底色（注释已说明理由） */
+  /** 允许写死的：--ah-chart-* 数据色、Avatar 档位、品牌 chip 底色（注释已说明理由） */
   function hardcodedColors(): string[] {
     const body = STYLES.replace(/\/\*[\s\S]*?\*\//g, '')
     const hits: string[] = []
@@ -221,7 +221,7 @@ describe('S7 无写死第三方色板', () => {
 
   it('写死色值仅限已登记的例外（chart 分类色 + 热力色阶 + 品牌 chip 底色）', () => {
     const allowed = new Set([
-      // --chart-c1..c4（分类色；c1/c2 同值于票 13 的 --chart-in/--chart-out）
+      // --ah-chart-c1..c4（分类色；c1/c2 同值于票 13 的 --chart-in/--chart-out）
       '#6f5b3d',
       '#3b3b60',
       '#509b69',
@@ -230,7 +230,7 @@ describe('S7 无写死第三方色板', () => {
       '#7c7ca2',
       '#359756',
       '#d770b4',
-      // --chart-heat-1..4（顺序标度：GitHub 提交节奏贡献图经典绿阶）
+      // --ah-chart-heat-1..4（顺序标度：GitHub 提交节奏贡献图经典绿阶）
       '#9be9a8',
       '#40c463',
       '#30a14e',
@@ -523,10 +523,15 @@ describe('S15 输入框焦点态不与宿主壳焦点环叠成双层边框', () 
   // ——带元素名抬一档特异性，既不依赖 CSS 注入顺序，也不用 !important。
   const SHELL_CSS = resolve(PLATFORM_ROOT, 'wasmnest-desktop/src/shell/styles/shell.css')
 
-  it('宿主壳环仍把 input 算在内（壳若改掉这条，摘环规则要回来复看）', () => {
-    expect(readFileSync(SHELL_CSS, 'utf8')).toMatch(
-      /\.shell-root :is\([^)]*input[^)]*\):focus-visible/,
-    )
+  it('宿主壳环只管键盘可达控件，文本输入由控件自绘（壳若改回来，摘环规则要复看）', () => {
+    const css = readFileSync(SHELL_CSS, 'utf8')
+    const shellFocusGroup = /\.shell-root :is\(([^)]*)\):focus-visible/.exec(css)?.[1] ?? ''
+    expect(shellFocusGroup, '宿主壳环收口清单缺失').not.toBe('')
+    // 文本输入点入即命中 :focus-visible；壳若把它算进收口清单，应用输入框又会叠成
+    // 「1px 边框 + 柔光环 + 外扩实色环」的双层边框。
+    expect(shellFocusGroup).not.toContain('input')
+    // 自绘滑杆仍由壳画环（应用不接管 range 的焦点态）。
+    expect(css).toMatch(/\.shell-root input\[type='range'\]:focus-visible/)
   })
 
   it.each(['input', 'select', 'textarea'])('%s.ah-input 在壳环之上摘掉 outline', (tag) => {

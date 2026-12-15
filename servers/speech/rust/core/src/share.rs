@@ -222,7 +222,7 @@ pub fn create_remote_share(
                     ));
                 }
                 let adapter = normalize_adapter(&settings.remote.adapter)?;
-                let language = normalize_language(&settings.local.language)?;
+                let language = normalize_language(&settings.remote.language)?;
                 let api_key = validate_api_key(credentials.api_key)?;
                 let insecure_http = endpoint.to_ascii_lowercase().starts_with("http://");
                 validate_endpoint(endpoint, insecure_http)?;
@@ -377,7 +377,7 @@ pub fn validate_share(payload: &SpeechRemoteShare) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{LocalSettings, RemoteSettings, XfyunSettings};
+    use crate::settings::{RemoteSettings, XfyunSettings};
     use serde_json::json;
 
     const KEY: &str = "sk-test-12345678";
@@ -386,19 +386,15 @@ mod tests {
 
     fn openai_settings() -> SpeechSettings {
         SpeechSettings {
-            local: LocalSettings {
-                language: "zh".to_string(),
-                ..LocalSettings::default()
-            },
             remote: RemoteSettings {
                 enabled: true,
                 provider: Provider::OpenAi,
                 endpoint: "https://api.example.com/v1/audio/transcriptions".to_string(),
                 adapter: "openai-compatible".to_string(),
                 model: "whisper-1".to_string(),
+                language: "zh".to_string(),
                 ..RemoteSettings::default()
             },
-            ..SpeechSettings::default()
         }
     }
 
@@ -414,7 +410,6 @@ mod tests {
                 },
                 ..RemoteSettings::default()
             },
-            ..SpeechSettings::default()
         }
     }
 

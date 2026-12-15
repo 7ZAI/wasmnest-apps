@@ -85,7 +85,7 @@ describe('mountApp 挂载契约（桌面）', () => {
     root.remove()
   })
 
-  it('壳级浮层接管应用内浮球时，整页从 panel 偏好回退到 full，不留空白页', async () => {
+  it('整页始终全屏，不渲染应用内浮球或 panel 形态（浮球只属于壳级浮层）', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
     const handle = await mountApp(
@@ -93,20 +93,18 @@ describe('mountApp 挂载契约（桌面）', () => {
       mountEnv({
         appInvoke: okInvoke(),
         appStorageGet: vi.fn(async (key: string) =>
-          key === 'nest.prefs' ? { viewMode: 'panel' } : undefined,
+          key === 'nest.prefs' ? { panel: { x: 80, y: 60 } } : undefined,
         ) as AppMountEnv['appStorageGet'],
         overlay: { supported: true, enabled: false },
       }),
     )
     await flushPromises()
 
-    expect(root.querySelector('[data-testid="nest-floatball"]')).not.toBeNull()
-
-    handle.setOverlayState?.({ supported: true, enabled: true })
-    await flushPromises()
-
     expect(root.querySelector('[data-testid="nest-chat"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="nest-floatball"]')).toBeNull()
+    expect(root.querySelector('[data-testid="nest-quickpanel"]')).toBeNull()
+    expect(root.querySelector('[data-testid="nest-collapse-to-float"]')).toBeNull()
+    expect('setOverlayState' in handle).toBe(false)
 
     await handle.unmount()
     root.remove()
@@ -162,6 +160,26 @@ describe('mountApp 挂载契约（桌面）', () => {
     handle.setLocale?.('zh-CN')
     await flushPromises()
     expect(root.textContent).not.toContain(en['assistant.chat.newTask'])
+
+    await handle.unmount()
+    root.remove()
+  })
+
+  it('平台返回键经挂载句柄关闭应用内设置抽屉', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const handle = await mountApp(root, mountEnv({ appInvoke: okInvoke() }))
+    await flushPromises()
+
+    const open = root.querySelector<HTMLButtonElement>('[data-testid="nest-open-settings"]')
+    open?.click()
+    await flushPromises()
+    expect(root.querySelector('[data-testid="nest-settings-layer"]')).not.toBeNull()
+
+    expect(handle.back?.()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(root.querySelector('[data-testid="nest-settings-layer"]')).toBeNull()
+    expect(handle.back?.()).toBe(false)
 
     await handle.unmount()
     root.remove()

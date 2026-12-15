@@ -47,9 +47,7 @@ use layout::Layout;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU32, Ordering};
 use wasmnest_plugin_api::events::ProcessDoneEvent;
-use wasmnest_plugin_api::host::{
-    HostApp, HostFs, HostLog, HostProcess, HostStorage, ProcessSyncResult,
-};
+use wasmnest_plugin_api::host::{HostApp, HostLog, HostProcess, HostStorage, ProcessSyncResult};
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 /// 下载上限：36~58 MB 在慢网下的容忍值（超时按失败处理并 kill 进程树）
@@ -506,12 +504,10 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()
     if entry.kind != "bootstrap" {
         return Ok(());
     }
-    let output = h
-        .fs_read(&entry.output_path)
+    let output = super::runs::take(&h, &entry.output_path)
         .ok()
         .flatten()
         .unwrap_or_default();
-    let _ = h.fs_delete(&entry.output_path);
 
     let mut st = state::read(&h);
     if st["runId"].as_str() != Some(event.run_id.as_str()) {

@@ -120,7 +120,7 @@ function edgeActive(from: string, to: string): boolean {
             v-for="position in layout.nodes"
             :key="position.key"
             type="button"
-            class="absolute flex flex-col justify-center gap-1 rounded-btn border px-3 text-left transition-[border-color,background-color,box-shadow] duration-200 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            class="absolute flex flex-col justify-center gap-1 rounded-btn border px-3 text-left transition-[border-color,background-color,box-shadow] duration-200 hover:shadow-card-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             :class="[
               toneClass(position.key),
               selectedKey === position.key

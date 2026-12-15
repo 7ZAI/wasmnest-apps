@@ -33,7 +33,9 @@
       </svg>
     </button>
 
+    <!-- structured run 没有 PTY：不提供独立终端窗口入口 -->
     <button
+      v-if="run.launchMode !== 'structured'"
       class="w-5 h-5 shrink-0 rounded-[4px] flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
       :title="t('project.run.openWindow')"
       data-testid="run-tile-open"

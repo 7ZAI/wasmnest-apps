@@ -38,17 +38,29 @@ const DEFAULT_PLUGINS_DIR = join('.build', 'plugins')
 const PLUGIN_ID = 'com.wasmnest.bedcode'
 const RUST_LIB_NAME = 'bedcode_plugin_terminal_session'
 
-// ==================== 内嵌 worker（符号大纲） ====================
+// ==================== 内嵌 worker（符号大纲 / 会话扫描） ====================
 // worker 与主插件是两种组件形状：worker 零宿主 import、唯一导出 `worker.run`，
-// 契约面是 `worker-guest` world（一期 wasip2 only），而主插件是 wasip3。
-// **两条工具链轴因此不同**：pinned nightly 只带 wasip3，wasip2 在 stable 上——
-// 故 worker 用 stable 编，不能套用主插件的 `wasip3CargoEnv()`。
+// 契约面是 `worker-guest` world；宿主 worker linker 只装配 WASI 0.3，因此
+// worker 与主插件同走 pinned nightly 的 wasm32-wasip3 轴（wasip2 产物会在
+// 实例化期 failed）。
 const WORKER_TARGET = WORKER_WASM_TARGET
-const WORKER_LIB_NAME = 'bedcode_outline_worker'
 /** 产物内的 worker 子目录（宿主按 `plugin_dir/worker/<file>` 定位） */
 const WORKER_DIR = 'worker'
 /** 与 plugin.json `workers[]` 逐条对应：name = host-worker.submit 的寻址键 */
-const WORKERS = [{ name: 'outline', file: 'outline.wasm' }]
+const WORKERS = [
+  {
+    name: 'outline',
+    file: 'outline.wasm',
+    crateDir: 'worker',
+    libName: 'bedcode_outline_worker',
+  },
+  {
+    name: 'usage',
+    file: 'usage.wasm',
+    crateDir: 'worker-usage',
+    libName: 'bedcode_usage_worker',
+  },
+]
 
 // 插件调试模式：WASMNEST_PLUGIN_DEBUG=1 → wasm 以 debug profile 构建（保留 DWARF，
 // 宿主开启 backtrace 行号栈用）；release 构建忽略（宿主侧以 cfg!(debug_assertions)
@@ -125,13 +137,15 @@ function buildRust() {
 }
 
 function buildWorkers() {
-  console.log('\n[build] ====== Building embedded workers (WASM wasip2) ======')
-  run(
-    `cargo build --target ${WORKER_TARGET} --target-dir ${WASM_TARGET_DIR} --manifest-path worker/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
-    // worker 契约一期 wasip2：pinned nightly 没有该 target，必须用 stable。
-    // 目标三元组与主插件不同，共用 target-dir 不会撞产物。
-    { env: workerCargoEnv() },
-  )
+  console.log('\n[build] ====== Building embedded workers (WASM wasip3) ======')
+  for (const { crateDir } of WORKERS) {
+    run(
+      `cargo build --target ${WORKER_TARGET} --target-dir ${WASM_TARGET_DIR} --manifest-path ${crateDir}/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+      // worker 与主插件同走 pinned nightly（wasm32-wasip3 std）；目标三元组相同、
+      // 共用 target-dir，依赖图复用。
+      { env: workerCargoEnv() },
+    )
+  }
 }
 
 /** 随包 Agent hook 脚本（部署到用户项目里的集成入口，hooks.rs 按名取用） */
@@ -140,6 +154,7 @@ const HOOK_SCRIPTS = [
   'codex_task_hook.py',
   'wasmnest_bridge_pi.ts',
   'wasmnest_bridge_opencode.ts',
+  'wasmnest_acp_sidecar.mjs',
 ]
 
 /** 复制存在的可选随包资源（缺失即跳过）；flatten 时压平一级路径，落资源目录根 */
@@ -166,7 +181,26 @@ function copyArtifacts(opts = {}) {
   //      的语义就是「只改前端，wasm 保持现状」；共享 wasm target 被 cargo clean 清掉
   //      （平台仓 15G 阈值自动清理）时这是唯一正确的来源。
   const candidates = [
+    // 受管 cargo 可能忽略 `--target-dir`，产物落到当前目录的 ./target；
+    // 依次尝试 app 根 / rust crate 根 / 共享目标目录，避免拿到上一份旧 wasm。
+    resolve(ROOT, 'target', WASM_TARGET, WASM_PROFILE, `${RUST_LIB_NAME}.wasm`),
+    resolve(ROOT, 'rust', 'target', WASM_TARGET, WASM_PROFILE, `${RUST_LIB_NAME}.wasm`),
     resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
+    resolve(
+      ROOT,
+      'target',
+      WASM_TARGET,
+      DEBUG_MODE ? 'release' : 'debug',
+      `${RUST_LIB_NAME}.wasm`,
+    ),
+    resolve(
+      ROOT,
+      'rust',
+      'target',
+      WASM_TARGET,
+      DEBUG_MODE ? 'release' : 'debug',
+      `${RUST_LIB_NAME}.wasm`,
+    ),
     resolve(
       ROOT,
       `${WASM_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
@@ -196,13 +230,24 @@ function copyArtifacts(opts = {}) {
 
   // worker wasm 同理：先解析出每个 worker 的产物源，再清空目标目录。
   // 候选顺序与主 wasm 一致（本次 profile → 另一 profile → 仅前端构建时复用既有产物）。
-  const workerSources = WORKERS.map(({ name, file }) => {
+  const workerSources = WORKERS.map(({ name, file, libName, crateDir }) => {
+    // 产物可能在两处：crate 自己的 target（cargo 对独立 manifest 的默认落点）
+    // 或共享 WASM_TARGET_DIR（--target-dir 在部分环境被忽略时仍能兜底）。
     const candidates = [
-      resolve(ROOT, `${WASM_TARGET_DIR}/${WORKER_TARGET}/${WASM_PROFILE}`, `${WORKER_LIB_NAME}.wasm`),
+      resolve(ROOT, crateDir, 'target', WORKER_TARGET, WASM_PROFILE, `${libName}.wasm`),
+      resolve(ROOT, `${WASM_TARGET_DIR}/${WORKER_TARGET}/${WASM_PROFILE}`, `${libName}.wasm`),
+      resolve(
+        ROOT,
+        crateDir,
+        'target',
+        WORKER_TARGET,
+        DEBUG_MODE ? 'release' : 'debug',
+        `${libName}.wasm`,
+      ),
       resolve(
         ROOT,
         `${WASM_TARGET_DIR}/${WORKER_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
-        `${WORKER_LIB_NAME}.wasm`,
+        `${libName}.wasm`,
       ),
     ]
     if (opts.wasmRebuilt === false) {

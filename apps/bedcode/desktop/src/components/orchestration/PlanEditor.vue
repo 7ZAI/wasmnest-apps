@@ -283,7 +283,7 @@ function errorLabel(code: string): string {
           >
           <button
             type="button"
-            class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--color-danger-light)] hover:text-[var(--color-danger-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            class="flex h-6 w-6 items-center justify-center rounded-btn text-[var(--text-tertiary)] transition-colors hover:bg-[var(--color-danger-light)] hover:text-[var(--color-danger-ink)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             :aria-label="t('orchestration.planEditor.removeNode')"
             :title="t('orchestration.planEditor.removeNode')"
             data-testid="orchestration-plan-node-remove"
@@ -363,7 +363,7 @@ function errorLabel(code: string): string {
                 <button
                   v-if="other.key !== node.key"
                   type="button"
-                  class="wb-mono rounded-tag border px-1.5 py-0.5 text-[calc(11px*var(--ui-scale))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  class="wb-mono rounded-tag border px-1.5 py-0.5 text-[calc(11px*var(--ui-scale))] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                   :class="
                     node.dependsOn.includes(other.key)
                       ? 'border-[var(--color-primary)] bg-[var(--color-primary-light)] text-[var(--color-primary)]'

@@ -62,7 +62,19 @@ const CODEX_TOOL_TEXT_CAP: usize = 1000;
 ///
 /// 未知变体一律跳过（Codex 每版本都在加新事件），坏行计入 `skipped_lines`。
 pub(crate) fn parse_codex_session(content: &str) -> ParsedSession {
-    let mut session = ParsedSession::default();
+    parse_codex_session_inner(content, false)
+}
+
+/// 扫描专用：只聚合不收集事件
+pub(crate) fn parse_codex_session_summary(content: &str) -> ParsedSession {
+    parse_codex_session_inner(content, true)
+}
+
+fn parse_codex_session_inner(content: &str, summary_only: bool) -> ParsedSession {
+    let mut session = ParsedSession {
+        summary_only,
+        ..Default::default()
+    };
     let mut current_model: Option<String> = None;
     // 权威面覆盖到的调用 id：回退面里同 id 的 function_call / function_call_output
     // 是同一件事的重复投影（实机 CommandExecution.id === function_call.call_id）
@@ -222,18 +234,21 @@ pub(crate) fn parse_codex_session(content: &str) -> ParsedSession {
             }
             // response_item 是回退面：先进缓冲，末尾按权威面在场与否结算
             "response_item" => {
-                if let Some((role, text, model, tool_use_id, _)) =
-                    codex_response_item_event(payload)
-                {
-                    fallback.push(NormalizedEvent {
-                        ts,
-                        role,
-                        text,
-                        model,
-                        tokens: None,
-                        error: false,
-                        tool_use_id,
-                    });
+                // 回退面只为事件流服务；扫描 summary-only 不驻留事件
+                if !session.summary_only {
+                    if let Some((role, text, model, tool_use_id, _)) =
+                        codex_response_item_event(payload)
+                    {
+                        fallback.push(NormalizedEvent {
+                            ts,
+                            role,
+                            text,
+                            model,
+                            tokens: None,
+                            error: false,
+                            tool_use_id,
+                        });
+                    }
                 }
             }
             // session_state / compacted / world_state / token_usage_record：
@@ -256,18 +271,20 @@ pub(crate) fn parse_codex_session(content: &str) -> ParsedSession {
     //   `summary` 有明文的形态不丢内容）。
     //
     // 权威面缺席（更老版本 rollout）时全部回填——那是当时唯一的消息面。
-    if item_face_seen {
-        fallback.retain(|e| {
-            e.role != ROLE_USER
-                && e.role != ROLE_ASSISTANT
-                && e.role != ROLE_SYSTEM
-                && !e
-                    .tool_use_id
-                    .as_deref()
-                    .is_some_and(|id| item_call_ids.contains(id))
-        });
+    if !session.summary_only {
+        if item_face_seen {
+            fallback.retain(|e| {
+                e.role != ROLE_USER
+                    && e.role != ROLE_ASSISTANT
+                    && e.role != ROLE_SYSTEM
+                    && !e
+                        .tool_use_id
+                        .as_deref()
+                        .is_some_and(|id| item_call_ids.contains(id))
+            });
+        }
+        session.events.append(&mut fallback);
     }
-    session.events.append(&mut fallback);
 
     // 标题兜底：无权威 user 事件时取首条 assistant 正文（必须在回退面回填
     // 之后——老格式的标题只能取自回填进来的正文）

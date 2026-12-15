@@ -6,9 +6,10 @@
  * 本文件不写 :root token 兜底：挂载包 CSS 由 JS 在宿主 style.css 之后注入，
  * 同特异性的 :root 会覆盖宿主的浅色 --bg-page（一挂载应用整窗变暗）。
  */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4：content 由 @config 指向本工程 tailwind.config.js；source(none) 关掉自动探测，
+   避免从 cwd 扫到 node_modules / target 等大目录。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
 
 /* ==================== 页面基底 ==================== */
 
@@ -847,6 +848,15 @@
   color: var(--text-primary);
   font-size: calc(13px * var(--ui-scale));
   font-variant-numeric: tabular-nums;
+}
+
+/* 告警阈值输入用 type=text + inputmode=numeric，上面的步进器样式规则匹配不到它；
+   聚焦态统一收在这里：抑制浏览器默认描边，用边框换色 + 柔光环，避免与 1px 边框
+   叠成两层。 */
+.mn-alert-field input:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-input-focus);
 }
 
 .mn-alert-field-hint {

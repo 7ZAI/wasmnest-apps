@@ -51,6 +51,46 @@ fn create_update_delete_round_trip() {
 }
 
 #[test]
+fn create_rejects_uninstalled_cli_even_when_disabled() {
+    let store = MemoryStore::new();
+    let mut raw = input("离线预置", "pi");
+    raw.enabled = false;
+    let err = create(&store, &raw, CliFacts { installed: false }, "t").unwrap_err();
+    assert!(err.starts_with("profile-cli-not-installed:"), "{err}");
+    assert!(list(&store).unwrap().is_empty());
+}
+
+#[test]
+fn update_keeps_existing_uninstalled_cli_but_rejects_switching_to_one() {
+    let store = MemoryStore::new();
+    let created = create(&store, &input("旧实现", "pi"), facts(), "t").expect("create");
+
+    let mut keep = input("旧实现", "pi");
+    keep.enabled = false;
+    let updated = update(
+        &store,
+        &created.id,
+        &keep,
+        CliFacts { installed: false },
+        "t2",
+    )
+    .expect("an existing disabled profile may survive an uninstalled CLI");
+    assert!(!updated.enabled);
+
+    let switch = input("换 CLI", "opencode");
+    let err = update(
+        &store,
+        &created.id,
+        &switch,
+        CliFacts { installed: false },
+        "t3",
+    )
+    .unwrap_err();
+    assert!(err.starts_with("profile-cli-not-installed:"), "{err}");
+    assert_eq!(get(&store, &created.id).unwrap().unwrap().cli, "pi");
+}
+
+#[test]
 fn update_requires_an_existing_profile() {
     let store = MemoryStore::new();
     let err = update(&store, "missing", &input("a", "pi"), facts(), "t").unwrap_err();

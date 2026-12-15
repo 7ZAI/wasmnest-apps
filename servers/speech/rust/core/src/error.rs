@@ -19,7 +19,7 @@ pub enum SpeechError {
     /// 音频格式不合法
     #[error("invalid audio: {0}")]
     AudioInvalid(String),
-    /// 本地通道不支持的容器
+    /// 本地通道不支持的容器（桌面本机识别已退役；保留分类用于历史记录与移动端映射）
     #[error("local channel does not support this audio: {0}")]
     AudioUnsupportedLocal(String),
     /// 没有可用通道

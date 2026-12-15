@@ -7,7 +7,7 @@
   >
     <!-- 头像：user 人形图标；assistant 受支持供应商显示品牌 logo，其余 bot 图标 -->
     <div
-      class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm mt-0.5"
+      class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-sm mt-0.5"
       :class="
         isUser
           ? 'bg-[var(--color-primary)] text-[var(--color-primary-contrast)]'
@@ -69,7 +69,7 @@
           @click="reasoningExpanded = !reasoningExpanded"
         >
           <svg
-            class="w-3 h-3 flex-shrink-0 transition-transform duration-200"
+            class="w-3 h-3 shrink-0 transition-transform duration-200"
             :class="reasoningExpanded ? 'rotate-90' : ''"
             fill="none"
             stroke="currentColor"
@@ -113,7 +113,7 @@
       <!-- 底部操作行（悬停显示；复制/删除置于消息末尾，主流布局） -->
       <div class="flex justify-end">
         <div
-          class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded-btn bg-[var(--bg-card)] border border-[var(--border)] shadow-sm"
+          class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded-btn bg-[var(--bg-card)] border border-[var(--border)] shadow-xs"
         >
           <button
             class="p-1 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] rounded transition-colors"

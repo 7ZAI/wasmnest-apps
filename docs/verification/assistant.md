@@ -128,7 +128,7 @@
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | 真实宿主目验（`pnpm run dev:host`） | ⏭ 未跑 | 需要与 `host-runtime.lock.json` 匹配的宿主产物；本机 lock 与平台 SDK/WIT 版本存在既有漂移风险 |
-| 桌面 E2E（`node scripts/e2e.mjs --app assistant`） | ⏭ 未跑 | 仓库此前没有 `assistant.spec.ts`；真实宿主前置未满足。新增锚点已就绪（`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-collapse-to-float`、`nest-mascot`） |
+| 桌面 E2E（`node scripts/e2e.mjs --app assistant`） | ⏭ 未跑 | 仓库此前没有 `assistant.spec.ts`；真实宿主前置未满足。新增锚点已就绪（`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-mascot`；`nest-collapse-to-float` 已于 2026-12-11 移除，见 §8） |
 | 移动端真机 | ⏭ 未跑 | 移动端本期不启用浮球（`interactiveFloat` 缺省 false），共享组件改动需真机回归 |
 | 动效与真实流式 | ⏭ 未验 | 预览用 mock 流式与静态状态；真实 provider / 权限 / 加密链路需真实宿主 |
 | 图片 / 语音 / 附件 | ⏭ 不做 | 本期非目标，未引入 |
@@ -246,3 +246,105 @@
 | 真实宿主目验 | ⏭ 未跑 | 本机 `host-runtime.lock.json` 与平台 SDK/WIT 存在既有漂移；本轮仅做自动化与构建验证 |
 | 桌面 E2E / 真机 E2E | ⏭ 未跑 | 同上前置未满足；口令门相关锚点已删除，后续 E2E 需按新交互更新 |
 | 旧版本降级打开新库 | ⏭ 未验 | v3 库被旧版打开应命中「数据库版本高于支持」降级保护（代码路径保留），待真机核实 |
+---
+
+## 8. 2026-12-11 浮层收敛：壳级小窗可全局拖动，整页移除浮球
+
+### 8.1 变更范围
+
+- **小窗全局拖动**：壳级常驻小窗（`QuickPanel`）头部可拖动，在宿主窗口内任意移动；位置写入应用偏好 `panel`，重新装载 / 窗口缩放后保持，缺省仍落右下角。拖动与窗内按钮点击互不干扰。
+- **删除整页收起浮球**：移除对话侧栏底部的「收起为浮球」（`nest-collapse-to-float`）与 `viewMode: 'full' | 'panel'` 应用内形态。整页始终渲染完整 `nest-chat`，不再出现只显示一个浮球的应用页面。
+- **浮球归属**：浮球 / 小窗只由壳级 `contributes.globalOverlay`（`ShellOverlayHost`，宿主主页面 / 系统页常驻）装载；进入 Nest 整页时壳级浮层暂停，返回宿主主页面后恢复。
+- **清理**：删除不再使用的 `shared/ui/float-position.ts`、应用内浮球样式状态与 `assistant.float.collapse` 文案；`NestPreferences` 移除 `viewMode` / `panelOpen` / `float`，新增 `panel`。
+- **宿主机契约**：小窗位置走应用自身 `appStorage` 偏好，不新增壳侧字段；平台仓无需改动。
+
+### 8.2 锚点变化
+
+- 新增：`nest-quickpanel-drag`（小窗头部拖动区）。
+- 移除：`nest-collapse-to-float`（整页侧栏收起入口）。
+- 沿用：`nest-floatball`、`nest-quickpanel`、`nest-quickpanel-close`、`nest-quickpanel-expand`、`nest-mascot`。
+
+### 8.3 验证结果（实跑）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| 桌面单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **282 passed**（33 文件；新增小窗位置恢复 / 拖动回写 / 头部按钮不触发拖动 / 方向键移动与 live region 播报 / 非法位置回退） |
+| 移动单测 | `pnpm run test:run`（`servers/assistant/mobile`） | **71 passed**（12 文件） |
+| 桌面类型检查 | `pnpm exec vue-tsc --noEmit`（`servers/assistant/desktop`） | **0 error** |
+| 助手 lint | `pnpm exec eslint servers/assistant --ext .ts,.vue` | **0 error**（3 条既有 `one-component-per-file` warning） |
+| 桌面前端构建 | `pnpm run build:frontend`（`servers/assistant/desktop`） | **绿**，`dist/index.js` 472.59 kB（gzip 133.50 kB） |
+| 平台边界锁 | `pnpm exec vitest run src/__tests__/hostAppBoundaryLock.test.ts`（平台仓 `wasmnest-desktop`） | **7 passed**（entry.ts 契约面未断裂） |
+| 平台桌面全量 | `pnpm run test:run`（平台仓 `wasmnest-desktop`） | ⚠ 2 failed / 1182 passed；失败为 `runtimeCrateGate`（lib crate 锁）与 `useShellApps`（清单重试计时），均与本轮 assistant 改动无关 |
+| 移动类型检查 | `pnpm exec vue-tsc --noEmit`（`servers/assistant/mobile`） | ⚠ 3 个既有错误（`providerImportPanel.test.ts` / `useMobileVoiceInput.test.ts`，未改动文件），非本轮引入 |
+
+### 8.4 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主目验 | ⏭ 未跑 | 需匹配 `host-runtime.lock.json` 的宿主；小窗全窗口拖动与壳级浮层暂停需在真实宿主复验 |
+| 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts`；新锚点见 §8.2 |
+| 移动真机 | ⏭ 未跑 | 移动端仅有浮球快捷入口，本次共享 i18n / prefs 改动已跑单测，真机需回归 |
+---
+
+## 9. 2026-12-15 Nest AI 文本服务（跨应用无状态生成）
+
+### 9.1 变更范围
+
+- **新增互调 API**：`com.wasmnest.assistant.ai-service-status`（只读就绪状态）与 `com.wasmnest.assistant.generate`（无状态流式生成）；桌面 / 移动 manifest 同步声明，共享 Rust crate 单一实现。
+- **供应商与密钥**：只用 `assistant_providers` 中唯一默认记录，要求 Base URL / 模型非空且方言为 `openai-compatible`；密钥从 `provider:<id>` 保险库槽解密后只用于构造上游 `Authorization` 头。
+- **流式通道**：宿主 `http_fetch`（`stream: true`、`sseFormat: ""`）raw SSE，事件名精确为 `assistant:generate:<streamId>`；调用方前端自行解析 SSE。
+- **准入**：调用方身份取宿主 `host-api-call` 落章的 `BusMessage.sender`；P0 白名单仅 `com.wasmnest.lanbitou`，未列入的调用方在读取供应商与触网前被 `caller-denied` 拒绝。
+- **审计**：受理成功写一条 `assistant_audit`（`tool_id = assistant.generate`、调用方、`command = generate`、`decision = allowed`、参数摘要、`risk = read`、`user_visible = false`）；运行日志记录调用方、供应商、模型、输入字符数与生成参数；均不记录正文与密钥。
+- **并发**：同一调用方同时 1 条生成；活动槽按宿主 HTTP 总超时（120 s）加 5 s 余量释放，tick 每秒清理。
+- **文档**：`servers/assistant/README.md`、`CHANGELOG.md` 同批更新。
+
+### 9.2 手工验收步骤
+
+前提：桌面宿主已装载 Nest 与烂笔头；Nest 设置中至少配置一个 OpenAI 兼容供应商并保存 API Key。
+
+| # | 步骤 | 期望 |
+| --- | --- | --- |
+| 1 | 调 `assistant.ai-service-status`（无默认供应商） | `ready=false`，`reason=not-configured` |
+| 2 | 默认供应商缺 API Key | `ready=false`，`reason=credential-missing` |
+| 3 | 默认供应商密钥解密失败 / 本地密钥未就绪 | `ready=false`，`reason=credential-unreadable` |
+| 4 | 默认供应商为 Anthropic / Gemini | `ready=false`，`reason=provider-unsupported` |
+| 5 | 默认供应商为 OpenAI 兼容且配置完整 | `ready=true`，返回 `{id, name, apiStyle, model}`；不触网、不返回密钥 |
+| 6 | 合法 `generate`（streamId 8–64、含 user、参数在范围内） | 返回 `{streamId, streamEvent, provider}`，`streamEvent = assistant:generate:<streamId>` |
+| 7 | 调用方前端监听事件 | 收到 `{chunk}` 分片并自行解析 SSE；正常结束收到 `{done:true}` |
+| 8 | 生成期间检查 Nest 会话 / 消息 / 记忆 | 不新增会话、不写消息、不写记忆，无工具调用与通知 |
+| 9 | messages 为空 / 缺 user / role 非法 / content 为空 | `assistant.ai.invalid-request`，不触网 |
+| 10 | 单条 > 32,000 字符 / 合计 > 64,000 / 条数 > 64 | `assistant.ai.too-large`，不触网 |
+| 11 | maxTokens 越界 / 非整数；temperature 越界 / 非数字 | `assistant.ai.invalid-request` |
+| 12 | streamId 过短 / 非法字符 / 与其他调用方活动流重复 | `invalid-request` / `busy` |
+| 13 | 同一调用方并发第二次 `generate` | `assistant.ai.busy`，不创建第二条流 |
+| 14 | 白名单外调用方（如 BedCode） | `assistant.ai.caller-denied`，不读供应商、不触网 |
+| 15 | 供应商 401 / 403、429、非 SSE、空内容、断流 | 宿主错误事件透传（`{error, done:true}`）；调用方保留已收到分片并自行决定重试 |
+| 16 | 宿主拒绝出站 | 受理阶段 `assistant.ai.egress-denied`，不换端点、不重试 |
+| 17 | 审计页 | 每次受理成功新增一行 `assistant.generate`，只含摘要与输入字符数，不含正文 / 密钥 / 输出 |
+| 18 | 供应商切换或密钥更新后再次调用 | 下一次请求立即生效，无需重启 |
+| 19 | Nest 原有对话 | 打开、发送、流式接收、记忆与工具行为不变 |
+| 20 | 移动端调用 | 无回复（移动端 fail-closed 拒绝，不匿名放行）；桌面不受影响 |
+
+### 9.3 本轮已跑命令（实跑结果）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust native 单测 | `cargo test --manifest-path servers/assistant/rust/plugin/Cargo.toml` | **72 passed**（新增 ai_service 19 项：请求校验 / 边界 / URL 归一 / 默认供应商 / 事件名 / 错误分类 / 白名单；连续多轮全绿；一次语音测试并行偶发失败，单独与全量重跑均通过，属既有共享状态 flake） |
+| Rust clippy | `cargo clippy --manifest-path ... --all-targets -- -D warnings -A clippy::too_many_arguments` | **0 error**（排除一条既有 `audit::make_entry` 参数过多告警，非本轮引入） |
+| 桌面 wasm 构建 | `pnpm run build:rust`（`servers/assistant/desktop`） | **绿**（`wasm32-wasip3` release，产物注入 wasmHash 并复制到 `.build/plugins`） |
+| 移动组件化构建 | `pnpm run build`（`servers/assistant/mobile`） | **绿**（`wasm32-unknown-unknown` + componentize + 前端；产物入移动宿主 resources） |
+| manifest 校验 | `manifest-validate.js`（双端 `plugin.json`） | **0 error** |
+| 桌面前端单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **284 passed**（33 文件） |
+| 移动前端单测 | `pnpm run test:run`（`servers/assistant/mobile`） | **71 passed**（12 文件） |
+
+### 9.4 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主互调 | ⏭ 未跑 | 需真实宿主 + 宿主侧 `ApiRegistry` 登记与白名单调用方；本轮只做 native / wasm 构建与 manifest 校验 |
+| 真实供应商链路 | ⏭ 未跑 | 需用户 API Key；未对真实 401 / 429 / 非 SSE 响应做端到端取证 |
+| 流内错误分类 | ⚠ 机制边界 | 宿主 raw SSE 事件只经前端事件通道投递，Nest wasm 看不到流内容；服务只能对预检与受理失败给 `assistant.ai.<kind>`，流内错误须调用方前端按宿主错误串映射 |
+| 输出摘要 / 输出字符数 | ⚠ 机制边界 | 流式分片不经过 Nest，审计 `result_digest` 与输出字符数不可得；未伪造数据 |
+| 活动槽释放 | ⚠ 实现边界 | 服务无法观察流结束事件，按宿主 HTTP 总超时加 5 s 释放；调用方须避免复用已结束 streamId，跨调用方重复 streamId 一律 `busy` |
+| 移动端互调 | ⚠ 平台缺口 | 移动总线回调不携带 sender，无法做调用方白名单；移动端 fail-closed 拒绝，调用无回复。API 声明保留契约一致，待宿主补齐身份通道后启用 |
+| 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts` 互调用例；真实宿主目验按 §9.2 执行 |

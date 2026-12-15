@@ -1,9 +1,8 @@
 // 平台 SDK 本地 link 的纯实现（plan / apply / revert / status）。
 //
-// 背景（A2 票据 / spec D11①②⑤）：
-// - 默认路径 = **发布物**：npm SDK 用精确版本（`0.0.3`），Rust SDK 用
-//   `version = "=0.0.3"`；应用仓不依赖平台工作树；
-// - 平台仓开发者需要把 SDK / 能力仓 dev-deps 指回本地源码时，显式运行
+// 口径：
+// - 默认路径 = **发布物**：桌面 / 移动 npm SDK 用精确版本；应用仓不依赖平台工作树；
+// - 本地开发需要把 SDK / 能力仓 dev-deps 指回本地源码时，显式运行
 //   `scripts/link-platform-sdk.mjs` 切换；`unlink-platform-sdk.mjs` 还原；
 // - link 状态只存在于工作区（package.json 的 `file:`、`.cargo/config.toml` 的
 //   `[patch]`、根 `.platform-sdk-link.json`），**不可提交**。
@@ -16,8 +15,51 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { listProjects } from './lib/projects.mjs'
 
 export const SDK_PACKAGE_NAME = '@binblink/wasmnest-plugin-sdk-desktop'
-/** 未发布 / 发布后都应保持的精确版本（与 host-runtime.lock 的 sdkVersion 同轴） */
-export const SDK_EXACT_VERSION = '0.0.3'
+export const MOBILE_SDK_PACKAGE_NAME = '@binblink/wasmnest-plugin-sdk-mobile'
+/** 未发布 / 发布后都应保持的精确版本（与 host-runtime.lock 的 sdkVersion 同轴；缺 lock 时兜底） */
+export const SDK_EXACT_VERSION = '0.0.1'
+
+/** 从 host-runtime.lock.json 读取发布版 SDK 精确版本；缺 lock 时用常量兜底 */
+export function resolveSdkExactVersion(appsRoot) {
+  const lockFile = join(resolve(appsRoot), 'host-runtime.lock.json')
+  if (existsSync(lockFile)) {
+    try {
+      const lock = JSON.parse(readFileSync(lockFile, 'utf8'))
+      const version = lock?.hostRuntime?.sdkVersion
+      if (typeof version === 'string' && version) return version
+    } catch (error) {
+      // lock 损坏不阻断 unlink，但必须显性告警：否则会静默按常量改写依赖版本
+      console.warn(
+        `[link-platform-sdk] ${lockFile} 无法解析，回退 SDK 精确版本 ${SDK_EXACT_VERSION}：`,
+        error,
+      )
+    }
+  }
+  return SDK_EXACT_VERSION
+}
+
+/**
+ * 平台 SDK 目标：
+ * - 桌面：根工程 + 全部 desktop 工程声明；
+ * - 移动：全部 mobile 工程声明（根不依赖移动 SDK）。
+ */
+export const SDK_TARGETS = Object.freeze([
+  {
+    name: SDK_PACKAGE_NAME,
+    end: 'desktop',
+    includeRoot: true,
+    packageDir: (platformRoot) =>
+      join(resolve(platformRoot), 'wasmnest-desktop', 'packages', 'plugin-sdk-desktop'),
+  },
+  {
+    name: MOBILE_SDK_PACKAGE_NAME,
+    end: 'mobile',
+    includeRoot: false,
+    packageDir: (platformRoot) =>
+      join(resolve(platformRoot), 'wasmnest-mobile', 'packages', 'plugin-sdk-mobile'),
+  },
+])
+
 /**
  * marker（gitignore）：记录 link 前的原始 spec，供 unlink 精确还原
  */
@@ -28,36 +70,65 @@ export const LINK_BLOCK_END = '# <<< wasmnest-platform-sdk-link <<<'
 
 /** bedcode dev-deps 里对能力仓的 crates.io 依赖（逐个列出以生成本地 patch） */
 export const LIB_CRATES = Object.freeze([
-  'wasmnest-server-base',
-  'wasmnest-server-core',
+  'wasmnest-base',
   'wasmnest-server-http',
   'wasmnest-server-websocket',
 ])
 
-/** 平台仓内的桌面 SDK 包目录 */
+/** 平台仓内的桌面 SDK 包目录（保留旧导出） */
 export function sdkPackageDir(platformRoot) {
-  return join(resolve(platformRoot), 'wasmnest-desktop', 'packages', 'plugin-sdk-desktop')
+  return SDK_TARGETS[0].packageDir(platformRoot)
 }
 
 /**
- * 全部桌面工程目录（**枚举经 `scripts/lib/projects.mjs`**，覆盖 apps + servers 两个
- * 分组）：link / unlink / status 都按它走，新增工程不再需要改清单。
+ * 指定端的全部工程目录（**枚举经 `scripts/lib/projects.mjs`**，覆盖 apps + servers
+ * 两个分组）：link / unlink / status 都按它走，新增工程不再需要改清单。
  *
  * 只要求 `package.json`（不要求 `plugin.json`）：link 的判据是「这个工程声明了 SDK
  * 依赖」，测试 fixture 也按这个口径构造。
  */
-export function desktopAppDirs(appsRoot) {
+export function appDirs(appsRoot, end) {
   return listProjects({
     root: resolve(appsRoot),
-    ends: ['desktop'],
+    ends: [end],
     requirePackage: true,
   }).map((project) => project.dir)
 }
 
+export function desktopAppDirs(appsRoot) {
+  return appDirs(appsRoot, 'desktop')
+}
+
+export function mobileAppDirs(appsRoot) {
+  return appDirs(appsRoot, 'mobile')
+}
+
+/** 指定 SDK 目标需要改写的 package.json（桌面含根工程，移动不含） */
+export function packageFilesForSdk(appsRoot, target = SDK_TARGETS[0]) {
+  const root = resolve(appsRoot)
+  const files = appDirs(root, target.end).map((dir) => join(dir, 'package.json'))
+  return target.includeRoot ? [join(root, 'package.json'), ...files] : files
+}
+
 /** 根 + 全部桌面工程的 package.json（SDK 依赖所在文件） */
 export function desktopPackageFiles(appsRoot) {
-  const root = resolve(appsRoot)
-  return [join(root, 'package.json'), ...desktopAppDirs(root).map((dir) => join(dir, 'package.json'))]
+  return packageFilesForSdk(appsRoot, SDK_TARGETS[0])
+}
+
+/** 全部移动工程的 package.json */
+export function mobilePackageFiles(appsRoot) {
+  return packageFilesForSdk(appsRoot, SDK_TARGETS[1])
+}
+
+/** 全部工程的 package.json（桌面 + 移动，去重） */
+export function allPackageFiles(appsRoot) {
+  return [...new Set([...desktopPackageFiles(appsRoot), ...mobilePackageFiles(appsRoot)])]
+}
+
+/** 按文件路径推断所属 SDK（根与 desktop 归桌面，mobile 归移动） */
+function sdkNameForFile(root, file) {
+  const rel = relative(root, file).split(sep).join('/')
+  return rel.includes('/mobile/') ? MOBILE_SDK_PACKAGE_NAME : SDK_PACKAGE_NAME
 }
 
 /**
@@ -71,13 +142,13 @@ export function toFileSpec(fromDir, targetDir) {
 }
 
 /** 读 package.json 里的 SDK 依赖 spec（dependencies 优先，其次 devDependencies） */
-export function readSdkSpec(packageFile) {
+export function readSdkSpec(packageFile, sdkName = SDK_PACKAGE_NAME) {
   const pkg = JSON.parse(readFileSync(packageFile, 'utf8'))
   for (const section of ['dependencies', 'devDependencies']) {
-    const spec = pkg[section]?.[SDK_PACKAGE_NAME]
+    const spec = pkg[section]?.[sdkName]
     if (typeof spec === 'string') return { section, spec }
   }
-  throw new Error(`[link-platform-sdk] ${packageFile} 未声明 ${SDK_PACKAGE_NAME} 依赖`)
+  throw new Error(`[link-platform-sdk] ${packageFile} 未声明 ${sdkName} 依赖`)
 }
 
 /**
@@ -178,15 +249,15 @@ export function appendLinkBlock(text, block) {
 }
 
 /** 把 package.json 里 SDK 依赖的 spec 从 from 替换为 to（保留原文件格式） */
-export function replaceDependencySpec(text, packageFile, from, to) {
-  const key = JSON.stringify(SDK_PACKAGE_NAME)
+export function replaceDependencySpec(text, packageFile, from, to, sdkName = SDK_PACKAGE_NAME) {
+  const key = JSON.stringify(sdkName)
   const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = new RegExp(`(${escapeRe(key)}\\s*:\\s*)${escapeRe(JSON.stringify(from))}`)
   if (pattern.test(text)) return text.replace(pattern, (_match, prefix) => `${prefix}${JSON.stringify(to)}`)
   // 已经是目标值：幂等
   const already = new RegExp(`${escapeRe(key)}\\s*:\\s*${escapeRe(JSON.stringify(to))}`)
   if (already.test(text)) return text
-  throw new Error(`[link-platform-sdk] ${packageFile} 的 ${SDK_PACKAGE_NAME} 依赖值不是 ${from}（也不是 ${to}）`)
+  throw new Error(`[link-platform-sdk] ${packageFile} 的 ${sdkName} 依赖值不是 ${from}（也不是 ${to}）`)
 }
 
 function writeIfChanged(file, content) {
@@ -209,30 +280,42 @@ function readMarker(markerFile) {
 export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
   const root = resolve(appsRoot)
   const platform = resolve(platformRoot)
-  const sdkDir = sdkPackageDir(platform)
-  for (const required of [join(sdkDir, 'package.json'), join(sdkDir, 'rust', 'Cargo.toml'), join(sdkDir, 'rust-macros', 'Cargo.toml')]) {
-    if (!existsSync(required)) {
-      throw new Error(`[link-platform-sdk] 平台 SDK 不完整，缺少 ${required}；请确认平台根正确（WASMNEST_PLATFORM_ROOT）。`)
+  const resolvedTargets = SDK_TARGETS.map((target) => {
+    const sdkDir = target.packageDir(platform)
+    const required = [join(sdkDir, 'package.json')]
+    if (target.end === 'desktop') {
+      required.push(join(sdkDir, 'rust', 'Cargo.toml'), join(sdkDir, 'rust-macros', 'Cargo.toml'))
     }
-  }
+    for (const requiredFile of required) {
+      if (!existsSync(requiredFile)) {
+        throw new Error(
+          `[link-platform-sdk] 平台 SDK 不完整，缺少 ${requiredFile}；` +
+            `请确认平台根正确（WASMNEST_PLATFORM_ROOT）。`,
+        )
+      }
+    }
+    return { ...target, sdkDir }
+  })
 
   const markerFile = join(root, MARKER_FILE_NAME)
   const previousMarker = readMarker(markerFile)
   const warnings = []
 
-  const packageEdits = desktopPackageFiles(root).map((file) => {
-    const { section, spec } = readSdkSpec(file)
-    // marker 存在时以它记录的原始值为准（重复 link 不把 file: 值当成原始值）
-    const from = previousMarker?.files?.[file] ?? spec
-    const to = toFileSpec(dirname(file), sdkDir)
-    if (spec !== from && spec !== to) {
-      throw new Error(
-        `[link-platform-sdk] ${file} 的当前依赖值 ${spec} 既不是原始值 ${from} 也不是 link 值 ${to}；` +
-          `请先手工核对（可能需要先 unlink）。`,
-      )
-    }
-    return { file, section, from, to }
-  })
+  const packageEdits = resolvedTargets.flatMap((target) =>
+    packageFilesForSdk(root, target).map((file) => {
+      const { section, spec } = readSdkSpec(file, target.name)
+      // marker 存在时以它记录的原始值为准（重复 link 不把 file: 值当成原始值）
+      const from = previousMarker?.files?.[file] ?? spec
+      const to = toFileSpec(dirname(file), target.sdkDir)
+      if (spec !== from && spec !== to) {
+        throw new Error(
+          `[link-platform-sdk] ${file} 的当前依赖值 ${spec} 既不是原始值 ${from} 也不是 link 值 ${to}；` +
+            `请先手工核对（可能需要先 unlink）。`,
+        )
+      }
+      return { file, section, sdkName: target.name, from, to }
+    }),
+  )
 
   let resolvedLibRoot = null
   if (libRoot) {
@@ -258,7 +341,7 @@ export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
     markerFile,
     cargoConfigFile: join(root, '.cargo', 'config.toml'),
     packageEdits,
-    block: renderLinkBlock({ sdkDir, libRoot: resolvedLibRoot }),
+    block: renderLinkBlock({ sdkDir: resolvedTargets[0].sdkDir, libRoot: resolvedLibRoot }),
     previousMarker,
     warnings,
   }
@@ -272,7 +355,10 @@ export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
 export function applyLinkPlan(plan, { now = () => new Date().toISOString() } = {}) {
   for (const edit of plan.packageEdits) {
     const text = readFileSync(edit.file, 'utf8')
-    writeIfChanged(edit.file, replaceDependencySpec(text, edit.file, edit.from, edit.to))
+    writeIfChanged(
+      edit.file,
+      replaceDependencySpec(text, edit.file, edit.from, edit.to, edit.sdkName),
+    )
   }
 
   const configText = existsSync(plan.cargoConfigFile) ? readFileSync(plan.cargoConfigFile, 'utf8') : ''
@@ -282,6 +368,7 @@ export function applyLinkPlan(plan, { now = () => new Date().toISOString() } = {
     platformRoot: plan.platformRoot,
     linkedAt: plan.previousMarker?.linkedAt ?? now(),
     files: Object.fromEntries(plan.packageEdits.map((edit) => [edit.file, edit.from])),
+    sdks: Object.fromEntries(plan.packageEdits.map((edit) => [edit.file, edit.sdkName])),
   }
   if (plan.previousMarker && plan.previousMarker.platformRoot !== plan.platformRoot) {
     marker.linkedAt = now()
@@ -302,18 +389,20 @@ export function revertLink({ appsRoot }) {
   const root = resolve(appsRoot)
   const markerFile = join(root, MARKER_FILE_NAME)
   const marker = readMarker(markerFile)
-  const files = marker ? Object.keys(marker.files) : desktopPackageFiles(root)
+  const files = marker ? Object.keys(marker.files) : allPackageFiles(root)
+  const exactVersion = resolveSdkExactVersion(root)
   const restored = []
 
   for (const file of files) {
     if (!existsSync(file)) {
       throw new Error(`[link-platform-sdk] 还原失败：${file} 不存在（marker 与工作区不一致，请手工核对）`)
     }
-    const { spec } = readSdkSpec(file)
-    const target = marker ? marker.files[file] : spec.startsWith('file:') ? SDK_EXACT_VERSION : spec
+    const sdkName = marker?.sdks?.[file] ?? sdkNameForFile(root, file)
+    const { spec } = readSdkSpec(file, sdkName)
+    const target = marker ? marker.files[file] : spec.startsWith('file:') ? exactVersion : spec
     if (spec === target) continue
     const text = readFileSync(file, 'utf8')
-    writeIfChanged(file, replaceDependencySpec(text, file, spec, target))
+    writeIfChanged(file, replaceDependencySpec(text, file, spec, target, sdkName))
     restored.push(file)
   }
 
@@ -342,25 +431,38 @@ export function inspectLinkStatus({ appsRoot }) {
   const cargoConfigFile = join(root, '.cargo', 'config.toml')
   const blockPresent =
     existsSync(cargoConfigFile) && readFileSync(cargoConfigFile, 'utf8').includes(LINK_BLOCK_BEGIN)
-  const specs = desktopPackageFiles(root).map((file) => ({ file, spec: readSdkSpec(file).spec }))
+  const specs = allPackageFiles(root).map((file) => {
+    // marker 记过「该文件属于哪个 SDK」就以它为准（与 revertLink 同一口径）；
+    // 只在老 marker（无 sdks 字段）时退回按路径推断。
+    const sdkName = marker?.sdks?.[file] ?? sdkNameForFile(root, file)
+    return { file, sdkName, spec: readSdkSpec(file, sdkName).spec }
+  })
 
   if (!marker) {
     const reasons = []
     for (const { file, spec } of specs) {
-      if (spec !== SDK_EXACT_VERSION) reasons.push(`${file}: ${spec}（期望 ${SDK_EXACT_VERSION}）`)
+      if (spec.startsWith('file:')) reasons.push(`${file}: ${spec}（仍是本地 file: 依赖）`)
     }
     if (blockPresent) reasons.push('.cargo/config.toml 仍含 link patch 块')
     return { state: reasons.length === 0 ? 'published' : 'inconsistent', marker: null, reasons }
   }
 
   const reasons = []
-  const sdkDir = sdkPackageDir(marker.platformRoot)
-  for (const { file, spec } of specs) {
-    const expected = toFileSpec(dirname(file), sdkDir)
+  const sdkDirs = new Map(
+    SDK_TARGETS.map((target) => [target.name, target.packageDir(marker.platformRoot)]),
+  )
+  for (const { file, sdkName, spec } of specs) {
+    const expected = toFileSpec(dirname(file), sdkDirs.get(sdkName))
     if (spec !== expected) reasons.push(`${file}: ${spec}（marker 期望 ${expected}）`)
   }
-  if (!existsSync(join(sdkDir, 'package.json'))) {
-    reasons.push(`marker 指向的平台 SDK 不存在: ${sdkDir}（平台仓被移动 / 删除？）`)
+  for (const [sdkName, sdkDir] of sdkDirs) {
+    if (!existsSync(join(sdkDir, 'package.json'))) {
+      reasons.push(`marker 指向的平台 SDK 不存在: ${sdkDir}（${sdkName}；平台仓被移动 / 删除？）`)
+    }
+  }
+  const currentFiles = new Set(specs.map(({ file }) => file))
+  for (const file of Object.keys(marker.files)) {
+    if (!currentFiles.has(file)) reasons.push(`${file}: marker 记录的文件已不存在`)
   }
   if (!blockPresent) reasons.push('.cargo/config.toml 缺 link patch 块')
   return { state: reasons.length === 0 ? 'linked' : 'inconsistent', marker, reasons }

@@ -57,7 +57,7 @@ defineEmits<{
       >
         <svg
           v-if="actionIcon"
-          class="w-4 h-4 flex-shrink-0"
+          class="w-4 h-4 shrink-0"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

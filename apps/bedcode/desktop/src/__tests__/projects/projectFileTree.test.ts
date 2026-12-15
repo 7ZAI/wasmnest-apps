@@ -37,16 +37,26 @@ function defaultRoutes(): Record<string, Handler> {
         { name: 'notes.unknown', nodeType: 'file', path: 'notes.unknown' },
       ],
     }),
+    [COMMANDS.PROJECT_GIT_STATUS]: () => ({
+      isGitRepo: false,
+      changedPaths: [],
+      changes: [],
+    }),
   }
 }
 
-function makeContext(): PluginContext {
+function makeContext(storage: Partial<PluginContext['storage']> = {}): PluginContext {
   return {
     id: 'com.wasmnest.bedcode',
     i18n: { t: (key: string) => key, getI18n: () => ({ global: { t: (k: string) => k } }) },
     commands: { execute },
     session: {},
-    storage: { get: async () => undefined, set: async () => {}, delete: async () => {} },
+    storage: {
+      get: async () => undefined,
+      set: async () => {},
+      delete: async () => {},
+      ...storage,
+    },
     events: { on: () => ({ dispose: () => {} }), emit: () => {} },
   } as unknown as PluginContext
 }
@@ -151,9 +161,9 @@ describe('ProjectFileTree', () => {
     await flushPromises()
 
     const rowOf = (path: string) =>
-      wrapper.findAll('[data-testid="file-tree-item"]').find(
-        (item) => item.attributes('data-path') === path,
-      )!
+      wrapper
+        .findAll('[data-testid="file-tree-item"]')
+        .find((item) => item.attributes('data-path') === path)!
 
     expect(rowOf('src/main.ts').attributes('data-active')).toBe('true')
     expect(rowOf('src/main.ts').attributes('aria-selected')).toBe('true')
@@ -310,5 +320,74 @@ describe('ProjectFilesWorkspace 复制路径', () => {
     await flushPromises()
 
     expect(toastError).toHaveBeenCalledWith('project.files.copyFailed')
+  })
+})
+
+describe('资源管理器折叠', () => {
+  let wrapper: VueWrapper | null = null
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  function mountWorkspace(storage: Partial<PluginContext['storage']> = {}) {
+    wrapper = mount(ProjectFilesWorkspace, {
+      props: { projectId: 'p-1', workingDir: '/srv/app', active: true },
+      attachTo: document.body,
+      global: { provide: { pluginContext: makeContext(storage) } },
+    })
+    return wrapper
+  }
+
+  it('收起后留窄轨并写 KV，展开后恢复文件树', async () => {
+    const set = vi.fn(async () => {})
+    const workspace = mountWorkspace({ set })
+    await flushPromises()
+
+    const column = workspace.get('[data-testid="workspace-file-tree"]')
+    expect(column.classes()).not.toContain('wb-files-tree--collapsed')
+    expect(workspace.find('[data-testid="files-explorer-rail"]').exists()).toBe(false)
+
+    await workspace.get('[data-testid="files-explorer-collapse"]').trigger('click')
+    await flushPromises()
+    expect(column.classes()).toContain('wb-files-tree--collapsed')
+    expect(workspace.find('[data-testid="files-explorer-rail"]').exists()).toBe(true)
+    expect(workspace.find('[data-testid="project-files"]').isVisible()).toBe(false)
+    expect(set).toHaveBeenCalledWith('project.files.explorerCollapsed', true)
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('files-explorer-expand')
+
+    await workspace.get('[data-testid="files-explorer-expand"]').trigger('click')
+    await flushPromises()
+    expect(column.classes()).not.toContain('wb-files-tree--collapsed')
+    expect(workspace.find('[data-testid="files-explorer-rail"]').exists()).toBe(false)
+    expect(set).toHaveBeenLastCalledWith('project.files.explorerCollapsed', false)
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('files-explorer-collapse')
+  })
+
+  it('上次收起时重进直接落在窄轨', async () => {
+    const get = vi.fn(async () => true)
+    const workspace = mountWorkspace({ get })
+    await flushPromises()
+
+    expect(get).toHaveBeenCalledWith('project.files.explorerCollapsed')
+    expect(workspace.get('[data-testid="workspace-file-tree"]').classes()).toContain(
+      'wb-files-tree--collapsed',
+    )
+    expect(workspace.find('[data-testid="files-explorer-expand"]').exists()).toBe(true)
+  })
+
+  it('读取折叠状态失败时按展开处理，文件树仍可用', async () => {
+    const get = vi.fn(async () => {
+      throw new Error('kv unavailable')
+    })
+    const workspace = mountWorkspace({ get })
+    await flushPromises()
+
+    expect(workspace.get('[data-testid="workspace-file-tree"]').classes()).not.toContain(
+      'wb-files-tree--collapsed',
+    )
+    expect(workspace.find('[data-testid="files-explorer-collapse"]').exists()).toBe(true)
   })
 })

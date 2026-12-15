@@ -74,12 +74,15 @@ pub(crate) struct ParsedSession {
     pub attachment_events: u32,
     /// 事件流被截断（实质事件超 MAX_EVENTS，或附件超 MAX_ATTACHMENT_EVENTS）
     pub events_truncated: bool,
-    /// 解析过程中被跳过的损坏行数（截断行 / 非法 JSON）
+    /// 解析过程中被跳过的损坏行数（截断行 / 非法 JSON / 超长行）
     pub skipped_lines: u32,
+    /// 只聚合不收集事件（扫描路径；事件流由详情页现读现解析）
+    pub summary_only: bool,
 }
 
 impl ParsedSession {
     /// 主导模型：按输出 token 量最大者（无任何助手消息时 None）
+    #[cfg(test)]
     pub fn dominant_model(&self) -> Option<&str> {
         self.models
             .iter()

@@ -5,17 +5,56 @@
     data-testid="project-files-workspace"
   >
     <div
+      id="wb-files-explorer"
       class="wb-files-tree shrink-0 min-h-0 flex flex-col border-r border-[var(--border)]"
+      :class="{ 'wb-files-tree--collapsed': explorerCollapsed }"
       data-testid="workspace-file-tree"
     >
+      <!-- 折叠后的窄轨：常驻恢复入口，不把唯一动作藏在 hover 里 -->
+      <aside
+        v-if="explorerCollapsed"
+        class="wb-tree-rail min-h-0 flex-1 flex flex-col items-center"
+        :aria-label="t('project.files.explorerTitle')"
+        data-testid="files-explorer-rail"
+      >
+        <div class="wb-tree-rail-head">
+          <button
+            ref="explorerExpandEl"
+            class="wb-tree-rail-action"
+            :aria-expanded="false"
+            aria-controls="wb-files-explorer"
+            :aria-label="t('project.files.expandExplorer')"
+            :title="t('project.files.expandExplorer')"
+            data-testid="files-explorer-expand"
+            @click="toggleExplorer()"
+          >
+            <svg
+              class="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <rect x="3.5" y="5" width="17" height="14" rx="2" stroke-width="1.5" />
+              <path stroke-width="1.5" d="M9.5 5v14" />
+            </svg>
+          </button>
+        </div>
+        <span class="wb-tree-rail-label" aria-hidden="true">
+          {{ t('project.files.explorerTitle') }}
+        </span>
+      </aside>
+
       <ProjectFileTree
+        v-show="!explorerCollapsed"
         ref="treeRef"
         :project-id="projectId"
         :working-dir="workingDir"
-        :active="active"
+        :active="active && !explorerCollapsed"
         :active-path="treeActivePath"
         :settings-open="settingsOpen"
         @open="onTreeOpen"
+        @collapse="toggleExplorer()"
         @settings-toggle="toggleSettings"
         @copy-path="onCopyPath"
         @open-diff="openDiff"
@@ -101,7 +140,6 @@
     <CodeSettingsPanel
       :open="settingsOpen"
       :anchor-rect="settingsAnchor"
-      :working-dir="workingDir"
       :settings="codeSettings.settings.value"
       @close="settingsOpen = false"
       @patch="codeSettings.patch"
@@ -129,7 +167,7 @@
  * 持有；复制路径与菜单关闭统一在本组件收口。主视图切换时由父级 `v-show` 保活，
  * 不卸载已加载的目录与标签。
  */
-import { computed, inject, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
@@ -141,10 +179,7 @@ import { useFileTabPanes } from '@/composables/useFileTabPanes'
 import { CODE_FOLD_KEY, useCodeFoldStore } from '@/composables/useCodeFold'
 import { PROJECT_FILE_WATCH_KEY, useProjectFileWatch } from '@/composables/useProjectFileWatch'
 import { PROJECT_CHANGES_KEY, useProjectChanges } from '@/composables/useProjectChanges'
-import {
-  PROJECT_FILE_TREE_KEY,
-  type ProjectFileTreeReveal,
-} from '@/composables/useProjectFiles'
+import { PROJECT_FILE_TREE_KEY, type ProjectFileTreeReveal } from '@/composables/useProjectFiles'
 import {
   FILE_NAVIGATION_KEY,
   useFileNavigation,
@@ -213,12 +248,56 @@ const foldStore = useCodeFoldStore()
 provide(CODE_FOLD_KEY, foldStore)
 
 /**
+ * 资源管理器折叠：与工作台两侧面板同一交互——收起后留窄轨（常驻恢复入口），
+ * 状态写进 app KV，重进工程文件页沿用上次选择。
+ */
+const EXPLORER_COLLAPSED_KEY = 'project.files.explorerCollapsed'
+const explorerCollapsed = ref(false)
+const treeRef = ref<InstanceType<typeof ProjectFileTree> | null>(null)
+const explorerExpandEl = ref<HTMLButtonElement | null>(null)
+
+async function loadExplorerCollapsed(): Promise<void> {
+  try {
+    explorerCollapsed.value = (await context.storage.get(EXPLORER_COLLAPSED_KEY)) === true
+  } catch (e) {
+    // 读不到就按展开算：布局偏好失败不该让文件树打不开
+    console.warn('[Project Files] read explorer collapsed state failed:', e)
+  }
+}
+
+async function persistExplorerCollapsed(collapsed: boolean): Promise<void> {
+  try {
+    await context.storage.set(EXPLORER_COLLAPSED_KEY, collapsed)
+  } catch (e) {
+    // 写失败不影响本次交互，下次进入回到默认布局
+    console.warn('[Project Files] persist explorer collapsed state failed:', e)
+  }
+}
+
+async function toggleExplorer(focusControl = true): Promise<void> {
+  explorerCollapsed.value = !explorerCollapsed.value
+  // 设置浮层锚在资源管理器工具栏上：收起后锚点不可见，浮层一并关掉
+  if (explorerCollapsed.value) settingsOpen.value = false
+  void persistExplorerCollapsed(explorerCollapsed.value)
+  if (!focusControl) return
+  // 切换会隐藏当前按钮：把焦点交给另一态的可达入口，别让键盘焦点掉到 body
+  await nextTick()
+  if (explorerCollapsed.value) explorerExpandEl.value?.focus()
+  else treeRef.value?.focusCollapse()
+}
+
+/**
  * 文件树在兄弟子树里：通过组件实例把「展开并定位」能力提到工作区，
  * 面包屑（代码区）与其它子级都经这一个 provider 使用，不复制树状态。
+ * 浏览器收起时先展开，否则定位结果落在用户看不见的树上。
  */
-const treeRef = ref<InstanceType<typeof ProjectFileTree> | null>(null)
 provide<ProjectFileTreeReveal>(PROJECT_FILE_TREE_KEY, {
-  reveal: (path) => treeRef.value?.reveal(path) ?? Promise.resolve(),
+  reveal: async (path) => {
+    // 定位是用户主动操作：展开资源管理器但不要把焦点从面包屑抢走
+    if (explorerCollapsed.value) await toggleExplorer(false)
+    await nextTick()
+    await treeRef.value?.reveal(path)
+  },
 })
 
 const stopWatchChanges = fileWatch.onStatChange(() => changes.refreshSoon())
@@ -350,6 +429,7 @@ let resizeObserver: ResizeObserver | null = null
 
 onMounted(() => {
   void codeSettings.ensureLoaded()
+  void loadExplorerCollapsed()
   const el = codeAreaEl.value
   if (!el) return
   if (typeof ResizeObserver !== 'undefined') {
@@ -400,6 +480,54 @@ watch(
 .wb-files-tree {
   width: clamp(180px, 26%, 320px);
   background: var(--bg-sidebar);
+}
+
+/* 收起后与工作台两侧窄轨同宽、同底色 */
+.wb-files-tree--collapsed {
+  width: 36px;
+  background: var(--bg-card);
+}
+
+.wb-tree-rail-head {
+  height: calc(35px * var(--ui-scale));
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-tree-rail-action {
+  width: 1.5rem;
+  height: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.wb-tree-rail-action:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.wb-tree-rail-action:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.wb-tree-rail-label {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.02em;
+  user-select: none;
+  font-size: calc(10px * var(--ui-scale));
+  color: var(--text-tertiary);
 }
 
 .wb-split-narrow {

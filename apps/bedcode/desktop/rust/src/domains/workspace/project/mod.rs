@@ -50,6 +50,30 @@ pub const RUN_EXTRA_COLUMNS: &[(&str, &str)] = &[
     ("title", "ALTER TABLE runs ADD COLUMN title TEXT"),
     ("model", "ALTER TABLE runs ADD COLUMN model TEXT"),
     (
+        "launch_mode",
+        "ALTER TABLE runs ADD COLUMN launch_mode TEXT NOT NULL DEFAULT 'terminal'",
+    ),
+    (
+        "adapter_name",
+        "ALTER TABLE runs ADD COLUMN adapter_name TEXT",
+    ),
+    (
+        "adapter_version",
+        "ALTER TABLE runs ADD COLUMN adapter_version TEXT",
+    ),
+    (
+        "sidecar_run_id",
+        "ALTER TABLE runs ADD COLUMN sidecar_run_id TEXT",
+    ),
+    (
+        "failure_code",
+        "ALTER TABLE runs ADD COLUMN failure_code TEXT",
+    ),
+    (
+        "failure_summary",
+        "ALTER TABLE runs ADD COLUMN failure_summary TEXT",
+    ),
+    (
         "truncated",
         "ALTER TABLE runs ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0",
     ),

@@ -12,7 +12,12 @@ pub(crate) const PLANNER_SKILL: &str = include_str!("../skill/orchestration-plan
 pub(crate) fn planner_roster(profiles: &[AgentProfile]) -> Value {
     let agents: Vec<Value> = profiles
         .iter()
-        .filter(|profile| profile.enabled && crate::run::bridge::supports_bridge(&profile.cli))
+        .filter(|profile| {
+            profile.enabled
+                && crate::orchestration::capability::orchestratable(
+                    crate::orchestration::capability::capabilities_for(&profile.cli),
+                )
+        })
         .map(|profile| {
             json!({
                 "id": profile.id,

@@ -4851,6 +4851,32 @@ describe('A13 探测三态渲染（票 P0）', () => {
     w.unmount()
   })
 
+  it('正例：采集成功但 npm / pnpm / python 缺失 → 显示「未安装」，不留成「未检测」', async () => {
+    const w = mountOverview({
+      state: {
+        authGranted: true,
+        envStatus: 'ok',
+        env: {
+          node: 'v22',
+          npm: null,
+          pnpm: null,
+          registry: '',
+          python: null,
+          arch: 'x86_64',
+          osVersion: '',
+          shell: '/bin/bash',
+          os: 'linux',
+        },
+        clis: {},
+      },
+    })
+    await flushPromises()
+    const env = w.get('[data-testid="overview-env"]')
+    expect(env.text()).toContain('hub.env.notInstalled')
+    expect(env.text()).not.toContain('hub.env.none')
+    w.unmount()
+  })
+
   it('反例：采集失败时不逐字段下结论（node 行不得显示「未检测到 Node.js」）', async () => {
     const w = mountOverview({
       state: {

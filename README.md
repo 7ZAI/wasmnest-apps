@@ -38,7 +38,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 | [Auth Center](servers/auth-center/CHANGELOG.md)（`auth-center`） | `com.wasmnest.auth-center` | 桌面 | 认证中心：本机入站连接的唯一裁决者（fail-closed），配对码 / QR / 信任 / 首连确认 / 认证策略 / 生物凭证 + 认证记录库 + 互调 api 面，供 BedCode、file-transfer 等消费方经互调取用 |
 | [Monitor](servers/monitor/CHANGELOG.md)（`monitor`） | `com.wasmnest.monitor` | 桌面 + 移动 | 运行监控：只读查看全部已加载 wasm 应用的运行时指标（内存 / 调用 / 燃料 / Trap / 授权 / 背压）+ 平台总览与阈值预警 |
 | [Net Config](servers/net-config/CHANGELOG.md)（`net-config`，显示名「远程服务」） | `com.wasmnest.net-config` | 桌面 + 移动 | 远程服务：本机远程能力配置的唯一入口，当前支持内网穿透（中继地址导入 / 远程访问注册表 / 部署文本生成与地址校验 / 只读探测），双端共享同一配置中心；后续扩展云端服务接入与本地调用 |
-| [Speech](docs/design/speech-service.md)（`speech`） | `com.wasmnest.speech` | 桌面 | 语音识别服务：互调 API 只接收音频字节；本地走宿主 host-stt（whisper.cpp，16 kHz 单声道 PCM），远端走 OpenAI 兼容 multipart（经 host-http `bodyBase64`）；模型下载与记录元数据自持，诊断录音仅限服务页 |
+| [Speech](docs/design/speech-service.md)（`speech`） | `com.wasmnest.speech` | 桌面 | 语音识别服务：互调 API 只接收音频字节；桌面端已取消本机识别与模型安装，识别全部走远端——OpenAI 兼容 multipart（经 host-http `bodyBase64`）与讯飞实时转写 RTASR（wss 流式）；诊断录音仅限服务页，记录元数据自持 |
 | [Vision](servers/vision/README.md)（`vision`，显示名「图像识别」） | `com.wasmnest.vision` | 桌面 + 移动 | 图像识别服务：互调 API 只接收图片字节；**桌面双通道**——本地走本机 Ollama 原生 `/api/chat`，远端走四家国内 VLM 原生协议（通义千问 VL / 智谱 GLM 视觉 / 豆包视觉 / 混元视觉），本地失败绝不回退云端；**移动仅远程**（无本地推理，`local-only` 直接拒绝）；凭据按供应商分键，桌面落 secret-store、移动加密落 storage |
 
 ## 工作原理

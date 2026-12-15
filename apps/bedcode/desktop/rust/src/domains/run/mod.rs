@@ -15,6 +15,7 @@
 //! **agent 二进制从注册表取**（`hub::binary_for`）：agent id → 命令名是后端唯一
 //! 真源，前端不再维护第二份映射；未知 id 显性拒绝，不猜一个命令名去执行。
 
+pub mod acp;
 pub mod agent_control;
 pub mod bridge;
 pub mod events;
@@ -52,6 +53,13 @@ pub fn start_via_host(args: &serde_json::Value) -> Result<serde_json::Value, Str
             "run.start: runtime path authorization not granted for {}; agent integration may fail",
             project.working_dir
         ));
+    }
+    // Codex / Claude 的编排派发走 structured run（ACP），不创建 PTY：
+    // adapter/sidecar 依赖在启动前显性校验，失败不留幽灵运行行。
+    if let Some(agent_id) = request.agent_id.as_deref() {
+        if acp::is_structured_agent(agent_id) {
+            return acp::start_via_host(&project, agent_id);
+        }
     }
     // 纯终端没有 agent：命令取项目环境的默认 shell。`launch` 从配置命令反推
     // agent 时会得到 `unknown`，运行记录的 agentId 因此为空。

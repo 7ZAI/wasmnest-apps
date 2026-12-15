@@ -5,7 +5,40 @@
  * 是跨源去重后的来源数（>= 1）。
  */
 
-export type FeedView = 'today' | 'circles' | 'realtime' | 'saved'
+export type FeedView = 'today' | 'saved'
+
+/** 移动端主视图：今日信息流（可筛选圈子）+ 平台热榜 + 收藏。 */
+export type AppView = FeedView | 'hot'
+
+/** 热榜平台（后端只给能力位，显示名按 id 取 i18n）。 */
+export interface HotProvider {
+  id: string
+  requiresAuth: boolean
+  /** 需要登录态时，本机是否已有对应 kind 的凭据。 */
+  available: boolean
+}
+
+/** 热榜中的一条。 */
+export interface HotEntry {
+  rank: number
+  title: string
+  url: string
+  summary?: string
+  metric?: string
+}
+
+export type HotBoardState = 'ready' | 'failed'
+
+/** 一次热榜读取的结果（缓存 / stale / 失败分类都在这里）。 */
+export interface HotBoard {
+  provider: string
+  state: HotBoardState
+  entries: HotEntry[]
+  fetchedAt: number
+  stale: boolean
+  errorKind?: string
+  errorDetail?: string
+}
 
 export interface NewsOrigin {
   sourceId: string

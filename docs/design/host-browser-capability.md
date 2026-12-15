@@ -1,8 +1,10 @@
 # 宿主浏览器能力（host-browser）设计与 news 借鉴项参考
 
+> **2026-12-10 增量（已实现并验证）**：契约新增可选 `capture-spec` / `captured-page`，`fetch-rendered` 可同时返回渲染快照（data URL）；桌面宿主用 Obscura `Page.captureScreenshot` 输出整页 JPEG，news 阅读态「原文」按需调用，快照不落本机库；移动宿主仍返回 `browser.unsupported`。快照只返回像素，不返回 HTML / CSS / DOM。
+>
 > **目的**：把「浏览器抓取进宿主、wasm 只调度」的裁定落成可执行设计，并汇总 news 可借鉴开源热点项目的能力与实现方式。
 >
-> **性质**：跨仓提案。能力仓 `wasmnest-server-browser` 已落地契约分片与纯引擎机制（闸门 / 提取脚本 / 上限 / 端口 / 错误分类）；端实现（桌面 Obscura sidecar、移动 stub）与平台装配尚未落地。`host-browser` 的契约真源在能力仓 WIT，实现在平台仓；本文只定义形状、闸门与验收口径，不替代真源。
+> **性质**：跨仓提案。能力仓 `wasmnest-server-browser` 持有契约分片与纯引擎机制（闸门 / 提取脚本 / 上限 / 端口 / 错误分类）；端实现（桌面 Obscura sidecar、移动 stub）与平台装配已落地。`host-browser` 的契约真源在能力仓 WIT，实现在平台仓；本文只定义形状、闸门与验收口径，不替代真源。
 >
 > **依据**：2026-11-19 对平台仓 CSP / WIT / 出站闸门的代码核查；Obscura README 与 Cargo.toml；TrendRadar、NewsNow、DailyHotApi 的公开文档；news v1 源码核查。
 >

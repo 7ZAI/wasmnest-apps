@@ -345,6 +345,107 @@ pub fn note_bridge_seen(_session_id: &str, _at: &str) -> Result<(), String> {
     Err("session registry store unavailable outside wasm runtime".to_string())
 }
 
+/// 结构化运行创建登记（ACP 域调用）：与 PTY 路径共用同一张 `runs` 表，
+/// `pty_id` 恒为 None；`launch_mode = structured` 是唯一形态判据。
+#[cfg(target_arch = "wasm32")]
+pub fn note_structured_started(record: &SessionRecord) -> Result<(), String> {
+    if record.launch_mode != model::LaunchMode::Structured {
+        return Err("note_structured_started: launch mode must be structured".to_string());
+    }
+    REGISTRY.record(&WasmHost, record)
+}
+
+/// 通用运行记录更新（只改调用方声明的字段；写库先行、缓存随后）。
+///
+/// `None` = 运行不在册（调用方决定是否视为幂等）；闭包内错误原样上抛，
+/// 不落半截更新。
+#[cfg(target_arch = "wasm32")]
+pub fn update_record_via_host<F>(
+    session_id: &str,
+    update: F,
+) -> Result<Option<SessionRecord>, String>
+where
+    F: FnOnce(&mut SessionRecord) -> Result<(), String>,
+{
+    REGISTRY.update(&WasmHost, session_id, |current| {
+        let mut next = current.clone();
+        update(&mut next)?;
+        Ok(next)
+    })
+}
+
+/// 结构化运行失败留痕（原因码 + 摘要；摘要不得含正文与凭据）。
+#[cfg(target_arch = "wasm32")]
+pub fn note_structured_failure(session_id: &str, code: &str, summary: &str) -> Result<(), String> {
+    let now = crate::config::model::now_rfc3339();
+    update_record_via_host(session_id, |record| {
+        record.failure_code = Some(code.to_string());
+        record.failure_summary = Some(summary.to_string());
+        record.updated_at = now.clone();
+        Ok(())
+    })?
+    .ok_or_else(|| format!("session not found: {session_id}"))?;
+    Ok(())
+}
+
+/// 结构化运行进程退出 → 终态收尾（与 `on_pty_exit` 同语义的单一发布点）。
+///
+/// `reason = "error"` 落 `Error`（附退出码摘要），其余落 `Stopped`；已终态幂等跳过。
+/// 任务域仍按会话结束收尾，保证 agent 没机会推 task-status 时也能收敛。
+#[cfg(target_arch = "wasm32")]
+pub fn on_structured_exit(session_id: &str, reason: &str, exit_code: Option<i32>) {
+    let record = match REGISTRY.get(&WasmHost, session_id) {
+        Ok(Some(record)) => record,
+        Ok(None) => {
+            WasmHost.log_debug(&format!(
+                "structured exit: run not found (session_id={session_id})"
+            ));
+            return;
+        }
+        Err(e) => {
+            WasmHost.log_warn(&format!("structured exit: registry read failed: {e}"));
+            return;
+        }
+    };
+    if record.status.is_terminal() {
+        WasmHost.log_debug(&format!(
+            "structured exit: run already terminal (session_id={session_id})"
+        ));
+        return;
+    }
+    let now = crate::config::model::now_rfc3339();
+    let to = if reason == "error" {
+        SessionStatus::Error(exit_code.map(|code| format!("adapter exited with code {code}")))
+    } else {
+        SessionStatus::Stopped
+    };
+    match update_record_via_host(session_id, |next| {
+        if next.status.is_terminal() {
+            return Err("run already terminal".to_string());
+        }
+        next.status = to.clone();
+        if next.stopped_at.is_none() {
+            next.stopped_at = Some(now.clone());
+        }
+        next.updated_at = now.clone();
+        Ok(())
+    }) {
+        Ok(Some(_)) => {}
+        Ok(None) => return,
+        Err(e) => {
+            // 并发终态（task-status 已收口）→ 幂等忽略
+            WasmHost.log_debug(&format!(
+                "structured exit: status finalize skipped (session_id={session_id}): {e}"
+            ));
+            return;
+        }
+    }
+    publish_terminal(&record, exit_code, "");
+    WasmHost.log_info(&format!(
+        "structured run terminated (session_id={session_id}, reason={reason}, exit_code={exit_code:?})"
+    ));
+}
+
 /// 运行 meta 回填（agent 会话 id / 标题 / 模型；只写非空且有变化的字段）
 ///
 /// 有变化时刷新 `updated_at`：meta 更新来自 agent 的真实活动（首条消息 / 标题），
@@ -800,7 +901,21 @@ pub fn input_via_pty(
     observe_and_write(session_id, pty_id, data)
 }
 
-// ==================== pty:exit 事件 → 终态收尾（唯一 SessionStopped 广播点） ====================
+// ==================== 进程退出 → 终态收尾（唯一 SessionStopped 广播点） ====================
+
+/// 终态收尾的单一发布点：PTY 退出与 ACP sidecar 退出都经这里发布
+/// `SessionStopped`、通知任务域并清理提交行缓冲。
+#[cfg(target_arch = "wasm32")]
+fn publish_terminal(record: &SessionRecord, exit_code: Option<i32>, source_device: &str) {
+    events::publish_stopped(&record.id, &record.name, source_device);
+    hooks::notify_session_end(
+        &WasmHost,
+        &record.id,
+        exit_code,
+        model::SessionEndTrigger::PtyExit,
+    );
+    line_tracker().remove_session(&record.id);
+}
 
 /// 进程退出事件（任意原因：自然退出 / kill / 启动错误）→ 终态收尾
 ///
@@ -850,17 +965,7 @@ pub fn on_pty_exit(pty_id: &str, reason: &str, exit_code: Option<i32>) {
     }
     // 广播 SessionStopped（kill 请求携带的来源设备名；自然退出为空串）
     let source_device = drain_pending_stop(&session_id).unwrap_or_default();
-    events::publish_stopped(&session_id, &record.name, &source_device);
-    // 任务域会话结束收尾（agent Stop hook 没机会推送终态时兜底）；退出码一并
-    // 传入，让收敛原因能区分「正常退出但没报终态」与「异常退出」
-    hooks::notify_session_end(
-        &WasmHost,
-        &session_id,
-        exit_code,
-        model::SessionEndTrigger::PtyExit,
-    );
-    // 提交行缓冲清理（残余内容不补发，见 ADR 0001）
-    line_tracker().remove_session(&session_id);
+    publish_terminal(&record, exit_code, &source_device);
     WasmHost.log_info(&format!(
         "session terminated via pty exit (session_id={session_id}, pty_id={pty_id}, reason={reason}, exit_code={exit_code:?})"
     ));

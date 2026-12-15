@@ -7,7 +7,7 @@
       ref="textareaRef"
       v-model="draft"
       rows="1"
-      class="w-full resize-none min-h-[44px] max-h-40 px-1 text-[var(--font-size-base)] leading-snug bg-transparent text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:outline-none"
+      class="w-full resize-none min-h-[44px] max-h-40 px-1 text-[var(--font-size-base)] leading-snug bg-transparent text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:outline-hidden"
       :placeholder="placeholder"
       :disabled="disabled"
       @keydown.enter.exact.prevent="onEnter"
@@ -30,7 +30,7 @@
 
       <button
         v-if="streaming"
-        class="w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity"
+        class="w-10 h-10 shrink-0 rounded-full flex items-center justify-center bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity"
         :title="t('com.wasmnest.ai-chatbox.chat.stop')"
         @click="emit('stop')"
       >
@@ -40,7 +40,7 @@
       </button>
       <button
         v-else
-        class="w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center transition-colors active:opacity-80 disabled:pointer-events-none"
+        class="w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-colors active:opacity-80 disabled:pointer-events-none"
         :class="canSend
           ? 'bg-[var(--mobile-accent)] text-[var(--mobile-text-on-accent)]'
           : 'bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-disabled)]'"

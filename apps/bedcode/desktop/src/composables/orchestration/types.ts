@@ -66,7 +66,7 @@ export interface AgentOption {
   id: string
   displayName: string
   ready: boolean
-  /** 有桥接、可被编排派发；false 仍可建池成员，只是计划里不可选 */
+  /** 有桥接、可被编排派发；false 仍可保留配置，但计划里不可选 */
   orchestratable: boolean
 }
 
@@ -111,6 +111,12 @@ export interface ListItemView {
   projectName: string
   title: string
   mode: PlanMode
+  /** 任务来源的工作流模板；null = 该行本身是编排 / 模板 */
+  templateId: string | null
+  /** 模板标题（模板已删除时为空字符串） */
+  templateTitle: string
+  /** 已有可执行计划：可作为任务的工作流模板 */
+  hasPlan: boolean
   status: OrchestrationStatus
   /** 当前计划版本已获人工批准（批准后 status 仍停在 awaiting-approval，徽章需据此换档） */
   approved: boolean
@@ -202,6 +208,9 @@ export interface OrchestrationView {
     title: string
     goal: string
     mode: PlanMode
+    /** 任务来源的工作流模板；null = 该行本身是编排 / 模板 */
+    templateId: string | null
+    templateTitle: string
     requireApproval: boolean
     orchestratorAgentId: string | null
     status: OrchestrationStatus
@@ -361,8 +370,16 @@ export interface AgentProfile {
 /** 列表视图：池成员 + CLI 就绪态 + 可编排能力 */
 export interface AgentProfileView extends AgentProfile {
   ready: boolean
-  /** CLI 有桥接；false = 配置可保存，但编排节点不会列它 */
+  /** CLI 有桥接；false = 配置可保留，但编排节点不会列它 */
   orchestratable: boolean
+  /** ACP adapter 已安装（非 ACP agent 等于 CLI 安装态） */
+  adapterInstalled: boolean
+  /** ACP adapter 精确版本 */
+  adapterVersion: string | null
+  /** cli-missing / adapter-missing / version-mismatch / disabled / ready */
+  adapterState: string
+  /** logged-in / logged-out / unknown */
+  login: string
 }
 
 export interface AgentOrchestrationUsage {
@@ -390,4 +407,29 @@ export interface AgentProfileOptions {
   bridgeCapable: boolean
   models: { value: string; label: string; source: string }[]
   thinkingLevels: string[]
+}
+/** ACP 适配器探测结果（与 Rust `run::acp::probe_via_host` 同形） */
+export interface AcpCliState {
+  cli: string
+  displayName: string
+  installed: boolean
+  adapterName: string
+  npmPackage: string
+  pinnedVersion: string
+  adapterInstalled: boolean
+  adapterVersion: string | null
+  versionMatched: boolean
+  adapterEntry: string | null
+  login: 'logged-in' | 'logged-out' | 'unknown'
+  state: 'ready' | 'cli-missing' | 'adapter-missing' | 'version-mismatch' | 'disabled'
+  lastProbeAt: string
+  lastError: string | null
+  source: string
+}
+
+export interface AcpState {
+  enabled: boolean
+  protocolVersion: number
+  sidecar: { source: string; version: string }
+  clis: Record<string, AcpCliState>
 }

@@ -4,18 +4,18 @@
 //! {
 //!   "audio": { "container": "wav", "sampleRate": 16000, "channels": 1, "dataBase64": "..." },
 //!   "language": "auto",                    // auto | zh | en
-//!   "preference": { "mode": "auto" },      // 只能覆盖 mode
 //!   "contextPrompt": null,
 //!   "callerTag": "bedcode"                 // 排障用，不参与路由
 //! }
 //! ```
+//!
+//! 桌面端已取消本机识别，请求不再接受通道模式覆盖。
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::audio::AudioInput;
 use crate::error::{Result, SpeechError};
-use crate::settings::Mode;
 
 /// 解析后的识别请求
 #[derive(Debug, Clone)]
@@ -24,8 +24,6 @@ pub struct TranscribeInput {
     pub audio: AudioInput,
     /// 语种（None = 用设置 / auto）
     pub language: Option<String>,
-    /// 覆盖设置里的 mode
-    pub mode_override: Option<Mode>,
     /// 透传给支持的后端
     pub prompt: Option<String>,
     /// 调用方自报标签（仅排障）
@@ -37,15 +35,8 @@ pub struct TranscribeInput {
 struct RawRequest {
     audio: AudioInput,
     language: Option<String>,
-    preference: Option<Preference>,
     context_prompt: Option<String>,
     caller_tag: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Preference {
-    mode: Option<Mode>,
 }
 
 /// 解析并校验请求
@@ -59,7 +50,6 @@ pub fn parse_request(value: &Value) -> Result<TranscribeInput> {
     Ok(TranscribeInput {
         audio: raw.audio,
         language,
-        mode_override: raw.preference.and_then(|preference| preference.mode),
         prompt: raw.context_prompt.filter(|value| !value.trim().is_empty()),
         caller_tag: raw.caller_tag.filter(|value| !value.trim().is_empty()),
     })
@@ -99,17 +89,22 @@ mod tests {
         let input = parse_request(&valid_request()).unwrap();
         assert_eq!(input.audio.container, "pcm");
         assert_eq!(input.language, None);
-        assert_eq!(input.mode_override, None);
     }
 
     #[test]
-    fn parses_language_and_mode_override() {
+    fn parses_language() {
         let mut value = valid_request();
         value["language"] = json!("zh");
-        value["preference"] = json!({ "mode": "local-only" });
         let input = parse_request(&value).unwrap();
         assert_eq!(input.language.as_deref(), Some("zh"));
-        assert_eq!(input.mode_override, Some(Mode::LocalOnly));
+    }
+
+    #[test]
+    fn ignores_retired_mode_preference() {
+        let mut value = valid_request();
+        value["preference"] = json!({ "mode": "local-only" });
+        let input = parse_request(&value).unwrap();
+        assert_eq!(input.language, None);
     }
 
     #[test]

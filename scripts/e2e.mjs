@@ -70,6 +70,7 @@ import { listProjects, locate, projectDir } from './lib/projects.mjs'
 import {
   cargoHostBin,
   hostExpectations,
+  hostNeedsDevServer,
   needsDevServer,
   planArtifactCopy,
   planBuildArgs,
@@ -148,6 +149,41 @@ function which(cmd) {
   return p || null
 }
 
+/**
+ * 探测 WebKitWebDriver 能否真的启动
+ *
+ * `command -v` 只证明文件在，不证明它能加载共享库：LD_LIBRARY_PATH 里若混入旧
+ * libstdc++（代理 / 打包运行时常见），WebKitWebDriver 会在 exec 阶段就退出，
+ * tauri-driver 随后表现为「failed to become ready within 10000ms」——现场很容易
+ * 被误读成宿主或应用功能坏。这里提前跑一次（无参数只打印用法），把真实 stderr
+ * 交给使用者。
+ */
+function probeWebKitWebDriver(bin) {
+  const r = spawnSync(bin, [], { encoding: 'utf-8', timeout: 5000 })
+  const output = `${r.stdout || ''}${r.stderr || ''}`
+  const loaderError =
+    /error while loading shared libraries|cannot open shared object file|GLIBCXX_[0-9.]+.*not found/.test(
+      output,
+    )
+  if (loaderError) {
+    fail(
+      'WebKitWebDriver 无法加载共享库（驱动链第一个进程就起不来）',
+      `实测：${output.trim().split('\n')[0]}\n` +
+        '  检查 LD_LIBRARY_PATH 是否注入了旧 libstdc++（代理 / 打包运行时目录）；' +
+        '用干净环境重跑：env -u LD_LIBRARY_PATH node scripts/e2e.mjs --app <slug>',
+    )
+  }
+  if (r.error) {
+    fail('WebKitWebDriver 探测失败', r.error.message)
+  }
+  if (!/Usage:/.test(output)) {
+    fail(
+      'WebKitWebDriver 探测失败（无参数运行既没打印用法也没给出可读错误）',
+      `退出码=${r.status} 信号=${r.signal || '无'}；输出：${output.trim().slice(0, 400) || '<空>'}`,
+    )
+  }
+}
+
 /** 驱动预检（Linux 需要 WebKitWebDriver；macOS/Windows 由各自 provider 负责） */
 function preflightDrivers() {
   const tauriDriver =
@@ -158,13 +194,64 @@ function preflightDrivers() {
   if (!tauriDriver) {
     fail('未找到 tauri-driver', '安装：cargo install tauri-driver')
   }
-  if (process.platform === 'linux' && !which('WebKitWebDriver')) {
-    fail(
-      '未找到 WebKitWebDriver（Linux 的 WebKit 驱动）',
-      '安装：sudo apt install libwebkit2gtk-4.1-dev / webkit2gtk-driver（发行版包名可能不同）',
-    )
+  if (process.platform === 'linux') {
+    const webkitDriver = which('WebKitWebDriver')
+    if (!webkitDriver) {
+      fail(
+        '未找到 WebKitWebDriver（Linux 的 WebKit 驱动）',
+        '安装：sudo apt install libwebkit2gtk-4.1-dev / webkit2gtk-driver（发行版包名可能不同）',
+      )
+    }
+    probeWebKitWebDriver(webkitDriver)
   }
   console.log(`[e2e] 驱动就绪：tauri-driver=${tauriDriver}`)
+}
+
+/**
+ * 提示残留的 tauri-driver
+ *
+ * wdio 的 driver 生命周期在用例失败 / 中断时可能没来得及收尾，残留进程会一直占着
+ * 4444。wdio 会另选端口，不会直接失败，但残留会越积越多；这里点名并给出清理命令。
+ */
+async function warnStaleDriver() {
+  try {
+    const res = await fetch('http://127.0.0.1:4444/status', {
+      signal: AbortSignal.timeout(800),
+    })
+    if (!res.ok) return
+    const body = await res.text()
+    if (body.includes('No sessions')) {
+      console.warn(
+        '[e2e] ⚠ 4444 已有空闲的 tauri-driver（上次 E2E 中断可能未收尾）；' +
+          '本次 wdio 会另选端口。清理：pkill -f "tauri-driver --port 4444"',
+      )
+    }
+  } catch {
+    // 端口没有服务 / 不是 tauri-driver：不打扰
+  }
+}
+
+/**
+ * packed / runtime 必须真的用「前端已嵌入」的宿主
+ *
+ * `host:pack --skip-build` 会复用 `src-tauri/target/debug/<bin>`：那份二进制走
+ * `devUrl`，在 packed（不启 dev server）下页面是 about:blank。提前点名，别让
+ * WebDriver 的 90s session 超时把它伪装成应用功能坏。
+ */
+async function assertHostFrontendSource(host) {
+  if (!hostNeedsDevServer(host.meta)) return
+  if (!(await isReachable(HOST_DEV_URL))) {
+    fail(
+      '宿主产物是 host:pack --skip-build 复用的 debug 二进制（走 devUrl），但 1420 没有 dev server：页面会是 about:blank',
+      '重打宿主（不要 --skip-build）：cd <平台仓>/wasmnest-desktop && pnpm run host:pack\n' +
+        '  临时调试：先在该目录 pnpm run dev，再重跑本命令（此形态不验证 packed 内嵌前端 / 生产 CSP）\n' +
+        '  或改用 --host-mode cargo（运行器负责起 dev server）',
+    )
+  }
+  console.warn(
+    '[e2e] ⚠ 宿主是 skip-build 复用的 debug 二进制（走 devUrl）：本次验证的是 dev 前端，' +
+      '不能代表 packed（G2）的内嵌前端与生产 CSP',
+  )
 }
 
 /**
@@ -280,15 +367,22 @@ async function ensureDevServer(platformHostDir) {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
+  let spawnError = null
+  child.once('error', (e) => {
+    spawnError = e
+  })
   let log = ''
-  child.stdout.on('data', (d) => {
+  child.stdout?.on('data', (d) => {
     log += String(d)
   })
-  child.stderr.on('data', (d) => {
+  child.stderr?.on('data', (d) => {
     log += String(d)
   })
   const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
+    if (spawnError) {
+      fail('无法启动宿主前端 dev server（pnpm）', `检查 pnpm 是否在 PATH：${spawnError.message}`)
+    }
     if (child.exitCode !== null) {
       fail('宿主前端 dev server 启动失败', log.split('\n').slice(-15).join('\n'))
     }
@@ -385,6 +479,9 @@ function buildApp(app, { mode, skip, full, pluginsDir }) {
     cwd: app.dir,
     stdio: 'inherit',
   })
+  if (r.error) {
+    fail(`app 构建无法启动：${app.slug}`, r.error.message)
+  }
   if (r.status !== 0) {
     fail(
       `app 构建失败：${app.slug}`,
@@ -468,6 +565,9 @@ async function main() {
     )
   }
   const host = preflightHost({ mode, hostFlag: args.host })
+  if (!needsDevServer(mode)) await assertHostFrontendSource(host)
+  preflightDrivers()
+  await warnStaleDriver()
   console.log(
     `[e2e] 宿主模式：${mode}${needsDevServer(mode) ? '（需要平台前端 dev server）' : '（不启 dev server，前端已嵌入宿主二进制）'}`,
   )
@@ -489,7 +589,6 @@ async function main() {
       pluginsDir: staging.pluginsDir,
     })
   }
-  preflightDrivers()
 
   const devServer = needsDevServer(mode) ? await ensureDevServer(platform.hostDir) : null
 
@@ -566,6 +665,12 @@ async function main() {
           stdio: 'inherit',
           env: runEnv,
         })
+        if (r.error) {
+          fail(
+            '无法启动 wdio（pnpm）',
+            `检查 pnpm 是否在 PATH（${r.error.message}）；或直接用 pnpm exec wdio 手工复现`,
+          )
+        }
         if (r.status !== 0) {
           failed += 1
           console.error(`[e2e] ✗ ${app.slug} 用例未全绿`)

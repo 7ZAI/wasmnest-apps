@@ -3,7 +3,7 @@ name = "bedcode-outline-worker"
 version = "0.0.1"
 edition = "2021"
 publish = false
-description = "bedcode 符号大纲的内嵌 worker（wasip2，一 job 一 Store、用完即弃）"
+description = "bedcode 符号大纲的内嵌 worker（wasip3，一 job 一 Store、用完即弃）"
 
 [lib]
 # 只 cdylib：worker 是宿主实例化的独立组件，不被任何 crate 链接。

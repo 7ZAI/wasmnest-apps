@@ -11,6 +11,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import AssistantSurface from '../components/AssistantSurface.vue'
 import { messages } from '../i18n'
+import manifest from '../../plugin.json'
 import { ASSISTANT_PLUGIN_ID } from '@nest-shared/types'
 
 const NAMESPACE = 'com.wasmnest.assistant'
@@ -40,6 +41,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+type BackHandler = (payload: { canGoBack: boolean }) => boolean | void
+
 interface FakeContext {
   id: string
   commands: { execute: (command: string, ...args: unknown[]) => Promise<unknown> }
@@ -49,18 +52,23 @@ interface FakeContext {
     invoke: (appId: string, command: string, args?: unknown) => Promise<unknown>
     open: (appId: string) => Promise<void>
   }
+  ui: {
+    onBackPressed: (handler: BackHandler) => { dispose: () => void }
+  }
 }
 
 function mountSurface(
   execute: (command: string, ...args: unknown[]) => Promise<unknown>,
   events?: FakeContext['events'],
   apps?: FakeContext['apps'],
+  ui?: FakeContext['ui'],
 ) {
   const context: FakeContext = {
     id: NAMESPACE,
     commands: { execute },
     events: events ?? { on: () => ({ dispose: () => {} }) },
     apps,
+    ui: ui ?? { onBackPressed: () => ({ dispose: () => {} }) },
   }
   const wrapper = mount(AssistantSurface, {
     global: {
@@ -243,5 +251,30 @@ describe('AssistantSurface（移动运行面接线）', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="nest-msg-assistant"]').text()).toContain('你好')
     expect(wrapper.find('[data-testid="nest-composer-send"]').exists()).toBe(true)
+  })
+
+  it('Android 系统返回键：先关闭应用内设置抽屉，栈空交回宿主', async () => {
+    let handler: BackHandler | undefined
+    const ui = {
+      onBackPressed: vi.fn((next: BackHandler) => {
+        handler = next
+        return { dispose: vi.fn() }
+      }),
+    }
+    const wrapper = mountSurface(okExecute(), undefined, undefined, ui)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="nest-open-settings"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="nest-settings-layer"]').exists()).toBe(true)
+
+    expect(handler?.({ canGoBack: false })).toBe(true)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="nest-settings-layer"]').exists()).toBe(false)
+    expect(handler?.({ canGoBack: false })).toBe(false)
+  })
+
+  it('移动清单声明 ui:back 以接管系统返回键', () => {
+    expect(manifest.permissions).toContain('ui:back')
   })
 })

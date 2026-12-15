@@ -90,3 +90,9 @@ desktop.ini
 
 # pi 工具产物（archify 工作目录与交付中间 json；成品 .html/.json/.png 走 docs/diagrams/ 正常入库）
 .archify/
+
+# CodeArts 本地任务记录 / 安全扫描工具配置（工具产物，不入库）
+.box-agent/
+# CodeArts 本地会话 scratch / 构建探针产物（不入库；目录内混有解包产物与截图）
+.box-agent-scratch/
+.security/

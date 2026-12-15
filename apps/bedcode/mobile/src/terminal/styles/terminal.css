@@ -56,7 +56,7 @@
 .loading-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 40;
   background: var(--terminal-canvas-bg, var(--mobile-terminal-bg));
   display: flex;
   flex-direction: column;
@@ -71,10 +71,10 @@
   border: 3px solid var(--mobile-border);
   border-top-color: var(--mobile-accent);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: bedcode-terminal-spin 0.8s linear infinite;
 }
 
-@keyframes spin {
+@keyframes bedcode-terminal-spin {
   to { transform: rotate(360deg); }
 }
 
@@ -115,7 +115,7 @@
   border: 2px solid var(--mobile-border);
   border-top-color: var(--mobile-warning, #f59e0b);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: bedcode-terminal-spin 0.8s linear infinite;
 }
 
 .reconnect-banner-text {

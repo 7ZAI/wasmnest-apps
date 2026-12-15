@@ -22,6 +22,18 @@ export function hasChangedUnder(dirPath: string, changed: ReadonlySet<string>): 
   return false
 }
 
+/** 该目录（`''` = 项目根）之下的改动文件数（同一路径只算一次，集合本身已去重） */
+export function countChangedUnder(dirPath: string, changed: ReadonlySet<string>): number {
+  if (changed.size === 0) return 0
+  if (dirPath === '') return changed.size
+  const prefix = `${dirPath}/`
+  let count = 0
+  for (const path of changed) {
+    if (path === dirPath || path.startsWith(prefix)) count += 1
+  }
+  return count
+}
+
 /** 改动路径的父目录（`a/b/c.ts` → `a/b`；顶层文件 → `''`），用于「子项消失后重取哪一层」 */
 export function parentDirOf(path: string): string {
   const index = path.lastIndexOf('/')

@@ -139,6 +139,20 @@ pub(crate) struct CreateInput {
     pub plan: Option<Plan>,
 }
 
+/// 任务创建：复用一条已有编排的计划（工作流模板），替换任务目标后执行。
+///
+/// 任务沿用模板的项目与模式，模板计划里的节点、依赖、写集与验收原样保留；
+/// 只需要把「这是哪一个具体任务」写进计划标题 / 目标与节点工作单。
+#[derive(Debug, Clone)]
+pub(crate) struct CreateTaskInput {
+    pub id: String,
+    /// 工作流模板（已有编排 id）
+    pub template_id: String,
+    pub title: String,
+    /// 任务输入：写入计划 goal，并替换节点 prompt 里的模板目标
+    pub goal: String,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct TickReport {
     pub ticked: usize,

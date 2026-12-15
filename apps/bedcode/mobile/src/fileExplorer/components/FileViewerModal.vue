@@ -81,7 +81,7 @@
   <!-- Settings Modal -->
   <CodeViewerSettingsModal
     :visible="showSettings"
-    :z-index="60"
+    :z-index="41"
     @close="showSettings = false"
   />
 </template>
@@ -235,7 +235,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: 40;
   padding: 1rem;
 }
 

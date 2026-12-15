@@ -14,7 +14,7 @@
 
       <div class="flex items-center gap-2">
         <select
-          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
           :value="terminalTheme"
           :title="t('session.terminal.theme')"
           @change="terminalTheme = ($event.target as HTMLSelectElement).value"
@@ -24,7 +24,7 @@
           </option>
         </select>
         <select
-          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
           :value="fontSize"
           :title="t('session.terminal.fontSize')"
           @change="fontSize = Number(($event.target as HTMLSelectElement).value)"
@@ -34,7 +34,7 @@
           </option>
         </select>
         <select
-          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-none focus:border-brand"
+          class="h-7 rounded-[6px] px-2 cursor-pointer text-[calc(12px*var(--ui-scale))] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-primary)] focus:outline-hidden focus:border-brand"
           :value="letterSpacing"
           :title="t('session.terminal.letterSpacing')"
           @change="letterSpacing = Number(($event.target as HTMLSelectElement).value)"
@@ -130,7 +130,7 @@
     <Teleport to="body">
       <div
         v-if="showRendererOverrideModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+        class="fixed inset-0 z-40 flex items-center justify-center bg-black/50"
         @click.self="cancelRendererOverride"
       >
         <div
@@ -176,7 +176,7 @@
     <Teleport to="body">
       <div
         v-if="contextMenu.visible"
-        class="fixed z-40 min-w-[132px] rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-xl"
+        class="fixed z-[41] min-w-[132px] rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-xl"
         :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         data-testid="terminal-context-menu"
         @click.stop

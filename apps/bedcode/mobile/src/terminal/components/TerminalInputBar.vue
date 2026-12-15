@@ -681,7 +681,7 @@ onMounted(() => {
   display: flex;
   align-items: flex-end;
   position: relative;
-  z-index: 40;
+  z-index: 30;
 }
 
 .input-box {
@@ -902,7 +902,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 9999;
+  z-index: 43;
   padding: 1.5rem;
 }
 

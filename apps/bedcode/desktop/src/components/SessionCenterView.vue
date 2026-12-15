@@ -54,7 +54,7 @@
             tab 条不跟着限就会在宽屏下比内容列宽出一截、两端脱节。
          早前是 inline-flex 收缩条浮在页面底色上（整条 214px、两项各 80/122px），
          读起来像一对工具按钮而不是页签导航。 -->
-    <div class="px-6 pt-3 pb-3 flex-shrink-0 bg-[var(--bg-card)] border-b border-[var(--border)]">
+    <div class="px-6 pt-3 pb-3 shrink-0 bg-[var(--bg-card)] border-b border-[var(--border)]">
       <div
         class="flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-hover)] max-w-5xl mx-auto"
         role="tablist"
@@ -65,7 +65,7 @@
           class="flex-1 h-8 rounded-md text-[calc(12px*var(--ui-scale))] font-medium transition-colors duration-200"
           :class="
             activeTab === tab.key
-              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
           :aria-selected="activeTab === tab.key"
@@ -142,7 +142,7 @@
                 <div
                   v-for="config in configs"
                   :key="config.id"
-                  class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:shadow-sm transition-shadow"
+                  class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:shadow-xs transition-shadow"
                 >
                   <!-- 卡片头：名称 + 环境/自启动标签 -->
                   <div class="flex items-center gap-2">
@@ -150,13 +150,13 @@
                       {{ config.name }}
                     </h4>
                     <span
-                      class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] flex-shrink-0"
+                      class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] shrink-0"
                     >
                       {{ envBadge(config.environment) }}
                     </span>
                     <span
                       v-if="config.autoStart"
-                      class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] flex-shrink-0"
+                      class="wb-mono text-[calc(11px*var(--ui-scale))] uppercase px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-[var(--text-secondary)] shrink-0"
                       >auto</span
                     >
                   </div>
@@ -165,7 +165,7 @@
                   <div class="mt-3 space-y-1.5 min-w-0">
                     <div class="flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
                       <svg
-                        class="w-3.5 h-3.5 flex-shrink-0"
+                        class="w-3.5 h-3.5 shrink-0"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -183,7 +183,7 @@
                     </div>
                     <div class="flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
                       <svg
-                        class="w-3.5 h-3.5 flex-shrink-0"
+                        class="w-3.5 h-3.5 shrink-0"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -215,13 +215,13 @@
                     >
                       <span
                         :class="[
-                          'w-1.5 h-1.5 rounded-full flex-shrink-0',
+                          'w-1.5 h-1.5 rounded-full shrink-0',
                           statusDot(session.status),
                         ]"
                       ></span>
                       <span class="text-[var(--text-primary)] truncate">{{ session.name }}</span>
                       <span
-                        class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] flex-shrink-0"
+                        class="wb-mono text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] shrink-0"
                       >
                         {{
                           isRunning(session.status)
@@ -231,7 +231,7 @@
                       </span>
                       <span class="flex-1"></span>
                       <button
-                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                         :title="t('session.terminal.view')"
                         @click.stop="viewSession(session)"
                       >
@@ -250,7 +250,7 @@
                         </svg>
                       </button>
                       <button
-                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                         :title="t('session.terminal.restart')"
                         @click.stop="doRestart(session)"
                       >
@@ -269,7 +269,7 @@
                         </svg>
                       </button>
                       <button
-                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                         :title="t('session.button.stop')"
                         @click.stop="confirmStopSession(session)"
                       >
@@ -288,7 +288,7 @@
                         </svg>
                       </button>
                       <button
-                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] transition-colors flex-shrink-0"
+                        class="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] transition-colors shrink-0"
                         :title="t('session.button.delete')"
                         @click.stop="confirmDeleteSession(session)"
                       >
@@ -371,7 +371,7 @@
                 class="flex items-center gap-3 px-4 h-12"
               >
                 <span
-                  :class="['w-2 h-2 rounded-full flex-shrink-0', statusDot(session.status)]"
+                  :class="['w-2 h-2 rounded-full shrink-0', statusDot(session.status)]"
                 ></span>
                 <span
                   class="text-xs font-medium text-[var(--text-primary)] truncate cursor-pointer hover:underline"
@@ -379,17 +379,17 @@
                   >{{ session.name }}</span
                 >
                 <span
-                  class="text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] flex-shrink-0"
+                  class="text-[calc(11px*var(--ui-scale))] text-[var(--text-secondary)] shrink-0"
                   >{{ statusText(session.status) }}</span
                 >
                 <span class="flex-1"></span>
                 <span
-                  class="wb-mono text-[calc(11.5px*var(--ui-scale))] text-[var(--text-secondary)] flex-shrink-0"
+                  class="wb-mono text-[calc(11.5px*var(--ui-scale))] text-[var(--text-secondary)] shrink-0"
                   >{{ runTimeText(session) }}</span
                 >
                 <!-- 查看终端 -->
                 <button
-                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                   :title="t('session.terminal.view')"
                   @click.stop="viewSession(session)"
                 >
@@ -404,7 +404,7 @@
                 </button>
                 <!-- 重启 -->
                 <button
-                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                   :title="t('session.terminal.restart')"
                   @click.stop="doRestart(session)"
                 >
@@ -419,7 +419,7 @@
                 </button>
                 <!-- 停止 -->
                 <button
-                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0"
+                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                   :title="t('session.button.stop')"
                   @click.stop="confirmStopSession(session)"
                 >
@@ -434,7 +434,7 @@
                 </button>
                 <!-- 删除 -->
                 <button
-                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] transition-colors flex-shrink-0"
+                  class="w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--color-danger-ink)] transition-colors shrink-0"
                   :title="t('session.button.delete')"
                   @click.stop="confirmDeleteSession(session)"
                 >

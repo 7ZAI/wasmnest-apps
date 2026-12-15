@@ -2,7 +2,7 @@
   <!-- 分组正文：外层 <section> 与标题由设置页统一渲染 -->
   <div class="bg-[var(--bg-card)] border border-[var(--border)] rounded-[10px]">
     <div class="px-5 py-3.5 flex items-start justify-between gap-6">
-      <div class="flex-shrink-0">
+      <div class="shrink-0">
         <span class="text-[calc(13px*var(--ui-scale))] text-[var(--text-primary)]">{{
           t('appearance.palette')
         }}</span>

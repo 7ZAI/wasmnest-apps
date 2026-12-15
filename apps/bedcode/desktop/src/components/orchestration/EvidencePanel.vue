@@ -77,7 +77,7 @@ function violations(item: EvidenceView): string[] {
         class="group overflow-hidden rounded-btn border border-[var(--border)] bg-[var(--bg-card)]"
       >
         <summary
-          class="flex cursor-pointer items-center gap-2 rounded-btn px-2.5 py-2 text-[calc(11.5px*var(--ui-scale))] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+          class="flex cursor-pointer items-center gap-2 rounded-btn px-2.5 py-2 text-[calc(11.5px*var(--ui-scale))] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         >
           <svg
             class="h-3 w-3 shrink-0 text-[var(--text-tertiary)] transition-transform duration-150 group-open:rotate-90"

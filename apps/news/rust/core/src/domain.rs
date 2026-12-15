@@ -7,15 +7,14 @@ use serde::{Deserialize, Serialize};
 
 // ==================== 视图 ====================
 
-/// 三条视图 + 收藏。
+/// 信息流视图：今日聚合列表与收藏。
 ///
-/// 「今日 / 圈子 / 实时」是同一批信息条的三条切法；「收藏」是用户态筛选。
+/// 「今日」是全部源在 24 小时窗口内的热度排序；圈子过滤是今日页上的可选筛选，
+/// 不再是独立视图。「收藏」是用户态筛选，不设时间窗口。
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum FeedView {
     Today,
-    Circles,
-    Realtime,
     Saved,
 }
 
@@ -23,8 +22,7 @@ impl FeedView {
     /// 视图窗口（小时）。收藏不设窗口。
     pub fn window_hours(self) -> Option<i64> {
         match self {
-            FeedView::Today | FeedView::Circles => Some(24),
-            FeedView::Realtime => Some(6),
+            FeedView::Today => Some(24),
             FeedView::Saved => None,
         }
     }
@@ -35,7 +33,7 @@ impl FeedView {
 #[serde(rename_all = "camelCase")]
 pub struct FeedQuery {
     pub view: FeedView,
-    /// 圈子视图下的过滤目标；`None` = 全部圈子。
+    /// 今日视图下的圈子过滤目标；`None` = 全部圈子。收藏视图忽略该字段。
     #[serde(default)]
     pub circle_id: Option<String>,
 }
@@ -203,6 +201,30 @@ pub struct ReaderView {
     pub error_detail: Option<String>,
 }
 
+/// 原文快照：宿主浏览器渲染后的整页图片（data URL），不落本机库。
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSnapshotView {
+    pub item_id: String,
+    pub state: ReaderState,
+    /// `state=ready` 且成功时是 `data:image/...;base64,...`。
+    #[serde(default)]
+    pub image: Option<String>,
+    /// 实际像素宽。
+    pub width: u32,
+    /// 实际像素高。
+    pub height: u32,
+    /// 页面高度或图片体积超过上限。
+    pub truncated: bool,
+    /// 重定向后的最终地址。
+    pub final_url: String,
+    pub captured_at: i64,
+    #[serde(default)]
+    pub error_kind: Option<String>,
+    #[serde(default)]
+    pub error_detail: Option<String>,
+}
+
 /// 设置页用量。
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -310,7 +332,7 @@ impl SourceKind {
 
     /// 用户能否在表单里手选该种类。
     ///
-    /// `html-list` 只服务内置榜单页，不对用户开放自定义选择器。
+    /// `html-list` 只服务内置网页列表，不对用户开放自定义选择器。
     pub fn user_selectable(self) -> bool {
         !matches!(self, SourceKind::HtmlList)
     }
@@ -446,6 +468,36 @@ pub const UNGROUPED_CIRCLE_ID: &str = "__ungrouped__";
 
 // ==================== 设置与凭据 ====================
 
+/// 用户可配置的配额上限。
+///
+/// 展示配额按视图取用：今日视图使用总上限、每圈与每源上限；收藏视图不限制。
+/// 入库配额按滚动 24 小时统计新增条目。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaSettings {
+    /// 每日新增入库上限（滚动 24 小时）。
+    pub ingest_daily_limit: u32,
+    /// 今日视图的展示总上限。
+    pub today_total_limit: u32,
+    /// 单一圈子的展示上限。
+    pub per_circle_limit: u32,
+    /// 单一来源的展示上限。
+    pub per_source_limit: u32,
+
+}
+
+impl Default for QuotaSettings {
+    fn default() -> Self {
+        Self {
+            ingest_daily_limit: crate::quota::DEFAULT_INGEST_DAILY_LIMIT,
+            today_total_limit: crate::quota::DEFAULT_TODAY_TOTAL_LIMIT,
+            per_circle_limit: crate::quota::DEFAULT_PER_CIRCLE_LIMIT,
+            per_source_limit: crate::quota::DEFAULT_PER_SOURCE_LIMIT,
+
+        }
+    }
+}
+
 /// 应用设置（AI 密钥只回传掩码与长度，绝不回明文）。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -461,6 +513,8 @@ pub struct Settings {
     pub reader_enabled: bool,
     /// 自动抓取间隔（分钟）：打开 / 回前台 / 定时器到点时，只抓上次成功后已超过该间隔的源。
     pub refresh_interval_minutes: u32,
+    /// 配额上限。
+    pub quota: QuotaSettings,
 }
 
 impl Default for Settings {
@@ -473,6 +527,7 @@ impl Default for Settings {
             ai_api_key_len: 0,
             reader_enabled: true,
             refresh_interval_minutes: crate::schedule::DEFAULT_REFRESH_INTERVAL_MINUTES,
+            quota: QuotaSettings::default(),
         }
     }
 }
@@ -494,6 +549,9 @@ pub struct SettingsPatch {
     /// 自动抓取间隔（分钟）；越界值由设置写入层拒绝。
     #[serde(default)]
     pub refresh_interval_minutes: Option<u32>,
+    /// 配额上限；缺省 = 不改动已保存值。
+    #[serde(default)]
+    pub quota: Option<QuotaSettings>,
 }
 
 /// 凭据清单条目（只有掩码，没有明文）。
@@ -665,6 +723,12 @@ pub mod error_kind {
     pub const EXTRACT_FAILED: &str = "extract.failed";
     /// 本机正文存储已达容量上限且无法继续归档。
     pub const READER_STORAGE_FULL: &str = "reader.storage_full";
+    /// 原文快照生成失败。
+    pub const READER_SNAPSHOT_FAILED: &str = "reader.snapshot_failed";
+    /// 原文快照仅桌面端可用。
+    pub const READER_SNAPSHOT_UNSUPPORTED: &str = "reader.snapshot_unsupported";
+    /// 原文快照超过体积 / 高度上限。
+    pub const READER_SNAPSHOT_TOO_LARGE: &str = "reader.snapshot_too_large";
     /// 关闭信号已生效，命令被拒绝（未出网、未落库）。
     pub const SHUTTING_DOWN: &str = "shutdown.in_progress";
 

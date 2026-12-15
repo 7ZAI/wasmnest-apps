@@ -713,6 +713,8 @@ export type MessageSchema = {
   'hub.env.detect': string
   'hub.env.detecting': string
   'hub.env.none': string
+  // 环境采集成功但某工具缺失（确认没装，不是探测失败）；node 另有专门文案
+  'hub.env.notInstalled': string
   // 环境采集成功但没装 node（确认没装，不是探测失败）
   'hub.env.nodeMissing': string
   // 环境采集没结论（进程失败/超时/输出不可解析）
@@ -1349,6 +1351,75 @@ export type MessageSchema = {
   'hub.pv.importHubFailed': string
   'hub.pv.importAuthDenied': string
 
+  // ==================== 配置一键备份 ====================
+  'hub.backup.action': string
+  'hub.backup.title': string
+  'hub.backup.intro': string
+  'hub.backup.scope': string
+  'hub.backup.sharedSkills': string
+  'hub.backup.presets': string
+  'hub.backup.location': string
+  'hub.backup.pick': string
+  'hub.backup.warning': string
+  'hub.backup.last': string
+  'hub.backup.lastMeta': string
+  'hub.backup.lastFailed': string
+  'hub.backup.start': string
+  'hub.backup.running': string
+  'hub.backup.close': string
+  'hub.backup.loading': string
+  'hub.backup.empty': string
+  'hub.backup.success': string
+  'hub.backup.failed': string
+  'hub.backup.kind.settings': string
+  'hub.backup.kind.providers': string
+  'hub.backup.kind.mcp': string
+  'hub.backup.kind.skills': string
+  'hub.backup.kind.plugins': string
+  'hub.backup.error.invalidDir': string
+  'hub.backup.error.authDenied': string
+  'hub.backup.error.empty': string
+  'hub.backup.error.timeout': string
+  'hub.backup.error.failed': string
+
+  // ==================== 配置一键还原 ====================
+  'hub.restore.action': string
+  'hub.restore.title': string
+  'hub.restore.intro': string
+  'hub.restore.empty': string
+  'hub.restore.pick': string
+  'hub.restore.repick': string
+  'hub.restore.file': string
+  'hub.restore.fileMeta': string
+  'hub.restore.crossPlatform': string
+  'hub.restore.scope': string
+  'hub.restore.noneInstalled': string
+  'hub.restore.agentMeta': string
+  'hub.restore.skip.notInstalled': string
+  'hub.restore.skip.unknownInstall': string
+  'hub.restore.skip.missingFiles': string
+  'hub.restore.skip.unknownAgent': string
+  'hub.restore.unknownAgents': string
+  'hub.restore.sharedSkills': string
+  'hub.restore.presets': string
+  'hub.restore.warning': string
+  'hub.restore.last': string
+  'hub.restore.lastMeta': string
+  'hub.restore.lastFailed': string
+  'hub.restore.start': string
+  'hub.restore.running': string
+  'hub.restore.close': string
+  'hub.restore.loading': string
+  'hub.restore.success': string
+  'hub.restore.failed': string
+  'hub.restore.error.invalidFile': string
+  'hub.restore.error.invalidArchive': string
+  'hub.restore.error.authDenied': string
+  'hub.restore.error.empty': string
+  'hub.restore.error.timeout': string
+  'hub.restore.error.partial': string
+  'hub.restore.error.failed': string
+
   // ==================== 项目与运行（ADR 0003 / issue #23 M2） ====================
   'project.sidebar.title': string
 
@@ -1467,6 +1538,22 @@ export type MessageSchema = {
   'project.terminal.emptyHint': string
   'project.terminal.runEnded': string
   'project.terminal.runEndedHint': string
+  'project.structured.eyebrow': string
+  'project.structured.refresh': string
+  'project.structured.refreshing': string
+  'project.structured.adapter': string
+  'project.structured.adapterVersion': string
+  'project.structured.agentSession': string
+  'project.structured.sidecar': string
+  'project.structured.unknown': string
+  'project.structured.notEstablished': string
+  'project.structured.released': string
+  'project.structured.failureTitle': string
+  'project.structured.diagnostics': string
+  'project.structured.emptyLog': string
+  'project.structured.diagnosticsFailed': string
+  'project.structured.constraintNote': string
+  'project.structured.noTerminal': string
   // 拼屏（多终端同屏：只铺存活运行，最多 4 格）
   'project.terminal.tileMode': string
   'project.terminal.singleMode': string
@@ -1516,9 +1603,18 @@ export type MessageSchema = {
 
   'project.files.title': string
   'project.files.explorerTitle': string
+  'project.files.collapseExplorer': string
+  'project.files.expandExplorer': string
   'project.files.refresh': string
   'project.files.collapseAll': string
-  'project.files.changedBadge': string
+  'project.files.changedCount': string
+  'project.files.viewDiffStatus': string
+  'project.files.statusModified': string
+  'project.files.statusAdded': string
+  'project.files.statusUntracked': string
+  'project.files.statusDeleted': string
+  'project.files.statusRenamed': string
+  'project.files.statusConflicted': string
   'project.files.changesUnavailable': string
   'project.files.changesFailed': string
   'project.files.changesUnavailableHint': string
@@ -1551,6 +1647,11 @@ export type MessageSchema = {
   'project.files.menuOpenRight': string
   'project.files.onlyTabHint': string
   'project.files.noTabRightHint': string
+  'project.files.markdownPreview': string
+  'project.files.markdownSource': string
+  'project.files.switchToPreview': string
+  'project.files.switchToSource': string
+  'project.files.markdownPreviewTooLarge': string
   'project.fileViewer.loading': string
   'project.fileViewer.loadFailed': string
   'project.fileViewer.empty': string
@@ -1626,7 +1727,6 @@ export type MessageSchema = {
   'project.codeSettings.lineNumbers': string
   'project.codeSettings.highlight': string
   'project.codeSettings.reset': string
-  'project.codeSettings.workdir': string
   'project.codeSettings.saveFailed': string
   'project.codeSettings.themeUnavailable': string
 
@@ -1637,6 +1737,7 @@ export type MessageSchema = {
   'orchestration.list.create': string
   'orchestration.list.empty': string
   'orchestration.list.emptyHint': string
+  'orchestration.list.templateHint': string
   'orchestration.list.loading': string
   'orchestration.list.noMatches': string
   'orchestration.list.clearFilters': string
@@ -1650,6 +1751,32 @@ export type MessageSchema = {
   'orchestration.list.loadFailed': string
   'orchestration.list.openFailed': string
   'orchestration.list.delete': string
+  'orchestration.list.noPlanTag': string
+  // 任务：选择已有编排（工作流模板）后的一次执行
+  'orchestration.tasks.title': string
+  'orchestration.tasks.create': string
+  'orchestration.tasks.createTitle': string
+  'orchestration.tasks.empty': string
+  'orchestration.tasks.emptyHint': string
+  'orchestration.tasks.noTemplates': string
+  'orchestration.tasks.noTemplatesHint': string
+  'orchestration.tasks.goToTemplates': string
+  'orchestration.tasks.template': string
+  'orchestration.tasks.templateNodes': string
+  'orchestration.tasks.name': string
+  'orchestration.tasks.goal': string
+  'orchestration.tasks.submitHint': string
+  'orchestration.tasks.submit': string
+  'orchestration.tasks.submitting': string
+  'orchestration.tasks.cancel': string
+  'orchestration.tasks.started': string
+  'orchestration.tasks.startedWithWarning': string
+  'orchestration.tasks.planInvalid': string
+  'orchestration.tasks.createFailed': string
+  'orchestration.tasks.templateRequired': string
+  'orchestration.tasks.nameRequired': string
+  'orchestration.tasks.goalRequired': string
+  'orchestration.tasks.fromTemplate': string
   'orchestration.create.title': string
   'orchestration.create.project': string
   'orchestration.create.name': string
@@ -1678,6 +1805,8 @@ export type MessageSchema = {
   'orchestration.detail.editPlan': string
   'orchestration.detail.replan': string
   'orchestration.detail.goal': string
+  'orchestration.detail.template': string
+  'orchestration.detail.templateMissing': string
   'orchestration.detail.participants': string
   'orchestration.detail.participantActive': string
   'orchestration.detail.participantFailed': string
@@ -1930,6 +2059,20 @@ export type MessageSchema = {
   'orchestration.pool.cliNotInstalled': string
   'orchestration.pool.cliNoBridge': string
   'orchestration.pool.noBridgeTag': string
+  'orchestration.pool.acpEnabled': string
+  'orchestration.pool.acpEnabledHint': string
+  'orchestration.pool.acpProbeFailed': string
+  'orchestration.pool.acpToggleFailed': string
+  'orchestration.pool.adapterMissing': string
+  'orchestration.pool.adapterVersionMismatch': string
+  'orchestration.pool.acpDisabled': string
+  'orchestration.pool.adapterInstall': string
+  'orchestration.pool.adapterInstalling': string
+  'orchestration.pool.adapterInstalled': string
+  'orchestration.pool.adapterInstallFailed': string
+  'orchestration.pool.loginRequired': string
+  'orchestration.pool.loginHint': string
+  'orchestration.pool.adapterVersion': string
   'orchestration.pool.bridgeHint': string
   'orchestration.pool.model': string
   'orchestration.pool.modelPlaceholder': string
@@ -1997,6 +2140,7 @@ export type MessageSchema = {
   'orchestration.detail.orchestrator': string
   'orchestration.detail.noOrchestrator': string
   'orchestration.detail.requireApproval': string
+  'orchestration.pool.cliNotInstalledHint': string
   'orchestration.detail.approvalOn': string
   'orchestration.detail.approvalOff': string
   'orchestration.detail.matchReason': string
@@ -2010,7 +2154,9 @@ export type MessageSchema = {
   'orchestration.planError.agent-disabled': string
 
   'orchestration.tabs.list': string
+  'orchestration.tabs.tasks': string
   'orchestration.tabs.pool': string
+  'orchestration.tabs.label': string
   'orchestration.pool.refreshCli': string
   'orchestration.detail.generatePlan': string
   'orchestration.create.planFailed': string

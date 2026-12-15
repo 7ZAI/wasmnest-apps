@@ -109,10 +109,10 @@ describe('T 趋势图', () => {
     const w = mountComponent(StatsTrend, { rows, metric: 'tokens', mode: 'stack' })
     const fills = w.findAll('.ah-trend-band').map((b) => b.attributes('fill'))
     expect(fills).toEqual([
-      'var(--chart-c1)',
-      'var(--chart-c2)',
-      'var(--chart-c3)',
-      'var(--chart-c4)',
+      'var(--ah-chart-c1)',
+      'var(--ah-chart-c2)',
+      'var(--ah-chart-c3)',
+      'var(--ah-chart-c4)',
     ])
     expect(w.find('.ah-trend-legend').text()).toContain('hub.st.metric.tokens_cache_write')
   })
@@ -319,8 +319,8 @@ describe('O 占比环', () => {
     })
     const strokes = w.findAll('.ah-donut-arc').map((a) => a.attributes('stroke'))
     // 弧按占比降序无关，身份色由 colorIndex 决定：codex → c2、claude → c1
-    expect(strokes).toContain('var(--chart-c1)')
-    expect(strokes).toContain('var(--chart-c2)')
+    expect(strokes).toContain('var(--ah-chart-c1)')
+    expect(strokes).toContain('var(--ah-chart-c2)')
   })
 
   it('0 值只进图例不占弧（否则「0% 也占一格」）', () => {

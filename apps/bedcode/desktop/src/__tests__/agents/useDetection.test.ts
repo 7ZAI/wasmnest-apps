@@ -112,6 +112,34 @@ describe('D1 挂载与首轮探测', () => {
     expect(d.state.value?.env?.node).toBe('v22')
     wrapper.unmount()
   })
+
+  it('上一轮无结论（unavailable）时挂载自动重探，不必先手动点重试', async () => {
+    execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
+      if (command === COMMANDS.AGENT_GET_STATE)
+        return { state: state(1, 'unavailable', 'unavailable') }
+      return null
+    })
+    const { wrapper } = mountDetection()
+    await flushPromises()
+    expect(execute).toHaveBeenCalledWith(COMMANDS.AGENT_DETECT, {})
+    wrapper.unmount()
+  })
+
+  it('无结论的自动重探每实例只做一次（探测不收敛时不反复重启）', async () => {
+    execute.mockImplementation(async (command: string): Promise<Record<string, unknown> | null> => {
+      if (command === COMMANDS.AGENT_GET_STATE)
+        return { state: state(1, 'unavailable', 'unavailable') }
+      return null
+    })
+    const { d, wrapper } = mountDetection()
+    await flushPromises()
+    // 兜底定时器 / 用户切页等都会再触发 refresh：第二次起不得再发探测
+    await d.refresh()
+    await d.refresh()
+    const detectCalls = execute.mock.calls.filter(([cmd]) => cmd === COMMANDS.AGENT_DETECT)
+    expect(detectCalls).toHaveLength(1)
+    wrapper.unmount()
+  })
 })
 
 describe('D2 乱序免疫（seq 过滤）', () => {

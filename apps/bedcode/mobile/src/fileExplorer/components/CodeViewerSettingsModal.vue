@@ -31,7 +31,7 @@
           </div>
 
           <!-- Tab 切换：排版 / 代码主题（SegmentedTabs 收敛件，#18） -->
-          <div class="px-4 pb-3 flex-shrink-0">
+          <div class="px-4 pb-3 shrink-0">
             <SegmentedTabs
               v-model="activeTab"
               :tabs="[
@@ -155,7 +155,7 @@ const props = withDefaults(defineProps<{
   /** 覆盖层 z-index，默认 bottom sheet 层级 token；嵌套在高层级弹窗中时应传入更高值 */
   zIndex?: number | string
 }>(), {
-  zIndex: 'var(--mobile-z-sheet)',
+  zIndex: 'var(--bc-z-sheet)',
 })
 
 const emit = defineEmits<{

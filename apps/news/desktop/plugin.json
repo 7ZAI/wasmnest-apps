@@ -10,7 +10,7 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "个人新闻聚合：按源与圈子汇集 24 小时内的信息条。\n使用：侧边栏「新闻」→ 今日 / 圈子 / 实时 / 收藏 / 热榜五段切换 → 点卡片看摘要与来源。",
+  "description": "个人新闻聚合：按源与圈子汇集 24 小时内的信息条。\n使用：侧边栏「新闻」→ 今日 / 热榜 / 收藏三段切换 → 点卡片看摘要与来源。",
   "author": "WasmNest",
   "main": "index.js",
   "pluginType": "full",
@@ -18,6 +18,7 @@
   "icon": "icon.svg",
   "permissions": [
     "clipboard:write",
+    "network:browser",
     "network:http",
     "storage",
     "timer:schedule",
@@ -56,6 +57,10 @@
       {
         "id": "news.archive-item-content",
         "title": "Archive item content"
+      },
+      {
+        "id": "news.capture-page",
+        "title": "Capture original page snapshot"
       },
       {
         "id": "news.reader-stats",
@@ -102,7 +107,6 @@
         "title": "Mark item read"
       },
       {
-
         "id": "news.set-favorite",
         "title": "Favorite item"
       },

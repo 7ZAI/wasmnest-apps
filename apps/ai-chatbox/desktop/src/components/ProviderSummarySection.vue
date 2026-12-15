@@ -26,7 +26,7 @@
         </span>
         <span class="flex-1"></span>
         <svg
-          class="w-4 h-4 flex-shrink-0 text-[var(--text-tertiary)] transition-transform duration-200"
+          class="w-4 h-4 shrink-0 text-[var(--text-tertiary)] transition-transform duration-200"
           :class="{ 'rotate-180': expanded }"
           fill="none"
           stroke="currentColor"
@@ -60,12 +60,12 @@
           }}</span>
           <span
             v-if="activeProviderId === p.id"
-            class="flex-shrink-0 rounded-full bg-[var(--color-primary-light)] px-2 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]"
+            class="shrink-0 rounded-full bg-[var(--color-primary-light)] px-2 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]"
           >
             {{ t('com.wasmnest.ai-chatbox.activeProvider') }}
           </span>
           <svg
-            class="w-4 h-4 flex-shrink-0 text-[var(--text-tertiary)]"
+            class="w-4 h-4 shrink-0 text-[var(--text-tertiary)]"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -89,7 +89,7 @@
       >
         <span>{{ t('com.wasmnest.ai-chatbox.addProvider') }}</span>
         <svg
-          class="w-4 h-4 flex-shrink-0 text-[var(--text-tertiary)]"
+          class="w-4 h-4 shrink-0 text-[var(--text-tertiary)]"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

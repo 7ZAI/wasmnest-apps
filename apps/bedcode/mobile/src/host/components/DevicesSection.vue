@@ -1,7 +1,7 @@
 <template>
   <div class="h-full flex flex-col" data-testid="mobile-devices-section" style="background: var(--mobile-bg-primary)">
     <!-- ==================== Header（旧 DevicesView 页头：标题 + 连接状态小字 + 扫描发现开关） ==================== -->
-    <div class="page-header flex-shrink-0">
+    <div class="page-header shrink-0">
       <div class="page-header-row">
         <div class="min-w-0 flex-1">
           <h1 class="page-title truncate">{{ t('hub.title') }}</h1>
@@ -137,9 +137,11 @@
         </div>
       </Transition>
 
-      <!-- 主内容区互斥分支（已连接 / 扫描面板 / mDNS 发现 / 历史列表）：切换时淡入淡出（mode="out-in"），
-          避免卡片硬切闪动；分支均需显式 key（同标签 div 复用会跳过过渡） -->
-      <Transition name="fade" mode="out-in">
+      <!-- 主内容区互斥分支（已连接 / 扫描面板 / mDNS 发现 / 历史列表）：新分支同帧就位并决定
+          高度，旧分支脱离布局原地淡出（无空帧、无高度塌陷）；分支均需显式 key（同标签 div
+          复用会跳过过渡） -->
+      <div class="fade-swap">
+        <Transition name="fade-swap">
         <!-- Connected: 当前设备（会话配置已迁移到会话页） -->
         <div v-if="isConnected" key="connected" class="pb-8">
           <div class="pt-2 space-y-3">
@@ -169,7 +171,7 @@
                 </div>
                 <!-- 断开是危险动作：常驻入口就用红字红描边，点击后再走 danger 确认弹窗 -->
                 <button
-                  class="flex-shrink-0 h-11 px-3 rounded-[var(--bc-radius-control)] flex items-center gap-1.5 text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
+                  class="shrink-0 h-11 px-3 rounded-[var(--bc-radius-control)] flex items-center gap-1.5 text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
                   style="
                     color: var(--mobile-error);
                     background: transparent;
@@ -250,7 +252,7 @@
                 {{ discoveredServices.length }}
               </span>
             </span>
-            <div class="flex items-center -mr-2 flex-shrink-0">
+            <div class="flex items-center -mr-2 shrink-0">
               <button
                 class="h-11 px-3 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
                 style="color: var(--mobile-text-secondary)"
@@ -339,7 +341,7 @@
                   <span class="device-name truncate">{{ service.device_name || service.instance_name }}</span>
                   <!-- 已连：绿点 + 文字；可连：只给文字。两者都不需要底色 -->
                   <span
-                    class="ml-auto flex-shrink-0 flex items-center gap-1.5 text-[var(--font-size-sm)]"
+                    class="ml-auto shrink-0 flex items-center gap-1.5 text-[var(--font-size-sm)]"
                     :style="{
                       color: isDiscoverCurrentDevice(service)
                         ? 'var(--mobile-text-primary)'
@@ -431,7 +433,7 @@
                   </div>
                   <button
                     type="button"
-                    class="flex-shrink-0 h-9 px-3 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
+                    class="shrink-0 h-9 px-3 rounded-[var(--bc-radius-control)] text-[var(--font-size-sm)] font-medium transition-colors active:opacity-80"
                     style="
                       color: var(--mobile-text-primary);
                       background: var(--mobile-bg-elevated);
@@ -499,7 +501,7 @@
                       </span>
                     </span>
                     <span
-                      class="flex-shrink-0 text-[var(--font-size-sm)] font-mono"
+                      class="shrink-0 text-[var(--font-size-sm)] font-mono"
                       style="color: var(--mobile-text-muted)"
                     >
                       {{ formatLastConnected(item.lastConnected, t) }}
@@ -507,7 +509,7 @@
                   </button>
                   <button
                     type="button"
-                    class="flex items-center justify-center rounded-[var(--bc-radius-control)] transition-colors active:opacity-80 flex-shrink-0 min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)]"
+                    class="flex items-center justify-center rounded-[var(--bc-radius-control)] transition-colors active:opacity-80 shrink-0 min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)]"
                     style="color: var(--mobile-text-muted)"
                     :disabled="isConnecting"
                     :aria-label="t('hub.remove')"
@@ -536,7 +538,7 @@
                     {{ t('hub.scanResultTitle') }}
                   </span>
                   <button
-                    class="flex items-center justify-center w-11 h-11 -mr-2 rounded-[var(--bc-radius-control)] transition-colors active:opacity-80 flex-shrink-0"
+                    class="flex items-center justify-center w-11 h-11 -mr-2 rounded-[var(--bc-radius-control)] transition-colors active:opacity-80 shrink-0"
                     style="color: var(--mobile-text-muted)"
                     :title="t('hub.actionClose')"
                     @click="scanResult = null"
@@ -580,18 +582,20 @@
             </Transition>
           </div>
         </div>
-      </Transition>
+        </Transition>
+      </div>
     </div>
 
     <!-- Action Buttons (when not connected)：底部两枚 CTA 常驻（扫码 / 手动），不再随 mDNS
          开关换布局——扫描控制已移入发现面板头部，切换扫描时底部高度与内容均不跳变 -->
     <div
       v-if="!isConnected"
-      class="flex-shrink-0 p-4 space-y-3"
+      class="shrink-0 p-4 space-y-3"
       style="padding-bottom: max(1rem, var(--safe-area-bottom, 0px))"
     >
-      <!-- 相机态与默认态互斥：切换淡入淡出，避免按钮块硬切闪动 -->
-      <Transition name="fade" mode="out-in">
+      <!-- 相机态与默认态互斥：新按钮同帧就位，旧按钮块脱离布局原地淡出（无空帧、无高度塌陷） -->
+      <div class="fade-swap">
+        <Transition name="fade-swap">
         <!-- 二维码扫描：启动后按钮切换为「停止扫描」（红色） -->
         <button
           v-if="showScanner"
@@ -647,7 +651,8 @@
             {{ t('hub.manualConnect') }}
           </button>
         </div>
-      </Transition>
+        </Transition>
+      </div>
     </div>
 
     <!-- Manual Connect Dialog -->
@@ -715,7 +720,7 @@
       <Transition name="fade">
         <div
           v-if="showPairingLoading"
-          class="fixed inset-0 z-[100] flex items-center justify-center backdrop-blur-sm mobile-ui"
+          class="fixed inset-0 z-[100] flex items-center justify-center backdrop-blur-xs mobile-ui"
           data-bedcode-surface
           style="background: var(--mobile-overlay)"
         >
@@ -1482,6 +1487,33 @@ function errText(e: unknown): string {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* 互斥分支切换（外层 .fade-swap 包一层 relative）：新分支同帧就位并决定容器高度，旧分支
+   脱离布局、原地淡出。不用 mode="out-in"：先出后进会在两分支之间留出 200ms 的空容器，
+   高度塌成 0 再弹回，整块页面跳一下。 */
+.fade-swap {
+  position: relative;
+}
+
+.fade-swap-leave-active {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
+}
+
+.fade-swap-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-swap-leave-active {
+    transition: none;
+  }
 }
 
 .config-list-enter-active {

@@ -53,6 +53,13 @@ export interface RunView {
   name: string
   /** 'idle' | 'starting' | 'running' | 'waitingInput' | 'stopping' | 'stopped' | 'error' */
   status: string
+  /** terminal（PTY）或 structured（ACP）；旧记录缺省 terminal */
+  launchMode: 'terminal' | 'structured'
+  /** structured run 的 ACP adapter 名称 / 精确版本 */
+  adapterName: string | null
+  adapterVersion: string | null
+  failureCode: string | null
+  failureSummary: string | null
   model: string | null
   createdAt: string
   startedAt: string | null

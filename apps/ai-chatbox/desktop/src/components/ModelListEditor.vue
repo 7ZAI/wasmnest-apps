@@ -13,7 +13,7 @@
           >{{ m }}</span
         >
         <button
-          class="p-1 text-[var(--text-tertiary)] hover:text-[var(--color-danger)] rounded transition-colors flex-shrink-0"
+          class="p-1 text-[var(--text-tertiary)] hover:text-[var(--color-danger)] rounded transition-colors shrink-0"
           :title="t('com.wasmnest.ai-chatbox.removeModel')"
           @click="removeModel(i)"
         >
@@ -37,12 +37,12 @@
       <input
         v-model="draft"
         type="text"
-        class="flex-1 h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-brand transition-colors"
+        class="flex-1 h-[36px] px-3 text-sm bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-input)] rounded-input placeholder:text-[var(--text-tertiary)] focus:outline-hidden focus:border-brand transition-colors"
         :placeholder="t('com.wasmnest.ai-chatbox.modelId')"
         @keydown.enter="addModel"
       />
       <button
-        class="h-[36px] px-3 text-sm rounded-btn bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors flex-shrink-0"
+        class="h-[36px] px-3 text-sm rounded-btn bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] transition-colors shrink-0"
         :disabled="!draft.trim()"
         @click="addModel"
       >

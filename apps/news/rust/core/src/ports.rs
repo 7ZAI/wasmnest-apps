@@ -36,7 +36,10 @@ impl PortError {
 
     /// 本端不支持该原语。
     pub fn unsupported(port: &str) -> Self {
-        Self::with_detail("port.unsupported", format!("{port} is not available on this platform"))
+        Self::with_detail(
+            "port.unsupported",
+            format!("{port} is not available on this platform"),
+        )
     }
 
     /// 分类码（前端据此取文案）。
@@ -92,6 +95,29 @@ impl FetchResponse {
 pub trait FetchPort {
     /// 发起一次请求。网络 / 授权失败返回分类错误码，HTTP 状态码在 `Ok` 里。
     fn fetch(&self, request: FetchRequest) -> Result<FetchResponse, PortError>;
+}
+
+/// 原文快照请求：宿主浏览器渲染整页并返回图片 data URL。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotRequest {
+    pub url: String,
+    pub timeout_ms: u32,
+}
+
+/// 原文快照结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotPage {
+    pub image: String,
+    pub width: u32,
+    pub height: u32,
+    pub truncated: bool,
+    pub final_url: String,
+    pub status: u16,
+}
+
+/// 浏览器快照入口：桌面有真实后端，移动端显性 `reader.snapshot_unsupported`。
+pub trait BrowserPort {
+    fn capture_page(&self, request: SnapshotRequest) -> Result<SnapshotPage, PortError>;
 }
 
 /// 插件私有库（`plugin.db`）。
@@ -160,11 +186,7 @@ pub trait EventPort {
 /// `assistant.fetch-unavailable`；界面必须显式提示，不得静默降级为普通 HTTP。
 pub trait AssistantBridge {
     /// 请求助手按期望结构抓取并解析。
-    fn request_fetch(
-        &self,
-        _url: &str,
-        _expected_schema: &str,
-    ) -> Result<Vec<RawItem>, PortError> {
+    fn request_fetch(&self, _url: &str, _expected_schema: &str) -> Result<Vec<RawItem>, PortError> {
         Err(PortError::with_detail(
             "assistant.fetch-unavailable",
             "the host assistant does not expose a fetch capability",
@@ -219,6 +241,7 @@ impl QuotaSection for NoopQuotaSection {
 /// 调用都不在热路径上（一次刷新 = 每源一次出网）。
 pub struct Ports<'a> {
     pub fetch: &'a dyn FetchPort,
+    pub browser: &'a dyn BrowserPort,
     pub db: &'a dyn DbPort,
     pub clock: &'a dyn ClockPort,
     pub schedule: &'a dyn SchedulePort,

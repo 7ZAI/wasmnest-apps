@@ -39,6 +39,7 @@ import {
   visible,
   waitFor,
   waitForAttr,
+  waitForContaining,
   waitForCount,
   waitForHostReady,
   waitForTerminalOutput,
@@ -79,6 +80,20 @@ mkdirSync(E2E_PROJECT_DIR, { recursive: true })
 const E2E_PROJECT_FILE = 'bedcode-e2e.txt'
 const E2E_PROJECT_FILE_TEXT = 'bedcode e2e file tree'
 writeFileSync(join(E2E_PROJECT_DIR, E2E_PROJECT_FILE), `${E2E_PROJECT_FILE_TEXT}\n`)
+
+/** Markdown 锚点文件：默认进渲染预览，可切回源码行视图 */
+const E2E_PROJECT_MARKDOWN = 'bedcode-e2e.md'
+const E2E_PROJECT_MARKDOWN_TITLE = 'bedcode e2e markdown preview'
+const E2E_PROJECT_MARKDOWN_TEXT = [
+  `# ${E2E_PROJECT_MARKDOWN_TITLE}`,
+  '',
+  '- first',
+  '- second',
+].join('\n')
+writeFileSync(
+  join(E2E_PROJECT_DIR, E2E_PROJECT_MARKDOWN),
+  `${E2E_PROJECT_MARKDOWN_TEXT}\n`,
+)
 
 /** 第二个文件：标签 / 分屏 / 符号折叠用例需要可解析的多行源码 */
 const E2E_PROJECT_SOURCE = 'bedcode-e2e-source.ts'
@@ -147,6 +162,62 @@ async function waitForRunsSettled(): Promise<void> {
   )
 }
 
+/**
+ * 等项目列表到稳态
+ *
+ * 列表取数是异步的：`projects-view` 可见只证明壳在，加载帧里既没有卡片也没有空态。
+ * 先等二者之一落定，再判断「目标项目在不在」。
+ */
+async function waitForProjectListSettled(): Promise<void> {
+  await browser.waitUntil(
+    async () => (await exists('project-card')) || (await exists('projects-empty')),
+    {
+      timeout: DEFAULT_TIMEOUT,
+      interval: 150,
+      timeoutMsg: '项目列表未到稳态（既无项目卡也无空态）',
+    },
+  )
+}
+
+/** 目标项目卡是否已在列表中（按工作目录文本定位，不依赖项目名与列表顺序） */
+function hasProjectCard(workingDir: string): Promise<boolean> {
+  return browser.execute((needle: string) => {
+    const cards = Array.from(
+      document.querySelectorAll('[data-testid="project-card"]'),
+    ) as HTMLElement[]
+    return cards.some((card) => {
+      if (!(card.textContent || '').includes(needle)) return false
+      // KeepAlive 缓存里可能还留着旧列表：只认当前可见的那张卡
+      const style = window.getComputedStyle(card)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+      return card.getClientRects().length > 0
+    })
+  }, workingDir)
+}
+
+/**
+ * 确保 E2E 目标项目存在，结束时停在项目列表
+ *
+ * 用例之间不共享「上一条用例刚建过项目」的隐含前提：单独跑任一条用例、或用户本机
+ * 已有别的项目，都必须成立。创建走与用户相同的表单与授权弹窗，不直接写库。
+ */
+async function ensureE2EProject(): Promise<void> {
+  await click('nav-projects')
+  await waitFor('projects-view')
+  await waitForProjectListSettled()
+  if (await hasProjectCard(E2E_PROJECT_DIR)) return
+
+  await click('projects-create')
+  await waitFor('project-form-dir')
+  await typeInto('project-form-dir', E2E_PROJECT_DIR)
+  await click('project-form-submit')
+  await allowFsAuthPrompts()
+  await waitFor('project-workbench')
+  await click('project-back')
+  await waitFor('projects-view')
+  await waitForProjectListSettled()
+}
+
 describe('BedCode（桌面端 · 宿主内挂载）', () => {
   beforeEach(async () => {
     await waitForHostReady()
@@ -168,7 +239,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     }, path)
   }
 
-  it('侧边栏渲染七个目录项', async () => {
+  it('侧边栏渲染六个目录项', async () => {
     for (const item of NAV_ITEMS) {
       expectEqual(await visible(`nav-${item.id}`), true, `侧边栏目录 ${item.id} 可见`)
     }
@@ -180,6 +251,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
       await click(`nav-${item.id}`)
       await waitFor(item.view)
       expectEqual(await visible(item.view), true, `视图 ${item.view} 可见`)
+      expectEqual(await attr(`nav-${item.id}`, 'aria-current'), 'page', `目录 ${item.id} 是当前页`)
       if (previous) {
         // 路由视图走 KeepAlive + 页面过渡：旧视图实例被缓存（仍在 DOM 里），
         // 退场动画结束后才变为不可见——必须等它「不可见」，不能只看「切完了」。
@@ -190,8 +262,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     }
   })
 
-
-  // ==================== 项目容器（ADR 0003 / issue #23 M2） ====================
+  // ==================== 项目容器 ====================
 
   /**
    * 建项目 → 起两条运行 → 终端有真实字节 → 运行间切换 → 刷新后列表仍在。
@@ -200,7 +271,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
    * （`created:false`）并同样进工作台，所以重复跑本用例不会堆出一排同名项目。
    *
    * 终端字节的 oracle：xterm 渲染在 WebGL 画布，DOM 读不到文本；走 app 暴露的
-   * 只读 buffer 句柄（`window.__bedcodeTerminalText`，docs/E2E.md §10.4 口径）。
+   * 只读 buffer 句柄（`window.__bedcodeTerminalText`）：xterm 渲染在画布，DOM 读不到文本。
    */
   it('项目：建项目起运行，终端有真实输出，双运行切换与刷新持久', async () => {
     await click('nav-projects')
@@ -260,6 +331,22 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     )
     await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
     expectEqual(await text('file-tab'), E2E_PROJECT_FILE, '标签标题 = 文件名')
+
+    // Markdown 标签默认进渲染预览；预览 ↔ 源码可来回切换
+    expectEqual(
+      await clickContaining('file-tree-item', E2E_PROJECT_MARKDOWN),
+      true,
+      '目录树里有 Markdown 文件',
+    )
+    await waitForText('project-file-tab-preview', E2E_PROJECT_MARKDOWN_TITLE)
+    expectEqual(await exists('project-file-tab-content'), false, 'Markdown 默认不渲染逐行源码')
+    await click('file-markdown-view-toggle')
+    await waitForText('project-file-tab-content', E2E_PROJECT_MARKDOWN_TITLE)
+    await click('file-markdown-view-toggle')
+    await waitForText('project-file-tab-preview', E2E_PROJECT_MARKDOWN_TITLE)
+    // 回到锚点文件，后续步骤从与之前相同的标签状态继续
+    await clickContaining('file-tree-item', E2E_PROJECT_FILE)
+    await waitForText('project-file-tab-content', E2E_PROJECT_FILE_TEXT)
 
     // 切回终端：左右栏恢复；右栏只剩 Git / 变更（文件页签已移除）。
     // 页签选择会持久化，显式点 Git，不依赖上一轮停留位置。
@@ -370,34 +457,19 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     await goHome()
     await openApp(APP_NAME)
     await waitFor('bedcode-root')
-    if (!(await visible('project-workbench'))) {
-      await click('nav-projects')
-      await waitFor('projects-view')
-      expectEqual(await clickContaining('project-card', E2E_PROJECT_DIR), true, '刷新后项目卡仍在')
-      await waitFor('project-workbench')
-    }
+    // 项目列表异步取数：先等目标卡片真的渲染出来，再点进工作台；不能按「首帧是否
+    // 已回到工作台」猜落点，刷新后既可能回工作台也可能回应用默认页。
+    await ensureE2EProject()
+    await waitForContaining('project-card', E2E_PROJECT_DIR)
+    expectEqual(await clickContaining('project-card', E2E_PROJECT_DIR), true, '刷新后项目卡仍在')
+    await waitFor('project-workbench')
     await waitForCount('run-item', runsAfter)
     expectEqual(await count('run-item'), runsAfter, '刷新后运行列表仍在')
   })
 
   it('项目代码工作区：查看项目直达、右键复制、标签菜单、分屏与设置', async () => {
-    // 先确保目标项目存在（同目录同环境幂等复用）
-    await click('nav-projects')
-    await waitFor('projects-view')
-    if (!(await exists('project-workbench'))) {
-      await click('projects-create')
-      await waitFor('project-form-dir')
-      await typeInto('project-form-dir', E2E_PROJECT_DIR)
-      await click('project-form-submit')
-      // 首次创建会弹运行面路径授权，允许后再等工作台
-      await allowFsAuthPrompts()
-      await waitFor('project-workbench')
-    }
-
-    if (await visible('project-workbench')) {
-      await click('project-back')
-      await waitFor('projects-view')
-    }
+    // 目标项目按目录幂等复用；列表取数完成后再判断，避免把加载帧当成「没有项目」
+    await ensureE2EProject()
 
     expectEqual(await exists('project-card-start-coding'), true, '进入入口可见')
     expectEqual(await exists('project-card-open-code'), true, '查看项目入口可见')
@@ -544,6 +616,9 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
    * pending。本用例建一条「现在到期」的任务，断言下一 tick 将其推进到终态。
    */
   it('任务定时器：统一 tick 把过期任务从 pending 推进到终态', async () => {
+    // 任务目标是「项目 × 受支持 agent」，后端会为每个项目补全全部受支持 agent；
+    // 因此只要目标项目在场就选得到。显式确保项目存在，不依赖上一条用例的副作用。
+    await ensureE2EProject()
     await click('nav-tasks')
     await waitFor('tasks-view')
     await click('tasks-tab-scheduled')
@@ -573,7 +648,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
 
     const project = await pickOption('task-scheduled-project')
     if (!project) {
-      throw new Error('E2E 环境无可用任务项目目标：统一 tick 断言未执行')
+      throw new Error('项目已创建但任务目标列表为空：统一 tick 断言未执行')
     }
     await browser.waitUntil(
       async () =>
@@ -586,7 +661,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     )
     const agent = await pickOption('task-scheduled-agent')
     if (!agent) {
-      throw new Error(`E2E 环境无可用任务 Agent 目标（project=${project}）：统一 tick 断言未执行`)
+      throw new Error(`任务目标没有可用 agent（project=${project}）：统一 tick 断言未执行`)
     }
 
     const jobName = `E2E tick ${Date.now()}`
@@ -767,7 +842,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
    * Skills 搜索行：本地 / 联网模式切换的界面契约。
    *
    * 联网搜索依赖外网 skills.sh（本机网络决定成败），默认套件不打真实网络
-   * （docs/E2E.md §6.1「不依赖机器状态」）；真实取数由组件层单测与
+   * （默认套件不依赖机器状态）；真实取数由组件层单测与
    * `agent.search-skills` 的 Rust 单测覆盖，这里只锁锚点与模式切换。
    */
   it('Agent 管理 · Skills：搜索行在本地 / 联网之间切换', async () => {
@@ -792,16 +867,45 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     await waitFor('skill-search-input')
   })
 
-  it('设置：六个业务分组全部渲染', async () => {
+  it('Agent 管理 · 配置还原：空态提供选择入口，弹窗可关闭', async () => {
+    await click('nav-agents')
+    await waitFor('hub-view')
+    await click('hub-restore-open')
+    await waitFor('restore-dialog')
+    await waitFor('restore-empty')
+    expectEqual(await exists('restore-pick'), true, '空态提供选择备份文件入口')
+    expectEqual(await visible('restore-pick'), true, '选择备份文件按钮可见')
+    const disabled = (await browser.execute(() => {
+      const button = document.querySelector(
+        '[data-testid="restore-start"]',
+      ) as HTMLButtonElement | null
+      return button?.disabled ?? null
+    })) as boolean | null
+    expectEqual(disabled, true, '未选归档时开始还原禁用')
+    await click('restore-close')
+    await waitGone('restore-dialog')
+  })
+
+  it('设置：七个业务分组全部渲染', async () => {
     await click('nav-settings')
     await waitFor('settings-view')
-    for (const key of ['appearance', 'pairing', 'relay', 'linkCrypto', 'session']) {
+    // 与 useSettingsSections 的静态表逐项对齐：遗漏分组的回归不能靠「前五个还在」蒙混过关
+    const sections = [
+      'appearance',
+      'pairing',
+      'relay',
+      'linkCrypto',
+      'voice',
+      'session',
+      'appUpdate',
+    ] as const
+    for (const key of sections) {
       await waitFor(`settings-section-${key}`)
       expectEqual(await visible(`settings-section-${key}`), true, `设置分组 ${key} 可见`)
     }
   })
 
-  it('链路加密：固定强制档，不提供关闭/放行选择（T07）', async () => {
+  it('链路加密：固定强制档，不提供关闭/放行选择', async () => {
     await click('nav-settings')
     await waitFor('settings-view')
     await waitFor('link-crypto-policy')
@@ -814,7 +918,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
     expectEqual(enforced === 'true' || enforced === 'false', true, '徽标带显性生效标记')
   })
 
-  it('中转服务器：只读入口（配置已迁统一网络设置，T18）', async () => {
+  it('中转服务器：只读入口（配置已迁统一网络设置）', async () => {
     await click('nav-settings')
     await waitFor('settings-view')
     await waitFor('relay-moved-section')
@@ -860,7 +964,7 @@ describe('BedCode（桌面端 · 宿主内挂载）', () => {
 /**
  * 多 Agent 编排 v2：锚点驱动用例。
  *
- * 交互面判据见 tasks TN.1；依赖真实 Agent hook 的裁决 / 重试 / explain 用例
+ * 交互面判据见编排域用例；依赖真实 Agent hook 的裁决 / 重试 / explain 用例
  * 在无桩宿主里显式 skip（不伪装通过），待测试桩接入后启用。
  */
 describe('BedCode 编排 v2（桌面端 · 锚点）', () => {

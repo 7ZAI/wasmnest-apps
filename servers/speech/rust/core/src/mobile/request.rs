@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use crate::audio::{decode_base64, ensure_decoded_audio_size, wrap_pcm_as_wav, MAX_AUDIO_BYTES};
 use crate::error::{Result, SpeechError};
-use crate::settings::Mode;
 
 use super::settings::MAX_CONTEXT_PROMPT_CHARS;
 
@@ -37,6 +36,20 @@ impl ChannelRequest {
             _ => Self::Unspecified,
         }
     }
+}
+
+/// 请求覆盖的通道模式
+///
+/// 只作为移动端入参的兼容字段存在；桌面端已无本地通道，不再接受模式覆盖。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    /// 只用本地
+    LocalOnly,
+    /// 只用远端
+    RemoteOnly,
+    /// 自动
+    Auto,
 }
 
 /// 已解码并可直接上传的音频

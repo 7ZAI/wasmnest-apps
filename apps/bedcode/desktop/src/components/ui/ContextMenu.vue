@@ -173,7 +173,7 @@ useDismissablePopover({
 <style scoped>
 .wb-context-menu {
   position: fixed;
-  z-index: 45;
+  z-index: 41;
   min-width: calc(160px * var(--ui-scale));
   max-width: calc(260px * var(--ui-scale));
   padding: 4px;

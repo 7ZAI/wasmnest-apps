@@ -84,6 +84,23 @@ pub fn profile_for(agent: &str) -> Option<AgentProfile> {
     }
 }
 
+/// 运行形态参与后的控制画像：codex / claude 的 terminal run 仍走 PTY 斜杠命令，
+/// structured run（ACP）走桥接命令队列。没有这个覆盖会把结构化运行的控制请求
+/// 误写进不存在的 PTY。
+pub fn effective_profile(
+    agent: &str,
+    launch_mode: crate::session::model::LaunchMode,
+) -> Option<AgentProfile> {
+    let profile = profile_for(agent)?;
+    if launch_mode == crate::session::model::LaunchMode::Structured {
+        return Some(AgentProfile {
+            channel: ControlChannel::Bridge,
+            thinking_levels: profile.thinking_levels,
+        });
+    }
+    Some(profile)
+}
+
 // ==================== 不可用原因（结构化） ====================
 
 /// fail-visible reason（前端据此选文案；`hint` 里带必要参数，如最低版本）
@@ -457,10 +474,19 @@ mod host_impl {
         crate::config::model::unix_from_rfc3339(&crate::config::model::now_rfc3339())
     }
 
-    /// 跑一条只读命令（登录 shell，保住 nvm 等 PATH 注入）；失败返回 `None`
+    /// 跑一条只读命令（登录 shell + PATH 引导，保住 nvm / pnpm 等交互态 PATH）；
+    /// 失败返回 `None`。
     fn run_sync(host: &WasmHost, script: &str) -> Option<String> {
         let windows = crate::hub::is_windows();
-        let (command, args) = crate::hub::shell_invocation(script.to_string(), windows);
+        // 登录 shell 不读 `~/.bashrc`，宿主进程的 nvm / pnpm PATH 在 `bash -lc` 里会丢；
+        // 与 CLI 探测使用同一段 PATH 引导，否则 `pi --list-models` 之类直接 127。
+        let script = if windows {
+            script.to_string()
+        } else {
+            format!("{}{script}", crate::hub::path_bootstrap_unix())
+        };
+        let log_script = script.clone();
+        let (command, args) = crate::hub::shell_invocation(script, windows);
         let request = json!({
             "command": command,
             "args": args,
@@ -469,7 +495,7 @@ mod host_impl {
         let result = HostProcess::process_run_sync(host, &request.to_string()).ok()?;
         if result.timed_out || result.exit_code != Some(0) {
             host.log_debug(&format!(
-                "agent-control: `{script}` failed (exit={:?}, timed_out={})",
+                "agent-control: `{log_script}` failed (exit={:?}, timed_out={})",
                 result.exit_code, result.timed_out
             ));
             return None;
@@ -636,6 +662,17 @@ mod host_impl {
         let state = crate::hub::invoke_command("agent.get-state", Value::Null)
             .map_err(|e| e.to_string())?;
         let installed = state["state"]["clis"][cli]["installed"] == Value::Bool(true);
+        // 池成员的模型 / 思考等级只描述「这台机器上已安装 CLI 的实际能力」。
+        // 未安装时不给任何候选，避免表单出现选了也无法运行的伪选项。
+        if !installed {
+            return Ok(json!({
+                "cli": cli,
+                "installed": false,
+                "bridgeCapable": crate::run::bridge::supports_bridge(cli),
+                "models": [],
+                "thinkingLevels": [],
+            }));
+        }
 
         let cached = match cli {
             "pi" => Some(catalog(&host, "pi")),
@@ -685,6 +722,7 @@ mod host_impl {
             .ok_or_else(|| format!("run.agent.options: run not found: {run_id}"))?;
         let agent = record.agent_id.clone().unwrap_or_default();
         let live = !record.status.is_terminal();
+        let profile = effective_profile(&agent, record.launch_mode);
 
         let mut catalog_models: Vec<ModelOption> = Vec::new();
         let mut catalog_levels: Vec<String> = Vec::new();
@@ -701,7 +739,9 @@ mod host_impl {
             );
             catalog_models = cached.models;
             catalog_levels = cached.levels;
-            if agent == "codex" {
+            if agent == "codex"
+                && profile.is_some_and(|profile| profile.channel == ControlChannel::Pty)
+            {
                 codex_version_ok = codex_version(&host)
                     .map(|version| {
                         version_at_least(
@@ -714,16 +754,16 @@ mod host_impl {
         }
 
         let current_model = record.model.clone();
-        // 供应商预设是 provider/model 形态，只对桥接 agent 有意义；并入
-        // claude / codex 下拉会给出「点了必报错」的死选项，还会为拿预设触发
-        // providers_state 的目录授权交互（M22）。
+        // 供应商预设是 provider/model 形态，只对**消费供应商配置**的 agent（pi /
+        // opencode）有意义；claude / codex 无论走 PTY 还是 ACP，并入预设都会给出
+        // 「点了必报错」的死选项，还会为拿预设触发 providers_state 的目录授权交互
+        // （M22）。因此按 `profile_for` 的原始通道判断，而不是按运行形态覆盖后的
+        // 控制通道（structured 运行的控制通道是 Bridge，但模型目录仍归 adapter）。
         let presets = match profile_for(&agent).map(|profile| profile.channel) {
             Some(ControlChannel::Bridge) => preset_models(&host),
             _ => Vec::new(),
         };
         let merged = merge_models(current_model.as_deref(), catalog_models, presets);
-
-        let profile = profile_for(&agent);
 
         // 模型能力
         let model_capability = match profile {
@@ -836,8 +876,8 @@ mod host_impl {
         if record.status.is_terminal() {
             return Err(Reason::RunEnded.message());
         }
-        let profile =
-            profile_for(&agent).ok_or_else(|| Reason::AgentUnsupported(agent.clone()).message())?;
+        let profile = effective_profile(&agent, record.launch_mode)
+            .ok_or_else(|| Reason::AgentUnsupported(agent.clone()).message())?;
         let (model, level) = validate_request(profile, model, level).map_err(|r| r.message())?;
 
         match profile.channel {

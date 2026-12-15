@@ -50,6 +50,10 @@ pub const CLAIM_LIMIT: usize = 20;
 /// `send` 命令的 kind（payload：`{text}`）
 pub const COMMAND_SEND: &str = "send";
 
+/// `cancel` 命令的 kind（payload：`{reason?}`）。协议版本 2 新增；只由 ACP
+/// structured run 消费，pi / opencode 的既有扩展不识别时按未知 kind 显性失败。
+pub const COMMAND_CANCEL: &str = "cancel";
+
 pub fn enqueue<S: CommandStore>(
     store: &S,
     run_id: &str,

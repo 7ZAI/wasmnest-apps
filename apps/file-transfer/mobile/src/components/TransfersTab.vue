@@ -444,7 +444,7 @@ function onCardAction(kind: TaskAction['kind'], id: string): void {
     <!-- 全部继续（存在已暂停任务时；独立操作按钮） -->
     <div v-if="hasPaused(tasks)" class="fv2-resume-all">
       <button type="button" class="fv2-resume-all-btn" @click="emit('resumeAll')">
-        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             stroke-linecap="round"
             stroke-linejoin="round"
@@ -543,7 +543,7 @@ function onCardAction(kind: TaskAction['kind'], id: string): void {
           <div class="flex justify-end pb-1">
             <button class="fv2-btn-text" @click="emit('clear-history')">
               <svg
-                class="w-4 h-4 flex-shrink-0"
+                class="w-4 h-4 shrink-0"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"

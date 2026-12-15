@@ -98,6 +98,9 @@ impl WasmPlugin for SessionPlugin {
         // 票 07：清空设备接入期记忆（连接由宿主按属主回收关闭，断开事件可能
         // 不再投递；记忆不跨生命周期，避免重启后误关旧连接）
         devices_events::clear_connected();
+        // ACP sidecar 属本插件进程：停用即终止，避免占进程配额 / 继续轮询已卸载的
+        // 路由。运行事实保留为历史（其终态由下一次激活对账收口）。
+        crate::run::acp::shutdown();
         // Agent 管理域（原 agent-hub 并入）停用：清在途归属，终止在途安装/引导进程
         hub::deactivate(&host);
         Ok(())
@@ -152,19 +155,16 @@ impl WasmPlugin for SessionPlugin {
             return Ok(());
         }
         // pty:output（P2 宿主限频唤醒；payload `{ ptyId }`，只提示「环有新字节」）→
-        // ① 前端事件（终端组件据此立即拉一轮；字节仍走 `session.output.pull` 拉取）
-        // ② **移动端 WS 连接**（`drain_session`）：此前只有插件自己的前端被唤醒，
-        //    移动端拿不到 → 空闲期首个字节只能等 1s 调度 tick。同一份限频唤醒
-        //    （≥50ms 一条）对两条消费路径都成立，无需新增通道。
+        // 只唤醒插件自己的前端（终端组件据此立即拉一轮；字节仍走
+        // `session.output.pull` 拉取）。WS 连接的字节由宿主侧搬运流自主推送，
+        // 不再经本通知转发——那条路径不依赖插件调度 tick。
         if msg.topic
             == wasmnest_plugin_api::host::pty_event_topic(
                 wasmnest_plugin_api::host::PTY_OUTPUT,
                 Self::ID,
             )
         {
-            if let Some(session_id) = output::on_pty_output(&msg.payload) {
-                ws_terminal::drain_session(&session_id);
-            }
+            let _ = output::on_pty_output(&msg.payload);
             return Ok(());
         }
         // ws:client-connect（属主私有 topic，票 07）：设备派生事件与认证记录 touch
@@ -230,15 +230,23 @@ impl WasmPlugin for SessionPlugin {
     fn on_process_done(
         event: &wasmnest_plugin_api::events::ProcessDoneEvent,
     ) -> anyhow::Result<()> {
+        // ACP sidecar 与 hub 的安装/探测进程共用宿主进程回调：先按 sidecar
+        // run-id 归属，未命中再交给 hub。
+        if crate::run::acp::on_process_done(event) {
+            return Ok(());
+        }
         hub::on_process_done(event)
     }
 
-    /// 内嵌 worker 终态回调：落符号索引并把结果推给前端。
+    /// 内嵌 worker 终态回调：usage 扫描先认领，其余落符号索引并把结果推给前端。
     ///
     /// 宿主对每个 job 只投递**终态**一条（无排队 / 运行中过程事件），事件 JSON 形如
     /// `{ jobId, state: "succeeded"|"failed"|"canceled", output?, error? }`。查不到
-    /// 归属的 jobId（插件停用 / 重新激活后的迟到回调）在 code 域内放行。
+    /// 归属的 jobId（插件停用 / 重新激活后的迟到回调）在对应域内放行。
     fn on_worker_event(event_json: &str) -> anyhow::Result<()> {
+        if crate::hub::on_usage_worker_event(event_json)? {
+            return Ok(());
+        }
         crate::code::on_worker_event_via_host(event_json)
     }
 

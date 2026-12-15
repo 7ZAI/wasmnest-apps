@@ -1023,7 +1023,7 @@ onUnmounted(() => {
 .nc-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: center;

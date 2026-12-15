@@ -386,6 +386,9 @@ pub(crate) fn activate_hub_and_relay() {
             "agent hub activate failed (agent management degraded): {e}"
         ));
     }
+    // ACP 结构化运行对账：sidecar 心跳新鲜则继续（热重载），否则显性中断。
+    // 放在 hub activate 之后是因为探针需要插件数据目录与 Agent CLI 安装事实。
+    crate::run::acp::reconcile_via_host();
 
     // T18：把本地 relay 配置迁移到网络配置中心（中心已有值则不覆盖）。
     // **失败不阻断激活**：迁移只是补空，失败时本地键仍是可用的缓存；结果写入

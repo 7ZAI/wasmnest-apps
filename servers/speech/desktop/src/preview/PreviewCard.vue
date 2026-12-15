@@ -15,17 +15,6 @@ function providerLabel(provider?: string): string {
     : t('providerOpenai')
 }
 
-function modeLabel(mode: string): string {
-  switch (mode) {
-    case 'local-only':
-      return t('modeLocal')
-    case 'remote-only':
-      return t('modeRemote')
-    default:
-      return t('modeAuto')
-  }
-}
-
 onMounted(async () => {
   try {
     const stored = await env.appStorageGet<SpeechSettings>('speech.settings')
@@ -39,11 +28,6 @@ onMounted(async () => {
 <template>
   <article class="speech-card m-3" data-testid="speech-preview">
     <h2>{{ t('previewTitle') }}</h2>
-    <p class="speech-muted mt-1">{{ modeLabel(settings?.mode ?? 'auto') }}</p>
-    <p class="speech-muted">
-      {{ t('previewModel') }}:
-      {{ settings?.local.modelId ?? t('previewNoModel') }}
-    </p>
     <p class="speech-muted">
       {{ t('previewProvider') }}: {{ providerLabel(settings?.remote.provider) }}
     </p>

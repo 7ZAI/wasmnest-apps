@@ -2,7 +2,7 @@
  * News app 前端挂载入口（桌面独立挂载包）
  *
  * 契约（与宿主 `useAppMount.ts` 逐字同形）：`mountApp(root, env)` 由宿主壳装载后
- * 挂载本 app 独立界面（AppRoot：卡片流 + 四段切换 + 条目详情二级页）。本包自带全部
+ * 挂载本 app 独立界面（AppRoot：卡片流 + 三段切换 + 条目详情二级页）。本包自带全部
  * 依赖（不写 `window.__WASMNEST_SHARED__`）。
  */
 import { createApp, ref, type App as VueApp } from 'vue'

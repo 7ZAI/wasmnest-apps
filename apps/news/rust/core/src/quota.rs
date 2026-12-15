@@ -5,10 +5,31 @@
 
 use std::collections::BTreeMap;
 
-use crate::domain::{FeedView, Item};
+use crate::domain::{FeedView, Item, QuotaSettings};
 
-/// 每日新增入库上限（滚动 24 小时）。
-pub const INGEST_DAILY_LIMIT: u32 = 200;
+/// 每日新增入库的默认上限（滚动 24 小时）。
+pub const DEFAULT_INGEST_DAILY_LIMIT: u32 = 200;
+/// 今日视图的默认展示总上限。
+pub const DEFAULT_TODAY_TOTAL_LIMIT: u32 = 100;
+/// 单一圈子的默认展示上限。
+pub const DEFAULT_PER_CIRCLE_LIMIT: u32 = 40;
+/// 单一来源的默认展示上限。
+pub const DEFAULT_PER_SOURCE_LIMIT: u32 = 15;
+
+
+/// 每日入库上限的可设置范围。
+pub const MIN_INGEST_DAILY_LIMIT: u32 = 10;
+pub const MAX_INGEST_DAILY_LIMIT: u32 = 2000;
+/// 今日视图展示总上限的可设置范围（列表取数上限为 500）。
+pub const MIN_TODAY_TOTAL_LIMIT: u32 = 10;
+pub const MAX_TODAY_TOTAL_LIMIT: u32 = 500;
+/// 每圈展示上限的可设置范围。
+pub const MIN_PER_CIRCLE_LIMIT: u32 = 5;
+pub const MAX_PER_CIRCLE_LIMIT: u32 = 500;
+/// 每源展示上限的可设置范围。
+pub const MIN_PER_SOURCE_LIMIT: u32 = 1;
+pub const MAX_PER_SOURCE_LIMIT: u32 = 100;
+
 
 /// 单一视图的展示上限；`None` 表示该维度不限制。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,24 +54,53 @@ pub struct QuotaSelection {
     pub kept_indices: Vec<usize>,
 }
 
+/// 校验用户填写的配额上限，越界时返回带字段名与范围的错误文本。
+///
+/// 前端表单只做体验层约束，这里是设置写入的权威判定。
+pub fn validate_settings(quota: &QuotaSettings) -> Result<(), String> {
+    let checks = [
+        (
+            "ingestDailyLimit",
+            quota.ingest_daily_limit,
+            MIN_INGEST_DAILY_LIMIT,
+            MAX_INGEST_DAILY_LIMIT,
+        ),
+        (
+            "todayTotalLimit",
+            quota.today_total_limit,
+            MIN_TODAY_TOTAL_LIMIT,
+            MAX_TODAY_TOTAL_LIMIT,
+        ),
+        (
+            "perCircleLimit",
+            quota.per_circle_limit,
+            MIN_PER_CIRCLE_LIMIT,
+            MAX_PER_CIRCLE_LIMIT,
+        ),
+(
+            "perSourceLimit",
+            quota.per_source_limit,
+            MIN_PER_SOURCE_LIMIT,
+            MAX_PER_SOURCE_LIMIT,
+        ),
+    ];
+    for (field, value, min, max) in checks {
+        if !(min..=max).contains(&value) {
+            return Err(format!("{field} must be within {min}..={max}"));
+        }
+    }
+    Ok(())
+}
+
 /// 视图对应的展示上限；收藏视图不设上限。
-pub fn limits_for(view: FeedView) -> Option<QuotaLimits> {
+pub fn limits_for(view: FeedView, quota: &QuotaSettings) -> Option<QuotaLimits> {
     match view {
         FeedView::Today => Some(QuotaLimits {
-            total: Some(100),
-            per_circle: Some(40),
-            per_source: Some(15),
+            total: Some(quota.today_total_limit),
+            per_circle: Some(quota.per_circle_limit),
+            per_source: Some(quota.per_source_limit),
         }),
-        FeedView::Circles => Some(QuotaLimits {
-            total: None,
-            per_circle: Some(40),
-            per_source: Some(15),
-        }),
-        FeedView::Realtime => Some(QuotaLimits {
-            total: Some(50),
-            per_circle: None,
-            per_source: Some(15),
-        }),
+
         FeedView::Saved => None,
     }
 }
@@ -172,31 +222,82 @@ mod tests {
 
     #[test]
     fn limits_match_view_contract() {
+        let quota = QuotaSettings::default();
         assert_eq!(
-            limits_for(FeedView::Today),
+            limits_for(FeedView::Today, &quota),
             Some(QuotaLimits {
-                total: Some(100),
-                per_circle: Some(40),
-                per_source: Some(15),
+                total: Some(DEFAULT_TODAY_TOTAL_LIMIT),
+                per_circle: Some(DEFAULT_PER_CIRCLE_LIMIT),
+                per_source: Some(DEFAULT_PER_SOURCE_LIMIT),
             })
         );
+
+        assert_eq!(limits_for(FeedView::Saved, &quota), None);
+    }
+
+    #[test]
+    fn custom_quota_replaces_every_presented_limit() {
+        let quota = QuotaSettings {
+            ingest_daily_limit: 500,
+            today_total_limit: 80,
+            per_circle_limit: 30,
+            per_source_limit: 8,
+        };
         assert_eq!(
-            limits_for(FeedView::Circles),
+            limits_for(FeedView::Today, &quota),
             Some(QuotaLimits {
-                total: None,
-                per_circle: Some(40),
-                per_source: Some(15),
+                total: Some(80),
+                per_circle: Some(30),
+                per_source: Some(8),
             })
         );
-        assert_eq!(
-            limits_for(FeedView::Realtime),
-            Some(QuotaLimits {
-                total: Some(50),
-                per_circle: None,
-                per_source: Some(15),
-            })
-        );
-        assert_eq!(limits_for(FeedView::Saved), None);
+    }
+
+    #[test]
+    fn quota_settings_validation_covers_each_boundary() {
+        assert!(validate_settings(&QuotaSettings::default()).is_ok());
+
+        let base = QuotaSettings::default();
+        let invalid = [
+            QuotaSettings {
+                ingest_daily_limit: MIN_INGEST_DAILY_LIMIT - 1,
+                ..base
+            },
+            QuotaSettings {
+                today_total_limit: MAX_TODAY_TOTAL_LIMIT + 1,
+                ..base
+            },
+            QuotaSettings {
+                per_circle_limit: MIN_PER_CIRCLE_LIMIT - 1,
+                ..base
+            },
+            QuotaSettings {
+                per_source_limit: MAX_PER_SOURCE_LIMIT + 1,
+                ..base
+            },
+
+        ];
+        for quota in invalid {
+            assert!(
+                validate_settings(&quota).is_err(),
+                "quota {quota:?} must fail"
+            );
+        }
+
+        let min = QuotaSettings {
+            ingest_daily_limit: MIN_INGEST_DAILY_LIMIT,
+            today_total_limit: MIN_TODAY_TOTAL_LIMIT,
+            per_circle_limit: MIN_PER_CIRCLE_LIMIT,
+            per_source_limit: MIN_PER_SOURCE_LIMIT,
+        };
+        assert!(validate_settings(&min).is_ok());
+        let max = QuotaSettings {
+            ingest_daily_limit: MAX_INGEST_DAILY_LIMIT,
+            today_total_limit: MAX_TODAY_TOTAL_LIMIT,
+            per_circle_limit: MAX_PER_CIRCLE_LIMIT,
+            per_source_limit: MAX_PER_SOURCE_LIMIT,
+        };
+        assert!(validate_settings(&max).is_ok());
     }
 
     #[test]

@@ -70,7 +70,10 @@ const mascotState = computed(() =>
 
 const ballSize = computed(() => props.overlay.ballSize || 52)
 const ballPos = ref({ x: 0, y: 0 })
+/** 小窗位置独立于浮球，由应用偏好持久化；缺省时小窗样式落右下角 */
+const panelPos = ref<{ x: number; y: number } | null>(null)
 let positionTimer: ReturnType<typeof setTimeout> | null = null
+let panelPrefsTimer: ReturnType<typeof setTimeout> | null = null
 
 function viewport() {
   return { width: window.innerWidth, height: window.innerHeight }
@@ -146,6 +149,12 @@ async function bootstrap(): Promise<void> {
     const saved = await props.prefs?.read()
     if (disposed) return
     motionEnabled.value = saved?.motionEnabled ?? true
+    panelPos.value =
+      saved?.panel &&
+      Number.isFinite(saved.panel.x) &&
+      Number.isFinite(saved.panel.y)
+        ? { x: saved.panel.x, y: saved.panel.y }
+        : null
     const target = saved?.lastConversationId
     const candidate =
       session.conversations.find((item) => item.id === target) ??
@@ -242,14 +251,27 @@ watch(
       .read()
       .then((current) =>
         props.prefs?.write({
-          ...(current ?? { viewMode: 'panel' as const }),
-          panelOpen: true,
+          ...(current ?? {}),
           lastConversationId: id,
         }),
       )
       .catch(() => {})
   },
 )
+
+/** 小窗拖动结束：本地立即生效，偏好合并写入（保留其他实例写的字段） */
+function onPanelMove(x: number, y: number): void {
+  const point = { x, y }
+  panelPos.value = point
+  if (!props.prefs) return
+  if (panelPrefsTimer) clearTimeout(panelPrefsTimer)
+  panelPrefsTimer = setTimeout(() => {
+    void props.prefs
+      ?.read()
+      .then((current) => props.prefs?.write({ ...(current ?? {}), panel: point }))
+      .catch((e) => console.warn('[nest-overlay] 小窗位置写入失败：', e))
+  }, 200)
+}
 
 watch(
   () => props.overlay.position,
@@ -282,6 +304,7 @@ function setPosition(position: { x: number; y: number }): void {
 function dispose(): void {
   disposed = true
   if (positionTimer) clearTimeout(positionTimer)
+  if (panelPrefsTimer) clearTimeout(panelPrefsTimer)
   session.dispose()
   window.removeEventListener('resize', onViewportResize)
 }
@@ -308,6 +331,7 @@ onBeforeUnmount(() => {
       :mascot-state="mascotState"
       :error-message="composerError"
       :motion-enabled="motionEnabled"
+      :position="panelPos ?? undefined"
       :attachments="attachments.items.value"
       :attachments-picking="attachments.picking.value"
       :voice-phase="voiceState.phase"
@@ -318,6 +342,7 @@ onBeforeUnmount(() => {
       :t="t"
       @close="closePanel"
       @expand="openFullView"
+      @move="onPanelMove"
       @send="onSend"
       @stop="onStop"
       @retry="onRetry"

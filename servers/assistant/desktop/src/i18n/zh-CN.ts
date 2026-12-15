@@ -37,7 +37,9 @@ const zhCN: MessageSchema = {
   'assistant.float.open': '打开 Nest AI 助手',
   'assistant.float.close': '收起小窗',
   'assistant.float.expand': '展开整页',
-  'assistant.float.collapse': '收起为浮球',
+  'assistant.float.drag': '拖动小窗（方向键移动）',
+  'assistant.float.moved': '小窗位置已更新',
+
   'assistant.chat.taskTitle': '任务',
   'assistant.chat.defaultCompanion': '默认陪伴会话（不可归档）',
   'assistant.chat.archived': '已归档',

@@ -2,7 +2,7 @@
 name = "wasmnest-speech-core"
 version = "0.0.1"
 license = "MIT"
-description = "Speech 服务的纯逻辑核：音频形状校验 / 设置合并 / 通道路由 / 错误分类"
+description = "Speech 服务的纯逻辑核：音频形状校验 / 设置合并 / 远端就绪判定 / 错误分类"
 authors = ["WasmNest"]
 edition = "2021"
 publish = false

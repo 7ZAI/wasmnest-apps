@@ -38,6 +38,9 @@ const KNOWN_CODES = [
   'extract.too_large',
   'extract.failed',
   'reader.storage_full',
+  'reader.snapshot_failed',
+  'reader.snapshot_unsupported',
+  'reader.snapshot_too_large',
 ]
 
 /** 解析后端错误消息。 */

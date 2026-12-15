@@ -22,6 +22,7 @@ pub(crate) const SCHEMA: &[&str] = &[
      title TEXT NOT NULL, \
      goal TEXT NOT NULL, \
      mode TEXT NOT NULL, \
+     template_id TEXT, \
      require_approval INTEGER NOT NULL DEFAULT 1, \
      orchestrator_agent_id TEXT, \
      status TEXT NOT NULL, \
@@ -255,6 +256,8 @@ pub(crate) struct OrchestrationRecord {
     pub title: String,
     pub goal: String,
     pub mode: PlanMode,
+    /// 任务来源的工作流模板（编排 id）；`None` = 该行本身是编排 / 模板。
+    pub template_id: Option<String>,
     /// 自动计划完成后是否需要人工批准（false = 校验通过即自动开始）
     pub require_approval: bool,
     /// 编排 Agent（池成员 id；自动计划必填）
@@ -1479,6 +1482,10 @@ mod wasm_impl {
             "ALTER TABLE orchestrations ADD COLUMN realtime_degraded \
              INTEGER NOT NULL DEFAULT 1",
         ),
+        (
+            "template_id",
+            "ALTER TABLE orchestrations ADD COLUMN template_id TEXT",
+        ),
     ];
 
     const NODE_COLUMN_MIGRATIONS: &[(&str, &str)] = &[
@@ -1769,6 +1776,7 @@ mod wasm_impl {
             title: required_str(row, "title")?,
             goal: required_str(row, "goal")?,
             mode: enum_column(row, "mode", PlanMode::from_wire)?,
+            template_id: optional_str(row, "template_id"),
             require_approval: required_bool(row, "require_approval")?,
             orchestrator_agent_id: optional_str(row, "orchestrator_agent_id"),
             status: enum_column(row, "status", OrchestrationStatus::from_wire)?,
@@ -2177,10 +2185,10 @@ mod wasm_impl {
                   ended_at, base_commit, worktree_max_count, worktree_max_bytes, gate_policy, \
                   gate_policy_confirmed_at, context_mode, fork_sessions_limit, \
                   fork_sessions_used, priority, weight, dispatches_used, realtime_degraded, \
-                  limits_json) \
+                  limits_json, template_id) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                          ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, \
-                         ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41) \
+                         ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42) \
                  ON CONFLICT(id) DO UPDATE SET \
                   project_id = excluded.project_id, title = excluded.title, \
                   goal = excluded.goal, mode = excluded.mode, \
@@ -2213,7 +2221,8 @@ mod wasm_impl {
                   priority = excluded.priority, weight = excluded.weight, \
                   dispatches_used = excluded.dispatches_used, \
                   realtime_degraded = excluded.realtime_degraded, \
-                  limits_json = excluded.limits_json",
+                  limits_json = excluded.limits_json, \
+                  template_id = excluded.template_id",
                 &sql_params![
                     record.id,
                     record.project_id,
@@ -2256,6 +2265,7 @@ mod wasm_impl {
                     record.dispatches_used as i64,
                     record.realtime_degraded as i64,
                     record.limits.as_ref().map(json_text).transpose()?,
+                    record.template_id,
                 ],
             )
             .map_err(|e| format!("upsert orchestration failed: {}", e.message))?;

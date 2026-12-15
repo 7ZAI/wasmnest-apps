@@ -5,8 +5,7 @@ import type { MessageTable } from './messages'
 
 const en: MessageTable = {
   'news.view.today': 'Today',
-  'news.view.circles': 'Circles',
-  'news.view.realtime': 'Live',
+
   'news.view.saved': 'Saved',
   'news.view.hot': 'Trending',
   'news.view.ungrouped': 'Ungrouped',
@@ -26,7 +25,7 @@ const en: MessageTable = {
 
   'news.feed.todayHint': 'Last 24 hours, ranked by heat',
   'news.feed.circlesHint': 'Filtered by circle, ranked by heat',
-  'news.feed.realtimeHint': 'Last 6 hours, newest first seen',
+
   'news.feed.savedHint': 'Saved items, never cleaned up',
   'news.feed.cutoff': 'Data as of {time}',
   'news.feed.count': '{count} items',
@@ -42,15 +41,14 @@ const en: MessageTable = {
     'Candidates reached the fetch cap; counts cover the latest candidates only',
   'news.quota.savedCapped': 'More saved items than can be shown; only the latest are displayed',
   'news.quota.unavailable': 'Quota stats unavailable',
-  'news.quota.readonlyHint': 'These limits are fixed in this version and cannot be edited here',
+
   'news.quota.limits': 'Today {today} · per circle {circle} · per source {source}',
 
   'news.feed.emptyToday.title': 'Nothing in the last 24 hours',
   'news.feed.emptyToday.body': 'Add a source, or refresh to fetch the latest.',
   'news.feed.emptyCircles.title': 'This circle is empty',
   'news.feed.emptyCircles.body': 'Attach sources to this circle, or switch to another one.',
-  'news.feed.emptyRealtime.title': 'No new items in the last 6 hours',
-  'news.feed.emptyRealtime.body': 'Source status is below; refresh to fetch right now.',
+
   'news.feed.emptySaved.title': 'No saved items yet',
   'news.feed.emptySaved.body': 'Open an item and tap save to keep it here.',
   'news.feed.foldedEmptyTitle': 'Every visible item was hidden by the quota',
@@ -129,7 +127,7 @@ const en: MessageTable = {
   'news.detail.archive': 'Save to this device',
   'news.detail.archived': 'Archived',
   'news.detail.readerHint':
-    'Article text is stored locally only; images are not cached. Some sites may require sign-in or payment.',
+    'Article text is stored locally only; the original-page snapshot is generated on demand and not saved, and images are not cached. Some sites may require sign-in or payment.',
 
   'news.reader.loading': 'Fetching and extracting the article, please wait…',
   'news.reader.retry': 'Retry',
@@ -140,6 +138,15 @@ const en: MessageTable = {
   'news.reader.settingsLoadFailed':
     'Could not read the reader settings; using the last known value or the default (enabled).',
   'news.reader.openSettings': 'Open settings',
+  'news.reader.snapshot.modeLabel': 'Reading mode',
+  'news.reader.snapshot.modeText': 'Text',
+  'news.reader.snapshot.modeOriginal': 'Original',
+  'news.reader.snapshot.loading': 'Rendering the original page snapshot, please wait…',
+  'news.reader.snapshot.retry': 'Retry',
+  'news.reader.snapshot.truncated':
+    'The page is long and the snapshot was truncated; open the system browser for the full page',
+  'news.reader.snapshot.hint':
+    'The snapshot is rendered by the host browser and keeps the page images and layout. Text is not selectable; open the system browser for interactive content.',
 
   'news.settings.title': 'News settings',
   'news.settings.tab.sources': 'Sources',
@@ -175,7 +182,7 @@ const en: MessageTable = {
   'news.settings.sources.kind.youtube-rss': 'YouTube channel',
   'news.settings.sources.kind.x-graphql': 'X (experimental)',
   'news.settings.sources.kind.ig-graphql': 'Instagram (experimental)',
-  'news.settings.sources.kind.html-list': 'HTML list (built-in)',
+  'news.settings.sources.kind.html-list': 'Web list (built-in)',
   'news.settings.sources.kind.weibo': 'Weibo',
   'news.settings.sources.kind.douyin': 'Douyin',
   'news.settings.sources.kind.xiaohongshu': 'Xiaohongshu',
@@ -261,6 +268,8 @@ const en: MessageTable = {
   'news.settings.log.ok': 'ok',
   'news.settings.log.failed': 'failed',
 
+  'news.settings.data.title': 'Data',
+  'news.settings.data.subtitle': 'Manage auto refresh, quotas, reader cache and data export.',
   'news.settings.data.export': 'Export JSON',
   'news.settings.data.exportHint':
     'Exports sources, circles, read and saved state. Credentials and the AI key are excluded.',
@@ -268,6 +277,23 @@ const en: MessageTable = {
   'news.settings.data.download': 'Download file',
   'news.settings.data.copy': 'Copy JSON',
   'news.settings.data.summary': '{sources} sources · {circles} circles',
+
+  'news.settings.quota.title': 'Quotas',
+  'news.settings.quota.hint':
+    'Quotas cap how many new items are ingested and how many items each view shows. Changes apply from the next query.',
+  'news.settings.quota.ingestTitle': 'Ingest quota',
+  'news.settings.quota.displayTitle': 'Display quota',
+  'news.settings.quota.ingestDaily': 'Daily ingest limit',
+  'news.settings.quota.ingestHint': 'New items written within a rolling 24-hour window',
+  'news.settings.quota.todayTotal': 'Today view limit',
+  'news.settings.quota.perCircle': 'Limit per circle',
+  'news.settings.quota.perSource': 'Limit per source',
+
+  'news.settings.quota.range': 'Range {min}–{max}',
+  'news.settings.quota.save': 'Save quotas',
+  'news.settings.quota.reset': 'Restore defaults',
+  'news.settings.quota.saved': 'Quotas saved',
+  'news.settings.quota.invalid': '{field} must be within {min}–{max}',
 
   'news.settings.refresh.title': 'Auto refresh',
   'news.settings.refresh.hint':
@@ -299,19 +325,32 @@ const en: MessageTable = {
   'news.settings.autostart.note':
     'This screen is read-only. Use the path above in the host. After enabling and restarting the host, scheduled fetches continue without the UI being open.',
 
+  'news.settings.about.name': 'News',
+  'news.settings.about.tagline': 'Personal news digest, organized by the circles you care about.',
   'news.settings.about.version': 'Version {version}',
-  'news.settings.about.differencesTitle': 'Desktop vs mobile',
-  'news.settings.about.differences':
-    'Desktop: refreshes on the configured interval (15 minutes by default) while active, and copies links through the system clipboard. Mobile: no host timer, so refresh happens on open, on returning to foreground and on pull-to-refresh; copying uses the browser clipboard with a selectable fallback.',
-  'news.settings.about.noNotifications':
-    'v1 sends no system notifications and does not embed the original page.',
+  'news.settings.about.featuresTitle': 'What it does',
+  'news.settings.about.featureFeeds':
+    'Today feed and saved items share one dedup and weighted ranking pipeline',
+  'news.settings.about.featureSources':
+    'RSS, web lists, hot boards and authorized sources; sources and circles are fully configurable',
+  'news.settings.about.featureReader': 'In-app article reader and original-page snapshot, save for later',
+  'news.settings.about.featureAi': 'Optional AI summaries that can be turned off completely',
+  'news.settings.about.platformsTitle': 'Desktop vs mobile',
+  'news.settings.about.platformDesktopName': 'Desktop',
+  'news.settings.about.platformDesktop':
+    'Refreshes on the configured interval; copies links through the system clipboard; original-page snapshots are rendered on demand by the host browser and never stored locally.',
+  'news.settings.about.platformMobileName': 'Mobile',
+  'news.settings.about.platformMobile':
+    'Refreshes on open, on returning to the foreground and on pull-to-refresh; there is no host timer; copying uses the browser clipboard.',
+  'news.settings.about.dataTitle': 'Data and privacy',
+  'news.settings.about.dataBody':
+    'All data is stored in the local plugin database and never uploaded; exports exclude credentials and the AI key.',
+  'news.settings.about.noNotifications': 'This version sends no system notifications.',
+  'news.settings.about.buildTitle': 'App info',
+  'news.settings.about.appId': 'App ID',
+  'news.settings.about.versionLabel': 'Version',
 
-  'news.status.title': 'Source status',
-  'news.status.empty': 'No enabled sources',
-  'news.status.never': 'Never fetched',
-  'news.status.failing': 'Failing',
-  'news.status.ok': 'OK',
-  'news.status.backoff': 'Backing off',
+
   'news.banner.failed': '{count} sources failed to fetch',
   'news.banner.openSettings': 'Review sources',
   'news.banner.blocked': 'Refreshed too recently, try again shortly',
@@ -344,6 +383,10 @@ const en: MessageTable = {
   'news.error.extract.too_large': 'The page is too large to read in full',
   'news.error.extract.failed': 'Article extraction failed',
   'news.error.reader.storage_full': 'Local article storage is full; clear some content',
+  'news.error.reader.snapshot_failed': 'Could not render the original page snapshot',
+  'news.error.reader.snapshot_unsupported': 'Original page snapshots are desktop-only',
+  'news.error.reader.snapshot_too_large':
+    'The original page snapshot is too large; open it in the system browser',
   'news.error.unknown': 'Unknown error',
 
   'news.toast.copied': 'Link copied',

@@ -6,10 +6,12 @@
 
 use crate::domain::{
     error_kind, Circle, ClearMode, ClearedStats, ContentBlock, CredentialSummary, FetchLogEntry,
-    Item, Origin, ReaderState, ReaderStats, Settings, Source, SourceState, UNGROUPED_CIRCLE_ID,
+    Item, Origin, QuotaSettings, ReaderState, ReaderStats, Settings, Source, SourceState,
+    UNGROUPED_CIRCLE_ID,
 };
 use crate::hot::HotEntry;
 use crate::ports::{PortError, Ports};
+use crate::quota;
 use crate::schedule;
 use serde_json::{json, Value};
 
@@ -254,7 +256,66 @@ pub fn load_settings(p: &Ports<'_>) -> Result<Settings, PortError> {
             p,
             "refresh.intervalMinutes",
         )?)?,
+        quota: parse_quota_settings(p)?,
     })
+}
+
+/// 解析配额设置：键缺失（首装 / 旧版本升级）按默认，非法或越界显性失败。
+fn parse_quota_settings(p: &Ports<'_>) -> Result<QuotaSettings, PortError> {
+    let default = QuotaSettings::default();
+    Ok(QuotaSettings {
+        ingest_daily_limit: parse_quota_limit(
+            setting_get(p, "quota.ingestDailyLimit")?,
+            "quota.ingestDailyLimit",
+            quota::MIN_INGEST_DAILY_LIMIT,
+            quota::MAX_INGEST_DAILY_LIMIT,
+            default.ingest_daily_limit,
+        )?,
+        today_total_limit: parse_quota_limit(
+            setting_get(p, "quota.todayTotalLimit")?,
+            "quota.todayTotalLimit",
+            quota::MIN_TODAY_TOTAL_LIMIT,
+            quota::MAX_TODAY_TOTAL_LIMIT,
+            default.today_total_limit,
+        )?,
+        per_circle_limit: parse_quota_limit(
+            setting_get(p, "quota.perCircleLimit")?,
+            "quota.perCircleLimit",
+            quota::MIN_PER_CIRCLE_LIMIT,
+            quota::MAX_PER_CIRCLE_LIMIT,
+            default.per_circle_limit,
+        )?,
+        per_source_limit: parse_quota_limit(
+            setting_get(p, "quota.perSourceLimit")?,
+            "quota.perSourceLimit",
+            quota::MIN_PER_SOURCE_LIMIT,
+            quota::MAX_PER_SOURCE_LIMIT,
+            default.per_source_limit,
+        )?,
+
+    })
+}
+
+fn parse_quota_limit(
+    raw: Option<String>,
+    key: &str,
+    min: u32,
+    max: u32,
+    default: u32,
+) -> Result<u32, PortError> {
+    let Some(value) = raw else {
+        return Ok(default);
+    };
+    let value = value.trim();
+    let limit: u32 = value
+        .parse()
+        .map_err(|_| storage_failed(format!("{key} must be an integer")))?;
+    if !(min..=max).contains(&limit) {
+        return Err(storage_failed(format!(
+            "{key} is outside the supported range {min}..={max}"
+        )));
+    }
+    Ok(limit)
 }
 
 /// 解析正文阅读开关：键缺失（首装 / 旧版本升级）按开启，非法值显性失败。
@@ -293,27 +354,56 @@ fn parse_refresh_interval_minutes(raw: Option<String>) -> Result<u32, PortError>
     Ok(minutes)
 }
 
-/// 保存设置；`api_key = None` 表示不改动已保存密钥，`reader_enabled = None` 表示不动阅读开关，
-/// `refresh_interval_minutes = None` 表示不动抓取间隔。
-pub fn save_settings(
-    p: &Ports<'_>,
-    enabled: bool,
-    base_url: &str,
-    model: &str,
-    reader_enabled: Option<bool>,
-    refresh_interval_minutes: Option<u32>,
-    api_key: Option<&str>,
-) -> Result<Settings, PortError> {
-    setting_set(p, "ai.enabled", if enabled { "1" } else { "0" })?;
-    setting_set(p, "ai.baseUrl", base_url.trim())?;
-    setting_set(p, "ai.model", model.trim())?;
-    if let Some(reader_enabled) = reader_enabled {
+/// 设置写入值；可选字段为 `None` 表示保持已保存值。
+pub struct SettingsWrite<'a> {
+    pub ai_enabled: bool,
+    pub ai_base_url: &'a str,
+    pub ai_model: &'a str,
+    pub reader_enabled: Option<bool>,
+    pub refresh_interval_minutes: Option<u32>,
+    pub quota: Option<&'a QuotaSettings>,
+    pub ai_api_key: Option<&'a str>,
+}
+
+/// 保存设置并回读生效值。
+pub fn save_settings(p: &Ports<'_>, write: &SettingsWrite<'_>) -> Result<Settings, PortError> {
+    setting_set(
+        p,
+        "ai.enabled",
+        if write.ai_enabled { "1" } else { "0" },
+    )?;
+    setting_set(p, "ai.baseUrl", write.ai_base_url.trim())?;
+    setting_set(p, "ai.model", write.ai_model.trim())?;
+    if let Some(reader_enabled) = write.reader_enabled {
         setting_set(p, "reader.enabled", if reader_enabled { "1" } else { "0" })?;
     }
-    if let Some(minutes) = refresh_interval_minutes {
+    if let Some(minutes) = write.refresh_interval_minutes {
         setting_set(p, "refresh.intervalMinutes", &minutes.to_string())?;
     }
-    if let Some(key) = api_key {
+    if let Some(quota) = write.quota {
+        setting_set(
+            p,
+            "quota.ingestDailyLimit",
+            &quota.ingest_daily_limit.to_string(),
+        )?;
+        setting_set(
+            p,
+            "quota.todayTotalLimit",
+            &quota.today_total_limit.to_string(),
+        )?;
+        setting_set(
+            p,
+            "quota.perCircleLimit",
+            &quota.per_circle_limit.to_string(),
+        )?;
+        setting_set(
+            p,
+            "quota.perSourceLimit",
+            &quota.per_source_limit.to_string(),
+        )?;
+
+    }
+    if let Some(key) = write.ai_api_key {
         setting_set(p, "ai.apiKey", key.trim())?;
     }
     load_settings(p)
@@ -1556,7 +1646,7 @@ pub fn save_hot_board_failure(
 // ==================== 默认数据 ====================
 
 /// 默认数据版本；新增内置圈子或源时递增。
-const SEED_VERSION: i64 = 3;
+const SEED_VERSION: i64 = 4;
 
 /// 版本 2 新增的内置圈子与源：升级时只补这些，不复活用户删掉的旧默认项。
 const SEED_V2_CIRCLES: [&str; 1] = ["circle-china"];
@@ -1570,6 +1660,9 @@ const SEED_V3_SOURCES: [&str; 5] = [
     "src-qbitai",
     "src-infoq-cn",
 ];
+
+/// 版本 4 新增的网页列表源：用 HTTP 抓取服务端渲染的新闻列表。
+const SEED_V4_SOURCES: [&str; 2] = ["src-thepaper", "src-people"];
 
 fn seed_version(p: &Ports<'_>) -> Result<i64, PortError> {
     Ok(meta_get(p, "seeded")?
@@ -1609,6 +1702,7 @@ pub fn seed_defaults(p: &Ports<'_>, now_ms: i64) -> Result<bool, PortError> {
     } else {
         let add_v2 = version < 2;
         let add_v3 = version < 3;
+        let add_v4 = version < 4;
         if add_v2 {
             for (order, (id, name)) in circles.iter().enumerate() {
                 if SEED_V2_CIRCLES.contains(id) && !circle_exists(p, id)? {
@@ -1619,7 +1713,8 @@ pub fn seed_defaults(p: &Ports<'_>, now_ms: i64) -> Result<bool, PortError> {
         for source in default_sources() {
             let is_v2 = SEED_V2_SOURCES.contains(&source.id);
             let is_v3 = SEED_V3_SOURCES.contains(&source.id);
-            if !((is_v2 && add_v2) || (is_v3 && add_v3)) {
+            let is_v4 = SEED_V4_SOURCES.contains(&source.id);
+            if !((is_v2 && add_v2) || (is_v3 && add_v3) || (is_v4 && add_v4)) {
                 continue;
             }
             if source_exists(p, source.id)? || source_url_exists(p, source.url)? {
@@ -1792,6 +1887,22 @@ pub fn default_sources() -> Vec<DefaultSource> {
             circle: "china",
             url: "https://a.jiemian.com/index.php?m=article&a=rss",
             weight: 1.2,
+        },
+        DefaultSource {
+            id: "src-people",
+            name: "人民网",
+            kind: "html-list",
+            circle: "china",
+            url: "https://www.people.com.cn/",
+            weight: 1.4,
+        },
+        DefaultSource {
+            id: "src-thepaper",
+            name: "澎湃新闻·时事",
+            kind: "html-list",
+            circle: "china",
+            url: "https://www.thepaper.cn/channel_25950",
+            weight: 1.35,
         },
         DefaultSource {
             id: "src-ithome",
@@ -2116,7 +2227,7 @@ mod tests {
     #[test]
     fn default_sources_cover_all_documented_kinds_except_experimental() {
         let kinds: Vec<&str> = default_sources().iter().map(|s| s.kind).collect();
-        for kind in ["hn", "reddit", "github-trending", "rss", "youtube-rss"] {
+        for kind in ["hn", "reddit", "github-trending", "rss", "youtube-rss", "html-list"] {
             assert!(kinds.contains(&kind), "缺默认源种类 {kind}");
         }
         assert!(
@@ -2139,7 +2250,11 @@ mod tests {
         assert!(seed_defaults(&p, 1_000).expect("seeds"));
 
         let sources = load_sources(&p).expect("sources load");
-        for id in SEED_V2_SOURCES.iter().chain(SEED_V3_SOURCES.iter()) {
+        for id in SEED_V2_SOURCES
+            .iter()
+            .chain(SEED_V3_SOURCES.iter())
+            .chain(SEED_V4_SOURCES.iter())
+        {
             assert!(
                 sources.iter().any(|source| source.id == *id),
                 "缺中文默认源 {id}"
@@ -2195,10 +2310,10 @@ mod tests {
         let sources = load_sources(&p).expect("sources load");
         assert!(sources.iter().any(|source| source.id == "src-chinanews"));
         assert!(sources.iter().any(|source| source.id == "src-jiemian"));
-        for id in SEED_V3_SOURCES {
+        for id in SEED_V3_SOURCES.iter().chain(SEED_V4_SOURCES.iter()) {
             assert!(
-                sources.iter().any(|source| source.id == id),
-                "v1 直升 v3 应补齐中文源 {id}"
+                sources.iter().any(|source| source.id == *id),
+                "v1 直升当前版本应补齐中文源 {id}"
             );
         }
         assert!(
@@ -2213,7 +2328,7 @@ mod tests {
     }
 
     #[test]
-    fn version_two_upgrade_adds_only_v3_sources() {
+    fn version_two_upgrade_adds_only_v3_and_v4_sources() {
         let test = crate::test_support::TestPorts::new(0);
         let p = test.ports();
         migrate(&p).expect("schema migrates");
@@ -2223,10 +2338,10 @@ mod tests {
         assert!(seed_defaults(&p, 1_000).expect("upgrade seeds"));
 
         let sources = load_sources(&p).expect("sources load");
-        for id in SEED_V3_SOURCES {
+        for id in SEED_V3_SOURCES.iter().chain(SEED_V4_SOURCES.iter()) {
             assert!(
-                sources.iter().any(|source| source.id == id),
-                "v2 升 v3 缺中文源 {id}"
+                sources.iter().any(|source| source.id == *id),
+                "v2 升当前版本缺中文源 {id}"
             );
         }
         assert!(
@@ -2234,6 +2349,49 @@ mod tests {
             "升级不得复活 v1 默认源"
         );
         assert!(defaults_seeded(&p).expect("version check"));
+    }
+
+    #[test]
+    fn version_three_upgrade_adds_only_v4_sources() {
+        let test = crate::test_support::TestPorts::new(0);
+        let p = test.ports();
+        migrate(&p).expect("schema migrates");
+        insert_circle(&p, "circle-china", "国内", 1.0, 0, 0).expect("old circle");
+        meta_set(&p, "seeded", "3").expect("v3 version");
+
+        assert!(seed_defaults(&p, 1_000).expect("upgrade seeds"));
+
+        let sources = load_sources(&p).expect("sources load");
+        for id in SEED_V4_SOURCES {
+            assert!(
+                sources.iter().any(|source| source.id == id),
+                "v3 升 v4 缺网页列表源 {id}"
+            );
+        }
+        assert!(
+            !sources.iter().any(|source| source.id == "src-36kr"),
+            "升级不得复活 v3 默认源"
+        );
+        assert!(defaults_seeded(&p).expect("version check"));
+    }
+
+    #[test]
+    fn default_web_list_sources_use_builtin_html_list_kind() {
+        let sources = default_sources();
+        let people = sources
+            .iter()
+            .find(|source| source.id == "src-people")
+            .expect("people seeded");
+        assert_eq!(people.kind, "html-list");
+        assert_eq!(people.circle, "china");
+        assert_eq!(people.url, "https://www.people.com.cn/");
+        let thepaper = sources
+            .iter()
+            .find(|source| source.id == "src-thepaper")
+            .expect("thepaper seeded");
+        assert_eq!(thepaper.kind, "html-list");
+        assert_eq!(thepaper.circle, "china");
+        assert_eq!(thepaper.url, "https://www.thepaper.cn/channel_25950");
     }
 
     #[test]
@@ -2700,6 +2858,78 @@ mod tests {
                     .expect("settings load")
                     .refresh_interval_minutes,
                 60
+            );
+        }
+
+        #[test]
+        fn quota_settings_default_and_round_trip() {
+            let test = ports(1_000);
+            let p = test.ports();
+            assert_eq!(
+                load_settings(&p).expect("settings load").quota,
+                QuotaSettings::default()
+            );
+
+            let custom = QuotaSettings {
+                ingest_daily_limit: 500,
+                today_total_limit: 80,
+                per_circle_limit: 30,
+                per_source_limit: 8,
+
+            };
+            let patch = SettingsPatch {
+                quota: Some(custom),
+                ..Default::default()
+            };
+            let saved = engine::save_settings(&p, &patch).expect("quota saves");
+            assert_eq!(saved.quota, custom);
+
+            let patch = SettingsPatch {
+                ai_model: Some("gpt-test".into()),
+                ..Default::default()
+            };
+            let saved = engine::save_settings(&p, &patch).expect("settings save");
+            assert_eq!(saved.quota, custom, "不带配额的保存不得重置已存值");
+        }
+
+        #[test]
+        fn invalid_quota_setting_is_rejected() {
+            let test = ports(1_000);
+            let p = test.ports();
+            let out_of_range = [
+                QuotaSettings {
+                    ingest_daily_limit: quota::MAX_INGEST_DAILY_LIMIT + 1,
+                    ..QuotaSettings::default()
+                },
+                QuotaSettings {
+                    per_source_limit: quota::MIN_PER_SOURCE_LIMIT - 1,
+                    ..QuotaSettings::default()
+                },
+            ];
+            for quota in out_of_range {
+                let patch = SettingsPatch {
+                    quota: Some(quota),
+                    ..Default::default()
+                };
+                let err = engine::save_settings(&p, &patch).expect_err("越界配额必须拒绝");
+                assert_eq!(err.code(), error_kind::INVALID_ARGUMENT, "quota {quota:?}");
+            }
+
+            setting_set(&p, "quota.ingestDailyLimit", "abc").expect("setting writes");
+            let err = load_settings(&p).expect_err("非法存值必须显性失败");
+            assert_eq!(err.code(), error_kind::STORAGE_FAILED);
+
+            setting_set(&p, "quota.ingestDailyLimit", "999999").expect("setting writes");
+            let err = load_settings(&p).expect_err("越界存值必须显性失败");
+            assert_eq!(err.code(), error_kind::STORAGE_FAILED);
+
+            setting_set(&p, "quota.ingestDailyLimit", "300").expect("setting writes");
+            assert_eq!(
+                load_settings(&p)
+                    .expect("settings load")
+                    .quota
+                    .ingest_daily_limit,
+                300
             );
         }
 

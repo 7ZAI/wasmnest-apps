@@ -148,6 +148,23 @@ describe('SettingsPage 首选认证方式回显（C-SP1/C-SP2/C-SP3）', () => {
   })
 })
 
+describe('SettingsPage 高级分组渐进披露（C-SP7）', () => {
+  it('C-SP7：高级分组默认折叠，展开后才露出低频设置', async () => {
+    const wrapper = await mountPage()
+
+    const toggle = wrapper.find('[data-testid="settings-advanced-toggle"]')
+    const card = wrapper.find('[data-testid="settings-group-advanced"]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect((card.element as HTMLElement).style.display).toBe('none')
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect((card.element as HTMLElement).style.display).not.toBe('none')
+    wrapper.unmount()
+  })
+})
+
 describe('SettingsPage 主色色板色块预览（C-SP4/C-SP5，2026-10-16）', () => {
   it('C-SP4：渲染 5 个色块单选按钮，默认档选中，其余未选中不等宽挤压', async () => {
     const wrapper = await mountPage()

@@ -70,8 +70,9 @@ pub(crate) fn list(
 ) -> Result<Value, String> {
     let records = store.list(project_id)?;
     let mut items = Vec::with_capacity(records.len());
-    // 项目名一次解析并复用，避免每个编排各查一次项目（列表 N+1）。
+    // 项目名 / 模板标题一次解析并复用，避免每行各查一次（列表 N+1）。
     let mut project_names: HashMap<String, String> = HashMap::new();
+    let mut template_titles: HashMap<String, String> = HashMap::new();
     for record in &records {
         let nodes = store.nodes(&record.id)?;
         let count = |status: NodeStatus| nodes.iter().filter(|node| node.status == status).count();
@@ -101,12 +102,29 @@ pub(crate) fn list(
                 name
             }
         };
+        let template_title = match record.template_id.as_deref() {
+            Some(template_id) => match template_titles.get(template_id) {
+                Some(title) => title.clone(),
+                None => {
+                    let title = store
+                        .get(template_id)?
+                        .map(|template| template.title)
+                        .unwrap_or_default();
+                    template_titles.insert(template_id.to_string(), title.clone());
+                    title
+                }
+            },
+            None => String::new(),
+        };
         items.push(json!({
             "id": record.id,
             "projectId": record.project_id,
             "projectName": resolved_name,
             "title": record.title,
             "mode": record.mode.as_str(),
+            "templateId": record.template_id,
+            "templateTitle": template_title,
+            "hasPlan": record.plan.is_some() && plan_error_is_empty(record),
             "status": record.status.as_str(),
             "approved": record.approved(),
             "nodeCount": nodes.len(),
@@ -248,6 +266,13 @@ pub(crate) fn get(
         "confirmedAt": record.gate_policy_confirmed_at,
         "readonlyAllowVersion": crate::orchestration::gate::READONLY_ALLOW_VERSION,
     });
+    let template_title = match record.template_id.as_deref() {
+        Some(template_id) => store
+            .get(template_id)?
+            .map(|template| template.title)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
     let action_facts = ActionFacts {
         status: record.status,
         mode: record.mode,
@@ -300,6 +325,8 @@ pub(crate) fn get(
             "title": record.title,
             "goal": record.goal,
             "mode": record.mode.as_str(),
+            "templateId": record.template_id,
+            "templateTitle": template_title,
             "requireApproval": record.require_approval,
             "orchestratorAgentId": record.orchestrator_agent_id,
             "status": record.status.as_str(),

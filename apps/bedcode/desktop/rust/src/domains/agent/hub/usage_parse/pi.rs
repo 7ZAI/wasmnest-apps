@@ -51,7 +51,19 @@ const STOP_REASON_ERR_CAP: usize = 200;
 /// `usage.cost.total`；无 session 头的文件以消息行兜底推进（id 缺省
 /// 由调用方按文件名补足）。
 pub(crate) fn parse_pi_session(content: &str) -> ParsedSession {
-    let mut session = ParsedSession::default();
+    parse_pi_session_inner(content, false)
+}
+
+/// 扫描专用：只聚合不收集事件
+pub(crate) fn parse_pi_session_summary(content: &str) -> ParsedSession {
+    parse_pi_session_inner(content, true)
+}
+
+fn parse_pi_session_inner(content: &str, summary_only: bool) -> ParsedSession {
+    let mut session = ParsedSession {
+        summary_only,
+        ..Default::default()
+    };
 
     for line in content.lines() {
         if line.trim().is_empty() {
@@ -81,11 +93,11 @@ pub(crate) fn parse_pi_session(content: &str) -> ParsedSession {
                 session.project = v.get("cwd").and_then(|c| c.as_str()).map(|s| s.to_string());
             }
             "message" => {
-                let msg = v.get("message").cloned().unwrap_or(Value::Null);
+                let msg = v.get("message").unwrap_or(&Value::Null);
                 let role = msg.get("role").and_then(|r| r.as_str()).unwrap_or("");
                 match role {
                     "assistant" => {
-                        parse_pi_assistant(&mut session, &msg, ts);
+                        parse_pi_assistant(&mut session, msg, ts);
                     }
                     "user" => {
                         if let Some(text) =
@@ -485,6 +497,21 @@ mod tests {
     use super::*;
     use crate::hub::usage_parse::MAX_EVENTS;
     use serde_json::{json, Value};
+
+    #[test]
+    fn summary_parser_keeps_aggregate_and_drops_events() {
+        let content = concat!(
+            "{\"type\":\"session\",\"id\":\"s-1\",\"cwd\":\"/w\",\"timestamp\":\"2026-01-01T00:00:00Z\"}\n",
+            "{\"type\":\"message\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n",
+        );
+        let parsed = parse_pi_session_summary(content);
+        assert_eq!(parsed.cli_session_id, "s-1");
+        assert!(
+            parsed.events.is_empty(),
+            "summary-only must not retain events"
+        );
+    }
+
     // 跨分组共享的测试脚手架（子模块经 `use super::*` 可见）
 
     fn pi_session_header() -> String {

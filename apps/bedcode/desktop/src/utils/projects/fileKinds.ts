@@ -200,5 +200,14 @@ export function resolveFileIcon(filename: string): FileIconKind {
   return resolveFileKind(filename)?.icon ?? 'generic'
 }
 
+/**
+ * 是否为 Markdown 文档（`.md` / `.mdx`）
+ *
+ * 工程文件视图据此决定打开时默认进入渲染预览，而不是源码行视图。
+ */
+export function isMarkdownFilename(filename: string): boolean {
+  return resolveFileKind(filename)?.id === 'markdown'
+}
+
 /** 视图层语义别名 */
 export const getFileIcon = resolveFileIcon

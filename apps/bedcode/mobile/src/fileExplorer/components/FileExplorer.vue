@@ -111,7 +111,7 @@
     <CodeViewerSettingsModal
       v-if="!hasHeaderRightSlot"
       :visible="showCodeViewerSettings"
-      :z-index="130"
+      :z-index="41"
       @close="showCodeViewerSettings = false"
     />
   </div>

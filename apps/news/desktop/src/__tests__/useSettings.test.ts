@@ -202,6 +202,31 @@ describe('useSettings', () => {
     expect(controller.settings.value?.refreshIntervalMinutes).toBe(60)
   })
 
+  it('配额只发送完整 quota 对象并回读设置', async () => {
+    let saved: NewsSettings = DISABLED_SETTINGS
+    const { context: ctx, calls } = context(
+      baseHandler({
+        'news.set-settings': (args?: Record<string, unknown>) => {
+          saved = { ...saved, quota: args?.quota as NewsSettings['quota'] }
+          return saved
+        },
+        'news.get-settings': () => saved,
+      }),
+    )
+    const controller = useSettings(ctx)
+    const quota = {
+      ingestDailyLimit: 300,
+      todayTotalLimit: 80,
+      perCircleLimit: 30,
+      perSourceLimit: 8,
+
+    }
+    await controller.saveQuota(quota)
+    const call = calls.find((entry) => entry.command === 'news.set-settings')
+    expect(call?.args).toEqual({ quota })
+    expect(controller.settings.value?.quota).toEqual(quota)
+  })
+
   it('清除阅读缓存按 mode 调用并刷新用量', async () => {
     let statsCalls = 0
     const { context: ctx, calls } = context(

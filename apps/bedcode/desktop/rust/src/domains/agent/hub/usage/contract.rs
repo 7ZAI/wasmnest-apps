@@ -45,6 +45,8 @@ pub(crate) struct UsageSpec {
     pub(crate) source: UsageSource,
     /// JSONL 解析器（Jsonl 源必填；Sqlite 源为 None）
     pub(crate) parse_jsonl: Option<fn(&str) -> ParsedSession>,
+    /// 扫描专用 JSONL 解析器：只聚合、不收集事件（与 `parse_jsonl` 同一份源码）
+    pub(crate) parse_jsonl_summary: Option<fn(&str) -> ParsedSession>,
     /// 自定义来源格式嗅探（只看内容 head）与声明顺序（小者先；
     /// pi 的顶层 `type=message` 先于 claude 的 `assistant/user` 判定）
     pub(crate) sniff: Option<fn(&[&str]) -> bool>,

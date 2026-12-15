@@ -127,30 +127,30 @@
         </div>
 
         <section class="wb-settings-section wb-settings-toggles">
-          <div data-testid="code-settings-wrap">
-            <Toggle
-              :model-value="settings.wordWrap"
-              :label="t('project.codeSettings.wordWrap')"
-              @update:model-value="emit('patch', { wordWrap: $event })"
-            />
-          </div>
-          <div data-testid="code-settings-line-numbers">
-            <Toggle
-              :model-value="settings.lineNumbers"
-              :label="t('project.codeSettings.lineNumbers')"
-              @update:model-value="emit('patch', { lineNumbers: $event })"
-            />
-          </div>
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-wrap"
+            :model-value="settings.wordWrap"
+            :label="t('project.codeSettings.wordWrap')"
+            @update:model-value="emit('patch', { wordWrap: $event })"
+          />
           <p v-if="settings.wordWrap" class="wb-settings-hint">
             {{ t('project.codeSettings.wrapHint') }}
           </p>
-          <div data-testid="code-settings-highlight">
-            <Toggle
-              :model-value="settings.highlight"
-              :label="t('project.codeSettings.highlight')"
-              @update:model-value="emit('patch', { highlight: $event })"
-            />
-          </div>
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-line-numbers"
+            :model-value="settings.lineNumbers"
+            :label="t('project.codeSettings.lineNumbers')"
+            @update:model-value="emit('patch', { lineNumbers: $event })"
+          />
+          <Toggle
+            class="wb-settings-switch"
+            data-testid="code-settings-highlight"
+            :model-value="settings.highlight"
+            :label="t('project.codeSettings.highlight')"
+            @update:model-value="emit('patch', { highlight: $event })"
+          />
         </section>
 
         <div class="wb-settings-footer">
@@ -162,11 +162,6 @@
           >
             {{ t('project.codeSettings.reset') }}
           </button>
-        </div>
-
-        <div class="wb-settings-workdir" data-testid="code-settings-workdir">
-          <span class="wb-settings-label">{{ t('project.codeSettings.workdir') }}</span>
-          <span class="wb-settings-workdir-path" :title="workingDir">{{ workingDir }}</span>
         </div>
       </div>
     </Transition>
@@ -207,7 +202,6 @@ const props = defineProps<{
   open: boolean
   /** 锚点按钮的视口矩形；null 时落在左上角 */
   anchorRect: { left: number; top: number; right: number; bottom: number } | null
-  workingDir: string
   settings: CodeViewerSettings
 }>()
 
@@ -313,7 +307,7 @@ function onFontSize(value: number | null): void {
 <style scoped>
 .wb-code-settings {
   position: fixed;
-  z-index: 45;
+  z-index: 40;
   width: min(320px, calc(100vw - 16px));
   max-height: min(72vh, calc(100vh - 16px));
   overflow-y: auto;
@@ -352,7 +346,8 @@ function onFontSize(value: number | null): void {
 }
 
 .wb-settings-hint {
-  margin: -2px 0 0;
+  margin: -1px 0 1px;
+  padding: 0 6px 2px;
   color: var(--text-tertiary);
   font-size: calc(10.5px * var(--ui-scale));
   line-height: 1.4;
@@ -456,7 +451,25 @@ function onFontSize(value: number | null): void {
 .wb-settings-toggles {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
+}
+
+/* 设置行：整行可点、文字在左 / 开关在右（反转 Toggle 内部排列）。 */
+.wb-settings-switch {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  transition: background-color 120ms ease;
+}
+
+.wb-settings-switch:hover {
+  background: var(--bg-hover);
+}
+
+.wb-settings-switch :deep(span) {
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .wb-settings-footer {
@@ -464,29 +477,6 @@ function onFontSize(value: number | null): void {
   justify-content: flex-end;
   padding: 6px 4px;
   border-top: 1px solid var(--border);
-}
-
-.wb-settings-workdir {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 4px 2px;
-  border-top: 1px solid var(--border);
-}
-
-.wb-settings-workdir .wb-settings-label {
-  margin-bottom: 0;
-  flex-shrink: 0;
-}
-
-.wb-settings-workdir-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-tertiary);
-  font-family: 'Fira Code', 'Consolas', monospace;
-  font-size: calc(10.5px * var(--ui-scale));
 }
 
 .wb-settings-enter-active,

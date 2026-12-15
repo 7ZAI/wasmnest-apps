@@ -39,14 +39,16 @@ mod codex;
 mod common;
 mod opencode;
 mod pi;
+mod summary;
 mod time;
 mod types;
 
 /// 适配器入口（lib.rs 路由 + usage_sqlite.rs 取数层共用）
-pub(crate) use claude::parse_claude_session;
-pub(crate) use codex::parse_codex_session;
+pub(crate) use claude::{parse_claude_session, parse_claude_session_summary};
+pub(crate) use codex::{parse_codex_session, parse_codex_session_summary};
 pub(crate) use opencode::{parse_opencode_events, parse_opencode_session_row};
-pub(crate) use pi::parse_pi_session;
+pub(crate) use pi::{parse_pi_session, parse_pi_session_summary};
+pub(crate) use summary::SessionSummary;
 #[cfg(test)]
 pub(crate) use types::TokenUsage;
 pub(crate) use types::{ModelUsage, NormalizedEvent, ParsedSession};
@@ -70,4 +72,8 @@ pub(crate) const MAX_EVENTS: usize = 5000;
 /// 独立计数后实质消息始终能拿满 `MAX_EVENTS`，整体仍有界（两者之和）。
 pub(crate) const MAX_ATTACHMENT_EVENTS: usize = 500;
 /// 单文件解析上限（字节）：超过视为异常数据跳过（正常会话 < 30MB）
-pub(crate) const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
+///
+/// 宿主 wasm 线性内存硬顶 64MB。扫描走 summary-only 解析（不驻留事件流）
+/// 且单行已限幅，32MB 文件仍留出约一半内存给 JSON 临时对象；再大就跳过，
+/// 避免一次扫描把插件本身打崩。
+pub(crate) const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;

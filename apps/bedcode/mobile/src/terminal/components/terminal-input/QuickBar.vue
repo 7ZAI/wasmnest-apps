@@ -64,7 +64,7 @@ function quickBarClass(category: string): string {
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   position: relative;
-  z-index: 40;
+  z-index: 30;
   /* RTL 布局：首项渲染在右侧，新项目从左侧添加，右对齐方便拇指操作 */
   direction: rtl;
 }

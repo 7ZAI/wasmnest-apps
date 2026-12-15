@@ -17,7 +17,7 @@
         data-testid="link-crypto-policy"
         :data-policy="policy"
         :data-enforced="enforced ? 'true' : 'false'"
-        class="wb-mono text-[calc(11px*var(--ui-scale))] inline-flex items-center gap-1.5 px-2 h-5 rounded-[6px] flex-shrink-0"
+        class="wb-mono text-[calc(11px*var(--ui-scale))] inline-flex items-center gap-1.5 px-2 h-5 rounded-[6px] shrink-0"
         :class="badgeClass"
       >
         <span class="w-1.5 h-1.5 rounded-full" :class="dotClass"></span>
@@ -62,7 +62,7 @@
         </div>
         <button
           data-testid="link-crypto-enforce"
-          class="wb-btn-primary !h-7 !px-2.5 text-[calc(12px*var(--ui-scale))] flex-shrink-0"
+          class="wb-btn-primary !h-7 !px-2.5 text-[calc(12px*var(--ui-scale))] shrink-0"
           :disabled="busy"
           @click="onEnforce"
         >
@@ -92,7 +92,7 @@
       </div>
       <span
         data-testid="link-crypto-fingerprint"
-        class="wb-mono text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)] flex-shrink-0 truncate"
+        class="wb-mono text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)] shrink-0 truncate"
         >{{ fingerprint ?? '—' }}</span
       >
     </div>

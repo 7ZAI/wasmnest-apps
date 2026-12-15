@@ -1,8 +1,9 @@
 /**
  * 运行提醒行为契约：移动端系统通知
  *
- * 信号来自桌面端同步的 `ws_sync_task_status_changed`。断言状态判定、设置门控、
- * 后台抑制、冷却去重与订阅回收；宿主通知 API 用替身，不触真实系统通知。
+ * 信号来自宿主零解析透传的 `ws_plugin_event` 中的 `task:status-changed`。
+ * 断言状态判定、设置门控、后台抑制、冷却去重与订阅回收；宿主通知 API 用替身，
+ * 不触真实系统通知。
  */
 import { describe, it, expect, vi } from 'vitest'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-mobile'
@@ -16,12 +17,16 @@ import {
   type TaskNotificationSettings,
 } from '../taskNotifications'
 
-type Handler = (payload: MobileTaskStatusPayload) => void
+type Handler = (payload: { event?: string; payload?: MobileTaskStatusPayload }) => void
 
 const ALL_ON: TaskNotificationSettings = {
   notifyOnWaiting: true,
   notifyOnComplete: true,
   notifyInBackground: true,
+}
+
+function emitTask(handlers: Map<string, Handler>, payload: MobileTaskStatusPayload): void {
+  handlers.get('ws_plugin_event')?.({ event: 'task:status-changed', payload })
 }
 
 function makeFixture(
@@ -99,7 +104,7 @@ describe('冷却窗口', () => {
 describe('订阅投递', () => {
   it('sends waiting notification with question detail and i18n keys', async () => {
     const { handlers, notify, t } = makeFixture()
-    handlers.get('ws_sync_task_status_changed')?.({
+    emitTask(handlers, {
       session_id: 'run-1',
       task_status: 'asking',
       task_questions: [{ question: 'Approve the patch?' }],
@@ -115,46 +120,38 @@ describe('订阅投递', () => {
     expect(t).toHaveBeenCalledWith('notify.waitingBody', { detail: 'Approve the patch?' })
   })
 
-  it('respects the waiting and completion settings independently', async () => {
+  it('ignores non-task events and respects the waiting and completion settings independently', async () => {
     const waitingOff = makeFixture({ notifyOnWaiting: false })
-    waitingOff.handlers.get('ws_sync_task_status_changed')?.({
-      session_id: 'run-2',
-      task_status: 'asking',
-    })
+    emitTask(waitingOff.handlers, { session_id: 'run-2', task_status: 'asking' })
     await Promise.resolve()
     expect(waitingOff.notify).not.toHaveBeenCalled()
 
     const completeOff = makeFixture({ notifyOnComplete: false })
-    completeOff.handlers.get('ws_sync_task_status_changed')?.({
-      session_id: 'run-2',
-      task_status: 'completed',
-    })
+    emitTask(completeOff.handlers, { session_id: 'run-2', task_status: 'completed' })
     await Promise.resolve()
     expect(completeOff.notify).not.toHaveBeenCalled()
+
+    const other = makeFixture()
+    other.handlers.get('ws_plugin_event')?.({ event: 'session:created', payload: {} })
+    await Promise.resolve()
+    expect(other.notify).not.toHaveBeenCalled()
   })
 
   it('suppresses notifications in the foreground and when background alerts are off', async () => {
     const foreground = makeFixture({}, () => false)
-    foreground.handlers.get('ws_sync_task_status_changed')?.({
-      session_id: 'run-3',
-      task_status: 'completed',
-    })
+    emitTask(foreground.handlers, { session_id: 'run-3', task_status: 'completed' })
     await Promise.resolve()
     expect(foreground.notify).not.toHaveBeenCalled()
 
     const backgroundOff = makeFixture({ notifyInBackground: false })
-    backgroundOff.handlers.get('ws_sync_task_status_changed')?.({
-      session_id: 'run-3',
-      task_status: 'completed',
-    })
+    emitTask(backgroundOff.handlers, { session_id: 'run-3', task_status: 'completed' })
     await Promise.resolve()
     expect(backgroundOff.notify).not.toHaveBeenCalled()
   })
 
   it('dedupes repeated status and releases the listener on dispose', async () => {
     const { handlers, notify, disposable } = makeFixture()
-    const emit = (payload: MobileTaskStatusPayload) =>
-      handlers.get('ws_sync_task_status_changed')?.(payload)
+    const emit = (payload: MobileTaskStatusPayload) => emitTask(handlers, payload)
 
     emit({ session_id: 'run-4', task_status: 'completed' })
     emit({ session_id: 'run-4', task_status: 'completed' })

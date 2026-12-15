@@ -194,6 +194,10 @@ pub(crate) struct AgentSnapshot {
     pub model: Option<String>,
     #[serde(default)]
     pub thinking_level: Option<String>,
+    /// ACP adapter 的批准版本（非 ACP agent 为 null）；派发时以实际探针
+    /// 与该版本比对，漂移即失败，不换用别的 adapter。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_version: Option<String>,
 }
 
 impl AgentSnapshot {

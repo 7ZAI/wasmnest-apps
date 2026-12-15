@@ -22,7 +22,7 @@
 //! - [`mirror`]：npmrc 持久换源与自定义源管理
 //! - 本模块：安装/更新执行 lifecycle（spawn → 进程回灌 → 自动重探测）
 
-use super::{host, pending, PendingRun, DATA_DIR, HOME, INSTALL_KEY};
+use super::{host, pending, runs, PendingRun, DATA_DIR, HOME, INSTALL_KEY};
 use crate::hub::agents::{self, Agent};
 use crate::hub::detect;
 use crate::hub::detect::path_bootstrap_unix;
@@ -30,7 +30,7 @@ use crate::hub::util::{is_windows, shell_invocation};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
 use wasmnest_plugin_api::events::ProcessDoneEvent;
-use wasmnest_plugin_api::host::{HostFs, HostLog, HostProcess, HostStorage};
+use wasmnest_plugin_api::host::{HostLog, HostProcess, HostStorage};
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 mod mirror;
@@ -505,7 +505,7 @@ pub(crate) fn run_output(h: &WasmHost) -> anyhow::Result<Value> {
     let state = read_state(h);
     if let Some(active) = state["active"].as_object() {
         let path = active["outputPath"].as_str().unwrap_or("");
-        let output = match h.fs_read(path) {
+        let output = match runs::read(h, path) {
             Ok(raw) => raw.as_deref().map(output_tail),
             // 轮询期读取失败（编码 / 尚未落盘 / 已被清理）不是错误：面板照常
             // 展示运行态，输出留空
@@ -587,7 +587,7 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()
 
     // 输出读取失败（编码 / 权限 / 文件已被清理）不得中断终态落盘：active 已
     // 从状态里摘走，此刻返回会让卡片永远停在「运行中」
-    let output = match h.fs_read(&entry.output_path) {
+    let output = match runs::take(&h, &entry.output_path) {
         Ok(raw) => raw.as_deref().map(output_tail),
         Err(e) => {
             h.log_warn(&format!("process-done: read output failed: {e}"));
@@ -613,9 +613,6 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()
     write_state(&h, &state);
     h.log_info(&log_line);
     emit(&h, &state);
-
-    // 尽力清理输出文件，防 runs 目录堆积
-    let _ = h.fs_delete(&entry.output_path);
 
     // 完成后自动全量重探测：卡片版本/安装方式随实际结果刷新（尽力而为）
     if let Err(e) = detect::spawn_all(&h) {

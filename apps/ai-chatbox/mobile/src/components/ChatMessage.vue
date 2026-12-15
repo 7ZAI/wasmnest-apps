@@ -3,7 +3,7 @@
   <div class="flex gap-2.5" :class="isUser ? 'flex-row-reverse' : ''" :style="codeStyle">
     <!-- 头像 -->
     <div
-      class="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 text-sm mt-0.5"
+      class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-sm mt-0.5"
       :class="isUser
         ? 'bg-[var(--mobile-accent)] text-[var(--mobile-text-on-accent)]'
         : 'bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)]'"
@@ -41,7 +41,7 @@
           @click="reasoningExpanded = !reasoningExpanded"
         >
           <svg
-            class="w-3 h-3 flex-shrink-0 transition-transform duration-200"
+            class="w-3 h-3 shrink-0 transition-transform duration-200"
             :class="reasoningExpanded ? 'rotate-90' : ''"
             fill="none"
             stroke="currentColor"

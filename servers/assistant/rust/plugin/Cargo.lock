@@ -429,8 +429,6 @@ dependencies = [
 [[package]]
 name = "wasmnest-plugin-api"
 version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfb17876bc941b274114cdb11c4adaf254dcba0be04154dbf3010f7c36b7415b"
 dependencies = [
  "anyhow",
  "inventory",
@@ -443,8 +441,6 @@ dependencies = [
 [[package]]
 name = "wasmnest-plugin-api-macros"
 version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e61464813716ab694fcaca4efb22eac5f9570c7c00893df331616ca391eaf383"
 dependencies = [
  "proc-macro2",
  "quote",

@@ -7,8 +7,7 @@
 const zhCN = {
   // ==================== 视图 ====================
   'news.view.today': '今日',
-  'news.view.circles': '圈子',
-  'news.view.realtime': '实时',
+
   'news.view.saved': '收藏',
   'news.view.hot': '热榜',
   'news.view.ungrouped': '未分组',
@@ -30,7 +29,7 @@ const zhCN = {
   // ==================== 列表头 ====================
   'news.feed.todayHint': '过去 24 小时，按热度排序',
   'news.feed.circlesHint': '按圈子过滤，组内按热度排序',
-  'news.feed.realtimeHint': '最近 6 小时，按首次抓到时间排序',
+
   'news.feed.savedHint': '收藏的条目，永不被清理',
   'news.feed.cutoff': '数据截止 {time}',
   'news.feed.count': '{count} 条',
@@ -45,7 +44,7 @@ const zhCN = {
   'news.quota.truncated': '候选已达取数上限，仅统计最近候选',
   'news.quota.savedCapped': '收藏超过显示上限，仅显示最近条目',
   'news.quota.unavailable': '配额统计不可用',
-  'news.quota.readonlyHint': '本版配额为固定值，不可在此修改',
+
   'news.quota.limits': '今日 {today} · 每圈 {circle} · 每源 {source}',
 
   // ==================== 空态 ====================
@@ -53,8 +52,7 @@ const zhCN = {
   'news.feed.emptyToday.body': '添加一个源，或点刷新抓取最新内容。',
   'news.feed.emptyCircles.title': '这个圈子还没有内容',
   'news.feed.emptyCircles.body': '把源挂进这个圈子，或换一个圈子看看。',
-  'news.feed.emptyRealtime.title': '最近 6 小时没有新内容',
-  'news.feed.emptyRealtime.body': '源状态在下方；可以点刷新立即抓取。',
+
   'news.feed.emptySaved.title': '还没有收藏',
   'news.feed.emptySaved.body': '打开条目详情，点收藏把它留在这里。',
   'news.feed.foldedEmptyTitle': '可呈现的条目都已被配额折叠',
@@ -128,7 +126,7 @@ const zhCN = {
   'news.detail.back': '返回摘要',
   'news.detail.archive': '保存到本机',
   'news.detail.archived': '已归档',
-  'news.detail.readerHint': '正文只存本机，图片不缓存；站点可能要求登录或付费。',
+  'news.detail.readerHint': '正文只存本机；原文快照按需生成、不落盘，图片不缓存；站点可能要求登录或付费。',
 
   // ==================== 阅读态 ====================
   'news.reader.loading': '正在抓取并解析正文，请稍候…',
@@ -139,6 +137,14 @@ const zhCN = {
   'news.reader.truncated': '正文过长，已截断显示',
   'news.reader.settingsLoadFailed': '读取阅读设置失败，已按上次状态或默认开启显示。',
   'news.reader.openSettings': '去设置',
+  'news.reader.snapshot.modeLabel': '阅读方式',
+  'news.reader.snapshot.modeText': '文字',
+  'news.reader.snapshot.modeOriginal': '原文',
+  'news.reader.snapshot.loading': '正在生成原文快照，请稍候…',
+  'news.reader.snapshot.retry': '重试',
+  'news.reader.snapshot.truncated': '原文过长，快照已截断；可到系统浏览器查看完整页面',
+  'news.reader.snapshot.hint':
+    '快照由宿主浏览器渲染，保留原文图片与排版；文字不可选中，互动内容请到系统浏览器查看。',
 
   // ==================== 设置 ====================
   'news.settings.title': '新闻设置',
@@ -175,7 +181,7 @@ const zhCN = {
   'news.settings.sources.kind.youtube-rss': 'YouTube 频道',
   'news.settings.sources.kind.x-graphql': 'X（实验性）',
   'news.settings.sources.kind.ig-graphql': 'Instagram（实验性）',
-  'news.settings.sources.kind.html-list': 'HTML 榜单（内置）',
+  'news.settings.sources.kind.html-list': '网页列表（内置）',
   'news.settings.sources.kind.weibo': '微博',
   'news.settings.sources.kind.douyin': '抖音',
   'news.settings.sources.kind.xiaohongshu': '小红书',
@@ -264,12 +270,31 @@ const zhCN = {
   'news.settings.log.failed': '失败',
 
   // ==================== 数据 ====================
+  'news.settings.data.title': '数据',
+  'news.settings.data.subtitle': '管理自动抓取、配额、阅读缓存与数据导出。',
   'news.settings.data.export': '导出 JSON',
   'news.settings.data.exportHint': '导出包含源、圈子、已读与收藏状态；明确排除凭据与 AI 密钥。',
   'news.settings.data.exported': '导出内容已生成，可直接下载或复制',
   'news.settings.data.download': '下载文件',
   'news.settings.data.copy': '复制 JSON',
   'news.settings.data.summary': '{sources} 个源 · {circles} 个圈子',
+
+  // ==================== 配额 ====================
+  'news.settings.quota.title': '配额',
+  'news.settings.quota.hint': '配额决定新条目入库与各视图展示的条数上限；保存后从下一次查询起生效。',
+  'news.settings.quota.ingestTitle': '入库配额',
+  'news.settings.quota.displayTitle': '展示配额',
+  'news.settings.quota.ingestDaily': '每日新增入库上限',
+  'news.settings.quota.ingestHint': '滚动 24 小时内最多写入的新条目',
+  'news.settings.quota.todayTotal': '今日视图最多显示',
+  'news.settings.quota.perCircle': '每个圈子最多显示',
+  'news.settings.quota.perSource': '每个来源最多显示',
+
+  'news.settings.quota.range': '范围 {min}–{max}',
+  'news.settings.quota.save': '保存配额',
+  'news.settings.quota.reset': '恢复默认',
+  'news.settings.quota.saved': '配额已保存',
+  'news.settings.quota.invalid': '{field}应在 {min}–{max} 之间',
 
   // ==================== 自动抓取 ====================
   'news.settings.refresh.title': '自动抓取',
@@ -304,19 +329,30 @@ const zhCN = {
     '应用内只能查看，不能修改；请按上面的路径在宿主里开启。开启后重启宿主，定时抓取才会在未打开界面时继续。',
 
   // ==================== 关于 ====================
+  'news.settings.about.name': 'News',
+  'news.settings.about.tagline': '个人新闻聚合，按圈子组织你关心的世界。',
   'news.settings.about.version': '版本 {version}',
-  'news.settings.about.differencesTitle': '双端差异',
-  'news.settings.about.differences':
-    '桌面：按设置间隔（默认 15 分钟）自动抓取一次，复制链接走系统剪贴板。移动：没有宿主定时器，靠打开应用、回到前台与下拉刷新补抓；复制走浏览器剪贴板，失败时给出可选文本。',
-  'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
+  'news.settings.about.featuresTitle': '能做什么',
+  'news.settings.about.featureFeeds': '今日信息流与收藏，统一去重与权重排序',
+  'news.settings.about.featureSources': 'RSS、网页列表、热榜与授权源，源与圈子自由配置',
+  'news.settings.about.featureReader': '正文阅读与原文快照，收藏稍后读',
+  'news.settings.about.featureAi': '可选 AI 摘要，也可完全关闭',
+  'news.settings.about.platformsTitle': '双端差异',
+  'news.settings.about.platformDesktopName': '桌面',
+  'news.settings.about.platformDesktop':
+    '按设置的间隔自动抓取；复制链接使用系统剪贴板；原文快照由宿主浏览器按需生成，不落本机。',
+  'news.settings.about.platformMobileName': '移动',
+  'news.settings.about.platformMobile':
+    '打开应用、回到前台与下拉刷新时抓取；没有宿主定时器；复制走浏览器剪贴板。',
+  'news.settings.about.dataTitle': '数据与隐私',
+  'news.settings.about.dataBody': '所有数据保存在本机插件数据库，不上传；导出不包含凭据与 AI 密钥。',
+  'news.settings.about.noNotifications': '本版不发送系统通知。',
+  'news.settings.about.buildTitle': '应用信息',
+  'news.settings.about.appId': '应用 ID',
+  'news.settings.about.versionLabel': '版本',
 
   // ==================== 状态条与横幅 ====================
-  'news.status.title': '源状态',
-  'news.status.empty': '还没有启用的源',
-  'news.status.never': '从未抓取',
-  'news.status.failing': '失败',
-  'news.status.ok': '正常',
-  'news.status.backoff': '退避中',
+
   'news.banner.failed': '{count} 个源抓取失败',
   'news.banner.openSettings': '查看源',
   'news.banner.blocked': '刷新太频繁，请稍后再试',
@@ -349,6 +385,9 @@ const zhCN = {
   'news.error.extract.too_large': '页面过大，无法完整读取',
   'news.error.extract.failed': '正文解析失败',
   'news.error.reader.storage_full': '本机正文存储已达上限，请清理',
+  'news.error.reader.snapshot_failed': '原文快照生成失败',
+  'news.error.reader.snapshot_unsupported': '原文快照仅桌面端可用',
+  'news.error.reader.snapshot_too_large': '原文快照过大，请到系统浏览器查看',
   'news.error.unknown': '未知错误',
 
   // ==================== 提示 ====================

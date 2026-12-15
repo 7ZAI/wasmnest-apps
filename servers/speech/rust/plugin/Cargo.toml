@@ -2,7 +2,7 @@
 name = "wasmnest-plugin-speech"
 version = "0.0.1"
 license = "MIT"
-description = "Speech service — 本地 host-stt + 远端 OpenAI 兼容供应商的语音识别服务"
+description = "Speech service — 远端 OpenAI 兼容 / 讯飞 RTASR 供应商的语音识别服务"
 authors = ["WasmNest"]
 edition = "2021"
 

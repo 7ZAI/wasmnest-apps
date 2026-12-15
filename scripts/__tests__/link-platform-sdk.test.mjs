@@ -11,7 +11,7 @@ import { describe, it } from 'node:test'
 
 import {
   LINK_BLOCK_BEGIN,
-  SDK_EXACT_VERSION,
+  MOBILE_SDK_PACKAGE_NAME,
   SDK_PACKAGE_NAME,
   applyLinkPlan,
   createLinkPlan,
@@ -23,6 +23,7 @@ import {
 } from '../platform-sdk-link.mjs'
 
 const APP_SLUGS = ['ai-chatbox', 'bedcode', 'file-transfer', 'monitor']
+const MOBILE_APP_SLUGS = ['news', 'speech']
 
 const ORIGINAL_CARGO_CONFIG =
   '# ==================== wasm 应用共享 target 目录 ====================\n' +
@@ -48,14 +49,23 @@ function desktopPackageFile(appsRoot, slug) {
   return join(appsRoot, 'apps', slug, 'desktop', 'package.json')
 }
 
+function mobilePackageFile(appsRoot, slug) {
+  return join(appsRoot, 'apps', slug, 'mobile', 'package.json')
+}
+
 function packageFiles(appsRoot) {
-  return [join(appsRoot, 'package.json'), ...APP_SLUGS.map((slug) => desktopPackageFile(appsRoot, slug))]
+  return [
+    join(appsRoot, 'package.json'),
+    ...APP_SLUGS.map((slug) => desktopPackageFile(appsRoot, slug)),
+    ...MOBILE_APP_SLUGS.map((slug) => mobilePackageFile(appsRoot, slug)),
+  ]
 }
 
 /**
  * 最小 R1 布局 fixture：
- *   <root>/apps/package.json + apps/<slug>/desktop/package.json + .cargo/config.toml
+ *   <root>/apps/package.json + apps/<slug>/{desktop,mobile}/package.json + .cargo/config.toml
  *   <root>/<platformDirName>/wasmnest-desktop/packages/plugin-sdk-desktop/**
+ *   <root>/<platformDirName>/wasmnest-mobile/packages/plugin-sdk-mobile/**
  *   <root>/lib/wasmnest-server-*（bedcode dev-deps 的 git tag patch 目标）
  */
 function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
@@ -68,13 +78,20 @@ function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
     name: 'wasmnest-apps',
     version: '0.0.1',
     private: true,
-    devDependencies: { [SDK_PACKAGE_NAME]: SDK_EXACT_VERSION, eslint: '^9.0.0' },
+    devDependencies: { [SDK_PACKAGE_NAME]: '0.0.1', eslint: '^9.0.0' },
   })
   for (const slug of APP_SLUGS) {
     writeJson(desktopPackageFile(appsRoot, slug), {
       name: `@wasmnest/wasm-app-${slug}`,
       version: '0.0.1',
-      dependencies: { [SDK_PACKAGE_NAME]: SDK_EXACT_VERSION },
+      dependencies: { [SDK_PACKAGE_NAME]: '0.0.1' },
+    })
+  }
+  for (const slug of MOBILE_APP_SLUGS) {
+    writeJson(mobilePackageFile(appsRoot, slug), {
+      name: `@wasmnest/plugin-${slug}-mobile`,
+      version: '0.0.1',
+      dependencies: { [MOBILE_SDK_PACKAGE_NAME]: '0.0.1' },
     })
   }
   writeFileDeep(join(appsRoot, '.cargo', 'config.toml'), ORIGINAL_CARGO_CONFIG)
@@ -90,10 +107,15 @@ function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
     '[package]\nname = "wasmnest-plugin-api-macros"\nversion = "0.0.1"\n',
   )
 
+  const mobileSdkDir = join(platformRoot, 'wasmnest-mobile', 'packages', 'plugin-sdk-mobile')
+  writeJson(join(mobileSdkDir, 'package.json'), {
+    name: MOBILE_SDK_PACKAGE_NAME,
+    version: '0.0.1',
+  })
+
   if (libRoot) {
     for (const crate of [
-      'wasmnest-server-base',
-      'wasmnest-server-core',
+      'wasmnest-base',
       'wasmnest-server-http',
       'wasmnest-server-websocket',
     ]) {
@@ -101,7 +123,7 @@ function makeFixture({ platformDirName = 'platform', withLib = true } = {}) {
     }
   }
 
-  return { root, appsRoot, platformRoot, libRoot, sdkDir }
+  return { root, appsRoot, platformRoot, libRoot, sdkDir, mobileSdkDir }
 }
 
 function link(fixture) {
@@ -113,9 +135,10 @@ function link(fixture) {
   return applyLinkPlan(plan, { now: () => '2026-10-21T00:00:00.000Z' })
 }
 
-function specOf(file) {
+function specOf(file, sdkName) {
+  const name = sdkName ?? (file.includes('/mobile/') ? MOBILE_SDK_PACKAGE_NAME : SDK_PACKAGE_NAME)
   const pkg = readJson(file)
-  return pkg.dependencies?.[SDK_PACKAGE_NAME] ?? pkg.devDependencies?.[SDK_PACKAGE_NAME]
+  return pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]
 }
 
 describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
@@ -135,18 +158,28 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
       specOf(desktopPackageFile(fx.appsRoot, 'bedcode')),
       'file:../../../../platform/wasmnest-desktop/packages/plugin-sdk-desktop',
     )
+    // 移动工程指向移动 SDK 本地源码
+    assert.equal(
+      specOf(mobilePackageFile(fx.appsRoot, 'news'), MOBILE_SDK_PACKAGE_NAME),
+      'file:../../../../platform/wasmnest-mobile/packages/plugin-sdk-mobile',
+    )
 
-    // marker：5 个文件 + 原始 spec
+    // marker：7 个文件 + 原始 spec
     const markerFile = join(fx.appsRoot, '.platform-sdk-link.json')
     assert.ok(existsSync(markerFile))
     const onDisk = readJson(markerFile)
     assert.deepEqual(onDisk, marker)
     assert.equal(onDisk.platformRoot, fx.platformRoot)
     assert.equal(onDisk.linkedAt, '2026-10-21T00:00:00.000Z')
-    assert.equal(Object.keys(onDisk.files).length, 5)
+    assert.equal(Object.keys(onDisk.files).length, 7)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(onDisk.files[file], SDK_EXACT_VERSION)
+      assert.equal(onDisk.files[file], '0.0.1')
     }
+    assert.equal(onDisk.sdks[join(fx.appsRoot, 'package.json')], SDK_PACKAGE_NAME)
+    assert.equal(
+      onDisk.sdks[mobilePackageFile(fx.appsRoot, 'news')],
+      MOBILE_SDK_PACKAGE_NAME,
+    )
 
     // .cargo/config.toml：原文保留 + 追加 patch 块
     const config = readFileSync(join(fx.appsRoot, '.cargo', 'config.toml'), 'utf8')
@@ -163,8 +196,7 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
       '能力仓依赖已改 crates.io 版本，不再写 git 源 patch',
     )
     for (const crate of [
-      'wasmnest-server-base',
-      'wasmnest-server-core',
+      'wasmnest-base',
       'wasmnest-server-http',
       'wasmnest-server-websocket',
     ]) {
@@ -199,7 +231,7 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
       () => createLinkPlan({ appsRoot: fx.appsRoot, platformRoot: missing, libRoot: null }),
       /plugin-sdk-desktop/,
     )
-    assert.equal(specOf(join(fx.appsRoot, 'package.json')), SDK_EXACT_VERSION)
+    assert.equal(specOf(join(fx.appsRoot, 'package.json')), '0.0.1')
     assert.equal(readFileSync(join(fx.appsRoot, '.cargo', 'config.toml'), 'utf8'), ORIGINAL_CARGO_CONFIG)
     assert.equal(existsSync(join(fx.appsRoot, '.platform-sdk-link.json')), false)
   })
@@ -222,9 +254,9 @@ describe('link-platform-sdk / revertLink', () => {
     const result = revertLink({ appsRoot: fx.appsRoot })
 
     assert.equal(result.markerExisted, true)
-    assert.equal(result.restored.length, 5)
+    assert.equal(result.restored.length, 7)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(specOf(file), SDK_EXACT_VERSION)
+      assert.equal(specOf(file), '0.0.1')
     }
     assert.equal(readFileSync(join(fx.appsRoot, '.cargo', 'config.toml'), 'utf8'), ORIGINAL_CARGO_CONFIG)
     assert.equal(existsSync(join(fx.appsRoot, '.platform-sdk-link.json')), false)
@@ -239,7 +271,7 @@ describe('link-platform-sdk / revertLink', () => {
     const first = revertLink({ appsRoot: fx.appsRoot })
     assert.equal(first.markerExisted, false)
     for (const file of packageFiles(fx.appsRoot)) {
-      assert.equal(specOf(file), SDK_EXACT_VERSION)
+      assert.equal(specOf(file), '0.0.1')
     }
 
     // 第二次：不再有 file: 依赖 / patch 块，保持原样且不抛错
@@ -304,7 +336,7 @@ describe('link-platform-sdk / inspectLinkStatus', () => {
     // 模拟手工改回精确版本但 marker / patch 仍在：状态必须显性报不一致
     const one = desktopPackageFile(fx.appsRoot, 'monitor')
     const pkg = readJson(one)
-    pkg.dependencies[SDK_PACKAGE_NAME] = SDK_EXACT_VERSION
+    pkg.dependencies[SDK_PACKAGE_NAME] = '0.0.1'
     writeJson(one, pkg)
     assert.equal(inspectLinkStatus({ appsRoot: fx.appsRoot }).state, 'inconsistent')
 

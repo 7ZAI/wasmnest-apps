@@ -10,9 +10,13 @@ vi.mock('qrcode', () => ({
 }))
 
 const settings = {
-  mode: 'auto',
-  local: { enabled: true, modelId: 'small', language: 'auto' },
-  remote: { enabled: false, endpoint: '', adapter: 'openai-compatible', model: 'whisper-1' },
+  remote: {
+    enabled: false,
+    endpoint: '',
+    adapter: 'openai-compatible',
+    model: 'whisper-1',
+    language: 'auto',
+  },
 }
 
 function env(overrides: Record<string, unknown> = {}) {
@@ -20,8 +24,6 @@ function env(overrides: Record<string, unknown> = {}) {
     switch (command) {
       case 'speech.settings-get':
         return { settings, hasKey: false }
-      case 'speech.models-list':
-        return { models: [] }
       case 'speech.channels-probe':
         return { channels: [] }
       case 'speech.records-list':
@@ -63,19 +65,19 @@ describe('speech entry contract', () => {
     root.remove()
   })
 
-  it('shows honest unknown channel and empty model states after load', async () => {
+  it('shows an unknown remote channel state and no local-recognition controls after load', async () => {
     const root = document.createElement('div')
     document.body.append(root)
     const handle = await mountApp(root, env())
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
 
-    expect(root.querySelector('[data-testid="speech-channel-local"]')?.textContent).toContain(
+    expect(root.querySelector('[data-testid="speech-channel-remote"]')?.textContent).toContain(
       '未探测',
     )
-    const local = root.querySelector('[data-testid="speech-local"]')
-    expect(local?.textContent).toContain('暂无可用模型')
-    expect(local?.textContent).not.toContain('加载中')
+    expect(root.querySelector('[data-testid="speech-channel-local"]')).toBeNull()
+    expect(root.querySelector('[data-testid="speech-local"]')).toBeNull()
+    expect(root.querySelector('[data-testid="speech-mode-auto"]')).toBeNull()
 
     await handle.unmount()
     root.remove()
@@ -86,27 +88,25 @@ describe('speech entry contract', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
-          return { channels: [{ channel: 'local', available: true }] }
+          return { channels: [{ channel: 'remote', available: true }] }
         case 'speech.records-list':
           return [
             {
               id: 'r1',
               createdAt: 1700000000000,
-              channel: 'local',
-              modelId: 'small',
+              channel: 'remote',
+              modelId: 'rtasr',
               audioBytes: 1024,
               textChars: 12,
               elapsedMs: 2400,
-              errorKind: 'model-not-installed',
+              errorKind: 'network',
             },
             {
               id: 'r2',
               createdAt: 1700000001000,
-              channel: 'local',
-              modelId: 'small',
+              channel: 'remote',
+              modelId: 'rtasr',
               audioBytes: 2048,
               textChars: 0,
               elapsedMs: 1200,
@@ -128,7 +128,7 @@ describe('speech entry contract', () => {
     expect(records?.querySelector('th')?.getAttribute('scope')).toBe('col')
     expect(records?.textContent).toContain('时间')
     expect(records?.textContent).toContain('字节')
-    expect(records?.textContent).toContain('model-not-installed')
+    expect(records?.textContent).toContain('network')
     expect(records?.textContent).toContain('未检测到语音')
     expect(records?.textContent).not.toContain('no-speech')
     expect(records?.textContent).not.toContain('elapsed')
@@ -147,22 +147,20 @@ describe('speech entry contract', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
-          return { channels: [{ channel: 'local', available: true }] }
+          return { channels: [{ channel: 'remote', available: true }] }
         case 'speech.records-list':
           return []
         case 'speech.capture-start':
           return { streamId: 'audio-test' }
         case 'speech.capture-stop':
-          return { jobId: 'j1', channel: 'local', modelId: 'small', state: 'running' }
+          return { jobId: 'j1', channel: 'remote', modelId: 'rtasr', state: 'running' }
         case 'speech.job-result':
           return {
             jobId: 'j1',
             state: 'failed',
-            channel: 'local',
-            modelId: 'small',
+            channel: 'remote',
+            modelId: 'rtasr',
             elapsedMs: 1200,
             error: { kind: 'no-speech', message: 'no speech detected' },
           }
@@ -227,8 +225,6 @@ describe('speech entry contract', () => {
 
   it('renders the xfyun provider fields and readiness', async () => {
     const xfyunSettings = {
-      mode: 'auto',
-      local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: true,
         provider: 'xfyun-rtasr',
@@ -247,8 +243,6 @@ describe('speech entry contract', () => {
             hasAppId: true,
             hasApiKey: false,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return {
             channels: [
@@ -294,8 +288,6 @@ describe('speech entry contract', () => {
 
   it('replaces the live transcript by seq instead of appending', async () => {
     const xfyunSettings = {
-      mode: 'auto',
-      local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: true,
         provider: 'xfyun-rtasr',
@@ -315,8 +307,6 @@ describe('speech entry contract', () => {
             hasAppId: true,
             hasApiKey: true,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -374,8 +364,6 @@ describe('speech entry contract', () => {
 
   it('maps a clock-unavailable probe to the readiness badge', async () => {
     const xfyunSettings = {
-      mode: 'auto',
-      local: { enabled: true, modelId: 'small', language: 'auto' },
       remote: {
         enabled: true,
         provider: 'xfyun-rtasr',
@@ -389,8 +377,6 @@ describe('speech entry contract', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings: xfyunSettings, hasKey: false, hasAppId: true, hasApiKey: true }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return {
             channels: [
@@ -430,22 +416,20 @@ describe('speech entry contract', () => {
       switch (command) {
         case 'speech.settings-get':
           return { settings, hasKey: false }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
-          return { channels: [{ channel: 'local', available: true }] }
+          return { channels: [{ channel: 'remote', available: true }] }
         case 'speech.records-list':
           return []
         case 'speech.capture-start':
           return { streamId: 'audio-test' }
         case 'speech.capture-stop':
-          return { jobId: 'j1', channel: 'local', modelId: 'small', state: 'running' }
+          return { jobId: 'j1', channel: 'remote', modelId: 'rtasr', state: 'running' }
         case 'speech.job-result':
           return {
             jobId: 'j1',
             state: 'failed',
-            channel: 'local',
-            modelId: 'small',
+            channel: 'remote',
+            modelId: 'rtasr',
             partialText: '断了也要留住的文字',
             elapsedMs: 1200,
             error: { kind: 'network', message: 'network error: connection reset' },
@@ -492,8 +476,6 @@ describe('speech entry contract', () => {
         case 'speech.settings-get':
           return {
             settings: {
-              mode: 'auto',
-              local: { enabled: true, modelId: 'small', language: 'auto' },
               remote: {
                 enabled: true,
                 provider: 'openai',
@@ -505,8 +487,6 @@ describe('speech entry contract', () => {
             },
             hasKey: true,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -552,8 +532,6 @@ describe('speech entry contract', () => {
         case 'speech.settings-get':
           return {
             settings: {
-              mode: 'auto',
-              local: { enabled: true, modelId: 'small', language: 'auto' },
               remote: {
                 enabled: true,
                 provider: 'xfyun-rtasr',
@@ -565,8 +543,6 @@ describe('speech entry contract', () => {
             },
             hasKey: false,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':
@@ -607,8 +583,6 @@ describe('speech entry contract', () => {
         case 'speech.settings-get':
           return {
             settings: {
-              mode: 'auto',
-              local: { enabled: true, modelId: 'small', language: 'auto' },
               remote: {
                 enabled: true,
                 provider: 'xfyun-rtasr',
@@ -622,8 +596,6 @@ describe('speech entry contract', () => {
             hasAppId: true,
             hasApiKey: true,
           }
-        case 'speech.models-list':
-          return { models: [] }
         case 'speech.channels-probe':
           return { channels: [] }
         case 'speech.records-list':

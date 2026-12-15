@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import NewsDetail from '../components/NewsDetail.vue'
-import type { DetailMode, NewsItem, ReaderView } from '../types'
+import type { DetailMode, NewsItem, PageSnapshotView, ReaderView } from '../types'
 
 const ITEM: NewsItem = {
   id: 'i1',
@@ -30,6 +30,19 @@ const READY: ReaderView = {
   archived: false,
   fetchedAt: 1,
   lastAttemptAt: 1,
+  errorKind: null,
+  errorDetail: null,
+}
+
+const SNAPSHOT: PageSnapshotView = {
+  itemId: 'i1',
+  state: 'ready',
+  image: 'data:image/jpeg;base64,AAAA',
+  width: 1200,
+  height: 900,
+  truncated: false,
+  finalUrl: 'https://example.com/a',
+  capturedAt: 1,
   errorKind: null,
   errorDetail: null,
 }
@@ -167,5 +180,65 @@ describe('NewsDetail reader entry', () => {
     await flushPromises()
     await wrapper.get('[data-testid="news-reader-open-browser"]').trigger('click')
     expect(wrapper.emitted('open-external')?.[1]).toEqual(['https://example.com/a'])
+  })
+
+  it('切到原文按需抓取快照，显示整页图片并可切回文字', async () => {
+    const execute = vi.fn(async (command: string) =>
+      command === 'news.capture-page' ? SNAPSHOT : READY,
+    )
+    const wrapper = mountDetail('summary', true, execute)
+    await wrapper.get('[data-testid="news-reader-open"]').trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ mode: 'reader' })
+    await flushPromises()
+    expect(
+      execute.mock.calls.some(([command]) => command === 'news.capture-page'),
+    ).toBe(false)
+
+    await wrapper.get('[data-testid="news-reader-mode-original"]').trigger('click')
+    await flushPromises()
+
+    const call = execute.mock.calls.find(([command]) => command === 'news.capture-page')
+    expect(call).toBeTruthy()
+    expect(call?.[1]).toMatchObject({ itemId: 'i1' })
+    expect(
+      wrapper.get('[data-testid="news-reader-snapshot-image"]').attributes('src'),
+    ).toBe('data:image/jpeg;base64,AAAA')
+    expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="news-reader-mode-text"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="news-reader"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Reader body')
+  })
+
+  it('原文失败显示分类错误并可重试', async () => {
+    let captures = 0
+    const execute = vi.fn(async (command: string) => {
+      if (command === 'news.capture-page') {
+        captures += 1
+        return {
+          ...SNAPSHOT,
+          state: 'failed',
+          image: null,
+          errorKind: 'reader.snapshot_unsupported',
+          errorDetail: 'desktop only',
+        }
+      }
+      return READY
+    })
+    const wrapper = mountDetail('reader', true, execute)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="news-reader-mode-original"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="news-reader-snapshot-error"]').text()).toContain(
+      'news.error.reader.snapshot_unsupported',
+    )
+    expect(captures).toBe(1)
+
+    await wrapper.get('[data-testid="news-reader-snapshot-retry"]').trigger('click')
+    await flushPromises()
+    expect(captures).toBe(2)
   })
 })

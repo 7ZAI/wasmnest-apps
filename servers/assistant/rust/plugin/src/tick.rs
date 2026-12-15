@@ -54,6 +54,10 @@ fn resolve_now_ms(args: &Value) -> Option<u64> {
 /// 宿主 `assistant.tick` 命令入口：推进语音域并回传视图报告。
 pub(crate) fn handle_tick(args: Value) -> anyhow::Result<Value> {
     let now_ms = resolve_now_ms(&args);
+    // 文本服务的活动生成槽按宿主总超时释放；时钟不可用时跳过，不伪造 0
+    if let Some(now) = now_ms {
+        crate::ai_service::cleanup_generations(now);
+    }
     Ok(json!({ "voice": voice::tick_now(now_ms) }))
 }
 

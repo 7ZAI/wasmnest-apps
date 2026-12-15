@@ -261,14 +261,14 @@ const resetTriggerAt = ref<Date | null>(null)
 // 输入/下拉框统一样式（与宿主 TerminalWindowView 的控件保持一致）
 const controlCls =
   'w-full h-8 px-2 rounded-[6px] border border-[var(--border-input)] bg-[var(--bg-input)] ' +
-  'text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)] transition-colors duration-200'
+  'text-xs text-[var(--text-primary)] outline-hidden focus:border-[var(--color-primary)] transition-colors duration-200'
 
 // ==================== 自动增高 textarea（任务内容输入统一使用） ====================
 
 // 任务内容输入框：最小高度 2 行（56px）避免空态过矮；高度由内容决定，最多 10 行（200px）后内部滚动
 const textareaCls =
   'w-full px-3 py-2 rounded-lg border border-[var(--border-input)] bg-[var(--bg-input)] ' +
-  'text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none ' +
+  'text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-hidden ' +
   'focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)]/30 ' +
   'transition-colors duration-200 resize-none overflow-x-hidden overflow-y-auto leading-5 max-h-[200px] min-h-[56px]'
 
@@ -279,7 +279,7 @@ const textareaCls =
  */
 const borderlessTextareaCls =
   'block w-full px-3 py-2 rounded-lg border-0 bg-transparent ' +
-  'text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none ' +
+  'text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-hidden ' +
   'resize-none overflow-x-hidden overflow-y-auto leading-5 max-h-[200px] min-h-[56px]'
 
 // 任务内容输入框最小高度（2 行 × 20px，避免空态时输入框过矮）
@@ -1462,7 +1462,7 @@ function onConfigQueueLiveChanged() {
 <template>
   <div class="h-full overflow-hidden flex flex-col bg-[var(--bg-page)]" data-testid="tasks-view">
     <!-- Header + Tab 切换 -->
-    <div class="px-4 py-3 border-b border-[var(--border)] flex-shrink-0">
+    <div class="px-4 py-3 border-b border-[var(--border)] shrink-0">
       <h2 class="text-sm font-semibold text-[var(--text-primary)] mb-2">
         {{ t('task.historyTitle') }}
       </h2>
@@ -1473,7 +1473,7 @@ function onConfigQueueLiveChanged() {
           class="flex-1 h-8 rounded-md text-xs font-medium transition-colors duration-200"
           :class="
             activeTab === tab.key
-              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+              ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
           :aria-selected="activeTab === tab.key"
@@ -1553,7 +1553,7 @@ function onConfigQueueLiveChanged() {
                   />
                 </div>
                 <button
-                  class="flex-shrink-0 h-8 px-3 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                  class="shrink-0 h-8 px-3 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   :disabled="creatingTask || !createPrompt.trim()"
                   @click="createTask"
                 >
@@ -1612,10 +1612,10 @@ function onConfigQueueLiveChanged() {
                   >
                     {{ targetLabel(target) }}
                   </span>
-                  <span class="text-xs text-[var(--color-warning-ink)] flex-shrink-0">
+                  <span class="text-xs text-[var(--color-warning-ink)] shrink-0">
                     {{ t('task.waitingRun') }}
                   </span>
-                  <span class="text-xs text-[var(--text-secondary)] flex-shrink-0">
+                  <span class="text-xs text-[var(--text-secondary)] shrink-0">
                     {{ t('task.queueCount', { count: target.pending_count }) }}
                   </span>
                 </div>
@@ -1624,14 +1624,14 @@ function onConfigQueueLiveChanged() {
                   :key="item.id"
                   class="flex items-center gap-2 px-2 py-1 rounded-md bg-[var(--bg-card)]"
                 >
-                  <span class="text-xs text-[var(--text-tertiary)] w-5 text-right flex-shrink-0">
+                  <span class="text-xs text-[var(--text-tertiary)] w-5 text-right shrink-0">
                     #{{ item.position }}
                   </span>
                   <span class="text-sm text-[var(--text-primary)] truncate flex-1">
                     {{ item.prompt }}
                   </span>
                   <button
-                    class="flex-shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
+                    class="shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                     :title="t('task.delete')"
                     data-testid="pending-task-remove"
                     @click="removePendingTask(target, item)"
@@ -1676,7 +1676,7 @@ function onConfigQueueLiveChanged() {
                     >
                       {{ t('task.createNewSessionOption', { name: queueLabel(q) }) }}
                     </span>
-                    <span class="text-xs text-[var(--text-secondary)] flex-shrink-0">
+                    <span class="text-xs text-[var(--text-secondary)] shrink-0">
                       {{ t('task.queueCount', { count: q.tasks.length }) }}
                     </span>
                   </div>
@@ -1700,7 +1700,7 @@ function onConfigQueueLiveChanged() {
                           @keydown.esc="cancelEditTask"
                         />
                         <button
-                          class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
+                          class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
                           :title="t('task.save')"
                           @click="saveEditTask"
                         >
@@ -1719,7 +1719,7 @@ function onConfigQueueLiveChanged() {
                           </svg>
                         </button>
                         <button
-                          class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                          class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                           :title="t('task.cancel')"
                           @click="cancelEditTask"
                         >
@@ -1741,14 +1741,14 @@ function onConfigQueueLiveChanged() {
                       <!-- 常规模式：位置 + prompt + 编辑 -->
                       <template v-else>
                         <span
-                          class="text-xs text-[var(--text-tertiary)] w-5 text-right flex-shrink-0"
+                          class="text-xs text-[var(--text-tertiary)] w-5 text-right shrink-0"
                           >#{{ item.position }}</span
                         >
                         <span class="text-sm text-[var(--text-primary)] truncate flex-1">{{
                           item.prompt
                         }}</span>
                         <button
-                          class="flex-shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                          class="shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                           :title="t('task.edit')"
                           @click="startEditTask(q.id, item)"
                         >
@@ -1773,7 +1773,7 @@ function onConfigQueueLiveChanged() {
                           </svg>
                         </button>
                         <button
-                          class="flex-shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
+                          class="shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                           :title="t('task.delete')"
                           data-testid="queue-task-remove"
                           @click="removeQueueTask(q.id, item)"
@@ -1798,7 +1798,7 @@ function onConfigQueueLiveChanged() {
                   <!-- 启动 + 自动模式（ready 态控制；启动后迁移到会话卡片） -->
                   <div class="flex items-center gap-4 pt-1">
                     <button
-                      class="inline-flex items-center gap-1 flex-shrink-0 h-7 px-2.5 rounded-[6px] text-xs font-medium transition-opacity duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                      class="inline-flex items-center gap-1 shrink-0 h-7 px-2.5 rounded-[6px] text-xs font-medium transition-opacity duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
                       :class="
                         q.tasks.length > 0 && startingQueueId !== q.id
                           ? 'bg-[var(--color-primary)] text-[var(--color-primary-contrast)] hover:opacity-90'
@@ -1925,7 +1925,7 @@ function onConfigQueueLiveChanged() {
                       />
                     </div>
                     <button
-                      class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
+                      class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
                       :title="t('task.save')"
                       @click="saveEditPreset"
                     >
@@ -1939,7 +1939,7 @@ function onConfigQueueLiveChanged() {
                       </svg>
                     </button>
                     <button
-                      class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                      class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                       :title="t('task.cancel')"
                       @click="cancelEditPreset"
                     >
@@ -1966,7 +1966,7 @@ function onConfigQueueLiveChanged() {
                       </span>
                     </div>
                     <button
-                      class="inline-flex items-center gap-1 flex-shrink-0 h-7 px-2.5 rounded-[6px] text-xs font-medium transition-opacity duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                      class="inline-flex items-center gap-1 shrink-0 h-7 px-2.5 rounded-[6px] text-xs font-medium transition-opacity duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
                       :class="
                         presetTargetOf(p) || presetTarget
                           ? 'bg-[var(--color-primary)] text-[var(--color-primary-contrast)] hover:opacity-90'
@@ -1983,7 +1983,7 @@ function onConfigQueueLiveChanged() {
                       {{ t('task.addToQueue') }}
                     </button>
                     <button
-                      class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                      class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                       :title="t('task.edit')"
                       @click="startEditPreset(p)"
                     >
@@ -2003,7 +2003,7 @@ function onConfigQueueLiveChanged() {
                       </svg>
                     </button>
                     <button
-                      class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
+                      class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                       :title="t('task.delete')"
                       @click="deletePreset(p.id)"
                     >
@@ -2043,11 +2043,11 @@ function onConfigQueueLiveChanged() {
                 >
                   <div class="flex items-center gap-2 mb-1">
                     <div
-                      class="w-2 h-2 rounded-full animate-pulse flex-shrink-0"
+                      class="w-2 h-2 rounded-full animate-pulse shrink-0"
                       :class="statusDot[s.task_status] || 'bg-[var(--color-info)]'"
                     ></div>
                     <span
-                      class="text-xs font-medium flex-shrink-0"
+                      class="text-xs font-medium shrink-0"
                       :class="statusColor[s.task_status] || 'text-[var(--color-info-ink)]'"
                     >
                       {{ statusLabel[s.task_status] || s.task_status }}
@@ -2057,7 +2057,7 @@ function onConfigQueueLiveChanged() {
                     }}</span>
                     <span
                       v-if="s.queue_count > 0"
-                      class="text-xs text-[var(--text-secondary)] flex-shrink-0"
+                      class="text-xs text-[var(--text-secondary)] shrink-0"
                     >
                       {{ t('task.queueCount', { count: s.queue_count }) }}
                     </span>
@@ -2170,7 +2170,7 @@ function onConfigQueueLiveChanged() {
                           @keydown.esc="cancelEditTask"
                         />
                         <button
-                          class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
+                          class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors duration-200"
                           :title="t('task.save')"
                           @click="saveEditTask"
                         >
@@ -2189,7 +2189,7 @@ function onConfigQueueLiveChanged() {
                           </svg>
                         </button>
                         <button
-                          class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                          class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                           :title="t('task.cancel')"
                           @click="cancelEditTask"
                         >
@@ -2210,14 +2210,14 @@ function onConfigQueueLiveChanged() {
                       </template>
                       <template v-else>
                         <span
-                          class="text-xs text-[var(--text-tertiary)] w-5 text-right flex-shrink-0"
+                          class="text-xs text-[var(--text-tertiary)] w-5 text-right shrink-0"
                           >#{{ item.position }}</span
                         >
                         <span class="text-[var(--text-primary)] truncate flex-1">{{
                           item.prompt
                         }}</span>
                         <button
-                          class="flex-shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
+                          class="shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors duration-200"
                           :title="t('task.edit')"
                           @click="startEditTask(s.session_id, item)"
                         >
@@ -2242,7 +2242,7 @@ function onConfigQueueLiveChanged() {
                           </svg>
                         </button>
                         <button
-                          class="flex-shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
+                          class="shrink-0 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                           :title="t('task.delete')"
                           data-testid="queue-task-remove"
                           @click="removeQueueTask(s.session_id, item)"
@@ -2308,7 +2308,7 @@ function onConfigQueueLiveChanged() {
           <!-- ==================== 一级：筛选 + 分页表格 ==================== -->
           <template v-if="!openedTask">
             <!-- 筛选条（条件与分页语义未变，只是表格换了皮） -->
-            <div class="px-4 pt-3 pb-3 flex-shrink-0 space-y-2">
+            <div class="px-4 pt-3 pb-3 shrink-0 space-y-2">
               <div class="grid grid-cols-3 gap-1.5 items-start">
                 <Select
                   v-model="filterStatus"
@@ -2430,7 +2430,7 @@ function onConfigQueueLiveChanged() {
                     </div>
                     <div class="ah-lg-cell-title" :title="task.description || task.session_id">
                       <span
-                        class="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 mr-1.5"
+                        class="inline-block w-1.5 h-1.5 rounded-full shrink-0 mr-1.5"
                         :class="statusDot[task.status] || 'bg-[var(--text-tertiary)]'"
                         aria-hidden="true"
                       ></span>
@@ -2711,14 +2711,14 @@ function onConfigQueueLiveChanged() {
                   :key="idx"
                   class="flex items-center gap-2 px-3 py-2 rounded-md bg-[var(--bg-hover)]"
                 >
-                  <span class="text-xs text-[var(--text-tertiary)] w-5 text-right flex-shrink-0"
+                  <span class="text-xs text-[var(--text-tertiary)] w-5 text-right shrink-0"
                     >#{{ idx + 1 }}</span
                   >
                   <span class="flex-1 min-w-0 text-sm text-[var(--text-primary)] break-words">{{
                     p
                   }}</span>
                   <button
-                    class="flex-shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
+                    class="shrink-0 w-7 h-7 rounded-[6px] flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-light)] transition-colors duration-200"
                     :title="t('task.delete')"
                     @click="removePrompt(idx)"
                   >
@@ -2746,7 +2746,7 @@ function onConfigQueueLiveChanged() {
                   @keydown="submitOnEnter(addPrompt)($event)"
                 />
                 <button
-                  class="flex-shrink-0 h-8 px-3 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                  class="shrink-0 h-8 px-3 rounded-[6px] bg-[var(--color-primary)] text-[var(--color-primary-contrast)] text-xs font-medium transition-opacity duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   :disabled="!newPrompt.trim()"
                   data-testid="task-scheduled-prompt-add"
                   @click="addPrompt"
@@ -2877,7 +2877,7 @@ function onConfigQueueLiveChanged() {
                     </p>
                   </div>
                   <span
-                    class="flex-shrink-0"
+                    class="shrink-0"
                     :class="scheduledStatusBadge(item.job?.status ?? '')"
                     data-testid="task-scheduled-job-status"
                     :data-status="item.job?.status ?? ''"

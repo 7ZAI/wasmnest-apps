@@ -7,8 +7,7 @@
 const zhCN = {
   // ==================== 视图 ====================
   'news.view.today': '今日',
-  'news.view.circles': '圈子',
-  'news.view.realtime': '实时',
+  'news.view.hot': '热榜',
   'news.view.saved': '收藏',
   'news.view.ungrouped': '未分组',
   'news.view.allCircles': '全部',
@@ -32,7 +31,7 @@ const zhCN = {
   // ==================== 列表头 ====================
   'news.feed.todayHint': '过去 24 小时，按热度排序',
   'news.feed.circlesHint': '按圈子过滤，组内按热度排序',
-  'news.feed.realtimeHint': '最近 6 小时，按首次抓到时间排序',
+
   'news.feed.savedHint': '收藏的条目，永不被清理',
   'news.feed.cutoff': '数据截止 {time}',
   'news.feed.count': '{count} 条',
@@ -55,13 +54,52 @@ const zhCN = {
   'news.feed.emptyToday.body': '添加一个源，或点刷新抓取最新内容。',
   'news.feed.emptyCircles.title': '这个圈子还没有内容',
   'news.feed.emptyCircles.body': '把源挂进这个圈子，或换一个圈子看看。',
-  'news.feed.emptyRealtime.title': '最近 6 小时没有新内容',
-  'news.feed.emptyRealtime.body': '源状态在下方；可以点刷新立即抓取。',
+
   'news.feed.emptySaved.title': '还没有收藏',
   'news.feed.emptySaved.body': '打开条目详情，点收藏把它留在这里。',
   'news.feed.foldedEmptyTitle': '可呈现的条目都已被配额折叠',
   'news.feed.foldedEmptyBody': '换一个圈子，或等待下一轮抓取。',
   'news.feed.addSource': '去添加源',
+
+  // ==================== 热榜 ====================
+  'news.hot.title': '平台热榜',
+  'news.hot.hint': '公开榜单，按平台查看；成功快照缓存 10 分钟',
+  'news.hot.providers': '热榜平台',
+  'news.hot.provider.zhihu': '知乎热榜',
+  'news.hot.provider.bilibili': '哔哩哔哩',
+  'news.hot.provider.baidu': '百度热搜',
+  'news.hot.provider.toutiao': '今日头条',
+  'news.hot.provider.v2ex': 'V2EX',
+  'news.hot.provider.juejin': '掘金',
+  'news.hot.provider.thepaper': '澎湃热闻',
+  'news.hot.provider.sspai': '少数派',
+  'news.hot.provider.weibo': '微博热搜',
+  'news.hot.provider.douyin': '抖音热搜',
+  'news.hot.provider.xiaohongshu': '小红书',
+  'news.hot.provider.x': 'X 趋势',
+  'news.hot.provider.instagram': 'Instagram',
+  'news.hot.provider.youtube': 'YouTube 热门',
+  'news.hot.count': '{count} 条',
+  'news.hot.refresh': '刷新热榜',
+  'news.hot.refreshing': '正在刷新热榜',
+  'news.hot.updated': '更新于 {time}',
+  'news.hot.stale': '更新失败，显示上次抓取的数据',
+  'news.hot.errorTitle': '热榜读取失败',
+  'news.hot.empty': '这个榜单暂时没有数据',
+  'news.hot.emptyBody': '稍后重试，或换一个平台。',
+  'news.hot.retry': '重试',
+  'news.hot.openSettings': '去设置',
+  'news.hot.sourceNote': '数据来自各平台公开榜单，版权归原平台所有。',
+  'news.hot.authMissing': '需要登录凭据',
+  'news.hot.authReady': '凭据已配置',
+  'news.hot.authHint':
+    '在「设置 → 源 → 凭据」添加该平台的浏览器 Cookie 后再刷新；凭据只保存在本机。',
+  'news.hot.detail.title': '热榜条目',
+  'news.hot.detail.backToList': '返回热榜',
+  'news.hot.detail.rank': '第 {rank} 位',
+  'news.hot.detail.noSummary': '这个平台没有提供简介，可在系统浏览器中打开原文。',
+  'news.hot.detail.copy': '复制链接',
+  'news.hot.detail.openHint': '应用内不展示原文，可在系统浏览器中打开。',
 
   // ==================== 卡片 ====================
   'news.card.sources': '{count} 个来源',
@@ -121,7 +159,7 @@ const zhCN = {
   'news.settings.sources.kind.youtube-rss': 'YouTube 频道',
   'news.settings.sources.kind.x-graphql': 'X（实验性）',
   'news.settings.sources.kind.ig-graphql': 'Instagram（实验性）',
-  'news.settings.sources.kind.html-list': 'HTML 榜单（内置）',
+  'news.settings.sources.kind.html-list': '网页列表（内置）',
 
   // ==================== 源表单 ====================
   'news.settings.sourceForm.name': '名称',
@@ -234,12 +272,7 @@ const zhCN = {
   'news.settings.about.noNotifications': 'v1 不发系统通知，也不内嵌网页阅读原文。',
 
   // ==================== 状态条与横幅 ====================
-  'news.status.title': '源状态',
-  'news.status.empty': '还没有启用的源',
-  'news.status.never': '从未抓取',
-  'news.status.failing': '失败',
-  'news.status.ok': '正常',
-  'news.status.backoff': '退避中',
+
   'news.banner.failed': '{count} 个源抓取失败',
   'news.banner.openSettings': '查看源',
   'news.banner.blocked': '刷新太频繁，请稍后再试',
@@ -251,6 +284,7 @@ const zhCN = {
   'news.error.net.failed': '网络不可达',
   'news.error.http.status': '源返回 HTTP 错误',
   'news.error.auth.expired': '需要重新登录',
+  'news.error.auth.required': '需要先配置该平台的登录凭据',
   'news.error.parse.no_feed': '这不是可识别的订阅流',
   'news.error.parse.unexpected_shape': '源结构可能已变更',
   'news.error.rate.limited': '请求被限流',

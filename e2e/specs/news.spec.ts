@@ -43,6 +43,7 @@ import {
   addRssSource,
   circleChip,
   closeSettings,
+  drainNetworkPrompts,
   ensureFeedView,
   firstItemTestId,
   hasText,
@@ -58,11 +59,13 @@ import {
   openSettingsTab,
   openTrending,
   pickSelectOption,
+  quotaInputValue,
   quotaNewText,
   quotaSettingsInputCount,
   readerEnabledState,
   readerSettingsWarningVisible,
   selectCircleChip,
+  setQuotaInput,
   setReaderEnabled,
   SETTINGS_TABS,
   settingsPane,
@@ -146,7 +149,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await resetToFeed()
   })
 
-  it('主屏可进入：五分段与工具栏就位，默认落在今日', async () => {
+  it('主屏可进入：三分段与工具栏就位，默认落在今日', async () => {
     expectEqual(await visible('news-view'), true, '应用根可见')
     expectEqual(await visible('news-feed'), true, '卡片流可见')
     for (const key of VIEW_KEYS) {
@@ -161,7 +164,9 @@ describe('News（桌面端 · 宿主内挂载）', () => {
 
   it('热榜：平台芯片在场；取数被拒时显性失败，不退化成空榜', async () => {
     await openTrending()
-    await waitFor(hotProviderChip('zhihu'))
+    // 首屏补抓在隔离新库里串行跑完全部内置源（网络授权被拒也要逐个走宿主 IPC），
+    // 热榜清单命令会排在它后面；这里按真实队列时长等待，不把等待慢判成功能坏。
+    await waitFor(hotProviderChip('zhihu'), 60_000)
     for (const id of [
       'weibo',
       'douyin',
@@ -216,28 +221,46 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     expectEqual(await visible('news-quota-bar'), true, '回到今日后配额条恢复')
   })
 
-  it('设置 → 数据：配额只读区可见且没有输入控件', async () => {
+  it('设置 → 数据：配额可编辑并保存', async () => {
     await openSettings()
     await openSettingsTab('data')
     await waitFor('news-quota-settings')
-    expectEqual(await visible('news-quota-settings'), true, '配额只读区可见')
-    expectEqual(await quotaSettingsInputCount(), 0, '配额只读区不得出现输入控件')
+    expectEqual(await visible('news-quota-settings'), true, '配额区可见')
+    expectEqual(await quotaSettingsInputCount(), 4, '配额区提供四个数字输入')
+    expectEqual(await quotaInputValue('ingestDailyLimit'), '200', '默认每日入库上限为 200')
+
+    await setQuotaInput('ingestDailyLimit', '300')
+    await waitForEnabled('news-quota-save')
+    await click('news-quota-save')
+    // 首次进入隔离环境的后台补抓可能仍在占用插件线程，保存排队等它结束。
+    await waitFor('news-toast', 60_000)
+    expectEqual(await quotaInputValue('ingestDailyLimit'), '300', '保存后回填新值')
+
+    await click('news-quota-reset')
+    await waitForEnabled('news-quota-save')
+    await click('news-quota-save')
+    await waitFor('news-toast', 60_000)
     await closeSettings()
   })
 
-  it('三分区切换：aria-selected 翻转，实时顶部出源状态条', async () => {
-    await switchView('circles')
-    expectEqual(await isViewSelected('circles'), true, '圈子被选中')
-    expectEqual(await isViewSelected('today'), false, '今日解除选中')
-    expectEqual(await visible('news-chip-all'), true, '圈子筛选 chip 在场')
+  it('设置 → 关于：应用信息与版本徽章可见', async () => {
+    await openSettings()
+    await openSettingsTab('about')
+    await waitFor('news-settings-pane-about')
+    expectEqual(await visible('news-about-version'), true, '关于页显示版本徽章')
+    expectEqual(await hasText('news-settings-pane-about'), true, '关于页文案非空')
+    await closeSettings()
+  })
 
-    await switchView('realtime')
-    expectEqual(await isViewSelected('realtime'), true, '实时被选中')
-    await waitFor('news-status')
-    expectEqual(await visible('news-status'), true, '源状态条可见')
+  it('分段切换：aria-selected 翻转，今日页呈现圈子筛选 chips', async () => {
+    // 圈子筛选是今日页内的 chip 组，不占用独立分段，也不改变今日的选中态。
+    await waitFor('news-chip-all')
+    expectEqual(await visible('news-chip-all'), true, '今日页圈子筛选 chip 在场')
+    expectEqual(await isViewSelected('today'), true, '圈子筛选不切走今日')
 
     await switchView('saved')
     expectEqual(await isViewSelected('saved'), true, '收藏被选中')
+    expectEqual(await isViewSelected('today'), false, '今日解除选中')
     // 收藏空态与列表都是显性状态，不允许「无解释空白」
     const state = await waitForFeedState()
     expectEqual(state === 'cards' || state === 'empty', true, `收藏视图有显性状态（实际 ${state}）`)
@@ -586,7 +609,54 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await closeSettings()
   })
 
-  it('圈子：新建后出现在列表，圈子视图出现同名筛选 chip 且可选中', async () => {
+  it('news-reader-07 原文快照：切换原文有显性结果，可切回文字', async function () {
+    this.timeout(180_000)
+    await openReaderSettings()
+    await setReaderEnabled(true)
+    await closeSettings()
+
+    const state = await waitForFeedState()
+    if (state === 'empty') {
+      expectEqual(await visible('news-empty'), true, '无条目时给出显式空态（原文快照未验）')
+      return
+    }
+    await waitForItems(1)
+    const itemTestId = await firstItemTestId()
+    await click(itemTestId as string)
+    await waitFor('news-detail')
+    if (!(await exists('news-reader'))) await click('news-reader-open')
+    await waitFor('news-reader')
+
+    await click('news-reader-mode-original')
+    await waitFor('news-reader-snapshot')
+    await drainNetworkPrompts(6, 800)
+    await browser.waitUntil(
+      async () =>
+        (await exists('news-reader-snapshot-image')) ||
+        (await exists('news-reader-snapshot-error')),
+      {
+        timeout: 120_000,
+        interval: 200,
+        timeoutMsg: '原文快照未进入显性就绪 / 失败态',
+      },
+    )
+    const ready = await exists('news-reader-snapshot-image')
+    const failed = await exists('news-reader-snapshot-error')
+    expectEqual(ready || failed, true, '原文快照有显性结果')
+    if (failed) {
+      expectEqual(await exists('news-reader-snapshot-retry'), true, '失败态有重试')
+    }
+
+    await click('news-reader-mode-text')
+    await waitFor('news-reader')
+    expectEqual(await visible('news-reader'), true, '可切回文字阅读')
+    await click('news-reader-back')
+    await waitGone('news-reader')
+    await click('news-detail-back')
+    await waitGone('news-detail')
+  })
+
+  it('圈子：新建后出现在列表，今日页出现同名筛选 chip 且可选中', async () => {
     await openSettings()
     await openSettingsTab('circles')
     const name = `E2E Circle ${RUN}`
@@ -603,7 +673,7 @@ describe('News（桌面端 · 宿主内挂载）', () => {
     await waitForText(`news-circle-row-${id}`, '1.8')
 
     await closeSettings()
-    await switchView('circles')
+    await switchView('today')
     await waitFor(circleChip(id))
     await selectCircleChip(id)
     expectEqual(await attr(circleChip(id), 'aria-selected'), 'true', '圈子 chip 选中态翻转')

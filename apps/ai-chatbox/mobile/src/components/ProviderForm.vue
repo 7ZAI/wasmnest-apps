@@ -18,7 +18,7 @@
       <input
         v-model="form.name"
         type="text"
-        class="w-full min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-none focus:border-[var(--mobile-input-focus)] transition-colors"
+        class="w-full min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-hidden focus:border-[var(--mobile-input-focus)] transition-colors"
       />
     </div>
 
@@ -31,7 +31,7 @@
         v-model="form.baseUrl"
         type="text"
         placeholder="https://api.example.com/v1"
-        class="w-full min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-none focus:border-[var(--mobile-input-focus)] transition-colors"
+        class="w-full min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-hidden focus:border-[var(--mobile-input-focus)] transition-colors"
       />
     </div>
 
@@ -45,10 +45,10 @@
           v-model="form.apiKey"
           :type="showKey ? 'text' : 'password'"
           placeholder="sk-..."
-          class="flex-1 min-w-0 min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-none focus:border-[var(--mobile-input-focus)] transition-colors"
+          class="flex-1 min-w-0 min-h-[44px] px-3 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-border)] rounded-xl placeholder:text-[var(--mobile-input-placeholder)] focus:outline-hidden focus:border-[var(--mobile-input-focus)] transition-colors"
         />
         <button
-          class="min-h-[44px] px-3 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity flex-shrink-0"
+          class="min-h-[44px] px-3 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity shrink-0"
           @click="showKey = !showKey"
         >
           {{ showKey ? t('com.wasmnest.ai-chatbox.chat.hide') : t('com.wasmnest.ai-chatbox.chat.show') }}
@@ -63,14 +63,14 @@
     <div class="space-y-2">
       <div class="flex items-center gap-2">
         <button
-          class="min-h-[44px] px-4 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity disabled:opacity-40 flex-shrink-0"
+          class="min-h-[44px] px-4 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity disabled:opacity-40 shrink-0"
           :disabled="fetching || !form.baseUrl || !form.apiKey"
           @click="onFetchModels"
         >
           {{ fetching ? t('com.wasmnest.ai-chatbox.chat.fetchingModels') : t('com.wasmnest.ai-chatbox.chat.fetchModels') }}
         </button>
         <button
-          class="min-h-[44px] px-4 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity disabled:opacity-40 flex-shrink-0"
+          class="min-h-[44px] px-4 text-[var(--font-size-sm)] rounded-xl bg-[var(--mobile-bg-tertiary)] text-[var(--mobile-text-secondary)] active:opacity-80 transition-opacity disabled:opacity-40 shrink-0"
           :disabled="testing || !form.baseUrl || !form.apiKey"
           @click="onTestConnection"
         >

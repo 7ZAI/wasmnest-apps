@@ -2,7 +2,7 @@
  * 助手界面预览入口
  *
  * 复用真实 `mountApp`，注入预览用挂载环境。URL 参数：
- * `?state=chat|panel|floatball|apps-unavailable&theme=light|dark&locale=zh-CN|en`
+ * `?state=chat|apps-unavailable&theme=light|dark&locale=zh-CN|en`
  */
 import { mountApp, type AppMountEnv } from '../entry'
 import { createMockInvoke } from './mock'
@@ -43,15 +43,7 @@ const storage = {
 
 const appInvoke = createMockInvoke({ state })
 
-if (state === 'panel' || state === 'floatball') {
-  storage.set('nest.prefs', {
-    viewMode: 'panel',
-    panelOpen: state === 'panel',
-    motionEnabled: true,
-  })
-} else if (state === 'chat') {
-  storage.delete('nest.prefs')
-}
+storage.delete('nest.prefs')
 
 const env: AppMountEnv = {
   appId: 'com.wasmnest.assistant',

@@ -64,7 +64,7 @@ const arcs = computed<Arc[]>(() => {
       const arc: Arc = {
         key: s.key,
         label: s.label,
-        color: `var(--chart-c${(s.colorIndex % 4) + 1})`,
+        color: `var(--ah-chart-c${(s.colorIndex % 4) + 1})`,
         dash: `${Math.max(0, c * (pct - gap))} ${c}`,
         offset: -c * acc + (c * gap) / 2,
         pct,

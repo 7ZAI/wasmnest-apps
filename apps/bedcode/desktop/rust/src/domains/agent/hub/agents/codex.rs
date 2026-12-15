@@ -8,14 +8,14 @@
 //! 顶层 `model` / `model_provider` 指向预设首个模型；凭据只写环境变量名
 //! （`env_key`），**不参与 key 四选一**（`requires_key = false`）。
 
-use super::Agent;
+use super::{Agent, BackupGlob, BackupPath};
 use crate::hub::providers::codex;
 use crate::hub::providers::contract::{
     read_or_default_raw, ProviderSpec, ProviderWriteCtx, TargetWrite, REASON_WRITE_FAILED,
 };
 use crate::hub::providers::paths::codex_config_path;
 use crate::hub::usage::contract::{UsageSource, UsageSpec};
-use crate::hub::usage_parse::parse_codex_session;
+use crate::hub::usage_parse::{parse_codex_session, parse_codex_session_summary};
 use wasmnest_plugin_api::host::HostFs;
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
@@ -28,6 +28,7 @@ pub(super) struct Codex;
 pub(super) static USAGE: UsageSpec = UsageSpec {
     source: UsageSource::Jsonl(".codex/sessions"),
     parse_jsonl: Some(parse_codex_session),
+    parse_jsonl_summary: Some(parse_codex_session_summary),
     sniff: None,
     sniff_rank: 0,
     sqlite: None,
@@ -94,6 +95,37 @@ pub(super) static PROVIDER: ProviderSpec = ProviderSpec {
     auth_paths: None,
 };
 
+/// 配置备份面：设置 / 供应商 / 技能；命名配置由通配项补入
+static BACKUP_PATHS: &[BackupPath] = &[
+    BackupPath {
+        kind: "settings",
+        rel: ".codex/config.toml",
+    },
+    BackupPath {
+        kind: "providers",
+        rel: ".codex/config.toml",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".codex/hooks.json",
+    },
+    BackupPath {
+        kind: "settings",
+        rel: ".codex/AGENTS.md",
+    },
+    BackupPath {
+        kind: "skills",
+        rel: ".codex/skills",
+    },
+];
+
+/// codex 的 `--profile` 配置落在独立 `*.config.toml`，按后缀整体收进供应商类
+static BACKUP_GLOBS: &[BackupGlob] = &[BackupGlob {
+    kind: "providers",
+    dir: ".codex",
+    suffix: ".config.toml",
+}];
+
 impl Agent for Codex {
     fn id(&self) -> &'static str {
         "codex"
@@ -117,6 +149,14 @@ impl Agent for Codex {
 
     fn usage(&self) -> Option<&'static UsageSpec> {
         Some(&USAGE)
+    }
+
+    fn backup_paths(&self) -> &'static [BackupPath] {
+        BACKUP_PATHS
+    }
+
+    fn backup_globs(&self) -> &'static [BackupGlob] {
+        BACKUP_GLOBS
     }
 
     /// codex：`resume <id>` 子命令（UUID 或会话名；不用 --last，避免恢复错会话）

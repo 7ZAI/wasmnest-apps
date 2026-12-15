@@ -31,6 +31,21 @@ export function needsDevServer(mode) {
   return mode === 'cargo'
 }
 
+/**
+ * 宿主产物是否其实是「复用 debug 二进制」的 dev 构建（走 devUrl，前端未嵌入）
+ *
+ * `host:pack --skip-build` 复用 `src-tauri/target/debug/<bin>`：那份二进制由
+ * `cargo build` 产出，按 `tauri.conf.json` 的 `devUrl` 打开页面。把它当 packed 宿主
+ * 会得到 about:blank，所有 DOM 断言都会以「宿主 webview 未就绪」告终。
+ *
+ * 只认产物自述（`host-version.json` 的 `builtBy`），不猜二进制内容：`--via-cargo`
+ * 虽然也走 cargo，但会把 `shell-dist` 嵌进二进制，仍是 packed 形态。
+ */
+export function hostNeedsDevServer(meta) {
+  const builtBy = typeof meta?.builtBy === 'string' ? meta.builtBy : ''
+  return /skip-build/i.test(builtBy)
+}
+
 /** cargo 模式的宿主二进制 = 平台工程 `src-tauri/target/debug/wasmnest-desktop` */
 export function cargoHostBin({ platformRoot, binaryName = 'wasmnest-desktop' }) {
   if (!platformRoot) {

@@ -46,4 +46,50 @@ describe('QuickPanel', () => {
     wrapper.unmount()
     external.remove()
   })
+
+  it('按传入位置落点，并在拖动头部后上报新位置', async () => {
+    const wrapper = mount(QuickPanel, {
+      props: { ...baseProps, position: { x: 100, y: 120 } },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    const style = wrapper.attributes('style') ?? ''
+    expect(style).toContain('left: 100px')
+    expect(style).toContain('top: 120px')
+
+    const head = wrapper.get('[data-testid="nest-quickpanel-drag"]')
+    await head.trigger('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await head.trigger('pointermove', { clientX: 60, clientY: 40 })
+    await head.trigger('pointerup', { clientX: 60, clientY: 40 })
+    const moves = wrapper.emitted('move')
+    expect(moves?.[moves.length - 1]).toEqual([50, 30])
+
+    wrapper.unmount()
+  })
+
+  it('头部按钮上的按下不启动拖动', async () => {
+    const wrapper = mount(QuickPanel, { props: baseProps, attachTo: document.body })
+    const close = wrapper.get('[data-testid="nest-quickpanel-close"]')
+    await close.trigger('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await close.trigger('pointermove', { clientX: 60, clientY: 40 })
+    await close.trigger('pointerup', { clientX: 60, clientY: 40 })
+    expect(wrapper.emitted('move')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('拖动手柄支持方向键移动并通过 live region 播报', async () => {
+    const wrapper = mount(QuickPanel, {
+      props: { ...baseProps, position: { x: 100, y: 120 } },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    const drag = wrapper.get('[data-testid="nest-quickpanel-drag"]')
+    await drag.trigger('keydown', { key: 'ArrowRight' })
+    await wrapper.vm.$nextTick()
+
+    const moves = wrapper.emitted('move')
+    expect(moves?.[moves.length - 1]).toEqual([115, 120])
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe('assistant.float.moved')
+    wrapper.unmount()
+  })
 })

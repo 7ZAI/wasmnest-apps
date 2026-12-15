@@ -56,7 +56,7 @@
           <input
             :ref="el => { if (el) renameInputRef = el as HTMLInputElement }"
             v-model="renameDraft"
-            class="flex-1 min-w-0 px-2.5 h-11 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-focus)] rounded-lg focus:outline-none"
+            class="flex-1 min-w-0 px-2.5 h-11 text-[var(--font-size-base)] bg-[var(--mobile-input-bg)] text-[var(--mobile-text-primary)] border border-[var(--mobile-input-focus)] rounded-lg focus:outline-hidden"
             @keydown.enter="commitRename(conv)"
             @keydown.esc="editingId = null"
             @click.stop
@@ -64,7 +64,7 @@
         </template>
 
         <!-- 操作（常显：移动端无 hover；44px 触摸目标） -->
-        <span class="flex items-center flex-shrink-0">
+        <span class="flex items-center shrink-0">
           <button
             class="w-11 h-11 flex items-center justify-center text-[var(--mobile-text-muted)] active:opacity-80 rounded-lg"
             :title="t('com.wasmnest.ai-chatbox.chat.rename')"

@@ -124,7 +124,7 @@ onMounted(() => {
         <div v-for="peerItem in peers" :key="peerItem.nodeId" class="settings-row">
           <div class="flex items-center gap-2 flex-1 min-w-0">
             <svg
-              class="w-4 h-4 flex-shrink-0 text-[var(--ft-accent-text)]"
+              class="w-4 h-4 shrink-0 text-[var(--ft-accent-text)]"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -139,7 +139,7 @@ onMounted(() => {
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="settings-label truncate">{{ displayName(peerItem) }}</span>
-                <code class="ft-trusted-fp flex-shrink-0">{{ peerItem.fingerprintShort }}</code>
+                <code class="ft-trusted-fp shrink-0">{{ peerItem.fingerprintShort }}</code>
               </div>
               <p class="settings-desc truncate">
                 {{ t('transfer.trusted.addedAt', { time: formatDate(peerItem.addedAt) }) }}
@@ -147,7 +147,7 @@ onMounted(() => {
             </div>
           </div>
           <button
-            class="flex-shrink-0 ft-trusted-revoke-btn"
+            class="shrink-0 ft-trusted-revoke-btn"
             :disabled="revokingIds.has(peerItem.nodeId)"
             @click="openConfirm(peerItem)"
           >

@@ -16,27 +16,23 @@ export interface XfyunSettings {
 }
 
 export interface SpeechSettings {
-  mode: 'auto' | 'local-only' | 'remote-only'
-  local: { enabled: boolean; modelId: string; language: string }
   remote: {
     enabled: boolean
     provider?: Provider
     endpoint: string
     adapter: string
     model: string
+    language?: string
     xfyun?: XfyunSettings
   }
 }
 
 export interface SettingsForm {
-  mode: SpeechSettings['mode']
-  localEnabled: boolean
-  localModel: string
-  language: string
   remoteEnabled: boolean
   provider: Provider
   endpoint: string
   remoteModel: string
+  remoteLanguage: string
   xfyunLanguage: XfyunLanguage
   apiKey: string
   clearKey: boolean
@@ -47,14 +43,11 @@ export interface SettingsForm {
 }
 
 export const DEFAULT_FORM: SettingsForm = {
-  mode: 'auto',
-  localEnabled: true,
-  localModel: 'small',
-  language: 'auto',
   remoteEnabled: false,
   provider: 'xfyun-rtasr',
   endpoint: XFYUN_DEFAULT_ENDPOINT,
   remoteModel: 'rtasr',
+  remoteLanguage: 'auto',
   xfyunLanguage: 'auto',
   apiKey: '',
   clearKey: false,
@@ -66,14 +59,11 @@ export const DEFAULT_FORM: SettingsForm = {
 
 export function formFromSettings(settings: SpeechSettings): SettingsForm {
   return {
-    mode: settings.mode,
-    localEnabled: settings.local.enabled,
-    localModel: settings.local.modelId,
-    language: settings.local.language,
     remoteEnabled: settings.remote.enabled,
     provider: settings.remote.provider ?? 'xfyun-rtasr',
     endpoint: settings.remote.endpoint,
     remoteModel: settings.remote.model,
+    remoteLanguage: settings.remote.language ?? 'auto',
     xfyunLanguage: settings.remote.xfyun?.language ?? 'auto',
     apiKey: '',
     clearKey: false,
@@ -130,18 +120,13 @@ export function validateForm(
 /** 生成 `settings-set` 补丁；凭据只在用户输入或明确清除时出现 */
 export function buildPatch(form: SettingsForm): Record<string, unknown> {
   const patch: Record<string, unknown> = {
-    mode: form.mode,
-    local: {
-      enabled: form.localEnabled,
-      modelId: form.localModel.trim(),
-      language: form.language,
-    },
     remote: {
       enabled: form.remoteEnabled,
       provider: form.provider,
       endpoint: form.endpoint.trim(),
       adapter: 'openai-compatible',
       model: form.remoteModel.trim(),
+      language: form.remoteLanguage,
       xfyun: {
         language: form.xfyunLanguage,
       },

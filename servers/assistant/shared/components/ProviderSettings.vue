@@ -179,7 +179,7 @@ function remove(p: ProviderRecord): void {
     data-testid="nest-settings"
   >
     <header v-if="!embedded" class="nest-settings__header">
-      <h3>{{ t('assistant.settings.providers') }}</h3>
+      <h3>{{ t('assistant.settings.title') }}</h3>
       <button
         type="button"
         class="nest-settings__close"
@@ -190,152 +190,162 @@ function remove(p: ProviderRecord): void {
       </button>
     </header>
 
-    <slot name="transfer"></slot>
+    <div class="nest-settings__scroll">
+      <h4 v-if="!embedded" class="nest-settings__section-title">
+        {{ t('assistant.settings.providers') }}
+      </h4>
 
-    <p v-if="error" class="nest-settings__error" role="alert" data-testid="nest-settings-error">
-      {{ error }}
-    </p>
+      <slot name="transfer"></slot>
 
-    <!-- 供应商列表 -->
-    <ul class="nest-settings__list">
-      <li
-        v-for="p in providers"
-        :key="p.id"
-        class="nest-settings__item"
-        data-testid="nest-provider-item"
-      >
-        <div class="nest-settings__item-main">
-          <span class="nest-settings__name">
-            {{ p.name }}
-            <span v-if="p.isDefault" class="nest-settings__badge">{{
-              t('assistant.settings.default')
-            }}</span>
-          </span>
-          <span class="nest-settings__meta">{{ p.baseUrl }} · {{ p.model }}</span>
-          <span
-            v-if="keySet[p.id] !== undefined"
-            class="nest-settings__key"
-            :class="{ 'nest-settings__key--off': !keySet[p.id] }"
-          >
-            {{ keySet[p.id] ? t('assistant.settings.keySet') : t('assistant.settings.keyMissing') }}
-          </span>
-        </div>
-        <div class="nest-settings__item-actions">
+      <p v-if="error" class="nest-settings__error" role="alert" data-testid="nest-settings-error">
+        {{ error }}
+      </p>
+
+      <!-- 供应商列表 -->
+      <ul class="nest-settings__list">
+        <li
+          v-for="p in providers"
+          :key="p.id"
+          class="nest-settings__item"
+          data-testid="nest-provider-item"
+        >
+          <div class="nest-settings__item-main">
+            <span class="nest-settings__name">
+              {{ p.name }}
+              <span v-if="p.isDefault" class="nest-settings__badge">{{
+                t('assistant.settings.default')
+              }}</span>
+            </span>
+            <span class="nest-settings__meta">{{ p.baseUrl }} · {{ p.model }}</span>
+            <span
+              v-if="keySet[p.id] !== undefined"
+              class="nest-settings__key"
+              :class="{ 'nest-settings__key--off': !keySet[p.id] }"
+            >
+              {{
+                keySet[p.id] ? t('assistant.settings.keySet') : t('assistant.settings.keyMissing')
+              }}
+            </span>
+          </div>
+          <div class="nest-settings__item-actions">
+            <button
+              v-if="!p.isDefault"
+              type="button"
+              class="nest-settings__btn"
+              data-testid="nest-provider-default"
+              @click="emit('setDefault', p.id)"
+            >
+              {{ t('assistant.settings.setDefault') }}
+            </button>
+            <button type="button" class="nest-settings__btn" @click="startEdit(p)">
+              {{ t('assistant.settings.edit') }}
+            </button>
+            <button
+              type="button"
+              class="nest-settings__btn nest-settings__btn--danger"
+              data-testid="nest-provider-delete"
+              @click="remove(p)"
+            >
+              {{ t('assistant.settings.delete') }}
+            </button>
+          </div>
+        </li>
+        <li v-if="providers.length === 0" class="nest-settings__empty">
+          {{ t('assistant.settings.noProviders') }}
+        </li>
+      </ul>
+
+      <!-- 新增 / 编辑表单 -->
+      <form class="nest-settings__form" @submit.prevent="save">
+        <h4>
+          {{
+            isEditing ? t('assistant.settings.editProvider') : t('assistant.settings.addProvider')
+          }}
+        </h4>
+        <div v-if="!isEditing" class="nest-settings__presets" data-testid="nest-provider-presets">
+          <span class="nest-settings__presets-label">{{ t('assistant.settings.presets') }}</span>
           <button
-            v-if="!p.isDefault"
+            v-for="preset in PRESETS"
+            :key="preset.label"
+            type="button"
+            class="nest-settings__preset"
+            @click="applyPreset(preset)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+        <fieldset class="nest-settings__field nest-settings__choices">
+          <legend>{{ t('assistant.settings.apiStyle') }}</legend>
+          <label v-for="style in apiStyles" :key="style.value" class="nest-settings__choice">
+            <input v-model="form.apiStyle" type="radio" name="api-style" :value="style.value" />
+            <span>{{ style.label }}</span>
+          </label>
+        </fieldset>
+        <label class="nest-settings__field">
+          <span>{{ t('assistant.settings.name') }}</span>
+          <input
+            v-model="form.name"
+            data-testid="nest-provider-name"
+            autocomplete="off"
+            :disabled="isEditing || saving"
+          />
+        </label>
+        <label class="nest-settings__field">
+          <span>{{ t('assistant.settings.baseUrl') }}</span>
+          <input
+            v-model="form.baseUrl"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="nest-provider-baseurl"
+            :disabled="saving"
+            placeholder="https://api.example.com/v1"
+          />
+        </label>
+        <label class="nest-settings__field">
+          <span>{{ t('assistant.settings.model') }}</span>
+          <input
+            v-model="form.model"
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="nest-provider-model"
+            :disabled="saving"
+            placeholder="gpt-4o-mini"
+          />
+        </label>
+        <label class="nest-settings__field">
+          <span>{{ t('assistant.settings.apiKey') }}</span>
+          <input
+            v-model="form.apiKey"
+            type="password"
+            data-testid="nest-provider-apikey"
+            :disabled="saving"
+            :placeholder="isEditing ? t('assistant.settings.keyLeaveBlank') : ''"
+            autocomplete="new-password"
+          />
+        </label>
+        <div class="nest-settings__form-actions">
+          <button
+            type="submit"
+            class="nest-settings__btn nest-settings__btn--primary"
+            data-testid="nest-provider-save"
+            :disabled="saving"
+          >
+            {{ saving ? t('assistant.settings.saving') : t('assistant.settings.save') }}
+          </button>
+          <button
+            v-if="isEditing"
             type="button"
             class="nest-settings__btn"
-            data-testid="nest-provider-default"
-            @click="emit('setDefault', p.id)"
+            :disabled="saving"
+            @click="resetForm"
           >
-            {{ t('assistant.settings.setDefault') }}
-          </button>
-          <button type="button" class="nest-settings__btn" @click="startEdit(p)">
-            {{ t('assistant.settings.edit') }}
-          </button>
-          <button
-            type="button"
-            class="nest-settings__btn nest-settings__btn--danger"
-            data-testid="nest-provider-delete"
-            @click="remove(p)"
-          >
-            {{ t('assistant.settings.delete') }}
+            {{ t('assistant.settings.cancel') }}
           </button>
         </div>
-      </li>
-      <li v-if="providers.length === 0" class="nest-settings__empty">
-        {{ t('assistant.settings.noProviders') }}
-      </li>
-    </ul>
-
-    <!-- 新增 / 编辑表单 -->
-    <form class="nest-settings__form" @submit.prevent="save">
-      <h4>
-        {{ isEditing ? t('assistant.settings.editProvider') : t('assistant.settings.addProvider') }}
-      </h4>
-      <div v-if="!isEditing" class="nest-settings__presets" data-testid="nest-provider-presets">
-        <span class="nest-settings__presets-label">{{ t('assistant.settings.presets') }}</span>
-        <button
-          v-for="preset in PRESETS"
-          :key="preset.label"
-          type="button"
-          class="nest-settings__preset"
-          @click="applyPreset(preset)"
-        >
-          {{ preset.label }}
-        </button>
-      </div>
-      <fieldset class="nest-settings__field nest-settings__choices">
-        <legend>{{ t('assistant.settings.apiStyle') }}</legend>
-        <label v-for="style in apiStyles" :key="style.value" class="nest-settings__choice">
-          <input v-model="form.apiStyle" type="radio" name="api-style" :value="style.value" />
-          <span>{{ style.label }}</span>
-        </label>
-      </fieldset>
-      <label class="nest-settings__field">
-        <span>{{ t('assistant.settings.name') }}</span>
-        <input
-          v-model="form.name"
-          data-testid="nest-provider-name"
-          autocomplete="off"
-          :disabled="isEditing || saving"
-        />
-      </label>
-      <label class="nest-settings__field">
-        <span>{{ t('assistant.settings.baseUrl') }}</span>
-        <input
-          v-model="form.baseUrl"
-          inputmode="url"
-          autocomplete="off"
-          spellcheck="false"
-          data-testid="nest-provider-baseurl"
-          :disabled="saving"
-          placeholder="https://api.example.com/v1"
-        />
-      </label>
-      <label class="nest-settings__field">
-        <span>{{ t('assistant.settings.model') }}</span>
-        <input
-          v-model="form.model"
-          autocomplete="off"
-          spellcheck="false"
-          data-testid="nest-provider-model"
-          :disabled="saving"
-          placeholder="gpt-4o-mini"
-        />
-      </label>
-      <label class="nest-settings__field">
-        <span>{{ t('assistant.settings.apiKey') }}</span>
-        <input
-          v-model="form.apiKey"
-          type="password"
-          data-testid="nest-provider-apikey"
-          :disabled="saving"
-          :placeholder="isEditing ? t('assistant.settings.keyLeaveBlank') : ''"
-          autocomplete="new-password"
-        />
-      </label>
-      <div class="nest-settings__form-actions">
-        <button
-          type="submit"
-          class="nest-settings__btn nest-settings__btn--primary"
-          data-testid="nest-provider-save"
-          :disabled="saving"
-        >
-          {{ saving ? t('assistant.settings.saving') : t('assistant.settings.save') }}
-        </button>
-        <button
-          v-if="isEditing"
-          type="button"
-          class="nest-settings__btn"
-          :disabled="saving"
-          @click="resetForm"
-        >
-          {{ t('assistant.settings.cancel') }}
-        </button>
-      </div>
-      <p class="nest-settings__hint">{{ t('assistant.settings.privacyHint') }}</p>
-    </form>
+        <p class="nest-settings__hint">{{ t('assistant.settings.privacyHint') }}</p>
+      </form>
+    </div>
   </section>
 </template>
 
@@ -344,31 +354,64 @@ function remove(p: ProviderRecord): void {
   background: var(--nest-surface);
   border-left: 1px solid var(--nest-border);
   box-sizing: border-box;
-  width: min(440px, 100%);
-  flex-shrink: 0;
-  padding: 24px;
-  overflow-y: auto;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 /* 嵌入宿主设置卡：去掉抽屉卡面与固定宽度，由卡片容器负责尺寸 */
 .nest-settings--embedded {
   width: 100%;
-  max-height: none;
+  height: auto;
+  flex: none;
   border-left: none;
   background: transparent;
-  padding: 0;
+  display: block;
+  overflow: visible;
 }
 
 .nest-settings__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 16px max(clamp(16px, 4vw, 32px), calc((100% - 800px) / 2));
+  border-bottom: 1px solid var(--nest-border);
+  background: var(--nest-surface);
 }
 
 .nest-settings__header h3 {
   margin: 0;
   font-size: var(--nest-font-xl);
+  color: var(--nest-text);
+}
+
+.nest-settings__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px clamp(16px, 4vw, 32px) 32px;
+}
+
+.nest-settings:not(.nest-settings--embedded) .nest-settings__scroll > * {
+  max-width: 800px;
+  margin-inline: auto;
+}
+
+.nest-settings--embedded .nest-settings__scroll {
+  display: contents;
+}
+
+.nest-settings__section-title {
+  margin: 0 auto 12px;
+  font-size: var(--nest-font-lg);
+  font-weight: 600;
   color: var(--nest-text);
 }
 
@@ -594,14 +637,18 @@ function remove(p: ProviderRecord): void {
 }
 
 @media (max-width: 760px) {
-  /* 窄屏全屏抽屉只用于会话页的独立供应商面板；嵌入宿主设置卡时
-     必须保持文档流，否则会脱离卡片覆盖整页并与页头/其他设置项重叠。 */
+  /* 窄屏只收紧抽屉内边距；定位与滑入由会话页的设置层负责，
+     嵌入宿主设置卡时保持文档流，不脱离卡片覆盖页面。 */
   .nest-settings:not(.nest-settings--embedded) {
-    position: absolute;
-    inset: 0;
-    z-index: 35;
-    width: 100%;
-    padding: 20px 16px;
+    border-left: none;
+  }
+
+  .nest-settings:not(.nest-settings--embedded) .nest-settings__header {
+    padding: 12px 16px;
+  }
+
+  .nest-settings:not(.nest-settings--embedded) .nest-settings__scroll {
+    padding: 16px 16px 28px;
   }
 }
 </style>

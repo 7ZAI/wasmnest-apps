@@ -1160,6 +1160,29 @@
    <html data-page-fx> 选（全端唯一切换点 = 宿主 src/utils/pageTransition.ts）。
    本文件不再自带 .ft-page-* —— 同一份页面过渡散落多处必然漂移。 */
 
+/* 整页切换的呈现收窄为「旧页淡出、新页同帧就位」：宿主缺省是 220ms 双向半透明交叉 +
+   10px 位移，整页切换时两页同时半透明叠在一起、整块区域先暗一下再滑上来。宿主的
+   减弱动态与动画总开关（!important）仍然优先生效。 */
+.ft-app-root .page-swap .page-enter-active {
+  transition: none;
+  will-change: auto;
+}
+
+.ft-app-root .page-swap .page-enter-from {
+  opacity: 1;
+  transform: none;
+}
+
+.ft-app-root .page-swap .page-leave-active {
+  transition: opacity 140ms ease-out;
+  will-change: opacity;
+}
+
+.ft-app-root .page-swap .page-leave-to {
+  opacity: 0;
+  transform: none;
+}
+
 /* 传输队列面板：内容淡入 + 自右滑入，与网格列宽动画（280ms）同步 */
 .ft-queue-panel-enter-active,
 .ft-queue-panel-leave-active {
@@ -1197,13 +1220,25 @@
   opacity: 0;
 }
 
-/* 文件表格内部状态切换（加载/错误/空态/表格）：短时交叉淡入，避免目录跳转闪烁 */
-.ft-swap-enter-active,
-.ft-swap-leave-active {
-  transition: opacity 0.12s ease;
+/* 文件表格内部状态切换（加载/错误/空态/表格）：新状态同帧就位，旧状态脱离布局、盖在其上
+   淡出。不用 mode="out-in"：先出后进会在两状态之间留出 120ms 的空容器，表格高度塌成
+   加载文案的高度再弹回，目录跳转时整块跳一下。 */
+.ft-swap-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.ft-swap-enter-from,
+.ft-swap-leave-active {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.12s ease-out;
+}
+
 .ft-swap-leave-to {
   opacity: 0;
 }
@@ -1506,7 +1541,7 @@
 .ft-remote-overlay {
   position: fixed;
   inset: 0;
-  z-index: 998;
+  z-index: 41;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1660,7 +1695,7 @@
   position: fixed;
   top: 54px;
   right: 16px;
-  z-index: 50;
+  z-index: 41;
   display: flex;
   flex-direction: column;
   gap: 8px;

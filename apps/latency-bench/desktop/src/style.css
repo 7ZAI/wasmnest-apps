@@ -1,8 +1,8 @@
 /* Latency Bench 全局样式（组件级样式已 scoped；这里只做挂载根的背景/字体兜底，
-   避免宿主主题变量缺席时不可读） */
-html,
-body {
-  margin: 0;
+   避免宿主主题变量缺席时不可读）。
+   兜底只挂在应用根 `.bench` 上：本文件随挂载包注入宿主文档且排在宿主样式表之后，
+   写 `html, body` 会把宿主窗口的背景与根字体一起改掉。 */
+.bench {
   background: #141a20;
   font-family:
     system-ui,

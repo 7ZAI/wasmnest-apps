@@ -38,6 +38,19 @@ function context(overrides: Record<string, unknown> = {}): PluginContext {
       refreshIntervalMinutes: 15,
     },
     'news.list-fetch-log': { entries: [] },
+    'news.list-hot-providers': {
+      providers: [
+        { id: 'zhihu', requiresAuth: false, available: true },
+        { id: 'weibo', requiresAuth: true, available: false },
+      ],
+    },
+    'news.get-hot-board': {
+      provider: 'zhihu',
+      state: 'ready',
+      entries: [{ rank: 1, title: '热榜第一条', url: 'https://example.com/hot/1' }],
+      fetchedAt: 1,
+      stale: false,
+    },
     ...overrides,
   }
   return {
@@ -77,7 +90,6 @@ describe('News 移动运行面新布局', () => {
     expect(wrapper.find('[data-testid="mobile-news-mark-all-read"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-news-back-to-top"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="mobile-news-crawl"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="mobile-news-status"]').exists()).toBe(false)
   })
 
   it('下拉时展开抓取情况，松手后收起', async () => {
@@ -105,7 +117,7 @@ describe('News 移动运行面新布局', () => {
     touch(root, 'touchmove', 120, 100)
     touch(root, 'touchend', 100, 100)
     await flushPromises()
-    expect(wrapper.get('[data-testid="mobile-news-tab-circles"]').attributes('aria-current')).toBe(
+    expect(wrapper.get('[data-testid="mobile-news-tab-hot"]').attributes('aria-current')).toBe(
       'page',
     )
 
@@ -113,9 +125,34 @@ describe('News 移动运行面新布局', () => {
     touch(root, 'touchmove', 120, 200)
     touch(root, 'touchend', 140, 260)
     await flushPromises()
-    expect(wrapper.get('[data-testid="mobile-news-tab-circles"]').attributes('aria-current')).toBe(
+    expect(wrapper.get('[data-testid="mobile-news-tab-hot"]').attributes('aria-current')).toBe(
       'page',
     )
+  })
+})
+
+describe('News 移动热榜', () => {
+  it('顶栏三段按今日 / 热榜 / 收藏排列，切到热榜显示平台芯片与榜单', async () => {
+    wrapper = mount(NewsView, { global: { provide: { pluginContext: context() } } })
+    await flushPromises()
+
+    const keys = wrapper
+      .findAll('[data-mobile-news-view]')
+      .map((item) => item.attributes('data-mobile-news-view'))
+    expect(keys).toEqual(['today', 'hot', 'saved'])
+
+    await wrapper.get('[data-testid="mobile-news-tab-hot"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(wrapper!.find('[data-testid="mobile-news-hot-provider-zhihu"]').exists()).toBe(true)
+    })
+    expect(wrapper.find('[data-testid="mobile-news-hot-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-news-circle-chips"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="mobile-news-hot-row-1"]').trigger('click')
+    expect(wrapper.find('[data-testid="mobile-news-hot-detail"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('热榜第一条')
+    await wrapper.get('[data-testid="mobile-news-hot-detail-back"]').trigger('click')
+    expect(wrapper.find('[data-testid="mobile-news-hot-detail"]').exists()).toBe(false)
   })
 })
 
@@ -213,13 +250,7 @@ describe('News 移动设置页', () => {
     const section = wrapper.get('[data-testid="mobile-news-refresh-interval"]')
     const radios = section.findAll<HTMLInputElement>('input[type="radio"]')
     expect(radios).toHaveLength(5)
-    expect(radios.map((radio) => radio.element.checked)).toEqual([
-      false,
-      true,
-      false,
-      false,
-      false,
-    ])
+    expect(radios.map((radio) => radio.element.checked)).toEqual([false, true, false, false, false])
 
     await radios[2].setValue(true)
     await flushPromises()

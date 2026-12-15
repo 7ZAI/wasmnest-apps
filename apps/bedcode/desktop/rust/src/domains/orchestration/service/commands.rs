@@ -37,11 +37,17 @@ pub(crate) fn resolve_orchestrator(
             format!("orchestrator `{}` is disabled", profile.name),
         ));
     }
-    if !crate::run::bridge::supports_bridge(&profile.cli) {
+    let capabilities = crate::orchestration::capability::capabilities_for(&profile.cli);
+    if !crate::orchestration::capability::orchestratable(capabilities) {
+        let hint = if crate::run::acp::supports_structured(&profile.cli) {
+            crate::run::acp::repair_hint(&profile.cli)
+        } else {
+            "bridge requires a platform bridge asset".to_string()
+        };
         return Err(fail(
             ReasonCode::AgentUnsupported,
             format!(
-                "orchestrator `{}` uses `{}`, which has no bridge",
+                "orchestrator `{}` uses `{}`, which is not orchestratable: {hint}",
                 profile.name, profile.cli
             ),
         ));
@@ -87,6 +93,7 @@ pub(crate) fn create(
         title: title.to_string(),
         goal: goal.to_string(),
         mode: input.mode,
+        template_id: None,
         require_approval: input.require_approval,
         orchestrator_agent_id: orchestrator.as_ref().map(|profile| profile.id.clone()),
         status: OrchestrationStatus::Draft,
@@ -166,6 +173,225 @@ pub(crate) fn create(
         };
     }
     Ok(receipt(&record))
+}
+
+/// 由已有编排创建任务：复制模板计划，注入任务输入，自动批准并尝试开始。
+///
+/// 模板只提供工作流形状（节点 / 依赖 / 写集 / 验收）；项目沿用模板项目。
+/// 计划校验失败时任务保留在详情页（可编辑计划）；启动检查失败时退回
+/// `awaiting-approval` 并把原因写进 `startError`，由前端显性提示。
+pub(crate) fn create_task(
+    store: &impl OrchStore,
+    ports: &impl RuntimePort,
+    input: CreateTaskInput,
+    now: &str,
+) -> Result<Value, String> {
+    let title = input.title.trim();
+    let goal = input.goal.trim();
+    if title.is_empty() {
+        return Err(fail(ReasonCode::PlanInvalid, "title must not be empty"));
+    }
+    if goal.is_empty() {
+        return Err(fail(ReasonCode::PlanInvalid, "goal must not be empty"));
+    }
+
+    let template = load(store, &input.template_id)?;
+    if template.template_id.is_some() {
+        return Err(fail(
+            ReasonCode::PlanInvalid,
+            "template must be an orchestration, not a task",
+        ));
+    }
+    if !plan_error_is_empty(&template) {
+        return Err(fail(
+            ReasonCode::PlanInvalid,
+            "template plan has validation errors",
+        ));
+    }
+    let Some(mut plan) = template.plan.clone() else {
+        return Err(fail(
+            ReasonCode::PlanInvalid,
+            "template has no plan; generate or edit the orchestration plan first",
+        ));
+    };
+    if ports.project(&template.project_id)?.is_none() {
+        return Err(fail(
+            ReasonCode::RunStartFailed,
+            format!("project `{}` does not exist", template.project_id),
+        ));
+    }
+    let template_id = template.id.clone();
+
+    plan.title = title.to_string();
+    plan.goal = goal.to_string();
+    // 节点 prompt 是模板计划里内嵌的工作单：模板目标出现在 prompt 里时替换成
+    // 任务目标，否则把任务目标补在最前面。否则节点仍按模板的旧目标执行。
+    let template_goal = template.goal.trim();
+    if !template_goal.is_empty() {
+        for node in &mut plan.nodes {
+            if node.prompt.contains(template_goal) {
+                node.prompt = node.prompt.replace(template_goal, goal);
+            } else {
+                node.prompt = format!("[任务目标] {goal}\n\n{}", node.prompt);
+            }
+        }
+    }
+
+    let mut record = OrchestrationRecord {
+        id: input.id,
+        project_id: template.project_id.clone(),
+        title: title.to_string(),
+        goal: goal.to_string(),
+        mode: template.mode,
+        template_id: Some(template_id.clone()),
+        require_approval: false,
+        orchestrator_agent_id: template.orchestrator_agent_id.clone(),
+        status: OrchestrationStatus::Draft,
+        plan: None,
+        plan_rev: 1,
+        plan_error: None,
+        planner_output: None,
+        max_parallel: template.max_parallel,
+        budget: Budget {
+            max_wall_seconds: template.budget.max_wall_seconds,
+            max_dispatches: 0,
+        },
+        planner_run_id: None,
+        planner_agent_id: None,
+        planner_agent: None,
+        planner_command_id: None,
+        planner_control_command_id: None,
+        planner_dispatched_at: None,
+        planner_task_row_created: false,
+        approved_at: None,
+        approved_plan_rev: None,
+        failure_reason: None,
+        created_at: now.to_string(),
+        updated_at: now.to_string(),
+        started_at: None,
+        ended_at: None,
+        base_commit: None,
+        worktree_max_count: template.worktree_max_count,
+        worktree_max_bytes: template.worktree_max_bytes,
+        gate_policy: template.gate_policy,
+        gate_policy_confirmed_at: template.gate_policy_confirmed_at.clone(),
+        limits: template.limits.clone(),
+        context_mode: template.context_mode,
+        fork_sessions_limit: template.fork_sessions_limit,
+        fork_sessions_used: 0,
+        priority: template.priority,
+        weight: template.weight,
+        dispatches_used: 0,
+        realtime_degraded: true,
+    };
+    store.put(&record)?;
+    append_event(
+        store,
+        &record.id,
+        EventKind::Created,
+        None,
+        None,
+        json!({ "templateId": template_id }),
+        now,
+    )?;
+
+    let profiles = ports.agent_profiles()?;
+    let mode = record.mode;
+    let validation = apply_plan(store, &mut record, plan, mode, &profiles, now)?;
+    record.updated_at = now.to_string();
+    store.put(&record)?;
+    match validation {
+        Ok(()) => {
+            append_event(
+                store,
+                &record.id,
+                EventKind::PlanSaved,
+                None,
+                None,
+                json!({
+                    "planRev": record.plan_rev,
+                    "source": "template",
+                    "templateId": template_id,
+                }),
+                now,
+            )?;
+        }
+        Err(errors) => {
+            append_event(
+                store,
+                &record.id,
+                EventKind::PlanInvalid,
+                None,
+                None,
+                json!({ "planRev": record.plan_rev, "errors": errors }),
+                now,
+            )?;
+            return Ok(json!({
+                "id": record.id,
+                "status": record.status.as_str(),
+                "planError": record.plan_error,
+                "startError": Value::Null,
+            }));
+        }
+    }
+
+    // 模板计划是已经定稿的工作流，任务不需要再走人工批准：记录批准后直接开始。
+    record.approved_at = Some(now.to_string());
+    record.approved_plan_rev = Some(record.plan_rev);
+    record.updated_at = now.to_string();
+    store.put(&record)?;
+    append_event(
+        store,
+        &record.id,
+        EventKind::Approved,
+        None,
+        None,
+        json!({ "planRev": record.plan_rev, "source": "template" }),
+        now,
+    )?;
+
+    let plan = record
+        .plan
+        .clone()
+        .ok_or_else(|| fail(ReasonCode::PlanInvalid, "plan is missing"))?;
+    match begin_execution(store, ports, &mut record, &plan, now) {
+        Ok(()) => Ok(json!({
+            "id": record.id,
+            "status": record.status.as_str(),
+            "planError": record.plan_error,
+            "startError": Value::Null,
+        })),
+        Err(error) => {
+            let reason = error
+                .split(':')
+                .next()
+                .and_then(ReasonCode::from_wire)
+                .unwrap_or(ReasonCode::AutoStartFailed);
+            record.failure_reason = Some(reason);
+            record.updated_at = now.to_string();
+            store.put(&record)?;
+            append_event(
+                store,
+                &record.id,
+                EventKind::Note,
+                None,
+                None,
+                json!({
+                    "status": record.status.as_str(),
+                    "reason": reason.as_str(),
+                    "detail": error,
+                    "source": "task-start",
+                }),
+                now,
+            )?;
+            Ok(json!({
+                "id": record.id,
+                "status": record.status.as_str(),
+                "planError": record.plan_error,
+                "startError": error,
+            }))
+        }
+    }
 }
 
 /// 自动计划：启动 planner run（Draft / AwaitingApproval → Planning）。

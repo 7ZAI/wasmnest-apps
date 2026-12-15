@@ -27,7 +27,7 @@
 //! 脚本，`cmd /C` 执行第一行 `export` 即 exit 1，五个分段标记一个都读不到，
 //! 探测全线「失败」（2026-10-22 实机事故）。
 
-use super::{host, pending, PendingRun, AUTH_KEY, DATA_DIR, STATE_KEY};
+use super::{host, pending, runs, PendingRun, AUTH_KEY, DATA_DIR, STATE_KEY};
 use crate::hub::agents::{self, Agent};
 use crate::hub::util::{is_windows, os_platform, shell_invocation};
 use serde_json::{json, Value};
@@ -35,7 +35,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use wasmnest_plugin_api::events::ProcessDoneEvent;
-use wasmnest_plugin_api::host::{HostEvents, HostFs, HostLog, HostProcess, HostStorage};
+use wasmnest_plugin_api::host::{HostEvents, HostLog, HostProcess, HostStorage};
 use wasmnest_plugin_api::wasm_host::WasmHost;
 
 /// 探测项：注册表全部 agent + 1 个环境采集
@@ -316,11 +316,15 @@ pub(crate) fn handle_process_done(event: &ProcessDoneEvent) -> anyhow::Result<()
     // 未安装工具的 shell 报错、用户 rc 脚本报错都会让脚本非零退出，而分段与
     // 数据仍然完整。判据取输出里的分段标记，否则干净机器上「确认未安装」会被
     // 误报成「探测失败」。超时被强杀时输出可能缺尾，仍按无结论处理。
-    match h.fs_read(&output_path) {
+    //
+    // 产物读取经 [`runs`]（shell 而非 host-fs）：自家 runs 目录的免询问条目随
+    // 宿主版本发布，旧宿主上 `fs_read` 会弹授权框/被拒——干净机器没有历史授权
+    // 记录，五项探测会一并落 `unavailable`（「全部检查失败」的真身）。
+    match runs::read(&h, &output_path) {
         Ok(Some(output)) if !event.timed_out && segments_complete(&kind, &output) => {
             apply_output(&mut state, &kind, &output);
-            // 采集完成即清理输出文件，防 runs 目录堆积（尽力而为）
-            let _ = h.fs_delete(&output_path);
+            // 有结论才清理输出文件（无结论时留下原文供排障），尽力而为
+            runs::remove(&h, &output_path);
         }
         Ok(Some(_)) => set_cli_error(
             &mut state,

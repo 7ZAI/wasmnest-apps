@@ -47,7 +47,7 @@
             type="text"
             :placeholder="t('searchPlaceholder')"
             :aria-label="t('searchPlaceholder')"
-            class="w-full rounded-[var(--radius-input)] border border-[var(--border-input)] bg-[var(--bg-input)] px-2 py-1.5 pr-8 text-[length:var(--font-size-sm)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--color-primary)]"
+            class="w-full rounded-[var(--radius-input)] border border-[var(--border-input)] bg-[var(--bg-input)] px-2 py-1.5 pr-8 text-[length:var(--font-size-sm)] text-[var(--text-primary)] outline-hidden placeholder:text-[var(--text-tertiary)] focus:border-[var(--color-primary)]"
             data-testid="search-input"
           />
           <button
