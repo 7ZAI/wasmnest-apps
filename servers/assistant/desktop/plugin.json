@@ -22,6 +22,10 @@
     "timer:schedule",
     "ui:globalEntry"
   ],
+  "api": [
+    "com.wasmnest.assistant.ai-service-status",
+    "com.wasmnest.assistant.generate"
+  ],
   "contributes": {
     "commands": [
       {

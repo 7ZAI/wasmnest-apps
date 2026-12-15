@@ -53,6 +53,17 @@
 - 本地加密：XChaCha20-Poly1305；密钥由前端 `crypto.getRandomValues` 生成 256-bit 随机值，经 `assistant.crypto-init` 首次落库，激活时自动载入进程内存，用户无需解锁。
 - v2 → v3 迁移直接清空旧口令库业务数据并删除旧元数据表（旧密文无法用新密钥解开，不迁移、不半迁移）。
 
+### AI 文本服务（互调 API）
+
+- **服务面**：`com.wasmnest.assistant.ai-service-status`（只读就绪状态）与 `com.wasmnest.assistant.generate`（无状态流式文本生成）。调用方只拿到状态与流式文本，拿不到供应商配置、Base URL 或密钥。
+- **默认供应商**：只用 `assistant_providers` 中唯一的默认记录；Base URL / 模型非空且方言为 `openai-compatible` 才就绪。Anthropic / Gemini 显性返回 `provider-unsupported`，不做方言转换。
+- **流式通道**：服务构造 OpenAI 兼容 `chat/completions` 请求，经宿主 `http_fetch` raw SSE 推送到 `assistant:generate:<streamId>`；SSE 解析归调用方前端。
+- **调用白名单**：P0 仅 `com.wasmnest.lanbitou`；调用方身份取宿主 `host-api-call` 落章的 plugin id，`callerTag` 只作日志标签。未列入的调用方在读取供应商与触网前返回 `caller-denied`。
+- **无状态**：不创建 / 读取会话、消息、记忆，不触发 Agent 工具；与 `assistant.chat-stream` 并存且互不影响。
+- **并发与审计**：同一调用方同时最多 1 条生成；活动槽按宿主 HTTP 总超时（120 s）加 5 s 余量释放。受理成功写一条 `assistant_audit`（调用方 / 命令 / 决策 / 参数摘要），运行日志记录调用方、供应商、模型、输入字符数与生成参数；均不记录正文与密钥。流式分片不经过 Nest，输出摘要与输出字符数不可得，审计 `result_digest` 留空。
+- **错误边界**：白名单 / 参数 / 供应商配置 / 密钥 / 受理失败返回 `assistant.ai.<kind>`；流内供应商错误（401 / 429 / 非 SSE / 空内容 / 断流）由宿主错误事件透传，分类归调用方前端。服务不自动重试、不切换供应商、不伪造进度。
+- **端差异**：桌面完整实现。移动端 manifest 同步声明 API 以保持契约一致，但移动总线回调不携带调用方身份；移动端收到请求后直接 fail-closed 拒绝（不匿名放行），调用不会得到回复，宿主补齐身份通道后启用。
+
 ### 跨端供应商分享
 
 - 桌面「分享到移动端」：把当前默认供应商 + API Key 生成 `wasmnest://assistant-provider/v1/<base64url(JSON)>` 二维码；展示前需风险确认，关闭或 60 秒后销毁。
@@ -86,7 +97,7 @@
 | `desktop/src/components/ProviderSharePanel.vue`       | 桌面供应商分享二维码                                                                                                               |
 | `mobile/src/index.ts` / `settings.ts`                 | 移动运行面激活与设置面板                                                                                                           |
 | `mobile/src/components/`                              | AssistantSurface / ProviderImportPanel / ScanPanel                                                                                 |
-| `rust/plugin/src/`                                    | `lib.rs` 命令分派 / `store.rs` 数据底座 / `crypto.rs` / `chat.rs` / `attach.rs` / `audit.rs` / `voice/` / `tick.rs` / `export.rs`  |
+| `rust/plugin/src/`                                    | `lib.rs` 命令分派 / `store.rs` 数据底座 / `crypto.rs` / `chat.rs` / `ai_service.rs` / `attach.rs` / `audit.rs` / `voice/` / `tick.rs` / `export.rs` |
 | `rust/getrandom-stub/`                                | 移动组件化构建的 `getrandom` 最小替身（本 crate 从不调用随机源）                                                                   |
 
 ### 关键约定
@@ -114,6 +125,8 @@
 | 语音（桌面）      | `assistant.voice.probe`、`assistant.voice.start`、`assistant.voice.stop`、`assistant.voice.cancel`、`assistant.voice.status`、`assistant.voice.preview`、`assistant.voice.retry`                                          |
 
 `assistant.tick` 是宿主定时回调的内部命令（1 秒周期），不对外声明。
+
+**互调 API 面**（不是应用命令，不暴露给应用 UI）：`com.wasmnest.assistant.ai-service-status`、`com.wasmnest.assistant.generate`。调用方经宿主 `host-api-call` 请求；准入由目标 `plugin.json.api` 声明与 Nest 侧白名单共同裁决。`generate` 入参 `{streamId, messages, maxTokens?, temperature?, callerTag?}`，返回 `{streamId, streamEvent, provider}`。
 
 ## 数据与存储
 
@@ -143,6 +156,8 @@
 | 桌面 | `ui:globalEntry`                          | 全局入口 / 壳级悬浮球                                |
 | 移动 | `apps:control`、`network:http`、`storage` | 同上；语音经应用调用桥转写（无附件 / 定时器）        |
 | 移动 | `ui:globalEntry`                          | 全局入口 / 壳级悬浮球 / 设置面板                     |
+
+AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位，准入由目标 API 声明与 Nest 白名单裁决。
 
 ## 开发与构建
 
@@ -174,7 +189,7 @@
 
 - **桌面单测**（32 个文件）：入口与浮层契约、会话主链路、三家 provider、SSE 切包、多会话 / 切换 / 摘要、提示词、记忆管理 / 工具 / 提取、工具运行时、应用工具、附件、语音、分享面板、设置面板、键盘与触控样式守卫。
 - **移动单测**（12 个文件）：激活、运行面、设置面板、扫码导入、键盘避让、语音输入、壳级浮球装载、i18n key。
-- **Rust 单测**（53 个）：加密原语、store 映射与 schema、命令参数、默认陪伴会话守卫、记忆 / 审计、附件门禁、语音状态机与 tick。
+- **Rust 单测**（72 个）：加密原语、store 映射与 schema、命令参数、默认陪伴会话守卫、记忆 / 审计、附件门禁、语音状态机与 tick、AI 文本服务（请求校验 / 供应商选择 / URL 归一 / 事件名 / 错误分类 / 白名单）。
 - **E2E**：当前无 `assistant.spec.ts`；真实模型调用不作为 CI 必跑项，验收按 `docs/verification/assistant.md` 的人工步骤执行。
 
 ## 排障
@@ -190,6 +205,12 @@
 | 移动扫码导入失败                        | 二维码已超过 60 秒被销毁、不是 `wasmnest://assistant-provider/` 载荷、或载荷版本不支持；让桌面重新生成                      |
 | 移动没有语音入口                        | 宿主未注入应用调用桥（缺 `apps:control`），或语音服务未安装 / 未运行；入口按桥能力显性隐藏，不会假装可用                    |
 | 移动没有附件入口                        | 预期：附件仅桌面声明，移动清单不含 `assistant.attach-pick`                                                                  |
+| 其他应用调用返回 `not-configured`       | 未配置唯一默认供应商，或 Base URL / 模型为空；去 Nest 设置配置供应商                                                        |
+| 返回 `credential-missing` / `credential-unreadable` | 默认供应商缺 `provider:<id>` 密钥槽，或本地加密密钥未就绪；重新保存 API Key / 重开 Nest                        |
+| 返回 `caller-denied`                    | 调用方不在 P0 白名单（仅 `com.wasmnest.lanbitou`）；新增消费方需评审并更新白名单与测试                                      |
+| 返回 `busy`                             | 同一调用方已有活动生成；等当前流结束（或宿主总超时后释放）再试，不复用已结束的 streamId                                      |
+| 生成中途收到宿主错误事件                | 供应商 401 / 429 / 非 SSE / 断流由宿主透传；调用方按宿主错误串映射文案，服务不自动重试、不切换供应商                        |
+| 移动端调用无回复                        | 预期：移动总线回调不携带调用方身份，移动端 fail-closed 拒绝（不匿名放行）；宿主补齐身份通道后启用                            |
 
 ## 相关文档
 

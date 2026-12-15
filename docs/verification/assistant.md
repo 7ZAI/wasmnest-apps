@@ -284,3 +284,67 @@
 | 真实宿主目验 | ⏭ 未跑 | 需匹配 `host-runtime.lock.json` 的宿主；小窗全窗口拖动与壳级浮层暂停需在真实宿主复验 |
 | 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts`；新锚点见 §8.2 |
 | 移动真机 | ⏭ 未跑 | 移动端仅有浮球快捷入口，本次共享 i18n / prefs 改动已跑单测，真机需回归 |
+---
+
+## 9. 2026-12-15 Nest AI 文本服务（跨应用无状态生成）
+
+### 9.1 变更范围
+
+- **新增互调 API**：`com.wasmnest.assistant.ai-service-status`（只读就绪状态）与 `com.wasmnest.assistant.generate`（无状态流式生成）；桌面 / 移动 manifest 同步声明，共享 Rust crate 单一实现。
+- **供应商与密钥**：只用 `assistant_providers` 中唯一默认记录，要求 Base URL / 模型非空且方言为 `openai-compatible`；密钥从 `provider:<id>` 保险库槽解密后只用于构造上游 `Authorization` 头。
+- **流式通道**：宿主 `http_fetch`（`stream: true`、`sseFormat: ""`）raw SSE，事件名精确为 `assistant:generate:<streamId>`；调用方前端自行解析 SSE。
+- **准入**：调用方身份取宿主 `host-api-call` 落章的 `BusMessage.sender`；P0 白名单仅 `com.wasmnest.lanbitou`，未列入的调用方在读取供应商与触网前被 `caller-denied` 拒绝。
+- **审计**：受理成功写一条 `assistant_audit`（`tool_id = assistant.generate`、调用方、`command = generate`、`decision = allowed`、参数摘要、`risk = read`、`user_visible = false`）；运行日志记录调用方、供应商、模型、输入字符数与生成参数；均不记录正文与密钥。
+- **并发**：同一调用方同时 1 条生成；活动槽按宿主 HTTP 总超时（120 s）加 5 s 余量释放，tick 每秒清理。
+- **文档**：`servers/assistant/README.md`、`CHANGELOG.md` 同批更新。
+
+### 9.2 手工验收步骤
+
+前提：桌面宿主已装载 Nest 与烂笔头；Nest 设置中至少配置一个 OpenAI 兼容供应商并保存 API Key。
+
+| # | 步骤 | 期望 |
+| --- | --- | --- |
+| 1 | 调 `assistant.ai-service-status`（无默认供应商） | `ready=false`，`reason=not-configured` |
+| 2 | 默认供应商缺 API Key | `ready=false`，`reason=credential-missing` |
+| 3 | 默认供应商密钥解密失败 / 本地密钥未就绪 | `ready=false`，`reason=credential-unreadable` |
+| 4 | 默认供应商为 Anthropic / Gemini | `ready=false`，`reason=provider-unsupported` |
+| 5 | 默认供应商为 OpenAI 兼容且配置完整 | `ready=true`，返回 `{id, name, apiStyle, model}`；不触网、不返回密钥 |
+| 6 | 合法 `generate`（streamId 8–64、含 user、参数在范围内） | 返回 `{streamId, streamEvent, provider}`，`streamEvent = assistant:generate:<streamId>` |
+| 7 | 调用方前端监听事件 | 收到 `{chunk}` 分片并自行解析 SSE；正常结束收到 `{done:true}` |
+| 8 | 生成期间检查 Nest 会话 / 消息 / 记忆 | 不新增会话、不写消息、不写记忆，无工具调用与通知 |
+| 9 | messages 为空 / 缺 user / role 非法 / content 为空 | `assistant.ai.invalid-request`，不触网 |
+| 10 | 单条 > 32,000 字符 / 合计 > 64,000 / 条数 > 64 | `assistant.ai.too-large`，不触网 |
+| 11 | maxTokens 越界 / 非整数；temperature 越界 / 非数字 | `assistant.ai.invalid-request` |
+| 12 | streamId 过短 / 非法字符 / 与其他调用方活动流重复 | `invalid-request` / `busy` |
+| 13 | 同一调用方并发第二次 `generate` | `assistant.ai.busy`，不创建第二条流 |
+| 14 | 白名单外调用方（如 BedCode） | `assistant.ai.caller-denied`，不读供应商、不触网 |
+| 15 | 供应商 401 / 403、429、非 SSE、空内容、断流 | 宿主错误事件透传（`{error, done:true}`）；调用方保留已收到分片并自行决定重试 |
+| 16 | 宿主拒绝出站 | 受理阶段 `assistant.ai.egress-denied`，不换端点、不重试 |
+| 17 | 审计页 | 每次受理成功新增一行 `assistant.generate`，只含摘要与输入字符数，不含正文 / 密钥 / 输出 |
+| 18 | 供应商切换或密钥更新后再次调用 | 下一次请求立即生效，无需重启 |
+| 19 | Nest 原有对话 | 打开、发送、流式接收、记忆与工具行为不变 |
+| 20 | 移动端调用 | 无回复（移动端 fail-closed 拒绝，不匿名放行）；桌面不受影响 |
+
+### 9.3 本轮已跑命令（实跑结果）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust native 单测 | `cargo test --manifest-path servers/assistant/rust/plugin/Cargo.toml` | **72 passed**（新增 ai_service 19 项：请求校验 / 边界 / URL 归一 / 默认供应商 / 事件名 / 错误分类 / 白名单；连续多轮全绿；一次语音测试并行偶发失败，单独与全量重跑均通过，属既有共享状态 flake） |
+| Rust clippy | `cargo clippy --manifest-path ... --all-targets -- -D warnings -A clippy::too_many_arguments` | **0 error**（排除一条既有 `audit::make_entry` 参数过多告警，非本轮引入） |
+| 桌面 wasm 构建 | `pnpm run build:rust`（`servers/assistant/desktop`） | **绿**（`wasm32-wasip3` release，产物注入 wasmHash 并复制到 `.build/plugins`） |
+| 移动组件化构建 | `pnpm run build`（`servers/assistant/mobile`） | **绿**（`wasm32-unknown-unknown` + componentize + 前端；产物入移动宿主 resources） |
+| manifest 校验 | `manifest-validate.js`（双端 `plugin.json`） | **0 error** |
+| 桌面前端单测 | `pnpm run test:run`（`servers/assistant/desktop`） | **284 passed**（33 文件） |
+| 移动前端单测 | `pnpm run test:run`（`servers/assistant/mobile`） | **71 passed**（12 文件） |
+
+### 9.4 未跑项与风险
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主互调 | ⏭ 未跑 | 需真实宿主 + 宿主侧 `ApiRegistry` 登记与白名单调用方；本轮只做 native / wasm 构建与 manifest 校验 |
+| 真实供应商链路 | ⏭ 未跑 | 需用户 API Key；未对真实 401 / 429 / 非 SSE 响应做端到端取证 |
+| 流内错误分类 | ⚠ 机制边界 | 宿主 raw SSE 事件只经前端事件通道投递，Nest wasm 看不到流内容；服务只能对预检与受理失败给 `assistant.ai.<kind>`，流内错误须调用方前端按宿主错误串映射 |
+| 输出摘要 / 输出字符数 | ⚠ 机制边界 | 流式分片不经过 Nest，审计 `result_digest` 与输出字符数不可得；未伪造数据 |
+| 活动槽释放 | ⚠ 实现边界 | 服务无法观察流结束事件，按宿主 HTTP 总超时加 5 s 释放；调用方须避免复用已结束 streamId，跨调用方重复 streamId 一律 `busy` |
+| 移动端互调 | ⚠ 平台缺口 | 移动总线回调不携带 sender，无法做调用方白名单；移动端 fail-closed 拒绝，调用无回复。API 声明保留契约一致，待宿主补齐身份通道后启用 |
+| 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts` 互调用例；真实宿主目验按 §9.2 执行 |

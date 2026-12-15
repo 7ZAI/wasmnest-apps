@@ -40,8 +40,11 @@ use wasmnest_plugin_api::host::HostLog;
 #[cfg(target_arch = "wasm32")]
 use wasmnest_plugin_api::host::HostTimer;
 use wasmnest_plugin_api::types::PluginManifest;
+#[cfg(target_arch = "wasm32")]
+use wasmnest_plugin_api::BusMessage;
 use wasmnest_plugin_api::{WasmHost, WasmPlugin};
 
+mod ai_service;
 mod attach;
 mod audit;
 mod chat;
@@ -114,6 +117,13 @@ impl WasmPlugin for AssistantPlugin {
                     ));
                 }
             }
+            // 互调文本服务：注册失败只降级该服务（Nest 对话 / 语音不受影响），
+            // 日志显性记录，不把核心助手一起拖成不可用。
+            if let Err(error) = ai_service::register() {
+                WasmHost.log_error(&format!(
+                    "assistant ai-service activation failed (text service degraded): {error}"
+                ));
+            }
         }
         WasmHost.log_info("Nest assistant activated (data foundation ready)");
         Ok(())
@@ -122,6 +132,18 @@ impl WasmPlugin for AssistantPlugin {
     fn deactivate() -> anyhow::Result<()> {
         WasmHost.log_info("Nest assistant deactivated");
         Ok(())
+    }
+
+    /// 互调文本服务请求入口（白名单在分派前按宿主落章的 sender 判定）
+    #[cfg(target_arch = "wasm32")]
+    fn on_message(msg: &BusMessage) -> anyhow::Result<()> {
+        ai_service::handle_message(msg)
+    }
+
+    /// 移动词汇总线回调：与桌面入口汇流；移动端无 sender，白名单 fail-closed
+    #[cfg(target_arch = "wasm32")]
+    fn on_bus_message(msg: &BusMessage) -> anyhow::Result<()> {
+        ai_service::handle_message(msg)
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
@@ -284,7 +306,7 @@ fn arg_bool(args: &Value, key: &str, default: bool) -> bool {
 
 /// 自增 id（settings 计数器，无随机源依赖）
 #[cfg(target_arch = "wasm32")]
-fn next_id(store: &dyn Store, prefix: &str) -> Result<String, String> {
+pub(crate) fn next_id(store: &dyn Store, prefix: &str) -> Result<String, String> {
     let key = format!("idseq:{prefix}");
     let cur = store
         .get_setting(&key)?

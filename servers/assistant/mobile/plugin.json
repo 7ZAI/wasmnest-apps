@@ -14,6 +14,10 @@
   "type": "internal-business",
   "rustLibrary": "wasmnest_plugin_assistant",
   "permissions": ["apps:control", "network:http", "storage", "ui:back", "ui:globalEntry"],
+  "api": [
+    "com.wasmnest.assistant.ai-service-status",
+    "com.wasmnest.assistant.generate"
+  ],
   "contributes": {
     "commands": [
       {
