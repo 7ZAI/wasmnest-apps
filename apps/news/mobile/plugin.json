@@ -5,7 +5,7 @@
     "zh-CN": "新闻",
     "en": "News"
   },
-  "version": "0.0.1",
+  "version": "0.0.2",
   "platform": "both",
   "update": { "provider": "github-release" },
   "description": "个人新闻聚合：顶部分段浏览今日 / 热榜 / 收藏。\n使用：应用列表打开 News → 顶部分段切换 → 点卡片看摘要与来源。",

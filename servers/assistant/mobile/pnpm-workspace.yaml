@@ -8,4 +8,4 @@ allowBuilds:
   esbuild: true
   protobufjs: false
 minimumReleaseAgeExclude:
-  - '@binblink/wasmnest-plugin-sdk-mobile@0.0.3'
+  - '@binblink/wasmnest-plugin-sdk-mobile@0.0.3 || 0.0.5'

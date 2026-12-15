@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/wasm-app-auth-center",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.5",
     "vue-i18n": "^9.14.0"
   },
   "devDependencies": {

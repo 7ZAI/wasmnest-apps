@@ -5,7 +5,7 @@
     "zh-CN": "新闻",
     "en": "News"
   },
-  "version": "0.0.1",
+  "version": "0.0.2",
   "platform": "both",
   "update": {
     "provider": "github-release"

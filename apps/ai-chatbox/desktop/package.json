@@ -16,7 +16,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.5",
     "vue-i18n": "^9.14.0",
     "@tauri-apps/api": "^2.11.0"
   },

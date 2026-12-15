@@ -1,6 +1,6 @@
 {
   "name": "@wasmnest/wasm-app-bedcode",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.3",
+    "@binblink/wasmnest-plugin-sdk-desktop": "0.0.5",
     "@shikijs/langs": "4.5.0",
     "@shikijs/themes": "4.5.0",
     "@tauri-apps/api": "^2.11.0",
