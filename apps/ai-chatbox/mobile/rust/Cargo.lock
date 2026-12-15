@@ -227,9 +227,9 @@ dependencies = [
 
 [[package]]
 name = "wasmnest-plugin-api-mobile"
-version = "0.0.3"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02e606aaeee64b243fbfc90ad4a61d3786bc284eb05b11c0d49dba20aa7bd9d6"
+checksum = "795e87115642f2116f6d6d475330c436ae9d2af3e4ae9b5aaa127d71b6f0261a"
 dependencies = [
  "anyhow",
  "inventory",
