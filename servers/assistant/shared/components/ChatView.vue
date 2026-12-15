@@ -104,7 +104,7 @@ function openSettings(): void {
   void nextTick(() => {
     settingsLayerRef.value
       ?.querySelector<HTMLElement>('[data-testid="nest-settings-close"]')
-      ?.focus()
+      ?.focus({ preventScroll: true })
   })
 }
 
@@ -906,11 +906,7 @@ onBeforeUnmount(() => {
         </aside>
 
         <!-- 主区：消息流 + 工具卡片 + 输入区 -->
-        <main
-          class="nest-chat__main"
-          :class="{ 'nest-chat__main--behind-settings': showSettings }"
-          :inert="showSettings ? true : undefined"
-        >
+        <main class="nest-chat__main" :inert="showSettings ? true : undefined">
           <FirstRunNotice
             v-if="noticeVisible"
             :title="t('assistant.notice.title')"
@@ -1233,18 +1229,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  transition:
-    transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* 设置抽屉打开时对话区后撤并压暗，形成层次；抽屉盖满后不可见 */
-.nest-chat__main--behind-settings {
-  transform: translateX(-16px) scale(0.994);
-  opacity: 0.55;
-}
-
-/* 设置抽屉：覆盖整个对话区（含会话侧栏），从右侧滑入 / 滑出 */
+/* 设置抽屉：覆盖整个对话区（含会话侧栏），从右侧滑入 / 滑出。
+ * 对话区不做位移或透明度动画：整块内容参与合成会在 WebKitGTK 上产生大面积
+ * 重绘（首帧变暗、随后骤跳），看起来就是闪一下。抽屉自身是独立合成层，
+ * 只移动 transform，内容随层一起滑入，不叠加二次入场动画。 */
 .nest-chat__settings-layer {
   position: absolute;
   inset: 0;
@@ -1254,57 +1244,49 @@ onBeforeUnmount(() => {
   background: var(--nest-surface);
   border-left: 1px solid var(--nest-border);
   box-shadow: -28px 0 56px -36px rgba(0, 0, 0, 0.32);
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
 }
 
-.nest-settings-drawer-enter-active {
-  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
-}
+@media (prefers-reduced-motion: no-preference) {
+  .nest-settings-drawer-enter-active {
+    animation: nest-settings-slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 
-.nest-settings-drawer-leave-active {
-  transition: transform 240ms cubic-bezier(0.4, 0, 1, 1);
+  .nest-settings-drawer-leave-active {
+    animation: nest-settings-slide-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
 }
 
 .nest-settings-drawer-enter-from,
 .nest-settings-drawer-leave-to {
-  transform: translateX(100%);
+  transform: translate3d(100%, 0, 0);
 }
 
-/* 抽屉到位时的内容推进：从右侧追上并淡入，避免整块面板硬切出现 */
-.nest-settings-drawer-enter-active :deep(.nest-settings) {
-  animation: nest-settings-content-in 260ms cubic-bezier(0.32, 0.72, 0, 1) 60ms both;
-}
-
-@keyframes nest-settings-content-in {
+@keyframes nest-settings-slide-in {
   from {
-    opacity: 0;
-    transform: translateX(24px);
+    transform: translate3d(100%, 0, 0);
   }
   to {
-    opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0);
   }
 }
 
-.nest-chat--motion-off .nest-chat__main {
-  transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nest-chat__main,
-  .nest-settings-drawer-enter-active,
-  .nest-settings-drawer-leave-active {
-    transition: none;
+@keyframes nest-settings-slide-out {
+  from {
+    transform: translate3d(0, 0, 0);
   }
-
-  .nest-settings-drawer-enter-active :deep(.nest-settings) {
-    animation: none;
-  }
-
-  .nest-chat__main--behind-settings {
-    transform: none;
-    opacity: 1;
+  to {
+    transform: translate3d(100%, 0, 0);
   }
 }
+
+.nest-chat--motion-off .nest-settings-drawer-enter-active,
+.nest-chat--motion-off .nest-settings-drawer-leave-active {
+  animation: none;
+}
+
 
 /* 记忆提取失败提示：与输入区同宽居中，不抢输入卡的主视觉 */
 .nest-memory-notice {
