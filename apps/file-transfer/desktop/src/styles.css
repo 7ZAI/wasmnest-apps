@@ -1196,18 +1196,8 @@
   transform: translateX(24px);
 }
 
-/* 设置覆盖层：淡入 + 上滑 */
-.ft-settings-enter-active,
-.ft-settings-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-  will-change: transform, opacity;
-}
-
-.ft-settings-enter-from,
-.ft-settings-leave-to {
-  opacity: 0;
-  transform: translateY(12px);
-}
+/* 设置覆盖层动效见下方「设置面板（覆盖层）」：常驻合成层 + transform-only 侧滑，
+   不再使用 enter-from 透明度/位移动画（整层淡入在 WebKitGTK 上会先闪一下）。 */
 
 /* 通用淡入淡出（如对端存储权限提示条） */
 .ft-fade-enter-active,
@@ -1265,17 +1255,38 @@
 
 /* ==================== 设置面板（覆盖层） ==================== */
 
-.ft-settings-backdrop {
+/* 设置页：常驻合成层上的整幅侧滑（从右侧进入、沿原路退出）。
+ * - 不动 opacity / backdrop-filter：整层透明度过渡在 WebKitGTK 上会先暗一下，
+ *   模糊滤镜还会触发整窗重绘；面板本身铺满，无需模糊遮罩。
+ * - 关闭态留在 DOM 中（移出视口并 inert），避免每次重插整层造成首帧合成延迟。
+ * - transform 由脚本逐帧写内联值（utils/slideMotion）：WebKitGTK 2.54 在合成器
+ *   驱动的 CSS 过渡 / 动画结束那一帧会把图层回放成第一帧，表现为旧页面在切换
+ *   页面上闪一下；逐帧写没有「动画结束」回放。这里不写任何 transform 过渡。 */
+.ft-settings-layer {
   position: absolute;
   inset: 0;
   z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translate3d(100%, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  contain: layout paint style;
+}
+
+.ft-settings-layer--open {
+  pointer-events: auto;
+}
+
+.ft-settings-backdrop {
+  height: 100%;
   display: flex;
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  backdrop-filter: blur(2px);
+  background: var(--bg-page);
 }
 
 .ft-settings {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-page);
@@ -1286,6 +1297,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 20px;
   padding-bottom: 32px; /* 末行/提示文案不被容器底缘裁切（评审 P1） */
   display: flex;

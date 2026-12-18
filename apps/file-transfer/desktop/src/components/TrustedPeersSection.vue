@@ -8,7 +8,7 @@
  *
  * 编排逻辑在 useTrustedPeers；本组件只负责渲染与确认框状态。
  */
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import type { PluginContext } from '@binblink/wasmnest-plugin-sdk-desktop'
 import {
   formatTrustedDate,
@@ -16,6 +16,14 @@ import {
   type TrustedPeer,
 } from '../composables/useTrustedPeers'
 import ConfirmDialog from './ConfirmDialog.vue'
+
+const props = withDefaults(
+  defineProps<{
+    /** 设置面板是否处于打开态：关闭时常驻组件收起 Teleport 到 body 的确认框 */
+    active?: boolean
+  }>(),
+  { active: true },
+)
 
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
@@ -74,6 +82,13 @@ const revokeFailed = computed(() => errorKey.value === 'transfer.trusted.revokeF
 onMounted(() => {
   void refresh()
 })
+
+watch(
+  () => props.active,
+  (active) => {
+    if (!active) confirmTarget.value = null
+  },
+)
 </script>
 
 <template>

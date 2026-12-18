@@ -25,6 +25,7 @@ import { usePeerDevices } from '../composables/usePeerDevices'
 import { prepareDeviceSend } from '../composables/sendToDevice'
 import { useBatchPrompt } from '../composables/useBatchPrompt'
 import { revealLocalPath } from '../utils/revealLocal'
+import { createSlideMotion, isMotionDisabled } from '../utils/slideMotion'
 
 import { toast } from 'vue-sonner'
 
@@ -93,6 +94,26 @@ const peerConnected = computed(() => connectedIds.value.size > 0)
 const fs = useRemoteFs(context, () => peer.value.id)
 
 const showSettings = ref(false)
+/**
+ * 设置面板首次打开后即常驻挂载：避免每次切换重插整层面板触发 WebKitGTK
+ * 首帧合成延迟与整层重绘，切换只改外层合成层的 transform。
+ */
+const settingsMounted = ref(false)
+const settingsLayerRef = ref<HTMLElement | null>(null)
+const settingsMotion = createSlideMotion({
+  durationFor: (open) => (open ? 280 : 220),
+  disabled: isMotionDisabled,
+  apply: (progress) => {
+    const el = settingsLayerRef.value
+    if (!el) return
+    const offset = Math.round((1 - progress) * 100000) / 1000
+    el.style.transform = `translate3d(${offset}%, 0, 0)`
+  },
+})
+watch(showSettings, (open) => {
+  if (open) settingsMounted.value = true
+  settingsMotion.setOpen(open)
+})
 
 /** 传输队列面板是否展开 */
 const queueVisible = ref(false)
@@ -340,7 +361,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-
+  settingsMotion.stop()
   document.removeEventListener('click', handleDocClick, true)
   stopPeer()
   stopTasks()
@@ -766,15 +787,21 @@ onScopeDispose(
       </TransitionGroup>
     </Teleport>
 
-    <!-- 设置覆盖层（淡入 + 上滑）。注：SettingsPanel 曾因 defineEmits 缺失调用
-         括号（宏未被展开，运行时 ReferenceError）导致半初始化组件毒化本层
-         Transition 的更新路径（locateNonHydratedAsyncRoot 遍历遇 null subTree
-         抛错），覆盖层永不出现；宏修复后 Transition 工作正常 -->
-    <Transition name="ft-settings">
+    <!-- 设置覆盖层：常驻合成层 + transform-only 侧滑（避免整层重挂载 / 模糊滤镜闪烁）。
+         关闭态仍在 DOM 中但移出视口并由 inert / aria-hidden 隔离；testid 仅在打开时暴露。 -->
+    <div
+      ref="settingsLayerRef"
+      class="ft-settings-layer"
+      :class="{ 'ft-settings-layer--open': showSettings }"
+      :inert="showSettings ? undefined : true"
+      :aria-hidden="showSettings ? undefined : 'true'"
+      :data-testid="showSettings ? 'ft-settings-panel' : undefined"
+    >
       <SettingsPanel
-        v-if="showSettings"
+        v-if="settingsMounted"
         :settings="settings"
         :root-items="rootItems"
+        :active="showSettings"
         @add-root="addRoot"
         @remove-root="removeRoot"
         @pick-download-dir="pickDownloadDir"
@@ -785,6 +812,6 @@ onScopeDispose(
         @set-relay-max-bytes="setRelayMaxBytes"
         @close="showSettings = false"
       />
-    </Transition>
+    </div>
   </div>
 </template>

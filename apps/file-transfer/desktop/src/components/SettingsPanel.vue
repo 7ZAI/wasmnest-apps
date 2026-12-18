@@ -19,11 +19,16 @@ import NumberField from '@binblink/wasmnest-plugin-sdk-desktop/ui/number-field'
 const context = inject<PluginContext>('pluginContext')!
 const t = (key: string, params?: Record<string, any>) => context.i18n.t(key, params)
 
-const props = defineProps<{
-  settings: Settings
-  /** 共享目录条目（宿主 DTO，带 id 供移除寻址） */
-  rootItems: RootItem[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    settings: Settings
+    /** 共享目录条目（宿主 DTO，带 id 供移除寻址） */
+    rootItems: RootItem[]
+    /** 设置面板当前是否打开：常驻挂载时用于收起面板内 Teleport 弹层 */
+    active?: boolean
+  }>(),
+  { active: true },
+)
 
 const emit = defineEmits<{
   (e: 'addRoot'): void
@@ -83,7 +88,7 @@ function onTimeoutCommit(secs: number): void {
 </script>
 
 <template>
-  <div class="ft-settings-backdrop" data-testid="ft-settings-panel">
+  <div class="ft-settings-backdrop">
     <div class="ft-settings">
       <div class="ft-topbar">
         <h2 class="ft-settings-title">{{ t('transfer.topbar.settings') }}</h2>
@@ -282,7 +287,7 @@ function onTimeoutCommit(secs: number): void {
         </section>
 
         <!-- 可信对端管理（spec 决策 8）：独立分区，列表/撤销自包含 -->
-        <TrustedPeersSection data-testid="ft-settings-section-trusted" />
+        <TrustedPeersSection :active="props.active" data-testid="ft-settings-section-trusted" />
 
         <!-- 版本更新（SDK 默认实现；宿主统一 GitHub Release 判定）——
              固定放在最后；版本号随包内联，检查前也能看到 -->
