@@ -19,7 +19,7 @@ import { tmpdir } from 'os'
 import { resolve, dirname, basename, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plugin-watch.js'
-import { WASM_TARGET_DIR } from '../../../../scripts/plugin-wasm-config.mjs'
+import { resolveCargoTargetDir } from '../../../../scripts/plugin-wasm-config.mjs'
 import { componentizeManifestForBuild } from './sdk-componentize.mjs'
 import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 
@@ -43,7 +43,8 @@ const COMPONENTIZE_MANIFEST = componentizeManifestForBuild({
 // cfg!(debug_assertions) 兜底，见 wasm_runtime.rs plugin_debug_mode）
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-const WASM_PROFILE_DIR = `${WASM_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
+const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, '../rust/plugin/Cargo.toml')
+const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
 // ==================== 产物目标目录（G2：默认写本仓，不依赖平台仓） ====================
 // 默认 = 本 app 工程内 `.build/plugins/<appId>/`（已 gitignore）。**刻意不落 `dist/`**：
@@ -98,9 +99,9 @@ function buildRust() {
   // （等价 wasm-tools component new；产物字节形态 00 61 73 6d 0d 00 01 00）
   run(
     // 双端同构 crate 住应用级 rust 层（`apps/file-transfer/rust/plugin`，非本端目录下）
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path ../rust/plugin/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path ../rust/plugin/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
   )
-  const modulePath = resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
+  const modulePath = resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
   if (!existsSync(modulePath)) {
     console.error(`[build] ERROR: core module not found at ${modulePath}`)
     process.exit(1)
@@ -112,7 +113,7 @@ function buildRust() {
     // 不加 --locked：仓内 .cargo/config.toml 的 [patch]（CI 的跨仓检出 / link-platform-sdk
     // 的本地 patch）会让 SDK 带来的 Cargo.lock 需要重写，--locked 只会把构建打死；
     // 工具依赖本身钉死在 `wit-component = "=0.256.0"`，编码行为不随依赖漂移。
-    `cargo run --release --manifest-path "${COMPONENTIZE_MANIFEST}" --target-dir ${WASM_TARGET_DIR} -- "${modulePath}" -o "${modulePath}"`,
+    `cargo run --release --manifest-path "${COMPONENTIZE_MANIFEST}" --target-dir "${CARGO_TARGET_DIR}" -- "${modulePath}" -o "${modulePath}"`,
   )
 }
 
@@ -129,10 +130,10 @@ function copyArtifacts(opts = {}) {
   //      的语义就是「只改前端，wasm 保持现状」；共享 wasm target 被 cargo clean 清掉
   //      （平台仓 15G 阈值自动清理）时这是唯一正确的来源。
   const candidates = [
-    resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
+    resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
     resolve(
       ROOT,
-      `${WASM_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
+      `${CARGO_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
       `${RUST_LIB_NAME}.wasm`,
     ),
   ]

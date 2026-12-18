@@ -215,7 +215,7 @@ apps/<slug>/<end>/ 源码
 多后端桌面 app（ai-chatbox：rust + go）另出变体包 `dist/release/<slug>-<end>-<backend>-v<version>.zip`
 （默认包 = 宿主默认后端 rust；元数据 `variants` 数组登记）。
 
-共享 Cargo target 目录 = `<appsRoot>/target/wasm-apps`（`.cargo/config.toml` 的 `build.target-dir` + 各 `build.js` 显式 `--target-dir`，两处注释互相指认）。
+共享 Cargo target 目录 = `<appsRoot>/target/wasm-apps`（`.cargo/config.toml` 的 `build.target-dir`；各 `build.js` 经 `scripts/plugin-wasm-config.mjs` 的 `resolveCargoTargetDir()` 从 `cargo metadata` 取实际 `target_directory`，兼容忽略 `--target-dir` 的受管 cargo，metadata 不可用时回退共享目录）。
 
 ---
 

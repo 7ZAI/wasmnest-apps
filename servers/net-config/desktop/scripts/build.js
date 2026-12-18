@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url'
 import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plugin-watch.js'
 import {
   WASM_TARGET,
-  WASM_TARGET_DIR,
+  resolveCargoTargetDir,
   wasip3CargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
 import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
@@ -31,7 +31,8 @@ const RUST_LIB_NAME = 'wasmnest_plugin_net_config'
 // DWARF，宿主开启 backtrace 行号栈用）；release 构建忽略
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-const WASM_PROFILE_DIR = `${WASM_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
+const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, 'rust/Cargo.toml')
+const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
 // ==================== 产物目标目录（G2：默认写本仓，不依赖平台仓） ====================
 // 默认 = 本工程内 `.build/plugins/<appId>/`（已 gitignore）。**刻意不落 `dist/`**：
@@ -85,7 +86,7 @@ function buildRust() {
   // 桌面插件统一 wasm32-wasip3（pinned nightly 提供 std；产物 cdylib 直出
   // Component，免 componentize 编码步骤）。
   run(
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     { env: wasip3CargoEnv() },
   )
 }
@@ -96,10 +97,10 @@ function copyArtifacts(opts = {}) {
   // **先解析 WASM 产物，再清空目标目录**：清空在前 + 后续失败 ⇒ 目标目录既没有
   // 新产物，也没有上一份好产物（宿主随即装不上该 app，且 wasm 无处可回捞）。
   const candidates = [
-    resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
+    resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
     resolve(
       ROOT,
-      `${WASM_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
+      `${CARGO_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
       `${RUST_LIB_NAME}.wasm`,
     ),
   ]

@@ -8,6 +8,9 @@
  * 见旧仓 `docs/knowledge/wasip3-toolchain.md`。各 app `scripts/build.js` 与本文件同步。
  */
 
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+
 /** 桌面插件统一 wasm target（wasm32-wasip3 产物 cdylib 直出 Component） */
 export const WASM_TARGET = 'wasm32-wasip3'
 
@@ -32,8 +35,39 @@ export const WASIP3_NIGHTLY = 'nightly-2026-09-16'
  * 同步点：平台仓 `scripts/wasip3-toolchain.sh` 的 `health` 子命令同样构建这几个
  * 应用，那里按 `<appsRoot>/target/wasm-apps` 取值（两处注释互相指认）；手工 cargo
  * 调用由应用仓根 `.cargo/config.toml` 的 `build.target-dir` 兜底到同一目录。
+ * 各 build.js 实际落点经 `resolveCargoTargetDir()`（cargo metadata）解析；本常量是
+ * 标准环境的共享约定，也是 metadata 不可用时的回退值。
  */
 export const WASM_TARGET_DIR = '../../../target/wasm-apps'
+
+/**
+ * 解析 cargo 实际使用的 target 目录（绝对路径）。
+ *
+ * 各 app 的 build.js 会给 cargo 显式传 `--target-dir`，但部分构建环境里的 cargo 会
+ * 忽略它并固定使用工作区根 `./target`（`cargo build` 会打印 `ignoring the
+ * configured target directory` 警告）。此时按共享目录找产物会直接报缺失或读到旧
+ * 文件，因此以 `cargo metadata` 的 `target_directory` 为准：标准环境返回共享
+ * target（受仓根 `.cargo/config.toml` 约束），忽略 `--target-dir` 的环境返回实际
+ * 落点；metadata 不可用时回退到显式传入的共享 target（旧行为）。
+ *
+ * @param {string} cwd 应用工程根（各 build.js 的 ROOT）
+ * @param {string} manifestPath 相对 cwd 的 crate manifest 路径
+ * @returns {string} 绝对路径
+ */
+export function resolveCargoTargetDir(cwd, manifestPath) {
+  try {
+    const raw = execFileSync(
+      'cargo',
+      ['metadata', '--format-version', '1', '--no-deps', '--manifest-path', manifestPath],
+      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+    const targetDirectory = JSON.parse(raw).target_directory
+    if (typeof targetDirectory === 'string' && targetDirectory !== '') return targetDirectory
+  } catch {
+    // metadata 不可用：回退到显式传入的共享 target（与旧行为一致）
+  }
+  return resolve(cwd, WASM_TARGET_DIR)
+}
 
 /** cargo 构建时注入 pinned nightly 的 env 片段（execSync env 选项用） */
 export function wasip3CargoEnv() {

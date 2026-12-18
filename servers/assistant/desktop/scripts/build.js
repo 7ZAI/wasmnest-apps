@@ -17,7 +17,11 @@ import { tmpdir } from 'os'
 import { resolve, dirname, basename, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plugin-watch.js'
-import { WASM_TARGET, WASM_TARGET_DIR, wasip3CargoEnv } from '../../../../scripts/plugin-wasm-config.mjs'
+import {
+  WASM_TARGET,
+  resolveCargoTargetDir,
+  wasip3CargoEnv,
+} from '../../../../scripts/plugin-wasm-config.mjs'
 import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -32,7 +36,8 @@ const RUST_LIB_NAME = 'wasmnest_plugin_assistant'
 // DWARF，宿主开启 backtrace 行号栈用）；release 构建忽略
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-const WASM_PROFILE_DIR = `${WASM_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
+const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, '../rust/plugin/Cargo.toml')
+const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
 // ==================== 产物目标目录（G2：默认写本仓，不依赖平台仓） ====================
 // 默认 = 本 app 工程内 `.build/plugins/<appId>/`（已 gitignore）。**刻意不落 `dist/`**：
@@ -87,11 +92,11 @@ function buildRust() {
   // 免组件化编码步骤（与移动端 unknown-unknown + 组件化不同）。
   run(
     // 双端同构 crate 住应用级 rust 层（`servers/assistant/rust/plugin`，非本端目录下）
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path ../rust/plugin/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path ../rust/plugin/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     // 注入 pinned nightly（wasm32-wasip3 预编译 std 的唯一来源，与 monitor 同口径）
     { env: wasip3CargoEnv() },
   )
-  const modulePath = resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
+  const modulePath = resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`)
   if (!existsSync(modulePath)) {
     console.error(`[build] ERROR: wasm artifact not found at ${modulePath}`)
     process.exit(1)
@@ -111,10 +116,10 @@ function copyArtifacts(opts = {}) {
   //      的语义就是「只改前端，wasm 保持现状」；共享 wasm target 被 cargo clean 清掉
   //      （平台仓 15G 阈值自动清理）时这是唯一正确的来源。
   const candidates = [
-    resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
+    resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
     resolve(
       ROOT,
-      `${WASM_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
+      `${CARGO_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
       `${RUST_LIB_NAME}.wasm`,
     ),
   ]

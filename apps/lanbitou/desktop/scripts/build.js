@@ -18,7 +18,7 @@ import { resolve, dirname, basename, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import {
   WASM_TARGET,
-  WASM_TARGET_DIR,
+  resolveCargoTargetDir,
   wasip3CargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
 import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plugin-watch.js'
@@ -35,7 +35,8 @@ const RUST_LIB_NAME = 'wasmnest_plugin_lanbitou'
 // 插件调试模式：WASMNEST_PLUGIN_DEBUG=1 → wasm 以 debug profile 构建（保留 DWARF）
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-const WASM_PROFILE_DIR = `${WASM_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
+const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, 'rust/Cargo.toml')
+const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
 // ==================== 产物目标目录（G2：默认写本仓，不依赖平台仓） ====================
 const argv = process.argv.slice(2)
@@ -78,7 +79,7 @@ function buildFrontend() {
 function buildRust() {
   console.log('\n[build] ====== Building Rust backend (WASM wasip3) ======')
   run(
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     { env: wasip3CargoEnv() },
   )
 }
@@ -88,10 +89,10 @@ function copyArtifacts(opts = {}) {
 
   // 先解析 wasm 产物，再清空目标目录（失败时不丢上一份好产物）
   const candidates = [
-    resolve(ROOT, WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
+    resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
     resolve(
       ROOT,
-      `${WASM_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
+      `${CARGO_TARGET_DIR}/${WASM_TARGET}/${DEBUG_MODE ? 'release' : 'debug'}`,
       `${RUST_LIB_NAME}.wasm`,
     ),
   ]

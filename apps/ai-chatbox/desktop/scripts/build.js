@@ -47,7 +47,7 @@ import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plug
 import { injectWasmHash, wasmFileName } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 import {
   WASM_TARGET,
-  WASM_TARGET_DIR,
+  resolveCargoTargetDir,
   wasip3CargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
 
@@ -67,10 +67,11 @@ const IS_WIN = process.platform === 'win32'
 // （宿主侧以 cfg!(debug_assertions) 兜底，见 wasm_runtime.rs plugin_debug_mode）。
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const RUST_PROFILE = DEBUG_MODE ? 'debug' : 'release'
-/** Rust 产物：共享 target（`<appsRoot>/target/wasm-apps`）下的 cdylib Component */
+/** Rust 产物：cargo target 目录（共享 target 或受管 cargo 的 ./target）下的 cdylib Component */
+const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, 'rust/Cargo.toml')
 const RUST_WASM_PATH = resolve(
-  ROOT,
-  `${WASM_TARGET_DIR}/${WASM_TARGET}/${RUST_PROFILE}/${WASM_NAME}`,
+  CARGO_TARGET_DIR,
+  `${WASM_TARGET}/${RUST_PROFILE}/${WASM_NAME}`,
 )
 /** TinyGo 构建输出与 wit 组装的中间区（gitignore 内 .build/） */
 const GO_BUILD_DIR = join('.build', 'go')
@@ -185,7 +186,7 @@ function printToolchainEscape(missing) {
 function buildRust() {
   console.log('\n[build] ====== Building Rust backend (wasm32-wasip3) ======')
   run(
-    `cargo build --target ${WASM_TARGET} --target-dir ${WASM_TARGET_DIR} --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
+    `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     { env: wasip3CargoEnv() },
   )
   return existsSync(RUST_WASM_PATH)

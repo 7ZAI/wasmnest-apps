@@ -10,8 +10,9 @@
 #
 # 路径基准：cargo 的 config 相对路径按**本 `.cargo` 目录的父目录**（= 应用仓根）解析，
 # 故这里写 `target/wasm-apps`；路径真源是 `scripts/plugin-wasm-config.mjs` 的
-# `WASM_TARGET_DIR`（各 app build.js 用它拼产物路径并显式传 `--target-dir`；两处注释
-# 互相指认）。改这里后必须核验：
+# `WASM_TARGET_DIR`。各 app build.js 经 `resolveCargoTargetDir()`（cargo metadata 的
+# `target_directory`）解析实际落点——受管 cargo 忽略 `--target-dir` 时仍能取到真实产物；
+# metadata 不可用才回退到 `WASM_TARGET_DIR`。改这里后必须核验：
 #   cd apps/<slug>/<end>/rust && cargo metadata --no-deps --format-version 1
 # 其 `target_directory` 应为 `<appsRoot>/target/wasm-apps`。
 #
