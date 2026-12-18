@@ -32,6 +32,7 @@ import AuditView from './AuditView.vue'
 import { ChatPreconditionError, NestChatSession } from '../chat/session'
 import { deriveMascotState } from '../ui/mascot-state'
 import type { NestPrefsAdapter } from '../ui/prefs'
+import { createSlideMotion, isMotionDisabled } from '../ui/slideMotion'
 import { NONCE_BYTES, randomHex, ensureEncryptionKey, formatCommandError } from '../crypto'
 import {
   ASSISTANT_PROVIDERS_DELETE_COMMAND,
@@ -164,6 +165,24 @@ const rootStyle = computed(() =>
   (props.bottomInset ?? 0) > 0 ? { paddingBottom: `${props.bottomInset}px` } : undefined,
 )
 const motionEnabled = ref(true)
+/**
+ * 设置抽屉侧滑：逐帧写内联 transform，不挂 CSS 过渡 / 动画。
+ *
+ * WebKitGTK 在合成器驱动的过渡结束那一帧会把图层回放成第一帧：打开结束抽屉
+ * 瞬移回右侧（旧页闪一下），关闭结束抽屉瞬移回就位态（设置页在返回后的页面上
+ * 闪一下）。逐帧写没有「动画结束」回放；中途反向从当前进度续接不跳变。
+ */
+const settingsMotion = createSlideMotion({
+  durationFor: (open) => (open ? 280 : 220),
+  disabled: () => !motionEnabled.value || isMotionDisabled(),
+  apply: (progress) => {
+    const el = settingsLayerRef.value
+    if (!el) return
+    const offset = Math.round((1 - progress) * 100000) / 1000
+    el.style.transform = `translate3d(${offset}%, 0, 0)`
+  },
+})
+watch(showSettings, (open) => settingsMotion.setOpen(open))
 
 async function loadPreferences(): Promise<void> {
   if (!props.prefs) return
@@ -632,6 +651,7 @@ watch(
 onBeforeUnmount(() => {
   disposed = true
 
+  settingsMotion.stop()
   window.removeEventListener('keydown', onGlobalKeydown)
   disposeSession()
 })
@@ -954,39 +974,41 @@ onBeforeUnmount(() => {
           />
         </main>
 
-        <!-- 设置抽屉：覆盖整个对话区，从右侧滑入 / 滑出 -->
-        <Transition name="nest-settings-drawer" :css="motionEnabled">
-          <div
-            v-if="showSettings"
-            ref="settingsLayerRef"
-            class="nest-chat__settings-layer"
-            data-testid="nest-settings-layer"
-            role="dialog"
-            aria-modal="true"
-            :aria-label="t('assistant.settings.title')"
+        <!-- 设置抽屉：常驻合成层，覆盖整个对话区，从右侧滑入 / 沿原路滑出。
+             关闭态留在 DOM 中（移出视口 + inert / aria-hidden），切换只改 transform，
+             避免 v-if 重插整层在 WebKitGTK 上触发首帧合成延迟（闪一下）。 -->
+        <div
+          ref="settingsLayerRef"
+          class="nest-chat__settings-layer"
+          :class="{ 'nest-chat__settings-layer--open': showSettings }"
+          :data-testid="showSettings ? 'nest-settings-layer' : undefined"
+          :inert="showSettings ? undefined : true"
+          :aria-hidden="showSettings ? undefined : 'true'"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('assistant.settings.title')"
+        >
+          <ProviderSettings
+            :providers="providers"
+            :key-set="keySet"
+            :t="t"
+            @upsert="onUpsertProvider"
+            @delete="onDeleteProvider"
+            @set-default="onSetDefault"
+            @close="closeSettings"
           >
-            <ProviderSettings
-              :providers="providers"
-              :key-set="keySet"
-              :t="t"
-              @upsert="onUpsertProvider"
-              @delete="onDeleteProvider"
-              @set-default="onSetDefault"
-              @close="closeSettings"
-            >
-              <template #transfer>
-                <component
-                  :is="providerTransfer"
-                  v-if="providerTransfer"
-                  :invoke="invoke"
-                  :t="t"
-                  :providers="providers"
-                  @imported="onProviderImported"
-                />
-              </template>
-            </ProviderSettings>
-          </div>
-        </Transition>
+            <template #transfer>
+              <component
+                :is="providerTransfer"
+                v-if="providerTransfer"
+                :invoke="invoke"
+                :t="t"
+                :providers="providers"
+                @imported="onProviderImported"
+              />
+            </template>
+          </ProviderSettings>
+        </div>
       </div>
 
   </div>
@@ -1231,10 +1253,12 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* 设置抽屉：覆盖整个对话区（含会话侧栏），从右侧滑入 / 滑出。
- * 对话区不做位移或透明度动画：整块内容参与合成会在 WebKitGTK 上产生大面积
- * 重绘（首帧变暗、随后骤跳），看起来就是闪一下。抽屉自身是独立合成层，
- * 只移动 transform，内容随层一起滑入，不叠加二次入场动画。 */
+/* 设置抽屉：常驻独立合成层，覆盖整个对话区（含会话侧栏），从右侧滑入 /
+ * 沿原路退出。不叠加对话区位移 / 压暗 / 二次淡入（整块重合成在 WebKitGTK
+ * 上会先变暗再骤跳），也不从 DOM 增删整层（首帧合成延迟会吞掉入场动画）。
+ * transform 由脚本逐帧写内联值（shared/ui/slideMotion）：WebKitGTK 2.54 在
+ * 合成器驱动的 CSS 过渡 / 动画结束那一帧会把图层回放成第一帧，表现为旧页面
+ * 在切换页面上闪一下；逐帧写没有「动画结束」回放。这里不写 transform 过渡。 */
 .nest-chat__settings-layer {
   position: absolute;
   inset: 0;
@@ -1243,48 +1267,15 @@ onBeforeUnmount(() => {
   min-width: 0;
   background: var(--nest-surface);
   border-left: 1px solid var(--nest-border);
-  box-shadow: -28px 0 56px -36px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+  transform: translate3d(100%, 0, 0);
   will-change: transform;
   backface-visibility: hidden;
-  transform: translate3d(0, 0, 0);
+  contain: layout paint style;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .nest-settings-drawer-enter-active {
-    animation: nest-settings-slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .nest-settings-drawer-leave-active {
-    animation: nest-settings-slide-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
-  }
-}
-
-.nest-settings-drawer-enter-from,
-.nest-settings-drawer-leave-to {
-  transform: translate3d(100%, 0, 0);
-}
-
-@keyframes nest-settings-slide-in {
-  from {
-    transform: translate3d(100%, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes nest-settings-slide-out {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(100%, 0, 0);
-  }
-}
-
-.nest-chat--motion-off .nest-settings-drawer-enter-active,
-.nest-chat--motion-off .nest-settings-drawer-leave-active {
-  animation: none;
+.nest-chat__settings-layer--open {
+  pointer-events: auto;
 }
 
 

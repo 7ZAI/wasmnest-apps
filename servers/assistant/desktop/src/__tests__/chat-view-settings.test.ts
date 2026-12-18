@@ -94,4 +94,22 @@ describe('ChatView 设置抽屉', () => {
     expect(wrapper.find('[data-testid="nest-settings-layer"]').exists()).toBe(false)
     expect(vm.back()).toBe(false)
   })
+
+  it('关闭后仍保留抽屉合成层，只切 open 类并隔离交互', async () => {
+    const wrapper = mountChat()
+    await openSettings(wrapper)
+
+    const layer = wrapper.get('.nest-chat__settings-layer')
+    expect(layer.classes()).toContain('nest-chat__settings-layer--open')
+    expect(layer.attributes('inert')).toBeUndefined()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await settleTransition()
+
+    const closed = wrapper.get('.nest-chat__settings-layer')
+    expect(closed.classes()).not.toContain('nest-chat__settings-layer--open')
+    expect(closed.attributes('inert')).toBeDefined()
+    expect(closed.attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('[data-testid="nest-settings-layer"]').exists()).toBe(false)
+  })
 })

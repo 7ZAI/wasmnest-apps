@@ -122,4 +122,19 @@ describe('Nest 界面样式契约', () => {
       expect(source).not.toMatch(/font-size:\s*[0-9]+px/)
     }
   })
+
+  it('设置抽屉常驻合成层，仅逐帧写 transform（不挂 CSS 过渡 / 不重新插入 DOM）', () => {
+    const chat = readAssistant('shared/components/ChatView.vue')
+    const css = chat.slice(chat.indexOf('<style scoped>'))
+
+    expect(chat).not.toContain('<Transition name="nest-settings-drawer"')
+    expect(chat).toContain("from '../ui/slideMotion'")
+    expect(chat).toContain('createSlideMotion({')
+    expect(chat).toContain(':class="{ \'nest-chat__settings-layer--open\': showSettings }"')
+    expect(css).toContain('transform: translate3d(100%, 0, 0)')
+    expect(css).toContain('.nest-chat__settings-layer--open')
+    expect(css).not.toMatch(/nest-chat__settings-layer[^}]*transition:/s)
+    expect(css).not.toContain('nest-settings-drawer-enter-active')
+    expect(css).not.toMatch(/nest-chat__settings-layer[\s\S]{0,400}opacity/)
+  })
 })

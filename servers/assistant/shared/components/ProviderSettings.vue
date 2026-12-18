@@ -396,6 +396,7 @@ function remove(p: ProviderRecord): void {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 20px clamp(16px, 4vw, 32px) 32px;
 }
 
