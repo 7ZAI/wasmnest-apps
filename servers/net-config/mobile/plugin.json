@@ -66,6 +66,47 @@
         "id": "net-config.wan-policy.prune",
         "title": "Remote Services: Prune WAN Policy"
       }
+    ],
+    "assistantTools": [
+      {
+        "id": "net-config.service-status",
+        "title": "远程服务配置中心状态",
+        "description": "读取远程服务配置中心的就绪状态（relay 配置与 WAN 策略是否可用）。",
+        "command": "net-config.status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "net-config.relay-get",
+        "title": "读取中继配置",
+        "description": "读取当前保存的中继配置（未配置返回 configured=false）。只读，不发起探测或连接。",
+        "command": "net-config.relay.get",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "net-config.wan-policy-get",
+        "title": "读取 WAN 访问策略",
+        "description": "读取按应用插件 id 维护的「是否允许远程访问」策略注册表（只读）。",
+        "command": "net-config.wan-policy.get",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
     ]
   }
 }

@@ -891,6 +891,60 @@
         "title": "Orchestration: Worktree Merge"
       }
     ],
+    "assistantTools": [
+      {
+        "id": "bedcode.session-status",
+        "title": "BedCode 服务状态",
+        "description": "读取 BedCode 插件的版本、域名列表、权限与互调 API 声明及会话登记诊断信息（只读）。",
+        "command": "session.status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.session-list",
+        "title": "列出 BedCode 会话",
+        "description": "列出 BedCode 的终端会话视图（只读）。",
+        "command": "session.list",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.task-supported-agents",
+        "title": "列出支持的 Agent",
+        "description": "列出 BedCode 任务域支持的 Agent 清单（只读）。",
+        "command": "task.supported-agents",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.task-running-sessions",
+        "title": "列出运行中的任务会话",
+        "description": "列出 BedCode 当前运行中的任务会话（只读）。",
+        "command": "task.running-sessions",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ],
     "wsEndpoints": [
       {
         "path": "session-control",

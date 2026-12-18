@@ -183,6 +183,73 @@
         "title": "Update Mount Roots"
       }
     ],
+    "assistantTools": [
+      {
+        "id": "file-transfer.list-tasks",
+        "title": "列出文件传输任务",
+        "description": "列出当前发送方向的传输任务与进度（只读）。",
+        "command": "file-transfer.list-tasks",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "file-transfer.list-batches",
+        "title": "列出待处理的传输批次",
+        "description": "列出等待接收端处理的传输批次（只读）。",
+        "command": "file-transfer.list-batches",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "file-transfer.list-receiving",
+        "title": "列出接收中的传输",
+        "description": "列出当前接收方向的传输任务与进度（只读）。",
+        "command": "file-transfer.list-receiving",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "file-transfer.list-history",
+        "title": "列出传输历史",
+        "description": "列出已结束的文件传输历史记录（只读）。",
+        "command": "file-transfer.list-history",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "file-transfer.get-device-snapshot",
+        "title": "读取设备快照",
+        "description": "读取本机缓存的已发现 / 已配对设备快照（只读）。",
+        "command": "file-transfer.get-device-snapshot",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ],
     "configuration": {
       "title": "File Transfer Settings",
       "properties": {}

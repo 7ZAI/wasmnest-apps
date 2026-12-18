@@ -99,6 +99,85 @@
         "id": "speech.replay-clear",
         "title": "Speech: Clear Audio Cache"
       }
+    ],
+    "assistantTools": [
+      {
+        "id": "speech.transcribe-submit",
+        "title": "桌面语音转写",
+        "description": "把调用方传入的音频字节经当前配置的远端供应商转写为文本。讯飞供应商返回 running 与 jobId，调用方需用 speech.transcribe-result 轮询直到 completed 或 failed；OpenAI 兼容供应商同步返回终态。",
+        "command": "speech.test-submit",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["audio"],
+          "properties": {
+            "audio": {
+              "type": "object",
+              "required": ["dataBase64"],
+              "properties": {
+                "container": {
+                  "type": "string",
+                  "enum": ["wav", "mp3", "m4a", "webm", "ogg", "pcm"]
+                },
+                "dataBase64": { "type": "string" },
+                "sampleRate": { "type": "integer" },
+                "channels": { "type": "integer" }
+              },
+              "additionalProperties": false
+            },
+            "language": { "type": "string" },
+            "contextPrompt": { "type": "string" },
+            "callerTag": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.transcribe-result",
+        "title": "查询桌面语音转写结果",
+        "description": "按 jobId 查询远端语音转写任务结果，直到 state 为 completed 或 failed。",
+        "command": "speech.job-result",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["jobId"],
+          "properties": {
+            "jobId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.transcribe-cancel",
+        "title": "取消桌面语音转写任务",
+        "description": "按 jobId 取消尚未完成的语音转写任务。",
+        "command": "speech.job-cancel",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["jobId"],
+          "properties": {
+            "jobId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "speech.service-status",
+        "title": "语音服务状态",
+        "description": "读取当前语音服务的远端通道可用性、就绪状态与凭据存在性（不回显凭据明文、不触网）。",
+        "command": "speech.channels-probe",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
     ]
   }
 }

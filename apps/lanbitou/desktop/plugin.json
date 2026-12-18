@@ -97,6 +97,116 @@
         "id": "lanbitou.clipboard-write",
         "title": "Write Clipboard"
       }
+    ],
+    "assistantTools": [
+      {
+        "id": "lanbitou.list-notes",
+        "title": "列出笔记",
+        "description": "列出烂笔头中的笔记元数据（按更新时间降序），不含正文。",
+        "command": "lanbitou.list-notes",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.search-notes",
+        "title": "搜索笔记",
+        "description": "按标题或正文关键词搜索烂笔头笔记，返回命中的笔记条目。",
+        "command": "lanbitou.search-notes",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["query"],
+          "properties": {
+            "query": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.open-note",
+        "title": "读取笔记正文",
+        "description": "按笔记 id 读取烂笔头笔记的正文与元数据。",
+        "command": "lanbitou.open-note",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.create-note",
+        "title": "新建笔记",
+        "description": "在烂笔头中新建一篇空笔记并返回新笔记的元数据与 id。",
+        "command": "lanbitou.create-note",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.save-note",
+        "title": "保存笔记正文",
+        "description": "覆盖写入指定笔记的完整 Markdown 正文（会替换原有内容）。",
+        "command": "lanbitou.save-note",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["id", "content"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "content": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.rename-note",
+        "title": "重命名笔记",
+        "description": "修改指定笔记的标题（写入正文首行标题）。",
+        "command": "lanbitou.rename-note",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["id", "title"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "lanbitou.delete-note",
+        "title": "删除笔记",
+        "description": "按 id 永久删除一篇烂笔头笔记；删除前需二次确认。",
+        "command": "lanbitou.delete-note",
+        "risk": "danger",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      }
     ]
   }
 }

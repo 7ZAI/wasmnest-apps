@@ -111,6 +111,34 @@
         "id": "auth-center.history.clear",
         "title": "Auth Center: Clear Device Connection History"
       }
+    ],
+    "assistantTools": [
+      {
+        "id": "auth-center.service-status",
+        "title": "认证中心就位状态",
+        "description": "读取认证中心的注册状态、属主、中心标识与失败原因（只读，不含凭据或密钥材料）。",
+        "command": "auth-center.status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "auth-center.keys-status",
+        "title": "认证中心签名密钥代次",
+        "description": "读取当前入场签名密钥代次与上一代标识（只读，不含密钥材料）。",
+        "command": "auth-center.keys.status",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
     ]
   }
 }

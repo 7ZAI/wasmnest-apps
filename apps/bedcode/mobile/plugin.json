@@ -134,6 +134,62 @@
         "title": "Set Allow WAN Relay"
       }
     ],
+    "assistantTools": [
+      {
+        "id": "bedcode.list-sessions",
+        "title": "列出桌面会话",
+        "description": "读取桌面端 BedCode 的会话列表（经插件 HTTP 面，只读）。",
+        "command": "bedcode.list-sessions",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.list-projects",
+        "title": "列出桌面项目",
+        "description": "读取桌面端 BedCode 的项目列表（只读）。",
+        "command": "bedcode.list-projects",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.list-runs",
+        "title": "列出项目运行",
+        "description": "读取桌面端 BedCode 的运行列表；可按 projectId 过滤，缺省返回全部运行（只读）。",
+        "command": "bedcode.list-runs",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "bedcode.list-agents",
+        "title": "列出桌面 Agent",
+        "description": "读取桌面端 BedCode 的 Agent 清单（只读）。",
+        "command": "bedcode.list-agents",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ],
     "routes": [
       {
         "id": "tasks",

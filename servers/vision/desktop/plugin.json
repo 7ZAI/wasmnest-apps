@@ -57,6 +57,77 @@
         "id": "vision.recognize-cancel",
         "title": "Vision: Cancel Recognition"
       }
+    ],
+    "assistantTools": [
+      {
+        "id": "vision.recognize-image",
+        "title": "桌面图像识别",
+        "description": "把调用方传入的图片与提示词交给当前图像识别服务（可按设置走本地 Ollama 或国内远端供应商；本地失败不会静默上传云端），同步返回识别文本与任务信息。失败时返回稳定的错误分类。",
+        "command": "vision.recognize-submit",
+        "risk": "write",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["image"],
+          "properties": {
+            "image": {
+              "type": "object",
+              "required": ["dataBase64"],
+              "properties": {
+                "mime": {
+                  "type": "string",
+                  "enum": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+                },
+                "dataBase64": { "type": "string" }
+              },
+              "additionalProperties": false
+            },
+            "prompt": { "type": "string" },
+            "preference": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": ["auto", "local-only", "remote-only"]
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
+            "callerTag": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "vision.recognize-result",
+        "title": "读取桌面图像识别结果",
+        "description": "按 jobId 读取图像识别任务结果；识别是同步调用，返回时任务已终态，本工具用于重取或补查。",
+        "command": "vision.recognize-result",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "required": ["jobId"],
+          "properties": {
+            "jobId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "vision.service-status",
+        "title": "图像识别服务状态",
+        "description": "读取当前图像识别服务的模式与本地 / 远端通道可用性、供应商、端点、模型与凭据存在性（不回显凭据明文、不触网）。",
+        "command": "vision.channels-probe",
+        "risk": "read",
+        "output": "json",
+        "argsSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
     ]
   }
 }
