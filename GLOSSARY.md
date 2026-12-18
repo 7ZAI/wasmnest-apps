@@ -94,12 +94,12 @@ _Avoid_: 脏标记、diff 标记、修改状态
 ## 烂笔头（lanbitou 应用）
 
 **笔记（Note）**：
-烂笔头的一等公民：一段 Markdown 文本 + 元数据（id/title/createdAt/updatedAt）。
-一个笔记对应磁盘上一个 `.md` 文件，但"笔记"是业务概念，"文件"是存储概念。
+烂笔头的一等公民：一段正文（Markdown 或纯文本）+ 元数据（id/title/createdAt/updatedAt）。
+一个笔记对应磁盘上一个 `.md` 或 `.txt` 文件，但"笔记"是业务概念，"文件"是存储概念。
 _Avoid_: 文档、document、文件（用于磁盘实体时见"笔记文件"）
 
 **笔记文件（Note file）**：
-笔记在磁盘上的物理载体，路径为 `~/.wasmnest/lanbitou/notes/<id>.md`。
+笔记在磁盘上的物理载体，路径为 `~/.wasmnest/lanbitou/notes/<id>.md`（Markdown）或 `<id>.txt`（纯文本）。
 笔记文件是 UTF-8 编码的纯文本，可被任何编辑器打开。
 _Avoid_: 文件（泛指时）、data file
 
@@ -141,6 +141,30 @@ _Avoid_: 数据库、catalog、目录
 编辑区右侧的实时渲染视图，使用 marked 库将 Markdown 源码转换为 HTML。
 预览独立滚动（同步滚动尚未实现）。
 _Avoid_: 渲染、render、WYSIWYG
+
+**笔记格式（Note format）**：
+笔记正文的格式档位：Markdown（默认）或纯文本，分别对应 `.md` 与 `.txt` 笔记文件。
+_Avoid_: 类型、kind、扩展名
+
+**纯文本模式（Plain-text mode）**：
+纯文本笔记的编辑形态：只做纯文本编辑，不渲染 Markdown、不提供预览 / 分屏，标题取正文首行原文。
+_Avoid_: 纯文本预览、WYSIWYG
+
+**便签（Sticky note）**：
+烂笔头里纯文本（txt）笔记的统称，均可悬浮到便签悬浮窗做全局快速记录。
+_Avoid_: 便签条、贴纸、sticky、便签文档
+
+**便签悬浮窗（Sticky window）**：
+承载当前悬浮便签的操作系统级独立窗口，不依附 WasmNest 主窗口。
+_Avoid_: 全局浮层（壳级 `globalOverlay`）、浮球、小窗、悬浮球
+
+**悬浮便签（Floated note）**：
+当前显示在便签悬浮窗里的那一篇便签；同一时间只有一篇。
+_Avoid_: 钉住、当前便签、选中的便签
+
+**置顶（Always on top）**：
+便签悬浮窗的图钉态：窗口始终位于其它窗口之上，且不随 WasmNest 主窗口隐藏。
+_Avoid_: 钉住、钉死、固定
 
 ## 语音识别（speech 服务）
 
