@@ -177,9 +177,7 @@ const ignores = [
   // 点前缀 + 符号链接的目录剪枝口径就这样，别再"整理"成一条。
   '.worktrees/**',
   '**/.worktrees/**',
-  '**/src-tauri',
-  // Cargo 构建目录：tauri build 会把插件产物（index.js）拷进 target/ 下的
-  // resources/plugins/**，那是生成物（压缩过的 index.js），不是源码。
+  // Cargo 构建目录：构建期复制进 target/ 的资源副本是生成物，不是源码。
   // 仓库根新包 cross-end-tests/ 同样有 target/（2026-09-30 新增）
   '**/target',
   '**/coverage',

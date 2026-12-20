@@ -27,16 +27,12 @@ const DESKTOP_PROJECTS = listProjects({ ends: ['desktop'] })
 /**
  * 参与 G2 的「无平台仓也必须能跑」文件清单（相对应用仓根）。
  *
- * spec D11 ⑥ 点名：各 build.js、各 dev-host.js、scripts/e2e.mjs；
- * `e2e/wdio.conf.ts` 一并纳入——它是历史上自己拼平台仓宿主路径的那一处。
- * `scripts/e2e-dual.mjs` **不在禁列**：移动侧真要跑就得拿平台仓的 debug APK
- * （out of scope），只要求桌面宿主解析走同一个 resolver。
+ * spec D11 ⑥ 点名：各 build.js、各 dev-host.js —— 这些是只拿到应用仓 + 联网
+ * 也必须能独立运行的构建链。
  */
 function buildChainFiles() {
   return [
     ...DESKTOP_PROJECTS.flatMap((p) => [`${p.rel}/scripts/build.js`, `${p.rel}/scripts/dev-host.js`]),
-    'scripts/e2e.mjs',
-    'e2e/wdio.conf.ts',
   ]
 }
 
@@ -67,7 +63,7 @@ function offenders(source) {
 test('G2 导入锁：全部桌面工程（含 servers）的 build.js / dev-host.js 零平台仓引用', () => {
   const files = buildChainFiles()
   assert.ok(DESKTOP_PROJECTS.length > 0, '工程清单不得为空（否则本锁空转）')
-  assert.equal(files.length, DESKTOP_PROJECTS.length * 2 + 2, '文件清单数量与工程数不符')
+  assert.equal(files.length, DESKTOP_PROJECTS.length * 2, '文件清单数量与工程数不符')
   const offendersByFile = files
     .map((rel) => [rel, offenders(readFileSync(join(APPS_ROOT, rel), 'utf-8'))])
     .filter(([, hits]) => hits.length > 0)
@@ -80,20 +76,10 @@ test('G2 导入锁：全部桌面工程（含 servers）的 build.js / dev-host.
   )
 })
 
-test('G2 导入锁：SDK 工具经包名导入（不是相对路径）', () => {
+test('G2 导入锁：NSH 构建脚本经 nsh CLI 构建前端', () => {
   for (const project of DESKTOP_PROJECTS) {
     const src = readFileSync(desktopBuildJs(project), 'utf-8')
-    assert.match(
-      src,
-      /from '@binblink\/wasmnest-plugin-sdk-desktop\/bin\/wasm-hash\.js'/,
-      `${project.rel} 的 injectWasmHash 必须从 SDK 包导入`,
-    )
-    if (project.slug === 'bedcode') continue // bedcode 无前端 watch（既有口径），不引 plugin-watch
-    assert.match(
-      src,
-      /from '@binblink\/wasmnest-plugin-sdk-desktop\/bin\/plugin-watch\.js'/,
-      `${project.rel} 的 startPluginWatch 必须从 SDK 包导入`,
-    )
+    assert.match(src, /nsh build/, `${project.rel} 必须经 nsh build 构建前端`)
   }
 })
 

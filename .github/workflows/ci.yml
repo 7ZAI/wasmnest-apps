@@ -358,7 +358,7 @@ jobs:
           echo "全部上游通过"
 
   # Go native 单测：逐 Go 后端工程 `go test ./...`（issue #21；口径同 rust-test：
-  # native 面不覆盖组件路径，绑定/组件面由 TinyGo 构建产物 + 桌面 E2E 证明）。
+  # native 面不覆盖组件路径，绑定/组件面由 TinyGo 构建产物 + 桌面真实宿主目验证明）。
   # SDK Go 模块经 go.mod replace 指平台仓（R1 兄弟布局），故需跨仓检出；
   # go.work 为本地逃生阀（gitignore），CI 按提交的 go.mod replace 解析。
   go-test:
