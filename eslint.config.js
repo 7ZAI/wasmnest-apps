@@ -163,6 +163,8 @@ const ignores = [
   // 挂载包）与 dev:host 的 .dev-host/plugins/**。压缩产物进 lint = 把机器生成的字节当源码审。
   '**/.build',
   '**/.dev-host',
+  // nsh 的生成目录（`nsh test` 的 .nsh/test、构建的 .nsh/out）：机器生成字节不是源码。
+  '**/.nsh/**',
   // 本地 AI 会话 scratch / 构建探针目录：里面是解包的宿主产物、压缩 index.js 与截图，
   // 不是源码；不剪枝会把 49 万字符的 minified 单行当源码 lint。
   '**/.box-agent-scratch/**',

@@ -331,20 +331,26 @@ if (args.list) {
 const outDir = resolve(ROOT, args.out)
 const stageDir = join(outDir, 'stage')
 const desktopPluginsDir = resolve(ROOT, args.pluginsDir || join(args.out, 'plugins'))
+const mobilePluginsDir = resolve(ROOT, args.pluginsDir || join(args.out, 'mobile-plugins'))
 const variantsDir = resolve(ROOT, args.variantsDir || join(args.out, 'variants'))
 const version = args.version || readJson(join(ROOT, 'package.json'), 'package.json').version
 
 function buildDesktopPlugin({ group, dir, id }) {
   const pluginDir = projectDir(group, dir, 'desktop', ROOT)
-  // manifest 自动填充（SDK bin/manifest-gen.js，与宿主插件构建链同源，保证产物与源码一致；
-  // wasmHash 是产物侧注入字段，不参与该一致性口径）
-  try {
-    const { changed, report } = generateManifest(pluginDir)
-    if (changed) for (const line of report) console.log(`  [manifest] ${line}`)
-    else console.log('  [manifest] plugin.json 已是最新，无需更新')
-  } catch (e) {
-    console.error(`[package-plugins] ${id} manifest 自动填充失败: ${e.message}`)
-    process.exit(1)
+  const nshApp = existsSync(join(pluginDir, 'nsh.json'))
+  if (nshApp) {
+    console.log('  [manifest] NSH 应用：跳过旧 manifest 自动填充')
+  } else {
+    // manifest 自动填充（SDK bin/manifest-gen.js，与宿主插件构建链同源，保证产物与源码一致；
+    // wasmHash 是产物侧注入字段，不参与该一致性口径）
+    try {
+      const { changed, report } = generateManifest(pluginDir)
+      if (changed) for (const line of report) console.log(`  [manifest] ${line}`)
+      else console.log('  [manifest] plugin.json 已是最新，无需更新')
+    } catch (e) {
+      console.error(`[package-plugins] ${id} manifest 自动填充失败: ${e.message}`)
+      process.exit(1)
+    }
   }
   // 插件构建 = vite build + cargo wasm（+ file-transfer 组件化）→ 写 --out 指定目录
   rmSync(join(desktopPluginsDir, id), { recursive: true, force: true })
@@ -362,8 +368,17 @@ function buildDesktopPlugin({ group, dir, id }) {
 function buildMobilePlugin({ group, dir, id }) {
   // 各 app 自己声明构建链（bedcode/ai-chatbox 走 SDK CLI；file-transfer 单产物
   // 走共享 rust 构建），本脚本只负责编排与打包，不复制构建逻辑。
+  const pluginDir = projectDir(group, dir, 'mobile', ROOT)
+  if (existsSync(join(pluginDir, 'nsh.json'))) {
+    rmSync(join(mobilePluginsDir, id), { recursive: true, force: true })
+    run([process.execPath, 'scripts/build.js', '--out', mobilePluginsDir], {
+      cwd: pluginDir,
+      label: `构建移动端 NSH 插件 ${id}`,
+    })
+    return
+  }
   run(['pnpm', 'run', 'build'], {
-    cwd: projectDir(group, dir, 'mobile', ROOT),
+    cwd: pluginDir,
     label: `构建移动端插件 ${id}`,
   })
 }
@@ -383,13 +398,23 @@ if (!args.skipBuild) {
 
 function collectArtifacts() {
   // 桌面 = 本次构建的 `--out` 目录（构建与读取同源；平台仓不在场也能打包）；
-  // 移动 = 平台移动构建写进宿主 resources 的那一份（本票不动移动端）。
+  // 移动：已迁 NSH 的应用读 `--plugins-dir` / `mobile-plugins`（应用自有 build.js 产出），
+  // 尚未迁移的旧应用仍读平台移动构建写进宿主 resources 的那一份。
   const resourcesRoots = {
     desktop: desktopPluginsDir,
-    mobile: mobileHostResourcesDir(),
+    mobile: mobilePluginsDir,
   }
   for (const p of plugins) {
-    const src = resolve(resourcesRoots[p.target], p.id)
+    const nshMobile =
+      p.target === 'mobile' &&
+      existsSync(join(projectDir(p.group, p.dir, 'mobile', ROOT), 'nsh.json'))
+    const root =
+      p.target === 'desktop'
+        ? resourcesRoots.desktop
+        : nshMobile
+          ? resourcesRoots.mobile
+          : mobileHostResourcesDir()
+    const src = resolve(root, p.id)
     const dst = join(stageDir, p.target, p.id)
     if (!existsSync(src)) {
       console.error(
