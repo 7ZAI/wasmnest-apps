@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 前端从 Vue 3 + Vite 挂载包迁到 NSH TSX（`nsh-ui/1`）：新增 `desktop/App.tsx`、`desktop/nsh.json`、`desktop/theme.json`、`shared/BenchApp.tsx`、`shared/bench.ts`、`shared/ui.tsx` 与无头测试；删除 `src/entry.ts` / `appContext.ts` / `BenchView.vue` / `style.css` / `vite.config.ts` 及 Vue / Vite / 旧 SDK / `@tauri-apps/api` 依赖。
+- `plugin.json` 移除 `main`、补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`；`scripts/build.js` 改为 `nsh build` + cargo wasm32-wasip3 模板；`test:run` 改为 `nsh test`。
+- 原始样本记录从 `window.__benchRuns` 改为模块级 `benchRecorder`（`shared/bench.ts`，支持 `onRecord` 注入钩子）；三段计时沿用 NSH 提供的 `performance.now` 与双 `requestAnimationFrame`，统计口径不变。
+- Rust 依赖切到 `wasmnest-plugin-api = "=0.0.5"`（由 M0 统一进行）；后端命令与行为不变。
+- 新增 `DESIGN.md`（设计系统 / 动效清单 / 验证记录）；README 更新为 NSH 入口与命令口径。
+
 ## [0.0.1] - 2026-11-29
 
 ### 新增

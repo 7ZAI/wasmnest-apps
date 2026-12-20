@@ -1,40 +1,33 @@
 /**
- * Latency Bench 插件统一构建脚本
+ * Latency Bench 桌面插件统一构建脚本（NSH 界面 + Rust wasm 后端）
  *
- * 与 monitor 的构建脚本同构（串联 vite build → cargo build (WASM) → 复制产物到
- * 本仓默认产物目录 `.build/plugins`），仅插件 ID / crate 名不同。`--out` /
- * `--frontend-only` / `--rust-only` / `--watch` 语义逐字一致。
+ * 串联：nsh build（bundle.js）→ cargo build (wasm32-wasip3) → 复制产物到
+ * 本仓默认产物目录 `.build/plugins/<appId>/`。
  */
-
 import { execSync } from 'child_process'
-import { cpSync, copyFileSync, mkdirSync, existsSync, mkdtempSync, rmSync } from 'fs'
+import { createHash } from 'crypto'
+import { cpSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { resolve, dirname, basename, join, sep } from 'path'
+import { basename, dirname, join, relative, resolve, sep } from 'path'
 import { fileURLToPath } from 'url'
-import { startPluginWatch } from '@binblink/wasmnest-plugin-sdk-desktop/bin/plugin-watch.js'
 import {
   WASM_TARGET,
   resolveCargoTargetDir,
   wasip3CargoEnv,
 } from '../../../../scripts/plugin-wasm-config.mjs'
-import { injectWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const ROOT = resolve(__dirname, '..')
-/** 默认产物根目录：本仓内、且不在 vite outDir（dist）之下 */
 const DEFAULT_PLUGINS_DIR = join('.build', 'plugins')
 const PLUGIN_ID = 'com.wasmnest.latency-bench'
 const RUST_LIB_NAME = 'wasmnest_plugin_latency_bench'
 
-// 插件调试模式：WASMNEST_PLUGIN_DEBUG=1 → wasm 以 debug profile 构建（保留
-// DWARF，宿主开启 backtrace 行号栈用）；release 构建忽略
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
 const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, 'rust/Cargo.toml')
 const WASM_PROFILE_DIR = `${CARGO_TARGET_DIR}/${WASM_TARGET}/${WASM_PROFILE}`
 
-// ==================== 产物目标目录（G2：默认写本仓，不依赖平台仓） ====================
 const argv = process.argv.slice(2)
 function flagValue(flag) {
   const i = argv.indexOf(flag)
@@ -43,6 +36,23 @@ function flagValue(flag) {
 const OUT_DIR_ARG = flagValue('--out')
 const PLUGINS_DIR = resolve(ROOT, OUT_DIR_ARG || DEFAULT_PLUGINS_DIR)
 const RESOURCES_DIR = resolve(PLUGINS_DIR, PLUGIN_ID)
+
+function injectWasmHash(dir) {
+  const manifestPath = join(dir, 'plugin.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8'))
+  const lib = typeof manifest.rustLibrary === 'string' ? manifest.rustLibrary.trim() : ''
+  if (!lib) return
+  const wasmFile = `${lib}.wasm`
+  const wasmPath = join(dir, wasmFile)
+  if (!existsSync(wasmPath)) {
+    throw new Error(`manifest 声明 rustLibrary=${lib} 但产物缺少 ${wasmFile}`)
+  }
+  const hash = createHash('sha256').update(readFileSync(wasmPath)).digest('hex')
+  if (manifest.wasmHash === hash) return
+  manifest.wasmHash = hash
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8')
+  console.log(`[build] injected wasmHash (${wasmFile} → ${hash})`)
+}
 
 function run(cmd, options = {}) {
   console.log(`[build] > ${cmd}`)
@@ -54,12 +64,6 @@ function run(cmd, options = {}) {
   }
 }
 
-/**
- * 仅前端构建前保全上一份 wasm（G2 默认产物写本仓后的必做前置）。
- *
- * `vite build` 清空 outDir（dist），而 `--frontend-only` 的语义是「wasm 保持现状」；
- * 不在构建前把它挪出来，清空后无处复用 = 产物目录里只剩前端包，宿主装不上该 app。
- */
 function preservePreviousWasm() {
   const prev = resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`)
   if (!existsSync(prev)) return null
@@ -70,14 +74,19 @@ function preservePreviousWasm() {
 }
 
 function buildFrontend() {
-  console.log('\n[build] ====== Building frontend (Vite) ======')
-  run('pnpm exec vite build')
+  console.log('\n[build] ====== Building NSH interface (nsh build) ======')
+  const distDir = resolve(ROOT, 'dist')
+  rmSync(distDir, { recursive: true, force: true })
+  mkdirSync(distDir, { recursive: true })
+  run(`nsh build "${ROOT}" -o "${distDir}"`)
+  if (!existsSync(resolve(distDir, 'bundle.js'))) {
+    console.error('[build] ERROR: nsh build did not produce dist/bundle.js')
+    process.exit(1)
+  }
 }
 
 function buildRust() {
   console.log('\n[build] ====== Building Rust backend (WASM) ======')
-  // 桌面插件统一 wasm32-wasip3（pinned nightly 提供 std；产物 cdylib 直出
-  // Component，免 componentize 编码步骤）。
   run(
     `cargo build --target ${WASM_TARGET} --target-dir "${CARGO_TARGET_DIR}" --no-default-features --features wasm --manifest-path rust/Cargo.toml${DEBUG_MODE ? '' : ' --release'}`,
     { env: wasip3CargoEnv() },
@@ -86,9 +95,6 @@ function buildRust() {
 
 function copyArtifacts(opts = {}) {
   console.log('\n[build] ====== Copying artifacts ======')
-
-  // **先解析 WASM 产物，再清空目标目录**：清空在前 + 后续失败 ⇒ 目标目录既没有
-  // 新产物，也没有上一份好产物（宿主随即装不上该 app，且 wasm 无处可回捞）。
   const candidates = [
     resolve(WASM_PROFILE_DIR, `${RUST_LIB_NAME}.wasm`),
     resolve(
@@ -98,8 +104,6 @@ function copyArtifacts(opts = {}) {
     ),
   ]
   if (opts.wasmRebuilt === false) {
-    // 本次构建没动 wasm：目标目录里仍在的那份优先（原位复用），其次用构建前保全到
-    // 临时目录的那份（vite 清空 outDir 时唯一来源）。
     if (opts.keptWasm && existsSync(opts.keptWasm)) candidates.unshift(opts.keptWasm)
     candidates.unshift(resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`))
   }
@@ -109,8 +113,6 @@ function copyArtifacts(opts = {}) {
     process.exit(1)
   }
 
-  // 源落在目标目录内（仅前端构建复用上一份产物）→ 先挪到临时位置，
-  // 否则下面「清空目标目录」会把源一起删掉。
   let wasmKeep = wasmSource
   if (wasmSource.startsWith(RESOURCES_DIR + sep)) {
     const tmpDir = mkdtempSync(join(tmpdir(), 'wasmnest-wasm-keep-'))
@@ -118,44 +120,78 @@ function copyArtifacts(opts = {}) {
     copyFileSync(wasmSource, wasmKeep)
   }
 
-  if (existsSync(RESOURCES_DIR)) {
-    rmSync(RESOURCES_DIR, { recursive: true })
-  }
+  if (existsSync(RESOURCES_DIR)) rmSync(RESOURCES_DIR, { recursive: true })
   mkdirSync(RESOURCES_DIR, { recursive: true })
 
   const distDir = resolve(ROOT, 'dist')
-  cpSync(resolve(distDir, 'index.js'), resolve(RESOURCES_DIR, 'index.js'))
-  cpSync(resolve(ROOT, 'plugin.json'), resolve(RESOURCES_DIR, 'plugin.json'))
-
-  const iconSrc = resolve(ROOT, 'icon.svg')
-  if (existsSync(iconSrc)) {
-    cpSync(iconSrc, resolve(RESOURCES_DIR, 'icon.svg'))
+  cpSync(resolve(distDir, 'bundle.js'), resolve(RESOURCES_DIR, 'bundle.js'))
+  if (existsSync(resolve(distDir, 'bundle.js.map'))) {
+    cpSync(resolve(distDir, 'bundle.js.map'), resolve(RESOURCES_DIR, 'bundle.js.map'))
   }
-
+  cpSync(resolve(ROOT, 'plugin.json'), resolve(RESOURCES_DIR, 'plugin.json'))
+  const iconSrc = resolve(ROOT, 'icon.svg')
+  if (existsSync(iconSrc)) cpSync(iconSrc, resolve(RESOURCES_DIR, 'icon.svg'))
   cpSync(wasmKeep, resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`))
   console.log(`[build] Copied WASM: ${RUST_LIB_NAME}.wasm (from ${wasmSource})`)
 
-  // WASM 内容摘要写进产物清单（只写产物，源 plugin.json 不带该键）
-  injectWasmHash(RESOURCES_DIR, { log: (m) => console.log(`[build] ${m}`) })
-
+  injectWasmHash(RESOURCES_DIR)
   console.log(`[build] Artifacts copied to: ${RESOURCES_DIR}`)
 }
 
-// ==================== Main ====================
+function collectWatchFiles(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.nsh' || entry.name === 'dist' || entry.name === 'rust') continue
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) collectWatchFiles(full, out)
+    else if (entry.isFile() && /\.(tsx?|json|css)$/.test(entry.name)) out.push(full)
+  }
+  return out
+}
+
+function watchSignature() {
+  const files = [
+    ...collectWatchFiles(resolve(ROOT, 'src')),
+    ...collectWatchFiles(resolve(ROOT, '..', 'shared')),
+    resolve(ROOT, 'App.tsx'),
+    resolve(ROOT, 'nsh.json'),
+    resolve(ROOT, 'theme.json'),
+    resolve(ROOT, 'plugin.json'),
+    resolve(ROOT, 'icon.svg'),
+  ].filter((file) => existsSync(file))
+  return files
+    .map((file) => `${relative(ROOT, file)}:${statSync(file).mtimeMs}`)
+    .sort()
+    .join('|')
+}
+
+function startWatch() {
+  console.log(`[build] watch mode: ${ROOT} → ${RESOURCES_DIR}（Ctrl+C 退出）`)
+  let last = watchSignature()
+  let timer = null
+  setInterval(() => {
+    const next = watchSignature()
+    if (next === last) return
+    last = next
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      try {
+        const keptWasm = preservePreviousWasm()
+        buildFrontend()
+        copyArtifacts({ wasmRebuilt: false, keptWasm })
+      } catch (e) {
+        console.error(`[build] watch rebuild failed: ${e.message}`)
+      }
+    }, 300)
+  }, 1000)
+}
 
 const watchMode = argv.includes('--watch')
 const frontendOnly = argv.includes('--frontend-only')
 const rustOnly = argv.includes('--rust-only')
 
 if (watchMode) {
-  startPluginWatch({
-    root: ROOT,
-    resourcesDir: RESOURCES_DIR,
-    extraFiles: ['icon.svg'],
-    wasmFile: `${WASM_PROFILE_DIR}/${RUST_LIB_NAME}.wasm`,
-  })
+  startWatch()
 } else if (frontendOnly) {
-  // 先保全上一份 wasm 再让 vite 清空 outDir：仅前端构建语义 = 「wasm 保持现状」
   const keptWasm = preservePreviousWasm()
   buildFrontend()
   copyArtifacts({ wasmRebuilt: false, keptWasm })

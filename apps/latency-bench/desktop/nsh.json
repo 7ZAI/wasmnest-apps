@@ -1,0 +1,15 @@
+{
+  "name": "Latency Bench",
+  "id": "com.wasmnest.latency-bench",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "route"
+    ]
+  }
+}
