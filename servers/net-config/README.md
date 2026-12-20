@@ -1,10 +1,10 @@
-# 远程服务（Remote Services）
+# 远程服务（Remote Services，NSH 版）
 
 `com.wasmnest.net-config` 是 WasmNest 的**远程能力配置中心**：把「本机如何被远程访问」的配置从各业务应用私有设置中提升为跨应用唯一真源。当前接入方式是**内网穿透（自建 relay）**；后续部署在云服务器上的服务接入与本地调用沿用同一入口。
 
 - 插件 id：`com.wasmnest.net-config`
 - 装配角色：`internal-business`（L2，先于业务应用就绪）
-- 端：桌面 + 移动（Rust 为双端单产物共享 crate）
+- 端：桌面 + 移动（共享 NSH TSX 界面 `shared/`，Rust 为双端单产物共享 crate `desktop/rust/`）
 
 ## 职责边界
 
@@ -34,22 +34,43 @@
 
 ## 目录
 
-```text
-servers/net-config/
-├─ desktop/    桌面挂载包（Vue + wasm32-wasip3）
-├─ mobile/     移动壳运行面（Vue + wasm32-unknown-unknown 组件化）
-├─ shared/     双端共享纯逻辑（导入校验 / 部署文本 / wire 类型）
-└─ desktop/rust/  双端单产物 Rust crate（移动经 sharedRustManifest 指向同一份）
+| 路径 | 内容 |
+| --- | --- |
+| `shared/NetConfigApp.tsx` | 根组件（桌面 / 移动共用，按 `platform.desktop` 与窗口宽度响应） |
+| `shared/store.ts` | signal store：relay 配置、连通性探测、WAN 注册表、导入 / 移除流程 |
+| `shared/logic.ts` | 命令名、探测错误拆解、WAN 分桶、落盘形态转换等纯逻辑 |
+| `shared/relay/` | `relayImport.ts`（导入校验）、`relayDeploy.ts`（部署文本）、`relayShare.ts`（`wasmnest://relay-config/` 分享解析） |
+| `shared/i18n/` | zh-CN / en 文案（含移动分享 / 扫码键）与轻量翻译器 |
+| `shared/ui.tsx` | 应用自有 styled 组件层（Button / TextField / Switch / ConfirmDialog / Card / Tag / ErrorNotice…） |
+| `shared/components/` | Overview、RelaySection、DeploySection、ImportSection、ProbeSection、WanPolicySection |
+| `desktop/` / `mobile/` | 端入口（`App.tsx`）、`nsh.json`、`theme.json`、`plugin.json`、构建脚本、无头测试；Rust crate 在 `desktop/rust/`（移动构建脚本复用同一 crate） |
+| `DESIGN.md` | 设计系统与动效清单 |
+
+## 构建与测试
+
+```sh
+# 类型检查 / 无头测试（桌面与移动）
+cd servers/net-config/desktop && nsh check && nsh test
+cd servers/net-config/mobile && nsh check && nsh test
+
+# 构建插件产物（bundle.js + plugin.json + icon.svg + wasm，默认写 .build/plugins/com.wasmnest.net-config/）
+cd servers/net-config/desktop && pnpm run build
+cd servers/net-config/mobile && pnpm run build
+
+# Rust native 单测（共享 crate）
+cargo test --offline --manifest-path servers/net-config/desktop/rust/Cargo.toml
+
+# 仓库编排（双端）
+node scripts/run-apps.mjs test:run --only=servers/net-config
 ```
 
-## 开发与验证
+NSH 界面构建只需要 `nsh` CLI；Rust 后端使用 pinned nightly 工具链（`wasm32-wasip3`）与已发布
+`wasmnest-plugin-api =0.0.5`。界面通过 `shared/nsh-sdk` 经闭合 `host.call` 契约访问
+`app.invoke` / `host.plugin_list_loaded` / `app.backResult` / `route`。
 
-```bash
-# 桌面
-cd servers/net-config/desktop && pnpm run test:run && pnpm run build
+## 与旧 WebView/Vue 版本的差异与已知缺口
 
-# 移动（依赖平台仓本地构建链）
-cd servers/net-config/mobile && pnpm run test:run && pnpm run build
-```
-
-桌面端页面入口 `desktop/src/entry.ts`；移动端页面入口 `mobile/src/index.ts`。
+- 界面由 Vue + Vite 改为 NSH TSX `bundle.js`，移除 `entry.ts` / `appContext.ts` / Vue 组件 / preview / Vite / Vitest 配置与依赖。
+- 桌面复制部署文本走 NSH 原生 `Clipboard`（`nsh.json` 声明 `capabilities.clipboard`）；「下载 compose」：宿主闭合白名单没有保存文件能力（H5 未落地），按钮保留并**显性报失败**，不显示下载成功假象。
+- 移动扫码导入：NSH 宿主没有相机 / 二维码能力（H4 未落地），扫码入口显式提示「暂不支持扫码导入」；保留文本导入，并把粘贴的 `wasmnest://relay-config/...` 分享链接直接解析导入。
+- 视觉截图 / 真宿主窗口验收尚未在本机完成（仅完成 `nsh check` / `nsh test` / 构建验证），见 DESIGN.md 验证记录。
