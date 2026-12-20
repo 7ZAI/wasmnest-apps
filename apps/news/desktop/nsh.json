@@ -1,0 +1,20 @@
+{
+  "name": "News",
+  "id": "com.wasmnest.news",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.backResult",
+      "route",
+      "host.clipboard_write",
+      "host.open_external_url",
+      "host.plugin_list_loaded",
+      "host.save_file"
+    ]
+  }
+}

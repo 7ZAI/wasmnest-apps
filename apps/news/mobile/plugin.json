@@ -7,14 +7,22 @@
   },
   "version": "0.0.1",
   "platform": "both",
-  "update": { "provider": "github-release" },
+  "update": {
+    "provider": "github-release"
+  },
   "description": "个人新闻聚合：顶部分段浏览今日 / 热榜 / 收藏。\n使用：应用列表打开 News → 顶部分段切换 → 点卡片看摘要与来源。",
   "author": "WasmNest",
   "icon": "icon.svg",
-  "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_news",
-  "permissions": ["network:browser", "network:http", "storage", "system:open", "ui:back", "ui:route"],
+  "permissions": [
+    "network:browser",
+    "network:http",
+    "storage",
+    "system:open",
+    "ui:back",
+    "ui:route"
+  ],
   "preauthUrls": [
     "https://hacker-news.firebaseio.com/*",
     "https://www.reddit.com/*",
@@ -50,37 +58,126 @@
   ],
   "contributes": {
     "commands": [
-      { "id": "news.list-feed", "title": "List feed" },
-      { "id": "news.get-item", "title": "Get item detail" },
-      { "id": "news.list-circles", "title": "List circles" },
-      { "id": "news.list-sources", "title": "List sources" },
-      { "id": "news.get-settings", "title": "Get settings" },
-      { "id": "news.set-settings", "title": "Update settings" },
-      { "id": "news.list-fetch-log", "title": "List fetch log" },
-      { "id": "news.list-credentials", "title": "List credentials" },
-      { "id": "news.list-hot-providers", "title": "List hot-board providers" },
-      { "id": "news.get-hot-board", "title": "Get a platform hot board" },
-      { "id": "news.refresh-all", "title": "Refresh all sources" },
-      { "id": "news.refresh-stale", "title": "Refresh stale sources" },
-      { "id": "news.refresh-source", "title": "Refresh one source" },
-      { "id": "news.mark-read", "title": "Mark item read" },
-
-      { "id": "news.set-favorite", "title": "Favorite item" },
-      { "id": "news.copy-link", "title": "Copy item link" },
-      { "id": "news.add-source", "title": "Add source" },
-      { "id": "news.update-source", "title": "Update source" },
-      { "id": "news.delete-source", "title": "Delete source" },
-      { "id": "news.add-circle", "title": "Add circle" },
-      { "id": "news.update-circle", "title": "Update circle" },
-      { "id": "news.delete-circle", "title": "Delete circle" },
-      { "id": "news.save-credential", "title": "Save credential" },
-      { "id": "news.delete-credential", "title": "Delete credential" },
-      { "id": "news.export-json", "title": "Export data as JSON" },
-      { "id": "news.ai-summarize", "title": "Summarize with AI" },
-      { "id": "news.today-summary", "title": "Today summary" },
-      { "id": "news.search-items", "title": "Search items" },
-      { "id": "news.assistant-fetch", "title": "Fetch via assistant (unavailable)" },
-      { "id": "news.quota-status", "title": "Daily quota status" }
+      {
+        "id": "news.list-feed",
+        "title": "List feed"
+      },
+      {
+        "id": "news.get-item",
+        "title": "Get item detail"
+      },
+      {
+        "id": "news.list-circles",
+        "title": "List circles"
+      },
+      {
+        "id": "news.list-sources",
+        "title": "List sources"
+      },
+      {
+        "id": "news.get-settings",
+        "title": "Get settings"
+      },
+      {
+        "id": "news.set-settings",
+        "title": "Update settings"
+      },
+      {
+        "id": "news.list-fetch-log",
+        "title": "List fetch log"
+      },
+      {
+        "id": "news.list-credentials",
+        "title": "List credentials"
+      },
+      {
+        "id": "news.list-hot-providers",
+        "title": "List hot-board providers"
+      },
+      {
+        "id": "news.get-hot-board",
+        "title": "Get a platform hot board"
+      },
+      {
+        "id": "news.refresh-all",
+        "title": "Refresh all sources"
+      },
+      {
+        "id": "news.refresh-stale",
+        "title": "Refresh stale sources"
+      },
+      {
+        "id": "news.refresh-source",
+        "title": "Refresh one source"
+      },
+      {
+        "id": "news.mark-read",
+        "title": "Mark item read"
+      },
+      {
+        "id": "news.set-favorite",
+        "title": "Favorite item"
+      },
+      {
+        "id": "news.copy-link",
+        "title": "Copy item link"
+      },
+      {
+        "id": "news.add-source",
+        "title": "Add source"
+      },
+      {
+        "id": "news.update-source",
+        "title": "Update source"
+      },
+      {
+        "id": "news.delete-source",
+        "title": "Delete source"
+      },
+      {
+        "id": "news.add-circle",
+        "title": "Add circle"
+      },
+      {
+        "id": "news.update-circle",
+        "title": "Update circle"
+      },
+      {
+        "id": "news.delete-circle",
+        "title": "Delete circle"
+      },
+      {
+        "id": "news.save-credential",
+        "title": "Save credential"
+      },
+      {
+        "id": "news.delete-credential",
+        "title": "Delete credential"
+      },
+      {
+        "id": "news.export-json",
+        "title": "Export data as JSON"
+      },
+      {
+        "id": "news.ai-summarize",
+        "title": "Summarize with AI"
+      },
+      {
+        "id": "news.today-summary",
+        "title": "Today summary"
+      },
+      {
+        "id": "news.search-items",
+        "title": "Search items"
+      },
+      {
+        "id": "news.assistant-fetch",
+        "title": "Fetch via assistant (unavailable)"
+      },
+      {
+        "id": "news.quota-status",
+        "title": "Daily quota status"
+      }
     ],
     "assistantTools": [
       {
@@ -93,7 +190,11 @@
         "argsSchema": {
           "type": "object",
           "properties": {
-            "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
           }
         }
       },
@@ -106,10 +207,19 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["keyword"],
+          "required": [
+            "keyword"
+          ],
           "properties": {
-            "keyword": { "type": "string", "minLength": 1 },
-            "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+            "keyword": {
+              "type": "string",
+              "minLength": 1
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
           }
         }
       },
@@ -122,9 +232,14 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["sourceId"],
+          "required": [
+            "sourceId"
+          ],
           "properties": {
-            "sourceId": { "type": "string", "minLength": 1 }
+            "sourceId": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
@@ -137,23 +252,46 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["name", "kind", "url"],
+          "required": [
+            "name",
+            "kind",
+            "url"
+          ],
           "properties": {
-            "name": { "type": "string", "minLength": 1 },
-            "kind": { "type": "string", "enum": ["rss", "hn", "reddit", "github-trending", "youtube-rss"] },
-            "url": { "type": "string", "minLength": 1 },
-            "circleId": { "type": "string" }
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "rss",
+                "hn",
+                "reddit",
+                "github-trending",
+                "youtube-rss"
+              ]
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "circleId": {
+              "type": "string"
+            }
           }
         }
       }
     ],
-    "routes": [
-      {
-        "id": "settings",
-        "title": "新闻设置",
-        "component": "SettingsPage",
-        "header": true
-      }
+    "uiEvents": [
+      "plugin:news:refreshed"
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

@@ -6,12 +6,12 @@
 
 |           | 桌面                                            | 移动                                                  |
 | --------- | ----------------------------------------------- | ----------------------------------------------------- |
-| 入口      | `src/entry.ts` → `mountApp` + `mountPreview`    | `src/index.ts` → `activate` / `deactivate`            |
+| 入口      | `desktop/App.tsx` → `mount(NewsApp)`（NSH TSX，共享界面与纯逻辑在 `shared/`，产物 `bundle.js`） | `mobile/App.tsx` → `mount(NewsApp)`（同一套 `shared/` 共享界面） |
 | 插件形态  | `full`（`platform: "both"`）                    | `full`（`platform: "both"`）                          |
 | 宿主位置  | 宿主侧边栏「新闻」                              | 宿主壳应用列表「新闻」                                |
 | Rust 来源 | `rust/plugin`（同一 crate）                     | `rust/plugin`（`wasmnest.sharedRustManifest` 指向它） |
 | 产物      | `wasmnest_plugin_news.wasm`                     | 同一份 `.wasm`                                        |
-| 运行面    | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置整页 | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 设置二级页      |
+| 运行面    | 今日（可筛选圈子）/ 热榜 / 收藏三段 + 主面内自绘设置页（`reportRoute` 上报） | 同左（设置是应用内二级页，不再走宿主 `routes`） |
 
 ## 功能特性
 
@@ -72,11 +72,15 @@
 
 `plugin.json.contributes.assistantTools` 声明四个工具：`news.today-summary`（读今日头条）、`news.search-items`（搜索本地条目）、`news.refresh-source`（刷新单源）、`news.add-source`（新增源）。前两个只读，后两个为写风险。助手侧调用与界面走同一套命令与校验。
 
-### 双端运行面
+### 双端运行面（NSH TSX）
 
-- 桌面：设置是整页二级面（非弹窗），竖排六页签（源 / 圈子 / AI / 日志 / 数据 / 关于），文字「返回」；源与圈子的新增 / 编辑一律走弹窗。回到顶部使用 SDK 共享组件。
-- 移动：顶部分段 + 左右横滑切页；首次补抓显示抓取加载弹窗；下拉才展开截止时间 / 配额 / 失败源等详情；设置走宿主二级页，同样六页签。返回逐级回到列表 / 主界面。回到顶部保留应用内组件（需要跟随信息流 / 详情 / 设置三个不同滚动区）。
-- 双端 i18n 均为构建期预编译（zh-CN / en），不依赖运行时消息编译器。
+- 双端共享 `shared/`（signal store、纯逻辑、i18n、自有 `ui` 层与全部界面组件）；`desktop/App.tsx` 与 `mobile/App.tsx` 都是 `mount(NewsApp)`，同一份 `bundle.js` 源码按 `HostBridge.params.platform` 适配触控目标与阅读功能。
+- 顶部分段：今日（含圈子 chips）/ 热榜 / 收藏；详情是覆盖在一级视图上的二级面（摘要 / 正文阅读切换，返回键逐层消费：复制失败浮层 → 阅读态 → 摘要 → 详情 → 设置 → 交平台）。
+- 设置是**主面内自绘二级面**（六页签：源 / 圈子 / AI 摘要 / 抓取记录 / 数据 / 关于），路由变化经 `bridge.reportRoute` 上报（`/settings`、`/today`、`/hot`、`/saved`、`/item/<id>`、`/hot/<rank>`）；原 `contributes.routes` 已移除（A7）。
+- 事件：`plugin.json.contributes.uiEvents = ["plugin:news:refreshed"]`，TSX 经 `HostBridge.onPluginEvent` 订阅并在 `cleanup` 释放；刷新事件到来时重载列表 / 源 / 圈子 / 配额。旧 Tauri `listen` 已移除。
+- 复制链接：先 `news.copy-link`，失败回退 `host.clipboard_write`，仍失败展示可选中链接浮层（不伪造成功）；外链打开走 `host.open_external_url`，失败显性 toast。
+- 原文快照（A8）：宿主未装配浏览器渲染能力，阅读态「原文」入口**显性禁用**并给出原因（`news.reader.snapshot.unavailable`），不调用 `news.capture-page`。
+- 双端 i18n 合并为 `shared/i18n`（zh-CN / en 全量 key 对齐，`{param}` 插值，跟随宿主 locale 事件）。
 
 ## 使用方式
 
@@ -98,10 +102,11 @@
 | `rust/plugin/src/platform.rs`                                  | 运行期端探测：定时器与系统剪贴板只在桌面可用，未知端值显性失败                                                                                                        |
 | `rust/plugin/src/host_ports.rs`                                | 端口 trait 的宿主实现；只做类型转换与错误分类，判据全在核里                                                                                                           |
 | `rust/plugin/src/lib.rs`                                       | 激活 / 停用、命令分派、刷新与配额锁、关闭信号                                                                                                                         |
-| `desktop/src/components/`                                      | NewsView / NewsCard / NewsDetail / NewsReader / HotBoardPanel / SettingsPanel / SourceForm / CircleForm / CredentialForm / QuotaBar / DetailPage / 预览面 |
-| `desktop/src/composables/`                                     | `useNewsFeed`（列表 / 详情 / 刷新 / 收藏）/ `useSettings` / `useReader` / `useHotBoard` / `useLifecycle`                                                              |
-| `mobile/src/components/`                                       | NewsView / NewsCard / HotBoardPanel / HotDetail / SettingsPage / SourceForm / CircleForm / CredentialForm / QuotaBar / BackToTopButton / 抓取加载遮罩                   |
-| `mobile/src/composables/`                                      | `useNewsFeed` / `useHotBoard` / `useSettings` / `useSwipe` / `useLifecycle`                                                                                          |
+| `shared/store.ts`                                              | signal store：信息流 / 详情 / 阅读 / 热榜 / 设置数据 / 事件与返回键编排（全部经 `HostBridge`）                                                                          |
+| `shared/NewsApp.tsx` + `shared/components/`                    | 主界面（FeedPane / HotPane / DetailPane / SettingsPane / forms）                                                                                                       |
+| `shared/{types,format,errors,validation,lifecycle,scroll,swipe}.ts` | 纯逻辑：类型、展示格式化、错误分类（含 NSH 错误信封）、表单校验、失活守卫、滚动曲线与手势轴判定                                                                      |
+| `shared/{ui.tsx,i18n/}`                                        | 自有 UI 层（Button / TextField / SelectField / NumberField / Switch / Tabs / Modal / ConfirmDialog / Notice / EmptyState）与合并后的双端文案表                          |
+| `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json` / `theme.json` | NSH 入口、宿主能力声明与语义 token；构建脚本 `scripts/build.js`（`nsh build` + cargo wasm32-wasip3 共享 crate）                                                       |
 
 ### 关键约定
 
@@ -109,7 +114,8 @@
 - **核零 SDK 依赖**：出网、库、剪贴板、定时器全经端口；插件层 1:1 委派，不在适配层做业务判据。
 - **双端单产物**：移动端在运行期探测平台后拒绝阅读与原文快照命令（在参数解析前报 `unknown command`）；桌面才注册定时器与系统剪贴板。热榜命令双端同名可用。失败不伪装成功。
 - **错误契约**：命令失败统一 `Err`，消息形如 `<分类码>: <原因>`；抓取失败不是命令错误，`news.refresh-*` 以结果字段返回并按源展示。
-- **构建目标**：双端共享产物源使用 `wasm32-unknown-unknown` + SDK `componentize` 工具，不使用桌面常见的 wasip3 直出；移动端 `build` 直接指向平台仓 `wasmnest-mobile/scripts/plugin-build.js`（SDK CLI 不读 `sharedRustManifest`）。
+- **构建目标**：双端共享产物源（`apps/news/rust/plugin`，`wasm32-wasip3`）由两端各自的 `scripts/build.js` 构建（`nsh build` → cargo → 复制产物并注入 `wasmHash`）；`test:run` 为 `nsh test`，`nsh check` 做类型检查。
+- **NSH 宿主能力**：`nsh.json` 声明 `app.invoke` / `app.backResult` / `route` / `host.clipboard_write` / `host.open_external_url` / `host.save_file` / `host.plugin_list_loaded`；界面不直接调网络 / 文件 / 剪贴板原语。
 
 ## 命令面
 
@@ -169,41 +175,33 @@
 
 ### 桌面（`apps/news/desktop/`）
 
-| 命令                                                   | 说明                                                                                         |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `pnpm install`                                         | 安装依赖                                                                                     |
-| `pnpm run dev`                                         | `build.js --watch`                                                                           |
-| `pnpm run dev:host`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`，宿主 watcher 热重载）                            |
-| `pnpm run build`                                       | vite → cargo（`wasm32-unknown-unknown`）→ componentize → `.build/plugins/com.wasmnest.news/` |
-| `pnpm run build:frontend` / `build:rust`               | 分段构建                                                                                     |
-| `pnpm run test:run`                                    | vitest 单测                                                                                  |
-| `cargo test --manifest-path ../rust/core/Cargo.toml`   | 共享核 native 单测                                                                           |
-| `cargo test --manifest-path ../rust/plugin/Cargo.toml` | 插件层 native 单测（不展开 `#[plugin_api]` 宏）                                              |
+| 命令 | 说明 |
+| --- | --- |
+| `nsh check` | 类型检查（生成 `.nsh/types`） |
+| `nsh test` | 无头测试：纯逻辑 8 项 + 界面 8 项 |
+| `pnpm run dev` / `pnpm run build` | `scripts/build.js`（`nsh build` → cargo wasm32-wasip3 共享 crate → `.build/plugins/com.wasmnest.news/`）；`dev` 为 watch |
+| `pnpm run dev:host` | 起真实桌面宿主（产物写 `.dev-host/plugins`） |
+| `pnpm run build:frontend` / `build:rust` | 分段构建 |
+| `cargo test --offline --manifest-path ../rust/core/Cargo.toml` | 共享核 native 单测 |
+| `cargo test --offline --manifest-path ../rust/plugin/Cargo.toml` | 插件层 native 单测（29 项） |
 
 ### 移动（`apps/news/mobile/`）
 
-| 命令                | 说明                                                                     |
-| ------------------- | ------------------------------------------------------------------------ |
-| `pnpm install`      | 安装依赖                                                                 |
-| `pnpm run dev`      | SDK dev-shell（命令走 mock，不跑 WASM）                                  |
-| `pnpm run build`    | 直接调平台仓 `wasmnest-mobile/scripts/plugin-build.js`（需 R1 同场布局） |
-| `pnpm run test:run` | vitest 单测                                                              |
+| 命令 | 说明 |
+| --- | --- |
+| `nsh check` | 类型检查 |
+| `nsh test` | 无头测试：纯逻辑 8 项 + 移动界面 3 项 |
+| `pnpm run build` / `pnpm run dev` | 自有 `scripts/build.js`（替换已删除的平台 `plugin-build.js`） |
 
-### 端到端（应用仓根）
+### 端到端
 
-```bash
-node scripts/e2e.mjs --app news --isolate          # 桌面单端；--isolate 让数据落临时目录
-node scripts/e2e-mobile.mjs --app news             # 真机单端：真宿主 + 真 wasm
-```
-
-桌面 `--isolate` 会新建测试源 / 圈子 / 凭据，跑完即弃。真实网络抓取、跨源合并、授权源有效性与 AI 真实摘要不在自动化套件内，按 `docs/verification/news.md` 人工验证。
+旧 Tauri WDIO E2E（`e2e/specs/news.spec.ts` 等）随 Tauri 退役不可复用；当前验证为 `nsh check` / `nsh test` / `pnpm run build` + Rust native 单测。真实宿主窗口目验与移动真机验收按平台前置（Android 嵌套 `AppView`）记录缺口，见 `DESIGN.md`。
 
 ## 测试
 
-- **桌面单测**（16 个文件）：挂载契约与预览面、信息流 / 详情两分支、设置与源 / 圈子弹窗、热榜、格式化、配额条、生命周期守卫与卸载后迟到结果、抓取加载遮罩。
-- **移动单测**（11 个文件）：契约、信息流与详情、热榜、设置页、横滑仲裁、滚动与回到顶部、配额条、抓取加载遮罩、卸载后迟到结果。
-- **共享核 / 插件层 native 单测**：URL 归一化、去重判据、热度分与窗口、补抓 / 防抖 / 退避、展示与入库配额、RSS / Atom / JSON / 榜单解析、正文抽取与容量淘汰、AI 请求与截断、命令预算、优雅关闭、双端命令清单与平台拒绝分支。
-- **E2E**：`e2e/specs/news.spec.ts`（桌面 30 例）、`e2e/mobile/news-shell.spec.ts`（真机 7 例）。
+- **桌面 `nsh test`（16 项）**：纯逻辑 8 项（格式化 / 错误解析含 NSH 信封 / 源·圈子·凭据·配额表单校验 / 生命周期守卫与失活识别 / 滚动曲线与横滑手势 / i18n 对齐与常量）；无头界面 8 项（首屏取数与圈子筛选 / 详情已读与收藏与复制兜底 / 宿主剪贴板与外链失败提示 / 刷新横幅与 `plugin:news:refreshed` 事件重载 / 热榜切换与失败态 / 源表单校验·增改删·后端错误提示 / 圈子·凭据·AI·数据页签（导出下载复制） / 阅读流程与原文快照显性禁用）。
+- **移动 `nsh test`（11 项）**：纯逻辑 8 项 + 无头界面 3 项（首屏与设置主面自绘二级页 `reportRoute` / 返回键逐层消费与根页面交平台 / 复制回退与可选中链接浮层）；断言移动端不调用阅读 / 快照命令。
+- **共享核 / 插件层 native 单测**（29 项）：URL 归一化、去重判据、热度分与窗口、补抓 / 防抖 / 退避、展示与入库配额、解析、正文抽取与容量淘汰、AI 请求与截断、命令预算、优雅关闭、双端命令清单与平台拒绝分支。
 
 ## 排障
 

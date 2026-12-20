@@ -12,6 +12,7 @@
  *   改代码 → build.js --watch 重建 → 宿主 emit plugin:dev-reload → 前端热重载（不重启宿主）
  *
  * 宿主产物缺失时 **fail-visible**：打印「先执行平台仓 `pnpm run host:pack`」并退出。
+ * 不设平台仓 `dev-run.js`（tauri dev 源码流程）回退分支——只维护一条路径，避免双轨。
  *
  * ## 用法
  *
@@ -23,8 +24,15 @@
  * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主 + watch
  * ```
  *
- * 宿主窗口起来后进入本 app：侧栏「新闻」（宿主路由 `/news`，见宿主
- * `useShellApps.ts` SURFACE_ROUTES）。
+ * 宿主窗口起来后进入本 app：主屏「服务」区的「新闻」（宿主路由 `/news`，
+ * 见宿主 `useShellApps.ts` SURFACE_ROUTES）。
+ *
+ * ## 约定
+ *
+ * - 产物目录形如 `<plugins-dir>/<appId>/{index.js,plugin.json,icon.svg,<rustLib>.wasm}`，
+ *   `build.js --out <plugins-dir>` 只写自己那层，多个 app 可共用同一 plugins 目录。
+ * - 宿主产物固定 debug profile：`PluginDevWatcher` 被 `#[cfg(debug_assertions)]` 包住，
+ *   release 宿主没有热重载。
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -40,6 +48,8 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
+const IS_WIN = process.platform === 'win32'
+const IS_MAC = process.platform === 'darwin'
 
 // ==================== 参数 ====================
 
@@ -48,11 +58,12 @@ function flagValue(flag) {
   const i = argv.indexOf(flag)
   return i !== -1 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : null
 }
-const hostArg = flagValue('--host')
+const hostArg = flagValue('--host')  // WASMNEST_HOST_BIN / WASMNEST_HOST_APP 由解析器统一读
 const pluginsDirArg = flagValue('--plugins-dir')
 const skipBuild = argv.includes('--skip-build')
 
-// 已移除的开关：不再保留平台仓 dev-run.js 回退与其专属的 --solo。
+// 已移除的开关：不再保留平台仓 dev-run.js 回退（`--dev-run`）与其专属的 `--solo`。
+// 传了就报错，避免被静默忽略后用户以为生效。
 for (const removed of ['--dev-run', '--solo']) {
   if (argv.includes(removed)) {
     console.error(`[dev-host] ✗ ${removed} 已移除：dev-host 只走宿主构建产物一条路径。`)
@@ -89,12 +100,18 @@ const APP_OUT_DIR = join(PLUGINS_DIR, pluginId)
 
 // ==================== 宿主运行时解析（单一入口：scripts/host-runtime.mjs） ====================
 
+/**
+ * 宿主来源只有解析器一条路：显式（--host / WASMNEST_HOST_BIN / WASMNEST_HOST_APP）
+ * → 本机平台仓 host:pack 产物 → 已下载缓存 → 都没有则打印可执行指引退出。
+ * 本脚本**不再自己拼平台仓路径 / 扫宿主目录**（G2 票 D2：六份重复解析收敛为一份）。
+ */
 const host = resolveHostRuntime({ explicit: hostArg })
 if (!host) {
   console.error(hostRuntimeMissingHint())
   process.exit(1)
 }
 
+// 版本兼容检查：此前只是 warning，且提示语（「重新 host:pack」）对下载来的宿主是错的。
 try {
   assertHostCompatible(host.meta, hostExpectations())
 } catch (e) {
@@ -109,6 +126,7 @@ console.log(
     `wit=${host.meta.witVersion}, mountContract=${host.meta.mountContract}, builtAt=${host.meta.builtAt}）`,
 )
 console.log(`[dev-host] app 产物目录：${APP_OUT_DIR}`)
+
 
 // ==================== 1. 构建本 app 到产物目录 ====================
 
@@ -129,13 +147,15 @@ if (skipBuild) {
 // ==================== 2. 起宿主（插件目录经 env 递入） ====================
 
 console.log('\n[dev-host] 启动宿主（WASMNEST_PLUGINS_DIR 指向 app 产物目录）')
-console.log('[dev-host] 进入应用：宿主窗口 → 侧栏「新闻」（路由 /news）')
+console.log('[dev-host] 进入应用：宿主窗口 → 主屏「服务」区「新闻」（路由 /news）')
 console.log('[dev-host] Ctrl+C 结束（宿主与 watch 一并回收）')
 
 const childEnv = { ...process.env, WASMNEST_PLUGINS_DIR: PLUGINS_DIR }
 const hostProc = spawn(host.bin, [], { cwd: dirname(host.bin), stdio: 'inherit', env: childEnv })
 
 // ==================== 3. 起本 app 前端 watch ====================
+// 重建 → 宿主 PluginDevWatcher → plugin:dev-reload → 前端热重载。宿主是构建产物
+// （非 tauri dev），写产物不会再触发宿主重建，故无需等待门控，直接起。
 const watchProc = spawn(
   process.execPath,
   ['scripts/build.js', '--watch', '--out', PLUGINS_DIR],
@@ -166,9 +186,10 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 /**
- * 期望的宿主版本事实：
- * - `sdkVersion` = 本 app 工程里实际装着的桌面 SDK 版本；
- * - `witVersion` / `mountContract` = 应用仓 `host-runtime.lock.json`（缺 lock 即退出）。
+ * 期望的宿主版本事实（D15）：
+ * - `sdkVersion` = 本 app 工程里**实际装着**的桌面 SDK 版本（wasm / 前端产物就是按它生成的）；
+ * - `witVersion` / `mountContract` = 应用仓 `host-runtime.lock.json`（缺 lock 即退出，
+ *   不猜默认值——猜出来的版本号会让真正的错位静默通过）。
  */
 function hostExpectations() {
   const lock = readHostRuntimeLock()
@@ -185,7 +206,7 @@ function hostExpectations() {
   }
 }
 
-/** 本 app 依赖里实际安装的桌面 SDK 版本（未装依赖 = 退 lock 的期望值） */
+/** 本 app 依赖里实际安装的桌面 SDK 版本（未装依赖 = 拿不到，退回 lock 的期望值） */
 function installedSdkVersion() {
   try {
     const pkg = join(

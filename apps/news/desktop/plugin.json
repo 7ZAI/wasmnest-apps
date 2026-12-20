@@ -12,7 +12,6 @@
   },
   "description": "个人新闻聚合：按源与圈子汇集 24 小时内的信息条。\n使用：侧边栏「新闻」→ 今日 / 热榜 / 收藏三段切换 → 点卡片看摘要与来源。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_news",
   "icon": "icon.svg",
@@ -274,6 +273,16 @@
           }
         }
       }
+    ],
+    "uiEvents": [
+      "plugin:news:refreshed"
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

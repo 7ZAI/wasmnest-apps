@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### 变更（NSH 前端迁移）
+
+- 双端前端从 Vue 3 + Vite 挂载包 / 移动壳运行面重写为 NSH TSX（`nsh-ui/1`）：新增 `shared/`（signal store、纯逻辑、合并 i18n、自有 `ui` 层、FeedPane / HotPane / DetailPane / SettingsPane / forms）、`desktop/App.tsx` 与 `mobile/App.tsx`、`nsh.json`、`theme.json`、自有 `scripts/build.js`；删除旧 Vue / Vite / Vitest / preview / devMock / `entry.ts` / `activate` 与旧 SDK / `@tauri-apps/api` 依赖。
+- `plugin.json` 双端去 `main`、补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`、补 `contributes.uiEvents = ["plugin:news:refreshed"]`；移动端移除 `contributes.routes`（设置改为应用主面内自绘二级页 + `reportRoute`，A7）。Rust 双端共享产物与 36 / 30 条命令不变。
+- `shared/store.ts` 经 `HostBridge` 覆盖信息流 / 详情 / 热榜 / 设置读写 / 阅读 / 导出 / 自动抓取；`onPluginEvent` 消费 `plugin:news:refreshed`；复制链接优先 `news.copy-link`，失败回退 `host.clipboard_write`，仍失败展示可选中链接；外链走 `host.open_external_url`；导出下载走 `host.save_file`。
+- 原文快照（A8）在阅读态显性禁用「原文」入口并给出宿主未装配浏览器渲染能力的原因，不调用 `news.capture-page`。
+- `test:run` 改为 `nsh test`：桌面 16 项（纯逻辑 8 + 无头界面 8）、移动 11 项（纯逻辑 8 + 移动界面 3）；新增 `DESIGN.md` 并更新 `README.md`。
+
 ### 新增
 
 - 桌面设置页「数据」与「关于」重做：数据页按卡片分区管理自动抓取、配额、阅读缓存与导出；关于页展示应用信息、能力清单、双端差异与数据隐私说明。
