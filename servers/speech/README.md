@@ -6,11 +6,11 @@
 
 |           | 桌面                                             | 移动                                       |
 | --------- | ------------------------------------------------ | ------------------------------------------ |
-| 入口      | `src/entry.ts` → `mountApp`                      | `src/index.ts` → `activate` / `deactivate` |
+| 入口      | `desktop/App.tsx`（NSH TSX，共享界面 `shared/`） | `mobile/App.tsx`（NSH TSX，共享界面 `shared/`） |
 | 插件形态  | `full`，`type: internal-business`（服务型 wasm） | 同左                                       |
 | 宿主位置  | 系统服务页 `/speech`                             | 宿主「服务」页运行面                       |
 | Rust 来源 | `rust/plugin` + 共享核 `rust/core`               | `mobile/rust` + 共享核 `rust/core`         |
-| 产物      | `wasmnest_plugin_speech.wasm`                    | 同名 `.wasm`（移动组件化）                 |
+| 产物      | `bundle.js` + `wasmnest_plugin_speech.wasm`      | 同名 `bundle.js` + `.wasm`（NSH 运行面）   |
 | 通道      | 仅远端（OpenAI 兼容 / 讯飞 RTASR）               | 仅远端（OpenAI 兼容 / 讯飞 RTASR）         |
 
 ## 功能特性
@@ -66,10 +66,11 @@
 | `rust/plugin/src/jobs.rs` / `remote.rs`                          | 识别任务管理与远端 OpenAI / 讯飞调用                                       |
 | `rust/plugin/src/settings.rs` / `records.rs` / `replay_cache.rs` | 设置 KV、200 条记录 FIFO、失败音频缓存                                     |
 | `mobile/rust/src/`                                               | 移动插件：远端设置 / 凭据加密 / 提交轮询 / 记录                            |
-| `desktop/src/views/SpeechView.vue`                               | 桌面服务页（远端配置 / 分享 / 探测 / 诊断 / 记录）                         |
-| `desktop/src/composables/useSpeechService.ts`                    | 桌面取数与动作、100 ms 采集轮询                                            |
-| `mobile/src/components/SpeechSurface.vue`                        | 移动服务页（扫码导入 / 远端配置 / 记录）                                   |
-| `mobile/src/utils/credentialKey.ts`                              | 移动凭据密钥持久化与降级                                                   |
+| `shared/SpeechApp.tsx`                                           | 双端根组件（桌面诊断 / 分享二维码；移动导入 / 设备录音缺口说明）           |
+| `shared/store.ts`                                                | signal store：设置 / 探测 / 分享 / 100 ms 采集轮询 / 任务轮询 / 导入       |
+| `shared/form.ts` / `validation.ts` / `speechShare.ts` / `qr.ts`  | 表单与校验、分享载荷解析、纯 TS QR 矩阵与画布规划                          |
+| `shared/logic.ts` / `i18n/` / `ui.tsx`                           | 回执归一、错误分类、格式化、凭据密钥、文案与 styled 组件层                 |
+| `desktop/` / `mobile/`                                           | NSH 入口 `App.tsx`、`nsh.json`、`theme.json`、`plugin.json`、构建脚本与测试 |
 
 ### 关键约定
 
@@ -169,6 +170,17 @@
 | 移动导入后提示凭据不可读           | WebView 本地存储不可用导致只有会话密钥；重新导入或录入，界面会显性提示密钥未持久化                                        |
 | 记录页为空                         | 记录只在真实识别调用时写入；服务页自身的配置 / 探测不产生识别记录                                                         |
 | 桌面诊断有实时文本、调用方没有     | 诊断与正式听写共用采集链路但入口独立；调用方需经互调 API / 助手工具发起任务                                               |
+
+## NSH 迁移说明（2026-12-19）
+
+- 界面由 Vue + Vite 改为 NSH TSX（入口根 `App.tsx` + `nsh.json` + `theme.json`，产物 `bundle.js`）；`plugin.json` 移除旧 `main`，补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`。
+- 桌面分享二维码改为纯 TS 矩阵编码（`shared/qr.ts`，byte 模式 / 纠错 M） + NSH `Canvas` 绘制，保留风险确认、60 秒倒计时自动销毁与手动关闭；`speech.share-create` 命令不变。
+- 桌面诊断录音通过 `speech.capture-start` / `capture-pull`（100 ms）/ `capture-stop` / `capture-abort` 驱动，`setActive(false)` 暂停轮询，`cleanup` 时中止并释放；任务轮询 600 ms。
+- 移动端凭据密钥持久化从 WebView `localStorage` 改为 `app.storage.get/set`（`nsh.json` 声明），启动时调用 `speech.crypto-init`；存储不可用时显示仅本次会话有效。
+- 移动端分享导入：扫码入口显式标注暂不可用（H4），保留粘贴 `wasmnest://speech-remote/v2/...` 分享链接 → 预览 → 确认导入并启用；保存携带 nonce。
+- 移动端页内测试录音：宿主无麦克风采集能力（H3），页面显式展示「当前平台不支持页内测试录音」，保留设置 / 探测 / 记录可用；不再使用 `getUserMedia` / `AudioContext`。
+- 已知缺口：真实宿主窗口截图 / 明暗视觉核对未在本机执行；真实手机扫码未验证；移动真机验收受 Android 嵌套 `AppView`（H7）平台前置阻塞。
+- NSH 无需新增权限：`nsh.json` 的 `capabilities.host` 仅有 `app.invoke` / `app.backResult` / `route`（移动另有 `app.storage.get/set`）；`plugin.json` 权限集合保持不变。
 
 ## 相关文档
 

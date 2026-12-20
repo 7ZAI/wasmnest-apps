@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### 变更
+
+- NSH 迁移（双端）：桌面与移动界面统一为 NSH TSX（共享 `shared/`，入口根 `App.tsx` + `nsh.json` + `theme.json`），`nsh build` 产出 `bundle.js`；`plugin.json` 移除旧 `main`，补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`。
+- 分享二维码改为纯 TS 矩阵编码（`shared/qr.ts`）+ NSH `Canvas` 绘制（移除 `qrcode` DOM 依赖），保留确认、60 秒销毁与关闭。
+- 桌面诊断录音由 NSH store 驱动 100 ms 拉取，`setActive(false)` 暂停、`cleanup` 中止；移动端凭据密钥改存 `app.storage`。
+- 移动端增加分享链接粘贴导入（预览 → 确认 → 启用）；页内测试录音与扫码入口因平台能力缺口显式提示不可用，不再使用 `getUserMedia` / `AudioContext`。
+- Rust SDK 依赖切到已发布 `wasmnest-plugin-api(-mobile) =0.0.5`。
+
+### 移除
+
+- 旧 Vue/Vite 前端链（`entry.ts`、`index.ts`、Vue 组件、`preview/`、Vite/Vitest 配置与 `qrcode` / Vue / Tauri 依赖）。
+
+### 已知缺口
+
+- 移动端页内测试录音（H3）与扫码导入（H4）待宿主能力落地；真实手机扫码未验证。
+- 真实宿主窗口截图 / 明暗两套视觉核对未在本机执行（仅无头验证）；移动真机验收受 Android 嵌套 `AppView` 阻塞。
+
 本文件记录 **Speech**（`com.wasmnest.speech`）的版本变更。桌面与移动端共用同一版本号与发布 tag。
 
 - 版本真源：`servers/speech/{desktop,mobile}/plugin.json` 的 `version`，双端必须一致。

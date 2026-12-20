@@ -12,7 +12,6 @@
   },
   "description": "语音识别服务：给平台内其他应用提供「音频字节 → 文本」的识别能力。桌面端已取消本机识别与本地模型安装，识别全部走远端供应商：OpenAI 兼容的 /v1/audio/transcriptions（multipart，经 host-http 的 bodyBase64）与讯飞实时语音转写 RTASR（wss 流式、binary 直发、边采边出字）。桌面端诊断录音与调用方正式听写共用同一条 capture-stream 链路（实时文本含已定稿段与未定稿尾串），互调 API 也提供流式入口；不自动发送、不自动重试。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "type": "internal-business",
   "rustLibrary": "wasmnest_plugin_speech",
@@ -110,25 +109,48 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["audio"],
+          "required": [
+            "audio"
+          ],
           "properties": {
             "audio": {
               "type": "object",
-              "required": ["dataBase64"],
+              "required": [
+                "dataBase64"
+              ],
               "properties": {
                 "container": {
                   "type": "string",
-                  "enum": ["wav", "mp3", "m4a", "webm", "ogg", "pcm"]
+                  "enum": [
+                    "wav",
+                    "mp3",
+                    "m4a",
+                    "webm",
+                    "ogg",
+                    "pcm"
+                  ]
                 },
-                "dataBase64": { "type": "string" },
-                "sampleRate": { "type": "integer" },
-                "channels": { "type": "integer" }
+                "dataBase64": {
+                  "type": "string"
+                },
+                "sampleRate": {
+                  "type": "integer"
+                },
+                "channels": {
+                  "type": "integer"
+                }
               },
               "additionalProperties": false
             },
-            "language": { "type": "string" },
-            "contextPrompt": { "type": "string" },
-            "callerTag": { "type": "string" }
+            "language": {
+              "type": "string"
+            },
+            "contextPrompt": {
+              "type": "string"
+            },
+            "callerTag": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -142,9 +164,13 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["jobId"],
+          "required": [
+            "jobId"
+          ],
           "properties": {
-            "jobId": { "type": "string" }
+            "jobId": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -158,9 +184,13 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["jobId"],
+          "required": [
+            "jobId"
+          ],
           "properties": {
-            "jobId": { "type": "string" }
+            "jobId": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -178,6 +208,13 @@
           "additionalProperties": false
         }
       }
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

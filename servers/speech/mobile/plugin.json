@@ -12,7 +12,6 @@
   },
   "description": "移动端语音识别服务：支持讯飞实时语音转写（ws://，国内供应商优先）与 OpenAI 兼容的 /v1/audio/transcriptions。移动宿主没有本地识别能力（无 host-audio / host-stt），请求本地或自动通道会得到显性拒绝而不是静默改道。其他应用经跨应用调用面提交 WebView 采集的 Float32 样本；供应商路由、重采样、PCM16 / WAV 编码、分帧、实时文本合并与超时全部在本插件 Rust 层完成，采集页只负责录音与展示。服务页负责配置、凭据存在性、就绪探测、页内测试录音与不落文本 / 音频的元数据记录。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "type": "internal-business",
   "icon": "icon.svg",
@@ -302,6 +301,13 @@
           "additionalProperties": false
         }
       }
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }
