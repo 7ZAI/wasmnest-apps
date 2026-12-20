@@ -34,24 +34,24 @@
 
 ```text
 wasmnest-apps/
-├─ apps/<slug>/desktop/            桌面端应用工程（挂载包形态）
+├─ apps/<slug>/desktop/            桌面端应用工程（已迁 NSH：App.tsx + nsh.json + theme.json + shared/；未迁移：挂载包形态）
 │   ├─ plugin.json                 应用清单（id / platform / pluginType / rustLibrary / permissions / contributes）
-│   ├─ src/entry.ts                挂载契约入口：mountApp(root, env)（可选 mountPreview(root, env)）
-│   ├─ src/preview/                多任务卡片只读预览面（可选能力；见 FRONTEND.md §1.2.1）
-│   ├─ src/appContext.ts           AppMountEnv → PluginContext 适配层
-│   ├─ src/index.ts                dev-shell 兼容出口（仅导出 devMock；主宿主不加载）
-│   ├─ src/components|composables|utils|i18n|__tests__/
+│   ├─ App.tsx + nsh.json + theme.json   NSH 入口 / 宿主能力白名单 / 语义 token（已迁移端点）
+│   ├─ ../shared/                  NSH 共享界面 / signal store / 纯逻辑 / i18n / 自有 ui 层（已迁移端点）
+│   ├─ src/entry.ts + appContext.ts + src/preview/   未迁移端点的挂载 / 预览契约（已迁移端点不保留）
+│   ├─ src/                       未迁移端点的 Vue 组件 / composables / utils / i18n / __tests__
 │   ├─ rust/                       WASM 后端（file-transfer 例外：无本端 rust；Go 路线 app 另有 go/，见 BACKEND.md §9）
-│   ├─ scripts/build.js            vite → cargo/tinygo（双后端：--backend go|rust|both，默认 both 且装 rust）→ 复制产物 → injectWasmHash
-│   ├─ vite.config.ts / vitest.config.ts / tailwind.config.js / postcss.config.js
+│   ├─ scripts/build.js            已迁移：nsh build → cargo wasm32-wasip3 → 复制产物 → injectWasmHash；未迁移：vite → cargo/tinygo → 复制产物
+│   ├─ vite.config.ts / vitest.config.ts / tailwind.config.js / postcss.config.js   仅未迁移端点保留
 │   ├─ package.json + pnpm-lock.yaml + pnpm-workspace.yaml    ← 独立 workspace
 │   └─ icon.svg
-├─ apps/<slug>/mobile/             移动端应用工程（宿主壳运行面）
+├─ apps/<slug>/mobile/             移动端应用工程（已迁 NSH：App.tsx + nsh.json + shared/；未迁移：宿主壳运行面）
 │   ├─ plugin.json
-│   ├─ src/index.ts                activate(context) / deactivate()
+│   ├─ App.tsx                     NSH 入口（已迁移端点，共享 ../shared/）
+│   ├─ src/index.ts                activate(context) / deactivate()（未迁移端点）
 │   ├─ src/<domain>/               按域组织（bedcode 尤其明显：app / host / terminal / task / settings）
 │   ├─ rust/ 或 wasmnest.sharedRustManifest（file-transfer）
-│   └─ vite.config.ts（经 SDK wasmnestPlugin()）
+│   └─ vite.config.ts（仅未迁移端点：经 SDK wasmnestPlugin()）
 ├─ servers/<slug>/{desktop,mobile}/  服务型 wasm（L1 基础服务 / L2 内部业务；结构与应用**完全一致**）
 ├─ shared/qr-scanner/              仓级共享前端扫码栈（四端经 @qr-scanner/* 引用；测试同目录）
 ├─ apps/file-transfer/rust/
@@ -107,18 +107,20 @@ bedcode 桌面 Rust 后端按三层组织：`src/entry/`（宿主入口与适配
 
 | 目录 slug | 插件 id | 端 | 前端入口 | pluginType | rustLibrary | Rust crate（包名 / 位置） |
 | --- | --- | --- | --- | --- | --- | --- |
-| ai-chatbox（不随宿主安装包；apps 开发范例 / 多语言与 worker 验证载体，见 [ADR 0012](adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md)） | `com.wasmnest.ai-chatbox` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_ai_chatbox`（两端同名） | `wasmnest-plugin-ai-chatbox` @ `desktop/rust`（桌面产物改由 `desktop/go` TinyGo 构建，issue #21 试点；rust/ 源保留至合流清理）；`wasmnest_plugin_ai_chatbox` @ `mobile/rust` |
-| bedcode（显示名 BedCode） | `com.wasmnest.bedcode` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `bedcode_plugin_terminal_session`（两端同名） | `bedcode-plugin-terminal-session` @ `desktop/rust`；`bedcode_plugin_terminal_session` @ `mobile/rust` |
-| file-transfer | `com.wasmnest.file-transfer` | desktop + mobile（`platform: "both"`） | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_file_transfer`（两端同名） | 单产物 `wasmnest-plugin-file-transfer` @ `apps/file-transfer/rust/plugin`；共享核 `wasmnest-file-transfer-core` @ `apps/file-transfer/rust/core` |
-| news | `com.wasmnest.news` | desktop + mobile（`platform: "both"`） | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_news`（两端同名） | 单产物 `wasmnest-plugin-news` @ `apps/news/rust/plugin`；共享核 `wasmnest-news-core` @ `apps/news/rust/core` |
-| monitor（**`servers/` 分组**） | `com.wasmnest.monitor` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_monitor`（两端同名） | `wasmnest-plugin-monitor` @ `servers/monitor/desktop/rust`；`wasmnest_plugin_monitor` @ `servers/monitor/mobile/rust` |
-| assistant（Nest，**`servers/` 分组**，M1） | `com.wasmnest.assistant` | desktop + mobile | `entry.ts` / `index.ts` | 双端 `full` | `wasmnest_plugin_assistant`（双端单产物） | 共享 crate `wasmnest-plugin-assistant` @ `servers/assistant/rust/plugin`（sharedRustManifest 模式，同 file-transfer 口径）；TS 共享核 @ `servers/assistant/shared/` |
-| auth-center（**`servers/` 分组**） | `com.wasmnest.auth-center` | desktop | `servers/auth-center/desktop/src/entry.ts` | `full` | `wasmnest_plugin_auth_center` | `wasmnest-plugin-auth-center` @ `servers/auth-center/desktop/rust` |
-| net-config（**`servers/` 分组**；显示名「远程服务」） | `com.wasmnest.net-config` | desktop + mobile | `servers/net-config/desktop/src/entry.ts` / `servers/net-config/mobile/src/index.ts` | `full` | `wasmnest_plugin_net_config`（双端单产物） | `wasmnest-plugin-net-config` @ `servers/net-config/desktop/rust`（移动经 `sharedRustManifest` 指同一 crate；共享纯逻辑 @ `servers/net-config/shared/`） |
-| speech（**`servers/` 分组**） | `com.wasmnest.speech` | desktop | `servers/speech/desktop/src/entry.ts` | `full` | `wasmnest_plugin_speech` | `wasmnest-plugin-speech` @ `servers/speech/rust/plugin`；共享核 `wasmnest-speech-core` @ `servers/speech/rust/core` |
-| vision（**`servers/` 分组**；显示名「图像识别」） | `com.wasmnest.vision` | desktop + mobile | `servers/vision/desktop/src/entry.ts` / `servers/vision/mobile/src/index.ts` | 双端 `full` | `wasmnest_plugin_vision`（两端同名，各一份产物） | `wasmnest-plugin-vision` @ `servers/vision/rust/plugin`；`wasmnest_plugin_vision` @ `servers/vision/mobile/rust`；共享核 `wasmnest-vision-core` @ `servers/vision/rust/core` |
+| ai-chatbox（不随宿主安装包；apps 开发范例 / 多语言与 worker 验证载体，见 [ADR 0012](adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md)；已迁 NSH） | `com.wasmnest.ai-chatbox` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_ai_chatbox`（两端同名） | `wasmnest-plugin-ai-chatbox` @ `apps/ai-chatbox/desktop/rust`；`wasmnest_plugin_ai_chatbox` @ `apps/ai-chatbox/mobile/rust`；共享界面 / 纯逻辑 / 协议适配 @ `apps/ai-chatbox/shared/`；`desktop/go/` 为历史 Go 试验源码（保留，不再由统一 NSH 构建链构建） |
+| bedcode（显示名 BedCode；NSH 分片迁移中，切片 1–7 已迁、移动共享页面同构，旧 Vue 源码暂留作迁移输入） | `com.wasmnest.bedcode` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 / 纯逻辑 / i18n @ `apps/bedcode/shared/`，产物 `bundle.js`） | 双端 `full` | `bedcode_plugin_terminal_session`（两端同名） | `bedcode-plugin-terminal-session` @ `desktop/rust`；`bedcode_plugin_terminal_session` @ `mobile/rust` |
+| file-transfer（已迁 NSH） | `com.wasmnest.file-transfer` | desktop + mobile（`platform: "both"`） | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 / store / 纯逻辑在 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_file_transfer`（两端同名） | 单产物 `wasmnest-plugin-file-transfer` @ `apps/file-transfer/rust/plugin`；共享核 `wasmnest-file-transfer-core` @ `apps/file-transfer/rust/core` |
+| news（已迁 NSH） | `com.wasmnest.news` | desktop + mobile（`platform: "both"`） | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_news`（两端同名） | 单产物 `wasmnest-plugin-news` @ `apps/news/rust/plugin`；共享核 `wasmnest-news-core` @ `apps/news/rust/core`；共享界面 / 纯逻辑 @ `apps/news/shared/` |
+| lanbitou（显示名「烂笔头」；已迁 NSH） | `com.wasmnest.lanbitou` | desktop | `desktop/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | `full` | `wasmnest_plugin_lanbitou` | `wasmnest-plugin-lanbitou` @ `apps/lanbitou/desktop/rust`；共享界面 / 纯逻辑 @ `apps/lanbitou/shared/` |
+| latency-bench（不随宿主安装包；已迁 NSH） | `com.wasmnest.latency-bench` | desktop | `desktop/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | `full` | `wasmnest_plugin_latency_bench` | `wasmnest-plugin-latency-bench` @ `apps/latency-bench/desktop/rust`；共享界面 / 纯逻辑 @ `apps/latency-bench/shared/` |
+| monitor（**`servers/` 分组**，已迁 NSH） | `com.wasmnest.monitor` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_monitor`（两端同名） | `wasmnest-plugin-monitor` @ `servers/monitor/desktop/rust`；`wasmnest_plugin_monitor` @ `servers/monitor/mobile/rust` |
+| assistant（Nest，**`servers/` 分组**，已迁 NSH） | `com.wasmnest.assistant` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_assistant`（双端单产物） | 共享 crate `wasmnest-plugin-assistant` @ `servers/assistant/rust/plugin`（sharedRustManifest 模式，同 file-transfer 口径）；共享界面 / 纯逻辑 / 本地 Agent 循环 @ `servers/assistant/shared/` |
+| auth-center（**`servers/` 分组**，已迁 NSH） | `com.wasmnest.auth-center` | desktop | `servers/auth-center/desktop/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | `full` | `wasmnest_plugin_auth_center` | `wasmnest-plugin-auth-center` @ `servers/auth-center/desktop/rust` |
+| net-config（**`servers/` 分组**，已迁 NSH；显示名「远程服务」） | `com.wasmnest.net-config` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | `full` | `wasmnest_plugin_net_config`（双端单产物） | `wasmnest-plugin-net-config` @ `servers/net-config/desktop/rust`（移动构建复用同一 crate；共享界面 / 纯逻辑 @ `servers/net-config/shared/`） |
+| speech（**`servers/` 分组**，已迁 NSH） | `com.wasmnest.speech` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_speech` | `wasmnest-plugin-speech` @ `servers/speech/rust/plugin`；`wasmnest_plugin_speech` @ `servers/speech/mobile/rust`；共享核 `wasmnest-speech-core` @ `servers/speech/rust/core`；共享界面 / 纯逻辑 @ `servers/speech/shared/` |
+| vision（**`servers/` 分组**，已迁 NSH；显示名「图像识别」） | `com.wasmnest.vision` | desktop + mobile | `desktop/App.tsx` / `mobile/App.tsx`（NSH TSX，共享界面 `shared/`，产物 `bundle.js`） | 双端 `full` | `wasmnest_plugin_vision`（两端同名，各一份产物） | `wasmnest-plugin-vision` @ `servers/vision/rust/plugin`；`wasmnest_plugin_vision` @ `servers/vision/mobile/rust`；共享核 `wasmnest-vision-core` @ `servers/vision/rust/core`；共享界面 / 纯逻辑 @ `servers/vision/shared/` |
 
-> **assistant（Nest）现状（M1，2026-11-13）**：系统级个人助手，独立于 BedCode。双端单产物（共享 Rust crate）+ TS 共享核（`shared/`：agent 循环、provider 适配、记忆、工具目录、共享 UI 组件）。宿主只提供两个通用机制（应用调用桥 `AppControlAPI` + 全局入口），AI 语义全部在应用内。M1 交付：对话流式（OpenAI 兼容 / Anthropic / Gemini，BYOK 密钥槽 + 本地自动密钥加密）、多会话、人格、记忆（收件箱 + 注入 + 每轮提取）、工具运行时（四档风险确认 + 审计）、应用工具（app.list / app.open / app.invoke.* / monitor.snapshot / system.info / time.now / memory.*）。设计真源 = 平台仓 `.scratch/2026-11-11-personal-assistant/spec.md`，票单 = 同目录 `issues/`。
+> **assistant（Nest）现状（2026-12-19，已迁 NSH）**：系统级个人助手，独立于 BedCode。双端单产物（共享 Rust crate）+ 共享 UI / 纯逻辑（`shared/`：本地 Agent 循环（pi-agent-core 最小同形实现，去除 npm 运行时依赖）、provider 适配、记忆、工具目录、NSH TSX 界面）。宿主机制：`contributes.uiEvents` 插件 → UI 事件通道（`assistant:stream:*` / `voice:state`）、应用调用桥（`apps:control` → `host.call` 的 `apps.list/invoke/open`）、全局入口 / 悬浮球 / 设置面板贡献面。M4 交付：对话流式（OpenAI 兼容 / Anthropic / Gemini，BYOK 密钥槽 + 本地自动密钥加密）、多会话、人格、记忆（收件箱 + 注入 + 每轮提取）、工具运行时（四档风险确认 + 审计）、应用工具、设置抽屉（导出走 `host.save_file`）、设置面板贡献面（`surface: settings_panel`）。已知缺口：悬浮球贡献面仅渲染球体（宿主暂无悬浮球 → 主面打开通道）；`apps.list` 不回传目标应用 `assistantTools`；移动端语音输入 / 扫码受 H3 / H4 限制显式不可用（保留粘贴导入）。设计真源 = 平台仓 `.scratch/2026-11-11-personal-assistant/spec.md`。
 
 > **auth-center 现状（issue #6，已注册接管）**：六域全部就位——
 > `rust/src/{pairing,policy,trust,consent,auth_records,auth_http}`（用例自 bedcode 逐字
@@ -208,12 +210,11 @@ apps/<slug>/<end>/ 源码
    └─ <rustLibrary>.wasm
 ```
 
-桌面 app 的 `pnpm run build` 默认写**本仓** `apps/<slug>/desktop/.build/plugins/<appId>/`（CI 打包经 `scripts/ci/build-app.mjs` 的 `--out` staging 收集，`scripts/ci/check-release-purity.mjs` 保证产物里不含宿主痕迹）；平台 `tauri:dev` / `dev-run.js` 需要产物进宿主 resources 时显式 `--out`；移动 app 的 `wasmnest-plugin build` 只产自身 `dist/`，**写进宿主 resources 由平台仓移动构建负责**（`wasmnest-mobile/scripts/plugin-build.js`；file-transfer/mobile 与 news/mobile 的 `build` 已直接指向该包装脚本，因为 SDK CLI 不读 `wasmnest.sharedRustManifest`）。
+桌面 app 的 `pnpm run build` 默认写**本仓** `apps/<slug>/desktop/.build/plugins/<appId>/`（CI 打包经 `scripts/ci/build-app.mjs` 的 `--out` staging 收集，`scripts/ci/check-release-purity.mjs` 保证产物里不含宿主痕迹）；平台 `tauri:dev` / `dev-run.js` 需要产物进宿主 resources 时显式 `--out`；已迁移 NSH 的移动 app（含 file-transfer / news）`build` 为自有 `scripts/build.js`（`nsh build` + cargo wasm → 本端 `.build/plugins/<appId>/`），旧移动 app 的 `wasmnest-plugin build` 才走已删除的平台包装脚本。
 
 **发布产物（CI）**：`scripts/ci/build-app.mjs` 在上述构建链之后经 `package-plugins.mjs --skip-build` 打包为
 `dist/release/<slug>-<end>-v<version>.zip` + 同名元数据 JSON（详见 `docs/CI.md` §5）。
-多后端桌面 app（ai-chatbox：rust + go）另出变体包 `dist/release/<slug>-<end>-<backend>-v<version>.zip`
-（默认包 = 宿主默认后端 rust；元数据 `variants` 数组登记）。
+ai-chatbox 桌面端统一 NSH 构建链（`desktop/App.tsx` + `scripts/build.js`：`nsh build` + Rust wasm32-wasip3）只产出默认 Rust 后端包；`desktop/go/` 历史实验源码保留但不再构建 Go 变体包。
 
 共享 Cargo target 目录 = `<appsRoot>/target/wasm-apps`（`.cargo/config.toml` 的 `build.target-dir`；各 `build.js` 经 `scripts/plugin-wasm-config.mjs` 的 `resolveCargoTargetDir()` 从 `cargo metadata` 取实际 `target_directory`，兼容忽略 `--target-dir` 的受管 cargo，metadata 不可用时回退共享目录）。
 

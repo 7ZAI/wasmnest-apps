@@ -4,6 +4,12 @@
 > 结构导航见 `docs/CODE-MAP.md`；跨端裁决与硬约束见 `AGENTS.md`；后端规范见 `docs/BACKEND.md`。
 >
 > **形态基准 = 本仓现有 app**，不是 SDK 的 README / `template/` / `dev-shell/`（平台仓桌面 SDK 仍是旧贡献面形态，属已知漂移，本仓不代为修复）。
+>
+> **NSH 迁移（进行中）**：应用侧 `apps/latency-bench`、`apps/lanbitou`、`apps/news`（双端）、`apps/ai-chatbox`（双端）与 `apps/file-transfer`（双端）已迁到 NSH TSX；
+> 服务侧 `servers/monitor`（双端）、`servers/auth-center`（桌面）、`servers/net-config`（双端）、`servers/vision`（双端）、
+> `servers/speech`（双端）与 `servers/assistant`（双端）已迁（入口 `App.tsx` + `nsh.json`，产物 `bundle.js`，
+> 共享界面与纯函数层在各工程 `shared/`，HostBridge 在 `shared/nsh-sdk/`）；`bedcode` 分片迁移中（切片 1–7 已迁，见下），尚未迁移端点仍见下方 WebView 形态说明。
+> 新迁移端点沿用 `servers/monitor/README.md` / `apps/news/README.md` 的目录、契约与验证命令。
 
 双端前端**形态不同，不要互相套**：
 
@@ -68,7 +74,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 依赖口径：`package.json` 的桌面 SDK 是**已发布版本精确依赖**（`0.0.1`，不用 `file:` / `^`），`rust/Cargo.toml` 里 `wasmnest-plugin-api = { version = "=0.0.1" }`；要拿本地平台仓源码调试必须显式 `pnpm run link:platform`（`unlink:platform` 还原，`link:platform --status` 看状态），link 产生的 `file:` / lock 变更 / `.cargo/config.toml` 的 `[patch]` 一律不提交（AGENTS §2）。
 
-`apps/` 下的产品应用（`ai-chatbox` / `bedcode` / `file-transfer` / `lanbitou` / `latency-bench` / `news`；agent-hub 已并入 bedcode 的 Agent 管理域）与 `servers/` 下的服务型 wasm（`assistant` / `auth-center` / `monitor` / `net-config` / `speech` / `vision`）都有 `entry.ts`；`appContext.ts` 只在 `apps/*` 与 `servers/{auth-center,monitor,net-config}` 存在（`speech` / `vision` / `assistant` 直接在 `entry.ts` 里 `provide` 挂载 env），`src/index.ts` 在 `apps/{ai-chatbox,file-transfer,lanbitou,news}/desktop` 与 `servers/assistant/desktop` 存在。
+`apps/` 下的产品应用（`ai-chatbox` / `bedcode` / `file-transfer` / `lanbitou` / `latency-bench` / `news`；agent-hub 已并入 bedcode 的 Agent 管理域）中，`apps/latency-bench` 已迁 NSH（入口 `desktop/App.tsx` + `nsh.json`，共享界面 / 纯逻辑在 `apps/latency-bench/shared/`）；`apps/lanbitou` 已迁 NSH（入口 `desktop/App.tsx` + `nsh.json`，共享界面 / 纯逻辑在 `apps/lanbitou/shared/`）；`apps/news`（双端）已迁 NSH（入口 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json`，共享界面 / 纯逻辑在 `apps/news/shared/`，设置为主面内自绘二级页）；`apps/ai-chatbox`（双端）已迁 NSH（入口 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json`，共享界面 / 纯逻辑在 `apps/ai-chatbox/shared/`，设置为主面内自绘二级页）；`apps/file-transfer`（双端）已迁 NSH（入口 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json`，共享界面 / signal store / 纯逻辑在 `apps/file-transfer/shared/`，移动设置为主面内自绘二级页，UI 事件 12 个主题）；`apps/bedcode`（双端）**分片迁移中**：切片 1–7 已迁 NSH（入口 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json`，共享界面 / 纯逻辑 / i18n 在 `apps/bedcode/shared/`；终端 / 任务 / 项目 / Agent 页面双端同构），切片 8 的真机验收受 H7 阻塞，QR 展示 / 扫码等缺口见应用 DESIGN，旧 Vue 源码暂留作迁移输入；已迁移端点不再保留 `entry.ts` / `src/index.ts`。`servers/monitor`（双端）、`servers/auth-center`（桌面）、`servers/net-config`（双端）、`servers/vision`（双端）、`servers/speech`（双端）与 `servers/assistant`（双端）已迁 NSH，入口为根 `App.tsx` + `nsh.json`。`appContext.ts` / `src/index.ts` 只在尚未迁移的 `apps/*` 存在，已迁移端点不保留。
 
 ### 1.2 挂载契约字段
 
@@ -131,7 +137,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 - 各 app 自持 `tailwind.config.js` / `postcss.config.js`，类名自编译（宿主 Tailwind content 不再扫 app）。
 - `scripts/build.js`：`vite build → cargo build → 复制 index.js / plugin.json / icon.svg / <rustLibrary>.wasm 到产物目录 → injectWasmHash`；支持 `--watch` / `--frontend-only` / `--rust-only`；`WASMNEST_PLUGIN_DEBUG=1` 出 debug wasm。
   - **产物目录默认 = 本 app 的 `.build/plugins/<appId>/`**（G2：构建链不依赖平台仓）。刻意不落 `dist/`：各 app 的 vite 配置都是 `outDir: dist` + `emptyOutDir: true`，落在 dist 里等于每次前端构建把自己清空。写平台宿主 resources 必须显式 `--out <平台仓>/wasmnest-desktop/src-tauri/resources/plugins/desktop`（平台集成/dev-run 用）。
-  - 工具来自已发布 SDK 包，不走平台相对路径：`@binblink/wasmnest-plugin-sdk-desktop/bin/{wasm-hash.js,plugin-watch.js}`（`file-transfer` 另有 `tools/componentize`，见 `scripts/sdk-componentize.mjs`：从包内物化到 `.build/componentize/` 再 `cargo run`，node_modules 是 pnpm 只读仓库，cargo 要在那儿写 `Cargo.lock` 会失败）。
+  - 旧 WebView 链工具来自已发布 SDK 包，不走平台相对路径：`@binblink/wasmnest-plugin-sdk-desktop/bin/{wasm-hash.js,plugin-watch.js}`；已迁移 NSH 端点（含 `file-transfer`）不再使用旧 SDK componentize / injectWasmHash 链，统一由自有 `scripts/build.js` 执行 `nsh build` + cargo wasm + 哈希注入。
   - `--frontend-only` 的 wasm 复用靠 `preservePreviousWasm()`：**构建前**把上一份 wasm 挪到临时目录（否则 outDir 被清空后无处复用）。
 
 ### 1.5 迭代路径
@@ -164,7 +170,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 ### 2.2 构建与预览
 
 - `vite.config.ts`：经 `wasmnestPlugin()`，`vue` / `vue-i18n` / `pinia` 外置为宿主全局 `window.__WASMNEST_SHARED__`（**移动端仍是外置形态，与桌面挂载包不同**）。产物入口 `src/index.ts`，`main` 指向 `index.js`。
-- 库模式下 Vite 不把提取的 CSS 注入 JS，宿主只 import `index.js` → 样式会整体失效。需要 CSS 的应用自行加内联插件（`ai-chatbox/mobile/vite.config.ts` 的 `inlinePluginCss()` 是现成范例，`data-plugin-css` 标记保证重载时先移除旧样式）。
+- 库模式下 Vite 不把提取的 CSS 注入 JS，宿主只 import `index.js` → 样式会整体失效。需要 CSS 的应用自行加内联插件（`data-plugin-css` 标记保证重载时先移除旧样式）；已迁 NSH 的 `ai-chatbox/mobile` 不再使用 Vite 链，样式由 NSH `theme.json` / Tailwind token 类承载。
 - **产物必须单文件**：`build.rollupOptions.output` 置 `codeSplitting: false`（旧写法 `inlineDynamicImports: true`）。宿主只 `import()` 清单里的 `main`，且装载 URL 形如 `http://asset.localhost/<整条绝对路径 percent-encoded>`；代码分割出的相对 chunk 会解析成 `http://asset.localhost/<chunk>`（在 asset scope 外，403）。实例：bedcode 的 `import('shiki/wasm')` / `import('@xterm/addon-webgl')` 曾因此全部失败——终端退回 DOM 渲染器，**源码查看静默空白**（2026-11-12 真机定位）。
 - `pnpm run dev` 起 SDK dev-shell（浏览器 HMR）；`devMock` 出口提供领域种子数据（真实宿主忽略）。**具体业务 mock / 种子数据归各 app 工程**，不要写进 SDK dev-shell。
 
@@ -197,7 +203,7 @@ src/
 
 相机实时扫码**不走 html5-qrcode 的相机循环**（相册 `scanFile` 保留）。原因是库的解码画布 = 解码区域的 CSS 像素、每帧只解一次全尺寸，而高密度载荷（85~93 模块）下内置 ZXing 的 finder 会锁到数据区里的假 finder（`zxing#897` / `html5-qrcode#380`、`#726`），整帧丢弃且失败回调静默，界面表现是「对准了毫无反应」。
 
-- **唯一实现源**：仓根 `shared/qr-scanner/`，`assistant/mobile`、`speech/mobile`、`bedcode/mobile`、`file-transfer/mobile` 均经 `@qr-scanner/*` 别名引用（各端 vite / vitest / tsconfig 同口径）。应用侧只保留自己的载荷解析器与文案注入，禁止再复制扫码模块。
+- **唯一实现源**：仓根 `shared/qr-scanner/`，`speech/mobile`、`bedcode/mobile` 均经 `@qr-scanner/*` 别名引用（各端 vite / vitest / tsconfig 同口径）；`file-transfer/mobile` 与 `assistant/mobile` 迁 NSH 后不再引用扫码模块（H4 宿主无相机/扫码能力，保留粘贴 / 文本导入并显性标注扫码暂不可用）。应用侧只保留自己的载荷解析器与文案注入，禁止再复制扫码模块。
   - `decodeStrategy.ts`：纯函数层（不依赖 DOM），`planAttempts`（本帧序列）/ `attemptCapture`（一档取样几何）/ `workCanvasEdge` / `nextFrameDelayMs` 全部可单测。
     - 尝试顺序：原生 `BarcodeDetector`（探测通过才排第一）→ ZXing 全尺寸 + `TRY_HARDER` → `0.66×` 降采样 →（连续未命中 ≥ 30 帧）中心 ROI ×1.4 → `0.45×`。
     - 单帧总预算 60ms；预算裁剪按序取（单档 ≥ 15ms）。慢帧（> 120ms）把采样从 10fps 降到 5fps。
@@ -207,7 +213,7 @@ src/
   - `zxingDecoder.ts`：用 html5-qrcode 随包分发的 `third_party/zxing-js.umd` 解 `ImageData`（`RGBLuminanceSource`，不经画布），相册路径继续用库。
   - `nativeDetector.ts`：`BarcodeDetector` **构造存在 ≠ 能用**（Android WebView 依赖 GMS）——启动时真调一次 `detect()`，连续失败 2 次即降级；探测失败只损失原生加速，不影响回退路径。
   - `scanHint.ts`：连续 10s 无结果的非阻断提示状态机；文案由各应用注入（命中 / 相机错误即隐藏，不停相机）。
-  - `ScanPanel.vue`：通用全屏扫码面板（相机 + 取景框 + 无效码提示 + 错误态）。`assistant` / `speech` 共用它，文案与载荷校验通过 props 注入；面板带 `role="dialog"` / `aria-modal="true"`，打开时聚焦关闭按钮、Esc 关闭。锚点由 `testId` 注入：assistant 为 `nest-provider-scan`，speech 为 `mobile-speech-scan`。`bedcode` / `file-transfer` 保留各自的业务面板 UI（相册 / 手电筒 / 连接流程不同），只共享底层模块。
+  - `ScanPanel.vue`：通用全屏扫码面板（相机 + 取景框 + 无效码提示 + 错误态）。`speech` 使用它，文案与载荷校验通过 props 注入；面板带 `role="dialog"` / `aria-modal="true"`，打开时聚焦关闭按钮、Esc 关闭。锚点由 `testId` 注入：speech 为 `mobile-speech-scan`。`bedcode` 保留自己的业务面板 UI，只共享底层模块；`file-transfer` 已迁 NSH，不再保留旧 Vue 扫码面板。
 - 安全：解码原文只进 `onResult`；命中日志只记 `tier / kind / scale / turn / cost`（真机排障要看到多尺度命中），质检日志只记解析结论——二维码含 token / 一次性票据，原文永不落日志（C4）。
 - 测试：共享实现在 `shared/qr-scanner/__tests__/`（策略 / 提示 / 相机分类），四个移动端工程的 vitest 均包含这组用例；应用侧保留自己的载荷解析与面板接线测试。
 - 评测：根目录 `pnpm run bench:qr`（tsx 加载 bedcode/mobile 的 tsconfig 解析共享模块）用生产代码跑「桌面载荷 → 1080p 退化（σ 1.5/2.5 + 噪声 + 亚像素平移）→ 策略序列」；CI 阈值断言在 `apps/bedcode/mobile/src/host/__tests__/qrDecodeBench.test.ts`（扫描级命中率 ≥ 95%、单帧 p95 ≤ 60ms）。
@@ -220,7 +226,7 @@ src/
 - 每个 app **自足** i18n：桌面挂载包不依赖宿主实例，语言由 `env.locale` / `setLocale` 传入。
 - 新增 / 修改文案**必须 zh-CN 与 en 同步**；用户可见文案禁止硬编码。
 - 桌面：集中式 `src/i18n/{index,zh-CN,en,messages}.ts`，`appContext.ts` 里 `t()` 按扁平命名空间补前缀（如 `com.wasmnest.bedcode.*`）。
-- 移动：除 `file-transfer/mobile`（集中式 `src/i18n/`）外，**`bedcode/mobile` 按域分散**（`src/<domain>/i18n.ts`，在各自 `activate` 里注册）。改文案前先 `rg` 定位，不要假设集中目录。
+- 迁移后的 NSH 应用（`file-transfer` / `news` / `ai-chatbox` 等）i18n 统一在各自 `shared/i18n/`（zh-CN / en 同步、`{param}` 插值）；尚未迁移的 **`bedcode/mobile` 按域分散**（`src/<domain>/i18n.ts`，在各自 `activate` 里注册）。改文案前先 `rg` 定位，不要假设集中目录。
 - **宿主不装应用文案**：应用可见文案一律归本仓自持（2026-10-27 迁移）。
   - 桌面 `bedcode` 不再维护宿主消息集副本：业务 / 设置 / 服务器 / 侧边栏 / 配色等文案在 `src/i18n/{zh-CN,en}.ts`，错误信封 `errors.*` 的机制副本在 `src/i18n/mechanism.ts`（宿主机制契约，code 即 key）。
   - 引用宿主壳命名空间（`desktop.*` / `shell.*` / `common.*`）即取不到文案、界面上回显 key 原文——`i18nPrefixDiscipline.test.ts` L4 机器判。
@@ -272,7 +278,7 @@ node scripts/replace-console.mjs <desktop|mobile> [appDirName]
 - 每 app 至少覆盖：契约（`mountApp` / `activate` 行为）、关键逻辑（纯函数 / composable）、边界与错误路径。
 - 有预览面的桌面 app 另需覆盖：正常数据渲染、空态 / 命令失败、无副作用（不启动通知 / 轮询）、`unmount` 清理、预览 DOM 内无可聚焦控件。预览内容裁决归各 app owner；平台只钉契约与回退（L5 + `AppPreviewTile` 行为测试）。
 - **禁止**：无断言 / 恒真断言 / 只测 mock / 快照替代行为断言。
-- 现状：`file-transfer/mobile` 已有 `test:run` 与 `vitest.config.ts`（覆盖纯函数与样式静态锁；组件交互仍以真机 / dev-shell 目验为准），改样式表或工具函数时必须跑。
+- 现状：已迁移 NSH 端点 `test:run` 为 `nsh test`（`file-transfer` 双端含纯逻辑 8 项 + 无头界面：桌面 2 / 移动 1）；旧 `vitest.config.ts` 仅留在未迁移端点，已迁移端点不保留。
 
 ---
 
@@ -280,21 +286,27 @@ node scripts/replace-console.mjs <desktop|mobile> [appDirName]
 
 | app | 端 | 入口 | 状态管理 | 路由 | 测试 | dev |
 | --- | --- | --- | --- | --- | --- | --- |
-| ai-chatbox | desktop | `entry.ts` | 组件内 | 无 | ✅ | ✅ |
+| ai-chatbox | desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无（内存路由 + `reportRoute` 自报：`/`、`/settings`、`/settings/templates`、`/settings/add`、`/settings/provider/<id>`） | ✅ `nsh test` | ✅ watch build |
 | bedcode | desktop | `entry.ts` | pinia | vue-router（内存路由 + `onEvent('route')` 自报） | ✅ | ❌ 无 dev 脚本 |
-| file-transfer | desktop | `entry.ts` | 组件内 | 无 | ✅ | ✅ |
-| news | desktop | `entry.ts` | 组件内 | 无（四段为内存视图） | ✅ | ✅ |
-| monitor | servers/desktop | `entry.ts` | 组件内 | 无 | ✅ | ✅ |
-| speech | servers/desktop | `entry.ts` | 组件内（composable） | 无 | ✅ | ✅ |
-| vision | servers/desktop | `entry.ts` | 组件内（composable） | 无 | ✅ | ✅ |
-| assistant | servers/desktop | `entry.ts` | 组件内 | 无 | ✅ | ✅ |
-| ai-chatbox | mobile | `index.ts` | 组件内 | 宿主路由 | ✅ | ✅ dev-shell |
+| file-transfer | desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无（状态切换覆盖层 / 面板，不依赖宿主路由） | ✅ `nsh test` | ✅ watch build |
+| news | apps/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无（内存路由 + `reportRoute` 自报：`/today` `/hot` `/saved` `/settings` `/item/<id>`） | ✅ `nsh test` | ✅ watch build |
+| latency-bench | apps/desktop | `App.tsx`（NSH） | 组件内 signal + 模块级记录器（`shared/bench.ts`） | 无（根路径 `route` 自报） | ✅ `nsh test` | ✅ watch build |
+| lanbitou | apps/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`）+ `AutoSaveController` | 无（根路径 `route` 自报） | ✅ `nsh test` | ✅ watch build |
+| monitor | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无 | ✅ `nsh test` | ✅ watch build |
+| auth-center | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无 | ✅ `nsh test` | ✅ watch build |
+| net-config | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无 | ✅ `nsh test` | ✅ watch build |
+| speech | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无 | ✅ `nsh test` | ✅ watch build |
+| vision | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无 | ✅ `nsh test` | ✅ watch build |
+| assistant | servers/desktop | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 无（`/` 主面 + 设置面板 / 悬浮球贡献面） | ✅ `nsh test` | ✅ watch build |
+| ai-chatbox | mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 应用内设置二级页 + `reportRoute`（不再用宿主 `routes`） | ✅ `nsh test` | ✅ watch build |
 | bedcode | mobile | `index.ts` | pinia | 宿主路由 | ✅ | ✅ dev-shell |
-| file-transfer | mobile | `index.ts` | 组件内 | 宿主路由 + `registerRoute` | ✅ | ✅ dev-shell |
-| news | mobile | `index.ts` | 组件内 | 宿主路由 + `registerRoute`（设置二级页） | ✅ | ✅ dev-shell |
-| monitor | servers/mobile | `index.ts` | 组件内（composable） | 宿主运行面 | ✅ | ✅ dev-shell |
-| vision | servers/mobile | `index.ts` | 组件内（composable） | 宿主运行面 | ✅ | ✅ dev-shell |
-| assistant | servers/mobile | `index.ts` | 组件内（`AssistantSurface` 包装） | 宿主运行面 | ✅ | ✅ dev-shell |
+| file-transfer | mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 应用内设置二级页 + `reportRoute`（`/devices` `/browse` `/transfers` `/settings`；不再用宿主 `routes`） | ✅ `nsh test` | ✅ watch build |
+| news | apps/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 应用内设置二级页 + `reportRoute`（不再用宿主 `routes`） | ✅ `nsh test` | ✅ watch build |
+| monitor | servers/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 宿主运行面 | ✅ `nsh test` | ✅ watch build |
+| net-config | servers/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 宿主运行面 | ✅ `nsh test` | ✅ watch build |
+| vision | servers/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 宿主运行面 | ✅ `nsh test` | ✅ watch build |
+| speech | servers/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 宿主运行面 | ✅ `nsh test` | ✅ watch build |
+| assistant | servers/mobile | `App.tsx`（NSH） | signal store（`shared/store.ts`） | 宿主运行面 | ✅ `nsh test` | ✅ watch build |
 
 ---
 
