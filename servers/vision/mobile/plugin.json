@@ -12,12 +12,16 @@
   },
   "description": "移动端图像识别服务：面向国内视觉供应商（阿里云百炼通义千问 VL、智谱 GLM 视觉、火山方舟豆包视觉、腾讯混元视觉）。移动宿主没有本地视觉服务，请求本地通道会得到显性拒绝而不是静默上传。其他应用经跨应用调用面提交图片 base64 与提示词；供应商路由、请求构造、响应归一与记录全部在本插件 Rust 层完成。服务页负责配置、凭据存在性、就绪探测、页内测试识别与不落图片 / 文本的元数据记录。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "type": "internal-business",
   "icon": "icon.svg",
   "rustLibrary": "wasmnest_plugin_vision",
-  "permissions": ["network:http", "storage"],
+  "permissions": [
+    "fs:pick",
+    "fs:read",
+    "network:http",
+    "storage"
+  ],
   "contributes": {
     "commands": [
       {
@@ -51,6 +55,10 @@
       {
         "id": "vision.service-status",
         "title": "Vision: Service Status"
+      },
+      {
+        "id": "vision.pick-image",
+        "title": "Vision: Pick Image"
       }
     ],
     "assistantTools": [
@@ -63,15 +71,25 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["image"],
+          "required": [
+            "image"
+          ],
           "properties": {
             "image": {
               "type": "object",
-              "required": ["dataBase64"],
+              "required": [
+                "dataBase64"
+              ],
               "properties": {
                 "mime": {
                   "type": "string",
-                  "enum": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp",
+                    "image/gif",
+                    "image/bmp"
+                  ]
                 },
                 "dataBase64": {
                   "type": "string"
@@ -98,7 +116,9 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["jobId"],
+          "required": [
+            "jobId"
+          ],
           "properties": {
             "jobId": {
               "type": "string"
@@ -120,6 +140,13 @@
           "additionalProperties": false
         }
       }
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

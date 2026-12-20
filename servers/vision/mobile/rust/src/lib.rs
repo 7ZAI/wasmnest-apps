@@ -56,6 +56,7 @@ impl WasmPlugin for VisionPlugin {
             "vision.recognize-remote" => Ok(service::recognize(&host, &args)),
             "vision.job-result" => Ok(service::job_result(&host, &args)),
             "vision.service-status" => Ok(service::service_status(&host)),
+            "vision.pick-image" => Ok(service::pick_image(&host)),
             other => Err(anyhow::anyhow!("Unknown command: {other}")),
         }
     }
@@ -101,6 +102,8 @@ mod tests {
             .iter()
             .any(|value| value == "network:http"));
         assert!(manifest.permissions.iter().any(|value| value == "storage"));
+        assert!(manifest.permissions.iter().any(|value| value == "fs:pick"));
+        assert!(manifest.permissions.iter().any(|value| value == "fs:read"));
         assert!(manifest.api.is_empty());
         assert!(manifest.preauth_urls.is_empty());
         assert!(manifest
@@ -108,6 +111,11 @@ mod tests {
             .commands
             .iter()
             .any(|command| command.id == "vision.recognize-remote"));
+        assert!(manifest
+            .contributes
+            .commands
+            .iter()
+            .any(|command| command.id == "vision.pick-image"));
         assert!(manifest
             .contributes
             .assistant_tools

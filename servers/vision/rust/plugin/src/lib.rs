@@ -10,6 +10,7 @@
 mod api;
 mod commands;
 mod jobs;
+mod pick;
 mod records;
 mod remote;
 mod settings;

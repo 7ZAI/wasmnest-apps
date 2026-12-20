@@ -6,6 +6,7 @@
 pub mod error;
 pub mod image;
 pub mod mobile;
+pub mod pick;
 pub mod providers;
 pub mod records;
 pub mod request;
@@ -15,6 +16,7 @@ pub mod settings;
 pub use error::{redact_secrets_in_text, Result, VisionError};
 pub use image::{ImageInput, ALLOWED_MIMES, MAX_IMAGE_BYTES};
 pub use mobile::ensure_mobile_channel;
+pub use pick::{mime_for_path, picked_from_bytes, sniff_image_mime, PickedImage};
 pub use providers::{
     build_http_request, map_http_status, map_provider_code, parse_response, CallTarget, Protocol,
     Provider, ProviderOutcome,

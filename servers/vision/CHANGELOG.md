@@ -2,6 +2,26 @@
 
 本文件记录 `servers/vision` 的版本变更；版本号与 `plugin.json` 保持同号。
 
+## [Unreleased]
+
+### 变更
+
+- NSH 迁移（双端）：桌面与移动界面统一为 NSH TSX（共享 `shared/`，入口根 `App.tsx` + `nsh.json` + `theme.json`），`nsh build` 产出 `bundle.js`；`plugin.json` 移除旧 `main`，补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`。
+- 选图新增后端命令 `vision.pick-image`（`platform_pick_files` + `fs_stat` / `fs_read`；校验 MIME 与 8 MiB 上限，返回 `{ mime, dataBase64, bytes }` 或稳定错误码 `pick-unavailable` / `image-invalid` / `image-too-large` / `image-read-failed`）；`plugin.json` 增补 `fs:pick` / `fs:read` 权限与命令声明，移除 DOM `FileReader`。
+- 桌面页面命令的业务失败改为 `{ ok: false, error: { kind, message } }` JSON 回执（NSH `host.call` 信封不含技术明细），界面按稳定分类展示；互调 API 仍保持 `Err` 串。
+- 识别调用经 `HostBridge.appInvoke(..., { timeout })` 传入 120 秒超时；移动端凭据密钥改存 `app.storage`，重启后可复用并调用 `vision.crypto-init`。
+- Rust SDK 依赖切到已发布 `wasmnest-plugin-api(-mobile) =0.0.5`。
+
+### 移除
+
+- 旧 Vue/Vite 前端链（`entry.ts`、`index.ts`、Vue 组件、`preview/`、Vite/Vitest 配置与 Vue/Tauri 依赖）。
+
+### 已知缺口
+
+- 真实宿主窗口截图 / 明暗两套视觉核对未在本机执行（仅无头验证）。
+- 发布版 SDK `0.0.5` 的 `HostFs::fs_read` 仅返回 UTF-8 文本，二进制图片在真实宿主落到 `image-read-failed`；当前 NSH host-real 的 `platform_picker` 为 `None`，选图返回 `pick-unavailable`。两者均在界面显性提示，待平台侧补齐选择器 / 二进制读取能力后补验。
+- 移动真机验收受 Android 嵌套 `AppView` 平台前置限制，待真机补验。
+
 ## 0.0.1
 
 首个版本，双端图像识别服务。

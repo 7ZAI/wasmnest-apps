@@ -1,0 +1,16 @@
+{
+  "name": "Image Recognition",
+  "id": "com.wasmnest.vision",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.backResult",
+      "route"
+    ]
+  }
+}

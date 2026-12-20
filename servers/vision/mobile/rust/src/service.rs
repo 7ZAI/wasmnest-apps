@@ -14,7 +14,7 @@ use wasmnest_vision_core::{
     VisionSettings, MAX_IMAGE_BYTES, MAX_PROMPT_CHARS, MIN_MAX_TOKENS, MAX_MAX_TOKENS,
 };
 
-use crate::port::ServiceHost;
+use crate::port::{PickHost, ServiceHost};
 use crate::store;
 
 /// 记录默认返回条数
@@ -29,7 +29,6 @@ const MAX_JOBS: usize = 200;
 struct JobRecord {
     id: String,
     state: &'static str,
-    provider: String,
     model_id: String,
     text: String,
     error_kind: Option<String>,
@@ -344,7 +343,6 @@ pub fn recognize(host: &dyn ServiceHost, args: &Value) -> Value {
             remember(JobRecord {
                 id: job_id.clone(),
                 state: "completed",
-                provider: provider.as_str().to_string(),
                 model_id: model.clone(),
                 text: text.clone(),
                 error_kind: None,
@@ -382,7 +380,6 @@ pub fn recognize(host: &dyn ServiceHost, args: &Value) -> Value {
             remember(JobRecord {
                 id: job_id.clone(),
                 state: "failed",
-                provider: provider.as_str().to_string(),
                 model_id: settings.remote.effective_model().to_string(),
                 text: String::new(),
                 error_kind: Some(error.kind().to_string()),
@@ -430,6 +427,51 @@ fn append_record(host: &dyn ServiceHost, entry: RecordEntry) {
     records.push(entry);
     if let Err(error) = store::save_records(host, &mut records) {
         host.log_warn(&format!("vision mobile: {error}"));
+    }
+}
+
+/// `vision.pick-image`：系统选择器 → 文件门禁 → 图片字节校验与 base64 回执
+///
+/// 回执形状与其余移动端页面命令一致：成功为 `{ ok: true, ... }` / 取消为
+/// `{ ok: true, cancelled: true }`，失败为 `{ ok: false, error: { kind, message } }`。
+pub fn pick_image(host: &dyn PickHost) -> Value {
+    let pick = || -> Result<Value, wasmnest_vision_core::VisionError> {
+        let paths = host
+            .pick_files()
+            .map_err(VisionError::PickUnavailable)?;
+        let Some(path) = paths.first() else {
+            return Ok(json!({ "ok": true, "cancelled": true }));
+        };
+        let exists = host
+            .file_exists(path)
+            .map_err(VisionError::ImageReadFailed)?;
+        if !exists {
+            return Err(VisionError::ImageInvalid(
+                "selected file does not exist".to_string(),
+            ));
+        }
+        let Some(mime) = wasmnest_vision_core::mime_for_path(path) else {
+            return Err(VisionError::ImageInvalid(
+                "unsupported image file extension".to_string(),
+            ));
+        };
+        let bytes = host
+            .read_bytes(path)
+            .map_err(VisionError::ImageReadFailed)?
+            .ok_or_else(|| {
+                VisionError::ImageInvalid("selected file does not exist".to_string())
+            })?;
+        let picked = wasmnest_vision_core::picked_from_bytes(mime, &bytes)?;
+        Ok(json!({
+            "ok": true,
+            "mime": picked.mime,
+            "dataBase64": picked.data_base64,
+            "bytes": picked.bytes,
+        }))
+    };
+    match pick() {
+        Ok(value) => value,
+        Err(error) => failure(error.kind(), &error.to_string()),
     }
 }
 
@@ -626,6 +668,82 @@ mod tests {
             store::read_credential(&host, Provider::Zhipu).unwrap(),
             "new-key"
         );
+    }
+
+    struct FakePickHost {
+        pick: Result<Vec<String>, String>,
+        exists: bool,
+        read: Result<Option<Vec<u8>>, String>,
+    }
+
+    impl PickHost for FakePickHost {
+        fn pick_files(&self) -> Result<Vec<String>, String> {
+            self.pick.clone()
+        }
+        fn file_exists(&self, _path: &str) -> Result<bool, String> {
+            Ok(self.exists)
+        }
+        fn read_bytes(&self, _path: &str) -> Result<Option<Vec<u8>>, String> {
+            self.read.clone()
+        }
+    }
+
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x01];
+
+    #[test]
+    fn pick_image_reports_picker_unavailable_and_cancel() {
+        let unavailable = pick_image(&FakePickHost {
+            pick: Err("system picker unavailable".to_string()),
+            exists: false,
+            read: Ok(None),
+        });
+        assert_eq!(unavailable["ok"], false);
+        assert_eq!(unavailable["error"]["kind"], "pick-unavailable");
+
+        let cancelled = pick_image(&FakePickHost {
+            pick: Ok(Vec::new()),
+            exists: false,
+            read: Ok(None),
+        });
+        assert_eq!(cancelled["ok"], true);
+        assert_eq!(cancelled["cancelled"], true);
+    }
+
+    #[test]
+    fn pick_image_validates_extension_presence_and_read_errors() {
+        let missing = pick_image(&FakePickHost {
+            pick: Ok(vec!["/picked/a.png".to_string()]),
+            exists: false,
+            read: Ok(None),
+        });
+        assert_eq!(missing["error"]["kind"], "image-invalid");
+
+        let unknown_ext = pick_image(&FakePickHost {
+            pick: Ok(vec!["/picked/a.txt".to_string()]),
+            exists: true,
+            read: Ok(Some(PNG.to_vec())),
+        });
+        assert_eq!(unknown_ext["error"]["kind"], "image-invalid");
+
+        let read_failed = pick_image(&FakePickHost {
+            pick: Ok(vec!["/picked/a.png".to_string()]),
+            exists: true,
+            read: Err("stream did not contain valid UTF-8".to_string()),
+        });
+        assert_eq!(read_failed["error"]["kind"], "image-read-failed");
+    }
+
+    #[test]
+    fn pick_image_returns_base64_for_valid_png() {
+        let value = pick_image(&FakePickHost {
+            pick: Ok(vec!["/picked/a.png".to_string()]),
+            exists: true,
+            read: Ok(Some(PNG.to_vec())),
+        });
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["mime"], "image/png");
+        assert_eq!(value["bytes"], PNG.len());
+        assert!(value["dataBase64"].as_str().unwrap().starts_with("iVBOR"));
     }
 
     #[test]

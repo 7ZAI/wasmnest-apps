@@ -6,11 +6,11 @@
 
 |          | 桌面                                             | 移动                                                  |
 | -------- | ------------------------------------------------ | ----------------------------------------------------- |
-| 入口     | `src/entry.ts` → `mountApp`                      | `src/index.ts` → `activate` / `deactivate`            |
+| 入口     | `desktop/App.tsx`（NSH TSX，共享界面 `shared/`）  | `mobile/App.tsx`（NSH TSX，共享界面 `shared/`）       |
 | 插件形态 | `full`，`type: internal-business`（服务型 wasm） | 同左                                                  |
 | 宿主位置 | 系统服务页 `/vision`                             | 宿主「服务」页运行面                                  |
 | Rust     | `rust/plugin` + 共享核 `rust/core`               | `mobile/rust` + 共享核 `rust/core`                    |
-| 产物     | `wasmnest_plugin_vision.wasm`                    | 同名 `.wasm`（移动组件化）                            |
+| 产物     | `bundle.js` + `wasmnest_plugin_vision.wasm`      | 同名 `bundle.js` + `.wasm`（NSH 宿主运行面）           |
 | 通道     | 本地 Ollama + 国内供应商                         | 仅国内供应商；无本地通道                              |
 
 ## 为什么不是「OpenAI 兼容」
@@ -62,23 +62,25 @@
 | `rust/core/src/providers.rs`                           | 国内供应商预设、请求构造、响应归一、错误码映射               |
 | `rust/core/src/settings.rs`                            | 双端设置模型、补丁合并与校验                                 |
 | `rust/core/src/route.rs`                               | 通道路由：auto / local-only / remote-only 与不可用判定       |
-| `rust/core/src/image.rs` / `request.rs` / `error.rs`   | 图片形状校验、请求解析、错误分类                             |
+| `rust/core/src/image.rs` / `pick.rs` / `request.rs` / `error.rs` | 图片形状校验、选图字节校验与 MIME 推断、请求解析、错误分类 |
 | `rust/core/src/records.rs` / `mobile.rs`               | 记录结构与 FIFO 裁剪；移动端本地通道拒绝判据                 |
 | `rust/plugin/src/api.rs`                               | 互调 API 与页面命令共用的内部实现                            |
-| `rust/plugin/src/commands.rs`                          | 页面命令分派                                                 |
+| `rust/plugin/src/commands.rs` / `pick.rs`              | 页面命令分派、桌面选图命令（`platform_pick_files` + `fs_stat` / `fs_read`） |
 | `rust/plugin/src/remote.rs`                            | 一次识别调用（请求 → `http_fetch` → 归一）                   |
 | `rust/plugin/src/settings.rs` / `records.rs` / `jobs.rs` | 设置 KV、凭据分键、200 条记录、任务表                        |
 | `mobile/rust/src/service.rs`                           | 移动端设置 / 探测 / 识别 / 记录编排                          |
 | `mobile/rust/src/store.rs` / `crypto.rs`               | 移动端设置、凭据密文、记录与凭据加密                         |
-| `desktop/src/views/VisionView.vue`                     | 桌面服务页（配置 / 探测 / 测试 / 记录）                      |
-| `desktop/src/composables/useVisionService.ts`          | 桌面取数与动作、图片读取                                     |
-| `mobile/src/components/VisionSurface.vue`              | 移动服务页                                                   |
-| `mobile/src/composables/useVisionService.ts`           | 移动取数与动作                                               |
+| `shared/VisionApp.tsx`                                 | 双端根组件（按平台切换本地 Ollama 卡 / 移动不可用说明）        |
+| `shared/store.ts`                                      | signal store：设置 / 探测 / 识别 / 记录 / 图片选择与凭据初始化 |
+| `shared/form.ts` / `errors.ts` / `credentialKey.ts`    | 设置表单与补丁校验、错误分类与宿主信封可读化、凭据密钥持久化   |
+| `shared/components/` / `shared/labels.ts` / `shared/format.ts` | 分区卡片、展示映射与格式化                              |
+| `shared/i18n/` / `shared/ui.tsx`                       | 双端文案与轻量翻译器；应用自有 styled 组件层                  |
+| `desktop/` / `mobile/`                                 | NSH 入口 `App.tsx`、`nsh.json`、`theme.json`、`plugin.json`、构建脚本与无头测试 |
 
 ### 关键约定
 
 - 共享核 `rust/core` 不依赖任何宿主 SDK：请求、解析、路由与校验都是纯逻辑，native 单测直测。
-- 桌面 `wasm32-wasip3` 直出 Component；移动 `wasm32-unknown-unknown` + 组件化（`mobile/rust`）。`mobile/rust/getrandom-stub` 仅为组件化解码提供最小替身，凭据加密的随机源由前端注入。
+- 桌面与移动均以 `wasm32-wasip3` 直出 Component（移动 `mobile/rust`）。`mobile/rust/getrandom-stub` 仅为组件化解码提供最小替身，凭据加密的随机源由前端注入。
 - 记录只存长度与分类；图片 / 文本不落库、不进日志。
 - 失败一律分类返回：`local-unavailable-on-mobile` / `no-channel` / `provider-not-configured` / `auth-failed` / `rate-limited` / `protocol-mismatch` / `image-invalid` / `image-too-large` / `egress-denied` 等，不静默降级。
 
@@ -86,9 +88,9 @@
 
 | 面             | 规模 | 说明                                                                                                       |
 | -------------- | ---- | ---------------------------------------------------------------------------------------------------------- |
-| 桌面命令       | 7    | 设置 / 探测 / 记录 / 提交 / 结果 / 取消                                                                    |
+| 桌面命令       | 8    | 设置 / 探测 / 记录 / 提交 / 结果 / 取消 / 选图（`vision.pick-image`）                                      |
 | 桌面互调 api   | 7    | `vision.recognize-submit` / `result` / `cancel`、`settings-get` / `set`、`channels-probe`、`records-list` |
-| 移动命令       | 8    | 设置 / 凭据初始化 / 探测 / 记录 / 识别 / 结果 / 服务状态                                                    |
+| 移动命令       | 9    | 设置 / 凭据初始化 / 探测 / 记录 / 识别 / 结果 / 服务状态 / 选图（`vision.pick-image`）                      |
 | 移动助手工具   | 3    | `vision.recognize-remote`（write）、`vision.recognize-result`（read）、`vision.service-status`（read）      |
 
 提交请求形状：
@@ -105,10 +107,12 @@
 
 ## 测试
 
-- **共享核**：45 个（设置 / 路由 / 图片 / 请求 / 供应商请求与响应 / 错误 / 记录）。
-- **桌面插件**：12 个（任务表 / 设置 / 命令 / 远端链路约束）。
-- **移动插件**：18 个（设置 / 凭据 / 探测 / 本地拒绝 / 识别 / 记录）。
-- **前端**：桌面 17 个（表单逻辑 + 挂载契约）、移动 19 个（清单 + 凭据密钥 + 取数逻辑）。
+- **共享核**：50 个（设置 / 路由 / 图片 / 选图校验 / 请求 / 供应商请求与响应 / 错误 / 记录）。
+- **桌面插件**：20 个（任务表 / 设置 / 命令 / 选图拒绝路径 / 远端链路约束）。
+- **移动插件**：21 个（设置 / 凭据 / 探测 / 本地拒绝 / 识别 / 记录 / 选图拒绝路径）。
+- **NSH 界面**：桌面 27 项（纯逻辑 20 + 无头界面 7）、移动 27 项（纯逻辑 20 + 无头界面 7）；`nsh check`、`nsh test` 与 `pnpm run build` 均通过。
+- **选图**：新增后端命令 `vision.pick-image`（`platform_pick_files` + `fs_stat` / `fs_read`，校验 MIME 与 8 MiB 上限，返回 `{ mime, dataBase64, bytes }` 或稳定错误码）；`plugin.json` 增补 `fs:pick` / `fs:read` 权限与命令声明。已知平台限制：发布版 SDK 0.0.5 的 `HostFs::fs_read` 只返回 UTF-8 文本，二进制图片在真实宿主会落到 `image-read-failed`；宿主未装配选择器（当前 NSH host-real `platform_picker: None`）时返回 `pick-unavailable`——界面都显性提示，不伪造图片。
+- **桌面页面命令错误语义**：NSH `host.call` 信封不携带技术明细，桌面页面命令把业务失败包装为 `{ ok: false, error: { kind, message } }` 成功回执以保留稳定错误分类；互调 API 仍返回 `Err` 串，成功回执形状不变。
 - **E2E**：当前无 `vision.spec.ts`；真实供应商凭据与本地 Ollama 属外网 / 本机依赖，按服务页人工步骤验证。
 
 ## 排障
@@ -123,7 +127,15 @@
 | 返回 `image-too-large`               | 解码后超过 8 MiB；压缩或缩小尺寸后重试                                                                            |
 | 移动端返回 `local-unavailable-on-mobile` | 请求显式指定了 `local-only`；移动端只有远端通道，改 `auto` 或 `remote-only`                                     |
 | 记录页为空                           | 记录只在真实识别调用时写入；配置、探测与页面打开不产生记录                                                        |
-| 移动端提示「本次会话有效」           | WebView 本地存储不可用，只有会话密钥；重启后需要重新录入密钥                                                      |
+| 移动端提示「本次会话有效」           | 应用私有 KV 不可用，只有会话密钥；重启后需要重新录入密钥                                                          |
+
+## NSH 迁移说明（2026-12-19）
+
+- 界面由 Vue + Vite 改为 NSH TSX（入口根 `App.tsx` + `nsh.json` + `theme.json`，产物 `bundle.js`）；`plugin.json` 移除旧 `main`，补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }`。
+- 识别调用带 `{ timeout: 120000 }`（桌面 `recognize-submit` / 移动 `recognize-remote`），避免超过 `host.call` 默认 30 秒被截断；桌面结果仍走 `recognize-result` 两段式。
+- 移动端凭据密钥持久化从 WebView `localStorage` 改为经 `app.storage.get/set`（`nsh.json` 声明 `app.storage.get/set`）保存 32 字节 hex 密钥，启动时调用 `vision.crypto-init`；存储不可用时退化为会话密钥并显性提示。
+- 选图：前后端走 `vision.pick-image`，`plugin.json` 增补 `fs:pick` / `fs:read` 权限；`pick-unavailable` / `image-invalid` / `image-too-large` / `image-read-failed` 均有对应文案；native 单测覆盖拒绝路径。
+- 已知缺口：真实宿主窗口截图 / 明暗视觉核对未在本机执行（仅无头验证）；真实宿主选择器未装配（`platform_picker: None`）且 SDK 0.0.5 `fs_read` 仅支持 UTF-8 文本，真实选图需平台侧补齐二进制读取 / 选择器能力；移动真机验收受 Android 嵌套 `AppView` 平台前置阻塞。
 
 ## 相关文档
 

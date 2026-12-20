@@ -49,6 +49,12 @@ pub enum VisionError {
     /// 外网访问被宿主授权拒绝
     #[error("egress denied: {0}")]
     EgressDenied(String),
+    /// 选图原语不可用（宿主未装配选择器 / 缺权限 / 用户拒绝授权）
+    #[error("image picker unavailable: {0}")]
+    PickUnavailable(String),
+    /// 已选中的图片无法读取（宿主文件读取失败）
+    #[error("image read failed: {0}")]
+    ImageReadFailed(String),
     /// 内部错误
     #[error("internal error: {0}")]
     Internal(String),
@@ -70,6 +76,8 @@ impl VisionError {
             Self::Network(_) => "network",
             Self::LocalUnavailableOnMobile(_) => "local-unavailable-on-mobile",
             Self::EgressDenied(_) => "egress-denied",
+            Self::PickUnavailable(_) => "pick-unavailable",
+            Self::ImageReadFailed(_) => "image-read-failed",
             Self::Internal(_) => "internal",
         }
     }

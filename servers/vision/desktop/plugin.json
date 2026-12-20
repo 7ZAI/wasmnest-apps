@@ -12,12 +12,17 @@
   },
   "description": "图像识别服务：给平台内其他应用提供「图片 + 提示词 → 文本」的图像理解能力。桌面本地通道对接自建 Ollama 服务（原生 /api/chat，图片只在本机流转）；远端通道内置阿里云百炼（通义千问 VL）、智谱 GLM 视觉、火山方舟豆包视觉、腾讯混元视觉四家国内供应商预设，凭据存宿主 secret-store。自动模式本地优先，本地失败绝不静默上传云端。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "type": "internal-business",
   "rustLibrary": "wasmnest_plugin_vision",
   "icon": "icon.svg",
-  "permissions": ["auth", "network:http", "storage"],
+  "permissions": [
+    "auth",
+    "fs:pick",
+    "fs:read",
+    "network:http",
+    "storage"
+  ],
   "api": [
     "com.wasmnest.vision.recognize-submit",
     "com.wasmnest.vision.recognize-result",
@@ -56,6 +61,10 @@
       {
         "id": "vision.recognize-cancel",
         "title": "Vision: Cancel Recognition"
+      },
+      {
+        "id": "vision.pick-image",
+        "title": "Vision: Pick Image"
       }
     ],
     "assistantTools": [
@@ -68,33 +77,57 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["image"],
+          "required": [
+            "image"
+          ],
           "properties": {
             "image": {
               "type": "object",
-              "required": ["dataBase64"],
+              "required": [
+                "dataBase64"
+              ],
               "properties": {
                 "mime": {
                   "type": "string",
-                  "enum": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp",
+                    "image/gif",
+                    "image/bmp"
+                  ]
                 },
-                "dataBase64": { "type": "string" }
+                "dataBase64": {
+                  "type": "string"
+                }
               },
               "additionalProperties": false
             },
-            "prompt": { "type": "string" },
+            "prompt": {
+              "type": "string"
+            },
             "preference": {
               "type": "object",
               "properties": {
                 "mode": {
                   "type": "string",
-                  "enum": ["auto", "local-only", "remote-only"]
+                  "enum": [
+                    "auto",
+                    "local-only",
+                    "remote-only"
+                  ]
                 }
               },
               "additionalProperties": false
             },
-            "maxTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
-            "callerTag": { "type": "string" }
+            "maxTokens": {
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 8192
+            },
+            "callerTag": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -108,9 +141,13 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["jobId"],
+          "required": [
+            "jobId"
+          ],
           "properties": {
-            "jobId": { "type": "string" }
+            "jobId": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -128,6 +165,13 @@
           "additionalProperties": false
         }
       }
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }
