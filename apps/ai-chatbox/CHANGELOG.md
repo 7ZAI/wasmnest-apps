@@ -7,6 +7,25 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [Unreleased]
+
+### 变更
+
+- 前端整体迁移到 NSH TSX（`nsh-ui/1`）：双端共享 `apps/ai-chatbox/shared/`（signal store、协议适配、i18n、自有 `ui` 层与界面组件），入口改为 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json` / `theme.json`；`plugin.json` 去 `main`、补 `ui` 与 `contributes.uiEvents = ["ai-chatbox:stream:*"]`。
+- 构建 / 测试链改为 `nsh build` + cargo wasm32-wasip3（`scripts/build.js` 注入 `wasmHash`）与 `nsh test`；移除 Vue / Vite / Vitest / Tailwind / `vue-i18n` / `marked` / `dompurify` / `highlight.js` / `shiki` / 旧 SDK 与 `preview` 运行面。
+- Markdown 与代码块改用 NSH `TextView` 原生渲染（流式增量、语言标签与复制按钮）；代码字号 / 行距经 `TextView` 样式生效；固定 token 色板替代旧 `codeTheme` 具名主题选择并显式说明。
+- 流式事件经 `HostBridge.onPluginEvent` 按 `streamId` 订阅；保留 SSE 跨 chunk 切包、思考过程分离、停止生成、429/503/529 指数退避重试与终止、usage 合并、JSONL 落盘与重生成覆盖语义。
+- 设置页改为主面内自绘二级面并 `reportRoute` 自报路由；返回键逐层消费（确认框 → 移动抽屉 → 配置页 → 交平台）；复制消息改走 `host.clipboard_write` 并在失败时提示。
+- 桌面端保留会话侧栏折叠与「检查更新」（声明 `updates:check`）；移动端为抽屉会话列表、44pt 触控与安全区适配。
+- 供应商头像改为品牌色 / 哈希色 + 名称首字（原内联品牌 SVG 图标退役）。
+- 新增共享纯逻辑测试与双端无头界面测试（桌面 23 项、移动 16 项），Rust 后端 native 单测保持通过（桌面 15 / 移动 17）。
+
+### 已知边界
+
+- 仅完成无头验证；真实宿主窗口截图 / 真实流事件端到端 / 移动真机验收待补。
+- `TextView` 固定色板不映射旧具名代码主题；`codeTheme` 配置字段仅兼容读取。
+- 历史 Go 实验后端源码保留，但统一 NSH 构建脚本不再构建 Go 变体包。
+
 ## [0.0.2] - 2026-11-18
 
 ### 新增

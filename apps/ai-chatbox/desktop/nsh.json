@@ -1,0 +1,20 @@
+{
+  "name": "AI Chatbox",
+  "id": "com.wasmnest.ai-chatbox",
+  "version": "0.0.2",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.storage.get",
+      "app.storage.set",
+      "app.backResult",
+      "route",
+      "app.update.check",
+      "host.clipboard_write"
+    ]
+  }
+}

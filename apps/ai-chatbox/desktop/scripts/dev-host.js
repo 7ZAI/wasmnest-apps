@@ -24,8 +24,8 @@
  * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主 + watch
  * ```
  *
- * 宿主窗口起来后进入本 app：侧栏「AI Chatbox」（宿主路由 `/chat`，见宿主
- * `useShellApps.ts` SURFACE_ROUTES）。
+ * 宿主窗口起来后进入本 app：主屏「服务」区的「AI 对话」（宿主路由 `/ai-chatbox`，
+ * 见宿主 `useShellApps.ts` SURFACE_ROUTES）。
  *
  * ## 约定
  *
@@ -147,7 +147,7 @@ if (skipBuild) {
 // ==================== 2. 起宿主（插件目录经 env 递入） ====================
 
 console.log('\n[dev-host] 启动宿主（WASMNEST_PLUGINS_DIR 指向 app 产物目录）')
-console.log('[dev-host] 进入应用：宿主窗口 → 侧栏「AI Chatbox」（路由 /chat）')
+console.log('[dev-host] 进入应用：宿主窗口 → 主屏「服务」区「AI 对话」（路由 /ai-chatbox）')
 console.log('[dev-host] Ctrl+C 结束（宿主与 watch 一并回收）')
 
 const childEnv = { ...process.env, WASMNEST_PLUGINS_DIR: PLUGINS_DIR }
