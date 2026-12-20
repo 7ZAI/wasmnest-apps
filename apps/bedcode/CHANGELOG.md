@@ -11,6 +11,15 @@
 
 ### 新增
 
+- 前端启动 NSH 分片迁移（切片 1–7）：双端入口切到 `App.tsx` + `nsh.json`（`nsh build` + cargo wasm），
+  共享界面 / 纯逻辑 / i18n 收拢到 `shared/`；已交付应用外壳（桌面六项导航 / 移动四项导航、返回键、
+  服务状态、链路加密、版本更新）、设备配对基础面（配对码生成 / 状态 / 取消、设备在线 / 离线、
+  连接历史、网络信息）、Agent 管理（探测 / 安装 / Skills / 供应商 / 统计 / 日志 / 备份还原）、
+  项目与文件（项目列表 / 工作台、运行启停、文件树、只读代码与 Markdown 查看、Git 提交）、
+  终端核心（NSH `Terminal`、UTF-8 边界解码、输出轮询与 ack 背压、resize 同步）与任务
+  （队列 / 历史 / 定时任务）；插件清单去 `main`、补 `ui` 与 `contributes.uiEvents`，并新增
+  `clipboard:write` / `updates:check` 权限。移动端共享页面同构（切片 8）；QR 展示 / 扫码、
+  独立窗口、系统通知、语音输入与真实宿主目验仍待补。
 - Codex / Claude Code 支持 ACP 编排桥接：新增 structured run（无 PTY，一 run 一 sidecar），复用既有桥接事件 / 命令 / 回执 / 心跳契约；`agent.acp.state` / `agent.acp.install` / `agent.acp.set-enabled` 提供 adapter 精确版本探测、用户显式安装与总开关，`run.diagnostics` 导出不含正文与凭据的诊断摘要。Codex / Claude 的可编排性改为「CLI + adapter 版本 + 开关」三态判定，Agent 池显示 adapter / 登录 / 修复入口，计划校验与 planner 选择同步收紧；pi / opencode 的既有桥接与终端行为不变。
 - Agent Hub 新增配置一键备份：按注册表汇总本机已安装 Agent 的 Skills、供应商、插件、设置与 MCP 配置，连同中心供应商预设打包为单个 `tar.gz`；备份前展示范围与保存目录，并明示归档内的明文凭据风险。
 - Agent Hub 新增配置一键还原，与备份形成闭环：选择备份归档后按清单校验并把配置覆盖回原位，只还原当前已安装的 Agent（PATH 现场探测；未安装或安装状态无法确认的显式跳过并说明原因），共享技能库与中心供应商预设随已安装 Agent 一并恢复；还原前展示归档来源平台、可还原范围与覆盖风险，逐条复制失败显性上报而不谎报成功。

@@ -9,8 +9,7 @@
  * 本脚本把本 app 的产物写进 `--plugins-dir`，再用 `WASMNEST_PLUGINS_DIR` 把该目录递给
  * 宿主二进制——宿主读它装载本 app，其 PluginDevWatcher 监听同一目录，故：
  *
- *   注意：本 app 前端不参与 watch（既有的「前端最重，dev 期不参与 watch」口径，build.js
- *   拒绝 --watch）；改前端后重跑 `pnpm run dev:host`（不带 --skip-build）重新构建。
+ *   改代码 → build.js --watch 重建 → 宿主 emit plugin:dev-reload → 前端热重载（不重启宿主）
  *
  * 宿主产物缺失时 **fail-visible**：打印「先执行平台仓 `pnpm run host:pack`」并退出。
  * 不设平台仓 `dev-run.js`（tauri dev 源码流程）回退分支——只维护一条路径，避免双轨。
@@ -18,15 +17,15 @@
  * ## 用法
  *
  * ```bash
- * cd apps/bedcode/desktop
+ * cd apps/ai-chatbox/desktop
  * pnpm run dev:host                                     # 用默认宿主产物目录（若已打包）
  * pnpm run dev:host -- --host <平台仓>/wasmnest-desktop/dist/host-desktop
  * pnpm run dev:host -- --plugins-dir .dev-host/plugins   # 自定义 app 产物目录
- * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主
+ * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主 + watch
  * ```
  *
- * 宿主窗口起来后进入本 app：侧栏「BedCode」（宿主路由 `/sessions`，见宿主
- * `useShellApps.ts` SURFACE_ROUTES）。
+ * 宿主窗口起来后进入本 app：主屏「服务」区的「AI 对话」（宿主路由 `/ai-chatbox`，
+ * 见宿主 `useShellApps.ts` SURFACE_ROUTES）。
  *
  * ## 约定
  *
@@ -77,7 +76,7 @@ for (const removed of ['--dev-run', '--solo']) {
 
 const manifestPath = join(APP_ROOT, 'plugin.json')
 if (!existsSync(manifestPath)) {
-  console.error(`[dev-host] 缺 plugin.json：${manifestPath}（应在 apps/bedcode/desktop 下运行）`)
+  console.error(`[dev-host] 缺 plugin.json：${manifestPath}（应在 apps/ai-chatbox/desktop 下运行）`)
   process.exit(1)
 }
 let pluginId = null
@@ -148,28 +147,39 @@ if (skipBuild) {
 // ==================== 2. 起宿主（插件目录经 env 递入） ====================
 
 console.log('\n[dev-host] 启动宿主（WASMNEST_PLUGINS_DIR 指向 app 产物目录）')
-console.log('[dev-host] 进入应用：宿主窗口 → 侧栏「BedCode」（路由 /sessions）')
-console.log('[dev-host] Ctrl+C 结束（宿主一并回收；本 app 不接 watch，改前端需重跑 dev:host）')
+console.log('[dev-host] 进入应用：宿主窗口 → 主屏「服务」区「AI 对话」（路由 /ai-chatbox）')
+console.log('[dev-host] Ctrl+C 结束（宿主与 watch 一并回收）')
 
 const childEnv = { ...process.env, WASMNEST_PLUGINS_DIR: PLUGINS_DIR }
 const hostProc = spawn(host.bin, [], { cwd: dirname(host.bin), stdio: 'inherit', env: childEnv })
 
-// ==================== 3. 无 watch（bedcode 口径） ====================
-// 本 app 前端不参与 watch（build.js 拒绝 --watch）：改前端后重跑 `pnpm run dev:host`
-// （不带 --skip-build）重新构建。宿主是构建产物（非 tauri dev），写产物不会触发宿主重建。
+// ==================== 3. 起本 app 前端 watch ====================
+// 重建 → 宿主 PluginDevWatcher → plugin:dev-reload → 前端热重载。宿主是构建产物
+// （非 tauri dev），写产物不会再触发宿主重建，故无需等待门控，直接起。
+const watchProc = spawn(
+  process.execPath,
+  ['scripts/build.js', '--watch', '--out', PLUGINS_DIR],
+  { cwd: APP_ROOT, stdio: 'inherit', env: childEnv },
+)
 
 let exiting = false
 function shutdown(code) {
   if (exiting) return
   exiting = true
-  try {
-    hostProc.kill('SIGTERM')
-  } catch {}
+  for (const p of [watchProc, hostProc]) {
+    try {
+      p.kill('SIGTERM')
+    } catch {}
+  }
   process.exit(code)
 }
 hostProc.on('exit', (code) => {
   console.log(`[dev-host] 宿主退出（code=${code}）`)
   shutdown(code ?? 0)
+})
+watchProc.on('exit', (code) => {
+  console.error(`[dev-host] 本 app watch 退出（code=${code}）`)
+  shutdown(code ?? 1)
 })
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(sig, () => shutdown(0))

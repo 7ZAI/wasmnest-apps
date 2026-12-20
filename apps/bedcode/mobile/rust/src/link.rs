@@ -906,12 +906,14 @@ mod tests {
 
         // 前端订阅键逐字对齐（宿主无名字映射；漂移 = 状态事件静默丢失）
         let root = env!("CARGO_MANIFEST_DIR");
-        let store_ts = std::fs::read_to_string(format!("{root}/../src/terminal/store.ts"))
-            .expect("读取插件前端 store.ts 失败");
+        let page_tsx = std::fs::read_to_string(format!(
+            "{root}/../../shared/terminal/TerminalPage.tsx"
+        ))
+        .expect("读取插件前端 TerminalPage.tsx 失败");
         for name in [EVENT_TERMINAL_STATE, EVENT_TERMINAL_RESYNC] {
             assert!(
-                store_ts.contains(&format!("'{name}'")),
-                "store.ts 必须逐字订阅事件名 {name}"
+                page_tsx.contains(&format!("\"{name}\"")),
+                "TerminalPage.tsx 必须逐字订阅事件名 {name}"
             );
         }
     }

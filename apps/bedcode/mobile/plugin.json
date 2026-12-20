@@ -3,17 +3,19 @@
   "name": "BedCode",
   "version": "0.0.2",
   "platform": "mobile",
-  "update": { "provider": "github-release" },
+  "update": {
+    "provider": "github-release"
+  },
   "description": "远程终端控制端：按「项目 → 运行 → 终端」消费桌面端项目与运行，订阅终端输出并发送输入，内置自动任务面板\n· 项目：项目列表与项目内运行来自桌面端；移动端只读项目，项目视角的写面只有启动运行\n· 终端流：订阅回放 + 实时输出，断线自动重连并补齐环窗口\n· 输入：可打印文本与特殊键（Ctrl+C / 方向键 / 功能键）直达桌面 PTY\n· 流控：渲染背压 ack，输出风暴期自动驻留防卡顿\n· 任务：任务页「预设任务 / 定时任务 / 任务记录」，后两者为桌面端任务域的只读视图\n使用：两端连接后进入项目页，打开一个项目并选择 Agent 新建运行（或点活跃运行）即进入终端并自动订阅；离开页面自动断开（不在后台常拉）。自动任务在终端工具栏「自动任务」入口打开，选目标会话后创建任务入队，开启自动执行即按队列顺序调度。",
   "author": "WasmNest",
   "icon": "icon.svg",
-  "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "bedcode_plugin_terminal_session",
   "permissions": [
     "apps:control",
     "auth",
     "broadcast",
+    "clipboard:write",
     "network:http",
     "session:read",
     "storage",
@@ -21,6 +23,7 @@
     "tunnel:connect",
     "ui:back",
     "ui:route",
+    "updates:check",
     "ws:client"
   ],
   "contributes": {
@@ -132,6 +135,70 @@
       {
         "id": "bedcode.set-allow-wan",
         "title": "Set Allow WAN Relay"
+      },
+      {
+        "id": "bedcode.task-queue-list",
+        "title": "Task Queue List"
+      },
+      {
+        "id": "bedcode.task-queue-add",
+        "title": "Task Queue Add"
+      },
+      {
+        "id": "bedcode.task-queue-remove",
+        "title": "Task Queue Remove"
+      },
+      {
+        "id": "bedcode.task-queue-cancel",
+        "title": "Task Queue Cancel"
+      },
+      {
+        "id": "bedcode.task-queue-clear",
+        "title": "Task Queue Clear"
+      },
+      {
+        "id": "bedcode.task-queue-update",
+        "title": "Task Queue Update"
+      },
+      {
+        "id": "bedcode.task-queue-reorder",
+        "title": "Task Queue Reorder"
+      },
+      {
+        "id": "bedcode.task-session-settings",
+        "title": "Task Session Settings"
+      },
+      {
+        "id": "bedcode.task-set-auto-mode",
+        "title": "Task Set Auto Mode"
+      },
+      {
+        "id": "bedcode.task-history-list",
+        "title": "Task History List"
+      },
+      {
+        "id": "bedcode.task-preset-list",
+        "title": "Task Preset List"
+      },
+      {
+        "id": "bedcode.task-preset-enqueue",
+        "title": "Task Preset Enqueue"
+      },
+      {
+        "id": "bedcode.task-scheduled-list",
+        "title": "Task Scheduled List"
+      },
+      {
+        "id": "bedcode.task-scheduled-create",
+        "title": "Task Scheduled Create"
+      },
+      {
+        "id": "bedcode.task-scheduled-delete",
+        "title": "Task Scheduled Delete"
+      },
+      {
+        "id": "bedcode.task-scheduled-reset",
+        "title": "Task Scheduled Reset"
       }
     ],
     "assistantTools": [
@@ -171,7 +238,9 @@
         "argsSchema": {
           "type": "object",
           "properties": {
-            "projectId": { "type": "string" }
+            "projectId": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -196,6 +265,21 @@
         "component": "AutoTaskToolboxView",
         "header": true
       }
+    ],
+    "uiEvents": [
+      "session:output-available",
+      "session:mode-changed",
+      "task:*",
+      "device:*",
+      "peer:*",
+      "plugin:bedcode:*"
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

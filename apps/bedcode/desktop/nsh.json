@@ -1,0 +1,27 @@
+{
+  "name": "BedCode",
+  "id": "com.wasmnest.bedcode",
+  "version": "0.0.2",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.storage.get",
+      "app.storage.set",
+      "app.storage.delete",
+      "app.backResult",
+      "route",
+      "app.update.check",
+      "app.linkCrypto.get",
+      "app.linkCrypto.set",
+      "host.clipboard_write",
+      "host.open_external_url",
+      "host.save_file",
+      "host.plugin_list_loaded",
+      "host.get_app_settings"
+    ]
+  }
+}

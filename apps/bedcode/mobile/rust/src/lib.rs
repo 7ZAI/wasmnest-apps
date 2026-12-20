@@ -49,6 +49,7 @@ mod link;
 mod project;
 mod protocol;
 mod session;
+mod task;
 mod tunnel;
 
 pub(crate) use link::LINK_MANAGER;

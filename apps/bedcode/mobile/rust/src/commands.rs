@@ -9,6 +9,7 @@ use crate::auth;
 use crate::link::LinkManager;
 use crate::project;
 use crate::session;
+use crate::task;
 use crate::tunnel;
 
 fn host() -> WasmHost {
@@ -147,6 +148,25 @@ pub(crate) fn dispatch(name: &str, args: &serde_json::Value) -> anyhow::Result<s
         "bedcode.list-runs" => project::list_runs(args),
         "bedcode.start-run" => project::start_run(args),
         "bedcode.list-agents" => project::list_agents(),
+        // ==================== 任务域（队列 / 历史 / 定时 / 预设） ====================
+        // 队列与历史转发桌面 AutoTask HTTP 面（JWT 宿主代注）；预设任务存本端
+        // 插件 KV，入队仍投递到桌面同一队列。
+        "bedcode.task-queue-list" => task::queue_list(args),
+        "bedcode.task-queue-add" => task::queue_add(args),
+        "bedcode.task-queue-remove" => task::queue_remove(args),
+        "bedcode.task-queue-cancel" => task::queue_cancel(args),
+        "bedcode.task-queue-clear" => task::queue_clear(args),
+        "bedcode.task-queue-update" => task::queue_update(args),
+        "bedcode.task-queue-reorder" => task::queue_reorder(args),
+        "bedcode.task-session-settings" => task::session_settings(args),
+        "bedcode.task-set-auto-mode" => task::set_auto_mode(args),
+        "bedcode.task-history-list" => task::history_list(args),
+        "bedcode.task-preset-list" => task::preset_list(),
+        "bedcode.task-preset-enqueue" => task::preset_enqueue(args),
+        "bedcode.task-scheduled-list" => task::scheduled_list(),
+        "bedcode.task-scheduled-create" => task::scheduled_create(args),
+        "bedcode.task-scheduled-delete" => task::scheduled_delete(args),
+        "bedcode.task-scheduled-reset" => task::scheduled_reset(args),
         _ => Err(anyhow::anyhow!("unknown command: {}", name)),
     }
 }

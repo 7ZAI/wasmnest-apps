@@ -48,6 +48,9 @@ fn declares_only_landed_domain_surface() {
             // `host-session` 整 interface 删除）与 `terminal:observe`
             // （提交输入行观察面，注册表/派发点在票 03 已删）。
             "broadcast".to_string(),
+            // NSH 前端迁移：复制走宿主 host.clipboard_write（应用不再持有
+            // navigator.clipboard），该原语由 clipboard:write 权限门控
+            "clipboard:write".to_string(),
             // 票 04：在册连接清单从 `host-session.connections-list` 迁独立原语
             // `host-connection.connections-list`，权限判据同步换挂 `connection:read`
             // （审计单值化：谁能读连接清单只由本位回答，`session:read` 不再代答）
@@ -95,6 +98,9 @@ fn declares_only_landed_domain_surface() {
             "ui:input".to_string(),
             "ui:settings".to_string(),
             "ui:sidebar".to_string(),
+            // NSH 前端迁移：版本检查走宿主 app.update.check，该原语由
+            // updates:check 权限门控
+            "updates:check".to_string(),
             // 符号大纲解析搬进内嵌 worker：`worker:run` 管「占用宿主线程资源」
             // 这件事本身（submit / cancel 同门）。worker 本体是本插件的私属子资源
             // （manifest `workers` 块 + 包内 `worker/` 目录），零宿主 import，
