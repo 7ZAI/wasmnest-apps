@@ -10,9 +10,8 @@
   "update": {
     "provider": "github-release"
   },
-  "description": "烂笔头（Lanbitou）：轻量级 Markdown 记事本，纯文本编辑 + 实时预览，自动保存，时间分隔符，系统剪贴板集成。\n使用：打开侧边栏「烂笔头」→ 新建笔记开始书写；支持 Markdown 语法，自动保存到文件系统。",
+  "description": "烂笔头（Lanbitou）：轻量级 Markdown 记事本（NSH 前端：NSH Editor 编辑 + TextView Markdown 预览），自动保存，时间分隔符，系统剪贴板集成。\n使用：打开侧边栏「烂笔头」→ 新建笔记开始书写；支持 Markdown 语法，自动保存到文件系统。",
   "author": "WasmNest",
-  "main": "index.js",
   "type": "business-app",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_lanbitou",
@@ -121,9 +120,14 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["query"],
+          "required": [
+            "query"
+          ],
           "properties": {
-            "query": { "type": "string", "minLength": 1 }
+            "query": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "additionalProperties": false
         }
@@ -137,9 +141,14 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["id"],
+          "required": [
+            "id"
+          ],
           "properties": {
-            "id": { "type": "string", "minLength": 1 }
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "additionalProperties": false
         }
@@ -166,10 +175,18 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["id", "content"],
+          "required": [
+            "id",
+            "content"
+          ],
           "properties": {
-            "id": { "type": "string", "minLength": 1 },
-            "content": { "type": "string" }
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "content": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         }
@@ -183,10 +200,19 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["id", "title"],
+          "required": [
+            "id",
+            "title"
+          ],
           "properties": {
-            "id": { "type": "string", "minLength": 1 },
-            "title": { "type": "string", "minLength": 1 }
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "additionalProperties": false
         }
@@ -200,13 +226,25 @@
         "output": "json",
         "argsSchema": {
           "type": "object",
-          "required": ["id"],
+          "required": [
+            "id"
+          ],
           "properties": {
-            "id": { "type": "string", "minLength": 1 }
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "additionalProperties": false
         }
       }
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }

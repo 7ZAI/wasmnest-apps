@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 前端从 Vue 3 + Vite 挂载包迁到 NSH TSX（`nsh-ui/1`）：新增 `desktop/App.tsx` / `nsh.json` / `theme.json`、`shared/LanbitouApp.tsx` / `store.ts` / `components/` / `i18n/` / `ui.tsx` 与无头测试；删除 `src/entry.ts` / `App.vue` / preview / Vitest / Tailwind 旧链及 Vue / CodeMirror 6 / `marked` / `dompurify` / `vue-i18n` / 旧 SDK 依赖。
+- 编辑改用 NSH `Editor`（Markdown / 软换行 / 行号 / 字体族与字号），预览改用 NSH `TextView`（原生 Markdown，无 HTML 注入）；移除 CodeMirror、marked、DOMPurify。设置、确认框改用 `nsh/base` Dialog / Select / NumberInput / Slider / Switch。
+- 自动保存抽取为框架无关的 `AutoSaveController`，保留实时防抖 / 失焦 / 手动、保存串行链与「保存中继续输入不丢最新内容」；工作上下文、时间分隔符、笔记列表逻辑迁为纯函数（`shared/`）。
+- `plugin.json` 移除 `main`、补 `ui`；`scripts/build.js` 改为 `nsh build` + cargo wasm32-wasip3；`test:run` 改为 `nsh test`；新增 `DESIGN.md` 与 `README.md`。Rust 后端 18 条命令与数据格式不变。
+
 ### 修复
 
 - Windows 下应用打不开 / 笔记操作全部报路径逃逸：宿主 `fs_canonicalize` 返回反斜杠

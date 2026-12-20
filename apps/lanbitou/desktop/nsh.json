@@ -1,0 +1,16 @@
+{
+  "name": "烂笔头",
+  "id": "com.wasmnest.lanbitou",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.backResult",
+      "route"
+    ]
+  }
+}
