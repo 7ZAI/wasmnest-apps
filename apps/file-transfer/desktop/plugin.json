@@ -7,15 +7,17 @@
   },
   "version": "0.0.2",
   "platform": "both",
-  "update": { "provider": "github-release" },
-  "description": "内网文件传输：在线对端发现与切换、远程目录浏览、多任务并发传输（暂停 / 恢复 / 断点续传 / 失败重试），支持本地目录挂载供对端访问。\n使用：侧边栏「文件传输」→ 选择在线对端 → 浏览远程文件 → 加入传输队列；下载目录与并发数在设置面板调整。",
+  "update": {
+    "provider": "github-release"
+  },
+  "description": "内网文件传输：在线对端发现与切换、远程目录浏览、多任务并发传输（暂停 / 恢复 / 断点续传 / 失败重试），支持本地目录挂载与接收策略。\n使用：侧边栏「文件传输」→ 选择在线对端 → 浏览远程文件 → 加入传输队列；下载目录与并发数在设置面板调整。",
   "author": "WasmNest",
-  "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_file_transfer",
   "icon": "icon.svg",
   "permissions": [
     "broadcast",
+    "clipboard:write",
     "fs:pick",
     "fs:read",
     "fs:write",
@@ -24,9 +26,7 @@
     "peer",
     "storage",
     "timer:schedule",
-    "ui:dialog",
-    "ui:sidebar",
-    "ui:statusbar"
+    "updates:check"
   ],
   "contributes": {
     "commands": [
@@ -253,6 +253,27 @@
     "configuration": {
       "title": "File Transfer Settings",
       "properties": {}
-    }
+    },
+    "uiEvents": [
+      "plugin:file-transfer:tasks-changed",
+      "plugin:file-transfer:batches-changed",
+      "plugin:file-transfer:receiving-changed",
+      "plugin:file-transfer:history-changed",
+      "plugin:file-transfer:queued-pulls-changed",
+      "plugin:file-transfer:peer-cancelled",
+      "plugin:file-transfer:toast",
+      "plugin:file-transfer:mdns-found",
+      "plugin:file-transfer:mdns-lost",
+      "plugin:file-transfer:relay-devices",
+      "plugin:file-transfer:consent-requested",
+      "plugin:file-transfer:connection-changed"
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
+    ]
   }
 }

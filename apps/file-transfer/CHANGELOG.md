@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 前端整体迁移为 NSH TSX（`nsh-ui/1`）：新增 `shared/` 共享 signal store、纯逻辑与自有 `ui` 层，桌面 / 移动入口改为 `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json`；移除 Vue / Vite / Vitest / Tailwind / reka-ui / vue-sonner / vue-i18n / qrcode / html5-qrcode / Tauri 通知等旧前端依赖与 preview / entry / appContext / devMock 链。
+- 插件清单移除 `main`，补充 `ui` 与 12 个 `contributes.uiEvents` 主题；移动端移除 `contributes.settings` / `contributes.routes`，设置页改为主面内自绘并 `reportRoute('/settings')`；桌面 `uiEvents` 与业务命令保持 38 / 36 条。
+- 事件订阅改走 `HostBridge.onPluginEvent`（任务 / 批次 / 接收 / 历史 / 排队 / 对端取消 / toast / mDNS / relay / 首连确认 / 连接变化）；首连确认、批请求弹窗、可信撤销、历史清空确认均由应用自持渲染。
+- 二维码展示改纯 TS 矩阵 + `nsh` `Canvas`（穿透配置分享），剪贴板写入改 `host.clipboard_write`；移动扫码按宿主能力显性标注暂不可用并保留粘贴导入。
+
 ### 新增
 
 - 激活期把本业务自注册进网络配置中心的 WAN 注册表（`wan-register` 互调，缺则建、有则不覆盖）：仅桌面宿主有中心，注册生效；移动宿主无中心，跳过。注册失败只留痕，不阻断激活。

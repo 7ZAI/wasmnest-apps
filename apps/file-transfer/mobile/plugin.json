@@ -7,15 +7,17 @@
   },
   "version": "0.0.2",
   "platform": "both",
-  "update": { "provider": "github-release" },
-  "description": "内网文件传输：浏览桌面端共享目录，双向传输文件\n· 浏览对端共享目录，多选批量下载到手机\n· 手机文件经共享目录上传到桌面端\n· 传输队列：暂停 / 恢复 / 取消 / 重试，失败原因明示\n· 接收策略：逐批批准 / 自动接受 / 自动拒绝，可设批准超时\n· 长按文件「保存到…」：系统对话框自选保存位置\n· 历史记录：打开所在文件夹、清空记录\n使用：两端连接后先在桌面端开启共享目录，即可在文件传输页浏览、下载或上传；队列面板分「全部 / 发送 / 接收 / 历史」查看进度与记录。",
+  "update": {
+    "provider": "github-release"
+  },
+  "description": "内网文件传输：浏览桌面端共享目录，双向传输文件；设置页在主面内自绘。\n· 浏览对端共享目录，多选批量下载到手机\n· 手机文件经共享目录上传到桌面端\n· 传输队列：暂停 / 恢复 / 取消 / 重试，失败原因明示\n· 接收策略：逐批批准 / 自动接受 / 自动拒绝，可设批准超时\n· 历史记录：清空记录",
   "author": "WasmNest",
   "icon": "icon.svg",
-  "main": "index.js",
   "pluginType": "full",
   "rustLibrary": "wasmnest_plugin_file_transfer",
   "permissions": [
     "broadcast",
+    "clipboard:write",
     "fileservice",
     "fs:pick",
     "fs:read",
@@ -25,11 +27,7 @@
     "peer",
     "storage",
     "system:open",
-    "transfer",
-    "ui:back",
-    "ui:dialog",
-    "ui:route",
-    "ui:settings"
+    "transfer"
   ],
   "contributes": {
     "commands": [
@@ -249,18 +247,26 @@
       "title": "File Transfer Settings",
       "properties": {}
     },
-    "settings": {
-      "id": "file-transfer.settings",
-      "section": "file-transfer",
-      "component": "SettingsSection"
-    },
-    "routes": [
-      {
-        "id": "settings",
-        "title": "文件传输设置",
-        "component": "SettingsPage",
-        "header": true
-      }
+    "uiEvents": [
+      "plugin:file-transfer:tasks-changed",
+      "plugin:file-transfer:batches-changed",
+      "plugin:file-transfer:receiving-changed",
+      "plugin:file-transfer:history-changed",
+      "plugin:file-transfer:queued-pulls-changed",
+      "plugin:file-transfer:peer-cancelled",
+      "plugin:file-transfer:toast",
+      "plugin:file-transfer:mdns-found",
+      "plugin:file-transfer:mdns-lost",
+      "plugin:file-transfer:relay-devices",
+      "plugin:file-transfer:consent-requested",
+      "plugin:file-transfer:connection-changed"
+    ]
+  },
+  "ui": {
+    "contract": "nsh-ui/1",
+    "entry": "bundle.js",
+    "assets": [
+      "icon.svg"
     ]
   }
 }
