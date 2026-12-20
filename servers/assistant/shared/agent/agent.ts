@@ -11,9 +11,8 @@
  *
  * 工具装配（`AgentTool` + 风险确认）在票 13 接入，本工厂预留 `tools` 参数。
  */
-import { Agent } from '@earendil-works/pi-agent-core'
-import type { AgentTool, BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
-import type { Message, Model } from '@earendil-works/pi-ai'
+import { Agent } from './agent-loop'
+import type { AgentTool, BeforeToolCallContext, BeforeToolCallResult, Message, Model } from '../pi/types'
 import { createStreamFn, type StreamFnDeps } from './stream-fn'
 import type { ProviderRecord } from '../types'
 

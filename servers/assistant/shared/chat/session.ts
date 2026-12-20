@@ -19,9 +19,8 @@
  * 默认值见 types.ts 常量，票内记录）；`resolveSummary` / `resolveMemoryContext`
  * 为上下文补全钩子，本票只留接口，注入实现归票 12 / 14。
  */
-import { Agent } from '@earendil-works/pi-agent-core'
-import type { AgentEvent } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai'
+import type { Agent } from '../agent/agent-loop'
+import type { AgentEvent, AssistantMessage, Message, TextContent } from '../pi/types'
 import { createNestAgent } from '../agent/agent'
 import { buildSystemPrompt, type PromptLang } from '../prompt/system'
 import { apiStyleToPiApi } from '../providers/styles'
@@ -97,6 +96,10 @@ export interface ChatSessionDeps {
   resolveMemoryContext?: () => Promise<string | null>
   /** 应用调用桥（宿主按 apps:control 注入；未注入 = 无应用工具能力） */
   apps?: AppInvokeBridge | null
+  /** 状态变化回调（NSH signal store 据此刷新界面；缺省无操作） */
+  onChange?: () => void
+  /** 运行平台展示名（system.info 工具用） */
+  platform?: string
 }
 
 /** 本地生成的临时消息 id（未落库的流式卡） */
@@ -159,6 +162,7 @@ export class NestChatSession {
       invoke: deps.invoke,
       apps: deps.apps ?? null,
       log: (l, msg) => this.log(l, msg),
+      notify: () => this.notify(),
     })
     const memorySource: MemoryToolSource = {
       conversationId: () => this.currentId,
@@ -167,7 +171,10 @@ export class NestChatSession {
     this.baseDescriptors = [
       ...buildCoreToolDescriptors(),
       ...buildMemoryToolDescriptors(this.memoryManager, memorySource),
-      ...buildAppBaseDescriptors(deps.apps ?? null),
+      ...buildAppBaseDescriptors(deps.apps ?? null, {
+        platform: deps.platform,
+        language: deps.lang,
+      }),
     ]
     for (const descriptor of this.baseDescriptors) {
       this.runtime.register(descriptor)
@@ -201,6 +208,10 @@ export class NestChatSession {
 
   private log(level: 'info' | 'warn' | 'error', message: string): void {
     this.deps.log?.(level, message)
+  }
+
+  private notify(): void {
+    this.deps.onChange?.()
   }
 
   // ==================== 供应商 / 密钥槽 ====================
@@ -338,6 +349,7 @@ export class NestChatSession {
     // 就地清空而不是换数组：消息数组被端侧包了 reactive 代理，换数组会让
     // 已建立的响应式绑定指向旧数组（切会话后历史 / 流式增量不刷新）。
     this.messages.splice(0, this.messages.length)
+    this.notify()
     this.lastSeq = 0
     this.summaryText = null
     const conv = await this.deps.invoke<{ conversations: ConversationRecord[] }>(
@@ -360,6 +372,7 @@ export class NestChatSession {
       this.messages.push(toChatMessage(m))
       if (m.seq > this.lastSeq) this.lastSeq = m.seq
     }
+    this.notify()
 
     // 摘要钩子（票 09 留接口）：总消息数超过阈值才请求摘要；
     // 摘要文本只入 transcript，不进 UI 消息流。有自定义钩子用钩子，
@@ -476,6 +489,7 @@ export class NestChatSession {
     // 票 13：换会话 / 销毁时清空工具卡片（运行时重置，下次调用重新建卡）
     this.runtime?.reset()
     this.toolCards = this.runtime?.cards ?? []
+    this.notify()
   }
 
   private async onAgentEvent(agent: Agent, event: AgentEvent): Promise<void> {
@@ -520,6 +534,7 @@ export class NestChatSession {
       default:
         break
     }
+    this.notify()
   }
 
   private async onMessageEnd(agent: Agent, message: AssistantMessage): Promise<void> {
@@ -537,6 +552,7 @@ export class NestChatSession {
       target.status = 'error'
       target.errorMessage = message.errorMessage ?? '请求失败，请重试'
       target.content = text
+      this.notify()
       this.log('error', `[nest] 对话错误：${target.errorMessage}`)
       return
     }
@@ -547,6 +563,7 @@ export class NestChatSession {
       target.errorMessage = '已停止生成'
       target.content = text
       target.model = model
+      this.notify()
       await this.persistAssistant(text, { stopReason, aborted: true, model })
       return
     }
@@ -555,8 +572,10 @@ export class NestChatSession {
     target.status = 'done'
     target.content = text
     target.model = model
+    this.notify()
     await this.persistAssistant(text, { stopReason, model })
     await this.refreshConversations()
+    this.notify()
   }
 
   // ==================== 发送 / 停止 / 重试 ====================
@@ -598,6 +617,7 @@ export class NestChatSession {
       createdAt: new Date().toISOString(),
     }
     this.messages.push(userMsg)
+    this.notify()
     this.lastSeq += 1
     // 票 14：记录提取来源（用户消息），并刷新本轮记忆注入选择
     this.lastUserText = content
@@ -646,11 +666,13 @@ export class NestChatSession {
     }
     // 票 13：急停结算在途确认——停止后队列中未执行的工具不再执行
     this.runtime?.abortPending('已停止，未执行')
+    this.notify()
   }
 
   /** UI 回工具确认决定（批准 / 拒绝；write 一轮，danger 两轮） */
   resolveToolConfirmation(id: string, decision: ConfirmationDecision): void {
     this.runtime?.resolveConfirmation(id, decision)
+    this.notify()
   }
 
   // ==================== 记忆注入与提取（票 14） ====================
@@ -673,10 +695,12 @@ export class NestChatSession {
       const selection = selectMemoryForInjection(facts, this.lastUserText)
       this.currentMemoryFacts = selection.facts
       this.memoryContextText = selection.text || null
+      this.notify()
     } catch (e) {
       this.log('warn', `[nest] 记忆上下文读取失败，本轮不注入：${errMsg(e)}`)
       this.currentMemoryFacts = []
       this.memoryContextText = null
+      this.notify()
     }
   }
 
@@ -788,6 +812,7 @@ export class NestChatSession {
       }
     } catch (e) {
       this.memoryNotice = this.deps.lang === 'en' ? 'Memory was not extracted this turn.' : '本轮未提取记忆'
+      this.notify()
       this.log('warn', `[nest] 记忆提取失败：${errMsg(e)}`)
     }
   }

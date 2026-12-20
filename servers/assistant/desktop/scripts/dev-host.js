@@ -17,15 +17,15 @@
  * ## 用法
  *
  * ```bash
- * cd servers/monitor/desktop
+ * cd servers/assistant/desktop
  * pnpm run dev:host                                     # 用默认宿主产物目录（若已打包）
  * pnpm run dev:host -- --host <平台仓>/wasmnest-desktop/dist/host-desktop
  * pnpm run dev:host -- --plugins-dir .dev-host/plugins   # 自定义 app 产物目录
  * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主 + watch
  * ```
  *
- * 宿主窗口起来后进入本 app：侧栏「Monitor」（宿主路由 `/monitor`，见宿主
- * `useShellApps.ts` SURFACE_ROUTES）。
+ * 宿主窗口起来后进入本 app：主屏「服务」区的「Nest AI 助手」（宿主路由 `/nest`，
+ * 见宿主 `useShellApps.ts` SURFACE_ROUTES）。
  *
  * ## 约定
  *
@@ -76,7 +76,7 @@ for (const removed of ['--dev-run', '--solo']) {
 
 const manifestPath = join(APP_ROOT, 'plugin.json')
 if (!existsSync(manifestPath)) {
-  console.error(`[dev-host] 缺 plugin.json：${manifestPath}（应在 servers/monitor/desktop 下运行）`)
+  console.error(`[dev-host] 缺 plugin.json：${manifestPath}（应在 servers/assistant/desktop 下运行）`)
   process.exit(1)
 }
 let pluginId = null
@@ -147,7 +147,7 @@ if (skipBuild) {
 // ==================== 2. 起宿主（插件目录经 env 递入） ====================
 
 console.log('\n[dev-host] 启动宿主（WASMNEST_PLUGINS_DIR 指向 app 产物目录）')
-console.log('[dev-host] 进入应用：宿主窗口 → 侧栏「Monitor」（路由 /monitor）')
+console.log('[dev-host] 进入应用：宿主窗口 → 主屏「服务」区「Nest AI 助手」（路由 /nest）')
 console.log('[dev-host] Ctrl+C 结束（宿主与 watch 一并回收）')
 
 const childEnv = { ...process.env, WASMNEST_PLUGINS_DIR: PLUGINS_DIR }

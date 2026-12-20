@@ -6,8 +6,7 @@
  * （07 数据底座 / 08 对话主链路 / 12 记忆 / 13 工具运行时）在此处续接，
  * 形状以 spec 为裁决面。
  *
- * 不单独发布：双端经相对路径 import，构建期各自内联进本端 bundle
- * （桌面自足挂载包；移动经 SDK vite 插件外置宿主全局）。
+ * 不单独发布：双端经相对路径 import，构建期由 `nsh build` 内联进各自 bundle。
  */
 
 /** 插件身份（与双端 plugin.json 的 id 一致） */
@@ -316,6 +315,10 @@ export const ASSISTANT_MESSAGES_COUNT_COMMAND = 'assistant.messages-count'
 export const ASSISTANT_SETTINGS_GET_COMMAND = 'assistant.settings-get'
 /** 设置写入命令 */
 export const ASSISTANT_SETTINGS_SET_COMMAND = 'assistant.settings-set'
+/** 导出全部业务数据（会话元数据 + 已确认记忆 + 审计摘要；密钥不导出） */
+export const ASSISTANT_EXPORT_COMMAND = 'assistant.export'
+/** 清空全部业务数据（本地加密密钥保留） */
+export const ASSISTANT_CLEAR_DATA_COMMAND = 'assistant.clear-data'
 
 // ==================== 首次使用非人声明（票 11） ====================
 

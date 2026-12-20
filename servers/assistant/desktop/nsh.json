@@ -1,0 +1,22 @@
+{
+  "name": "Nest AI 助手",
+  "id": "com.wasmnest.assistant",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.storage.get",
+      "app.storage.set",
+      "app.backResult",
+      "route",
+      "apps.list",
+      "apps.invoke",
+      "apps.open",
+      "host.save_file"
+    ]
+  }
+}

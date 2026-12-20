@@ -16,9 +16,16 @@
  * 用户中止：监听 `options.signal`，立即停止推送并编码 aborted；宿主是否可断流
  * 不可知，取消后丢弃后续 chunk 并如实记录（spec 风险 #3）。
  */
-import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
-import type { StreamFn } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream } from './event-stream'
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  AssistantMessageEventStream,
+  Message,
+  Model,
+  SimpleStreamOptions,
+  StreamFn,
+} from '../pi/types'
 import { SseParser } from '../providers/sse'
 import { StreamMapError } from '../providers/stream-error'
 import {
@@ -110,8 +117,8 @@ export interface StreamFnDeps {
   /** 命令调用（桌面 appInvoke / 移动 commands.execute 同形） */
   invoke: AssistantInvoke
   /**
-   * 事件订阅（端差异点）：桌面 `@tauri-apps/api/event` listen、移动
-   * `context.events.on`；返回退订函数。
+   * 事件订阅：NSH 宿主 `host.on(topic, handler)`（经 HostBridge.onPluginEvent）；
+   * 返回退订函数。
    */
   subscribe: (event: string, handler: (payload: unknown) => void) => () => void
   /**

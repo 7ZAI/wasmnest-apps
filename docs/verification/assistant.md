@@ -348,3 +348,57 @@
 | 活动槽释放 | ⚠ 实现边界 | 服务无法观察流结束事件，按宿主 HTTP 总超时加 5 s 释放；调用方须避免复用已结束 streamId，跨调用方重复 streamId 一律 `busy` |
 | 移动端互调 | ⚠ 平台缺口 | 移动总线回调不携带 sender，无法做调用方白名单；移动端 fail-closed 拒绝，调用无回复。API 声明保留契约一致，待宿主补齐身份通道后启用 |
 | 桌面 E2E | ⏭ 未跑 | 无 `assistant.spec.ts` 互调用例；真实宿主目验按 §9.2 执行 |
+
+---
+
+## 10. 2026-12-19 NSH 迁移验证（双端界面）
+
+> 本节是 NSH 迁移后的最新自动化基线；§0–§9 的 Vue/Vite 时代记录保留为历史参考。
+
+### 10.1 变更概览
+
+- 双端界面迁至 NSH TSX（根 `App.tsx` + `nsh.json` + `theme.json` + `shared/`）；同一 bundle 按 `surface` 渲染 `main` / `settings_panel` / `overlay`。
+- 共享核移除 `pi-agent-core` / `pi-ai` 运行时依赖，改为 `shared/agent/agent-loop.ts` + `event-stream.ts` 的本地同形实现；Markdown 改由 NSH `TextView`；分享二维码改为纯 TS 矩阵 + NSH `Canvas`。
+- 宿主调用：`app.invoke` / `app.storage.*` / `onPluginEvent`（`contributes.uiEvents`）/ `apps.list|invoke|open` / `host.save_file`（仅主面设置抽屉导出）；贡献面窄白名单。
+- 后端增量：`assistant.vault-get-secret` 对缺失槽返回 `{ key, value: null }`。
+
+### 10.2 已跑命令与结果（2026-12-19 实测）
+
+| 项 | 命令 | 结果 |
+| --- | --- | --- |
+| 桌面类型检查 | `cd servers/assistant/desktop && nsh check` | **通过** |
+| 桌面无头单测 | `nsh test`（同目录） | **199 passed**（191 纯逻辑 + 8 无头界面） |
+| 桌面构建 | `pnpm run build` | **通过**（`bundle.js` 333KB + `wasmnest_plugin_assistant.wasm`，wasmHash 已注入） |
+| 移动类型检查 | `cd servers/assistant/mobile && nsh check` | **通过** |
+| 移动无头单测 | `nsh test`（同目录） | **3 passed**（主面无附件/语音 + 粘贴导入供应商 / 设置面板窄白名单 / overlay 零调用） |
+| 移动构建 | `pnpm run build` | **通过**（同一 wasm 产物） |
+| Rust native | `cargo test --offline --manifest-path servers/assistant/rust/plugin/Cargo.toml` | **72 passed** |
+| 仓级 | `node scripts/run-apps.mjs test:run --only=servers/assistant` | **双端全绿** |
+| 仓级 | `node scripts/ci/app-info.mjs --app assistant` | **正常解析双端清单** |
+| 仓级打包 | `node scripts/package-plugins.mjs --list` / `node scripts/ci/build-app.mjs --app assistant --end desktop` | **未执行**：运行环境保护策略中止（`CHAT_REFERENCE_PROTECTED`），待普通终端补跑 |
+
+### 10.3 无头界面覆盖点（假宿主驱动真实 App.tsx）
+
+1. 启动取数（`crypto-init` / `providers-list` / `conversations-list` / `messages-list`）与首次使用非人声明（关闭后写 `firstRun.noticeShown=1`）。
+2. 发送消息 → `assistant.chat-stream` → 假宿主推送 `assistant:stream:<id>` 分片 → 增量渲染 → `messages-append` 落库；偏好写 `lastConversationId`。
+3. 停止生成 → 编码 `aborted`、UI 显示已停止、落库 meta 带 `aborted:true`。
+4. `memory.remember`（write）工具确认：等待确认前不执行；approve 后才 `memory-upsert`，审计落一行（只含 sha256 摘要），结果回灌后继续第二轮流式回复。
+5. 记忆页：收件箱确认走 `memory-set-status`；清空二次确认；返回键先退记忆页并回 `app.backResult(consumed=true)`。
+6. 设置抽屉：新增供应商（`providers-upsert` + `vault-set-secret`）、导出（`assistant.export` + `host.save_file` 内容含会话数据）、返回键关闭。
+7. 设置面板贡献面：仅 `app.invoke` / `app.storage.*` / `route`；动效开关与上下文条数保存（`settings-set` + `nest.prefs`）；清空数据二次确认；无 `host.save_file` / `apps.*` 调用。
+8. overlay 贡献面：只渲染球体、零 host 调用。
+9. 移动端：`platform.desktop=false` 时不渲染附件/语音入口；设置抽屉粘贴分享链接解析 → 确认导入 → 写入供应商并设为默认 + 写密钥槽。
+
+### 10.4 未跑 / 已知缺口
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 真实宿主窗口截图 / 明暗视觉 | ⏭ 未跑 | 仅无头行为验证，不代表视觉验收通过 |
+| 真实宿主 H1 事件端到端 | ⏭ 未跑 | 无头用假宿主 `send`；真实 `HttpEventSink → AppView → TSX` 待 L1 宿主补验 |
+| 真实手机扫码（分享二维码） | ⏭ 未跑 | 矩阵 / Canvas 单测通过，无真机相机 |
+| 移动真机 | ⏭ 未跑 | 受 H7（Android 嵌套 `AppView`）阻塞 |
+| 移动语音 | ⚠ 缺口 | H3：移动宿主无插件侧流式音频采集面与宿主定时器，不渲染语音入口 |
+| 移动扫码 | ⚠ 缺口 | H4：宿主无相机/扫码能力；保留粘贴导入并显式标注暂不可用 |
+| 悬浮球打开对话 | ⚠ 缺口 | NSH 宿主把 `overlay` 面装在球体槽位且无打开主面通道，仅渲染球体视觉 |
+| `app.invoke.*` 应用工具目录 | ⚠ 平台缺口 | `apps.list` 不回传 `contributes.assistantTools`，目录为空（`app.list` / `app.open` / `monitor.snapshot` 可用） |
+| 仓级打包编排 | ⏭ 未执行 | `package-plugins.mjs` / `ci/build-app.mjs` 被运行环境策略中止，待普通终端补跑 |

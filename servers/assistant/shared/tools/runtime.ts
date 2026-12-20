@@ -18,7 +18,7 @@ import type {
   AgentTool,
   BeforeToolCallContext,
   BeforeToolCallResult,
-} from '@earendil-works/pi-agent-core'
+} from '../pi/types'
 import {
   requiresConfirmation,
   requiresSecondConfirmation,
@@ -73,6 +73,10 @@ class ToolRuntime implements ToolRuntimeHandle {
 
   private log(level: 'info' | 'warn' | 'error', message: string): void {
     this.deps.log?.(level, message)
+  }
+
+  private notify(): void {
+    this.deps.notify?.()
   }
 
   // ==================== 目录 ====================
@@ -164,6 +168,7 @@ class ToolRuntime implements ToolRuntimeHandle {
     }
 
     this.markCard(card, 'running')
+    this.notify()
     // 放行的审计行在执行完成后记（带结果摘要，见 executeDescriptor）；
     // 此处不记，避免一次调用两行。批准后若因急停未执行，属罕见竞态，
     // 宿主 tracing 仍有同名事件兜底。
@@ -189,8 +194,9 @@ class ToolRuntime implements ToolRuntimeHandle {
       stage,
     }
     card.state = 'awaiting'
-    card.confirmation = { stage, impact: request.impact }
+    card.confirmation = { id, stage, impact: request.impact }
     this.pendingConfirmations.push({ request, card })
+    this.notify()
     return new Promise<ConfirmationDecision>((resolve) => {
       this.confirmations.set(id, resolve)
     })
@@ -226,6 +232,7 @@ class ToolRuntime implements ToolRuntimeHandle {
         card.errorMessage = card.errorMessage ?? reason
       }
     }
+    this.notify()
   }
 
   /** 恢复运行态（新会话 / 重启运行时）：就地清空，保持数组身份（响应式包装持续有效） */
@@ -234,6 +241,7 @@ class ToolRuntime implements ToolRuntimeHandle {
     this.cards.length = 0
     this.pendingConfirmations.length = 0
     this.confirmations.clear()
+    this.notify()
   }
 
   private ensureCard(
@@ -262,6 +270,7 @@ class ToolRuntime implements ToolRuntimeHandle {
     card.state = state
     if (errorMessage !== undefined) card.errorMessage = errorMessage
     if (state !== 'awaiting') card.confirmation = undefined
+    this.notify()
   }
 
   // ==================== 执行 ====================
@@ -310,6 +319,7 @@ class ToolRuntime implements ToolRuntimeHandle {
         this.markCard(card, 'done')
         card.resultSummary =
           text.length > ARGS_SUMMARY_LIMIT ? `${text.slice(0, ARGS_SUMMARY_LIMIT)}…` : text
+        this.notify()
       }
       await this.recordAudit(descriptor, this.effectiveRisk(descriptor), 'allowed', params, text)
       return {

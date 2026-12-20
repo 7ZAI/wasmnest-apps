@@ -19,7 +19,7 @@ import type {
   Message,
   TextContent,
   ToolCall,
-} from '@earendil-works/pi-ai'
+} from '../pi/types'
 import type { ChatStreamRequest } from '../types'
 import { StreamMapError } from './stream-error'
 

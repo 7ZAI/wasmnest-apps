@@ -5,7 +5,7 @@
  * 给出的 JSON Schema；`execute` 走本应用命令或 `apps.invoke`（桥）。
  * 确认与审计状态由 ToolRuntime 持有，UI 只读状态 + 回决定。
  */
-import type { AgentTool, BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
+import type { AgentTool, BeforeToolCallContext, BeforeToolCallResult } from '../pi/types'
 import type { AppInvokeBridge } from '../types'
 import type { Risk } from './risk'
 
@@ -67,8 +67,8 @@ export interface ToolCardState {
   state: 'running' | 'awaiting' | 'done' | 'error' | 'rejected' | 'stopped'
   resultSummary?: string
   errorMessage?: string
-  /** 待确认（write 一轮 / danger 两轮） */
-  confirmation?: { stage: 1 | 2; impact?: string }
+  /** 待确认（write 一轮 / danger 两轮）；id 是 UI 回决定的键（确认请求 id） */
+  confirmation?: { id: string; stage: 1 | 2; impact?: string }
 }
 
 /** 确认提供方：UI 决定 write / danger 的放行（急停时由会话以 reject 结算） */
@@ -81,6 +81,8 @@ export interface ToolRuntimeDeps {
   /** 助手侧风险策略（只升不降；缺省 = 按声明） */
   policyRisk?: Risk
   log?: (level: 'info' | 'warn' | 'error', message: string) => void
+  /** 卡片状态变化回调（NSH signal store 据此刷新界面） */
+  notify?: () => void
 }
 
 /** 运行时装配产物 */

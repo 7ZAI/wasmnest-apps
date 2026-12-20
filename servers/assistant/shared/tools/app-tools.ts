@@ -126,7 +126,7 @@ export function monitorSnapshotDescriptor(apps: AppInvokeBridge | null): ToolDes
 }
 
 /** `system.info`（read）：平台 / 版本 / 语言（本地，不含敏感信息） */
-export function systemInfoDescriptor(): ToolDescriptor {
+export function systemInfoDescriptor(info: { platform?: string; language?: string } = {}): ToolDescriptor {
   return {
     name: 'system.info',
     label: '系统信息',
@@ -135,20 +135,10 @@ export function systemInfoDescriptor(): ToolDescriptor {
     argsSchema: { type: 'object', properties: {}, additionalProperties: false },
     risk: 'read',
     async executor() {
-      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
-      const platform = /Android/i.test(ua)
-        ? 'mobile (Android)'
-        : /iPhone|iPad|iPod/i.test(ua)
-          ? 'mobile (iOS)'
-          : /Tauri|WebView/i.test(ua) || ua.length > 0
-            ? 'desktop'
-            : 'unknown'
-      const lang = typeof document !== 'undefined' ? ((document as { language?: string }).language ?? '') : ''
       return {
         text: JSON.stringify({
-          platform,
-          language: lang,
-          userAgentLength: ua.length,
+          platform: info.platform ?? 'unknown',
+          language: info.language ?? '',
         }),
       }
     },
@@ -156,6 +146,14 @@ export function systemInfoDescriptor(): ToolDescriptor {
 }
 
 /** 应用工具基础件（app.list / app.open / monitor.snapshot / system.info） */
-export function buildAppBaseDescriptors(apps: AppInvokeBridge | null): ToolDescriptor[] {
-  return [appListDescriptor(apps), appOpenDescriptor(apps), monitorSnapshotDescriptor(apps), systemInfoDescriptor()]
+export function buildAppBaseDescriptors(
+  apps: AppInvokeBridge | null,
+  info: { platform?: string; language?: string } = {},
+): ToolDescriptor[] {
+  return [
+    appListDescriptor(apps),
+    appOpenDescriptor(apps),
+    monitorSnapshotDescriptor(apps),
+    systemInfoDescriptor(info),
+  ]
 }

@@ -4,12 +4,12 @@
 
 |           | 桌面                                                                                       | 移动                                                         |
 | --------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 入口      | `src/entry.ts` → `mountApp` / `mountOverlay` / `mountSettings`                             | `src/index.ts` → `activate` / `deactivate` / `mountOverlay` / `mountSettings` |
+| 入口      | `desktop/App.tsx`（NSH TSX，共享界面 `shared/`，按 `surface` 渲染主面 / 设置面板 / 悬浮球） | `mobile/App.tsx`（同一份共享界面，NSH TSX）                   |
 | 插件形态  | `full`，`type: internal-business`（服务型 wasm）                                           | 同左                                                         |
-| 宿主位置  | 全局入口「Nest AI 助手」→ `/nest` 整页；壳级悬浮球（`globalOverlay`）；宿主设置 → 应用设置 | 宿主「服务」页打开运行面；壳级悬浮球（`globalOverlay`，快捷入口）；宿主设置 → 应用设置 |
+| 宿主位置  | 全局入口「Nest AI 助手」→ `/nest` 整页；壳级悬浮球（`globalOverlay`）；宿主设置 → 应用设置 | 宿主「服务」页打开运行面；壳级悬浮球（`globalOverlay`）；宿主设置 → 应用设置 |
 | Rust 来源 | `rust/plugin`（共享 crate）                                                                | `rust/plugin`（`wasmnest.sharedRustManifest` 指向它）        |
-| 产物      | `wasmnest_plugin_assistant.wasm`                                                           | 同一份 `.wasm`                                               |
-| 端差异    | 壳级悬浮球（小窗对话）/ 附件 / 语音输入 / 供应商分享二维码                                 | 壳级悬浮球（快捷入口）/ 语音输入（WebView 录音 + 语音服务转写）/ 无附件；扫码导入供应商，输入框带键盘避让 |
+| 产物      | `bundle.js` + `wasmnest_plugin_assistant.wasm` + `plugin.json` + `icon.svg`                | 同一份 `bundle.js` + `.wasm`                                |
+| 端差异    | 附件 / 语音输入（`assistant.voice.*` + `voice:state`）/ 供应商分享二维码（`Canvas`）        | 无附件 / 无 WebView 语音（H3 显式缺口）/ 供应商粘贴导入（H4 扫码暂不可用） |
 
 ## 功能特性
 
@@ -17,7 +17,8 @@
 
 - **三家方言**：OpenAI 兼容、Anthropic Messages、Gemini `streamGenerateContent?alt=sse` 并存；请求构造与 SSE 事件映射全部收敛在 `shared/providers/`，UI 无供应商分支。
 - **流式对话**：`assistant.chat-stream` 由 Rust 校验请求形状后经宿主 `host.http_fetch` raw 流式透传；SSE 语义在前端解析，增量渲染，思考内容可折叠。
-- **pi agent 循环**：嵌入 `@earendil-works/pi-agent-core@1.5.0` + `pi-ai`（精确版本钉死），支持工具调用、多轮循环、中止与错误重试。`StreamFn` 不抛异常——网络 / 鉴权 / 流中断 / 用户中止统一编码为协议 `error` 事件。
+- **本地 Agent 循环**：`shared/agent/agent-loop.ts` 与 `event-stream.ts` 提供与 pi-agent-core 1.5 同形的 Agent / 事件流最小实现（transcript、工具循环、`beforeToolCall`、`abort` / `waitForIdle` / `subscribe`）；shared 不再有 npm 运行时依赖（NSH bundle 只允许标准模块与相对导入）。`StreamFn` 不抛异常——网络 / 鉴权 / 流中断 / 用户中止统一编码为协议 `error` 事件。
+- **事件通道**：`plugin.json.contributes.uiEvents` 声明 `["assistant:stream:*", "voice:state"]`；TSX 经 `HostBridge.onPluginEvent(topic, handler)` 订阅宿主的插件 → UI 事件，动态 topic `assistant:stream:<streamId>` 按名订阅。
 - **错误处理**：发送前校验默认供应商与其密钥是否就绪，缺什么点名什么；失败消息可手动重试（移除失败消息后继续，不重放副作用）。
 
 ### 会话与人格
@@ -45,12 +46,13 @@
 
 - **附件（桌面）**：系统文件选择框 → 单文件 2 MB 上限 → 仅 UTF-8 文本 → 内联进消息正文（`--- 附件: name ---` 分隔块）；发送成功后才清空附件，拒绝 / 过大 / 不可读逐文件点名。
 - **语音输入（桌面）**：消费语音服务（`com.wasmnest.speech`）的 `capture-stream-*` 流式听写，`callerTag = assistant`；麦克风按钮、录音计时与实时转写行，识别结果自动回填输入框、不自动发送。语音域由 1 秒 `assistant.tick` 推进；宿主定时器不可用时开麦显性拒绝。
-- **语音输入（移动）**：在宿主 WebView 内按 16 kHz 单声道 PCM 录音，经应用调用桥把 WAV 交给语音服务的 `speech.transcribe-remote`，讯飞任务轮询 `speech.job-result`；麦克风按钮、录音计时与转写 spinner，识别结果同样回填输入框、不自动发送。语音服务未运行 / 未配置时错误行点名原因。
+- **语音输入（移动）**：NSH 无 WebView `getUserMedia`，且移动宿主当前没有插件侧流式音频采集面与宿主定时器（H3）；本版移动端不渲染语音入口（见 `DESIGN.md` 已知缺口），不伪造可用。
 
 ### 供应商与密钥
 
 - 供应商统一存 `assistant_providers`（name / API style / base URL / model / 是否默认），API Key 只存保险库密钥槽（`provider:<id>`），**不进供应商表**。
 - 本地加密：XChaCha20-Poly1305；密钥由前端 `crypto.getRandomValues` 生成 256-bit 随机值，经 `assistant.crypto-init` 首次落库，激活时自动载入进程内存，用户无需解锁。
+- `assistant.vault-get-secret` 对不存在的密钥槽返回 `{ key, value: null }`（NSH 宿主错误信封只保留 `code`，无法从错误文案区分「未设置」与「读取失败」；解密 / 会话密钥未就绪仍显性报错）。
 - v2 → v3 迁移直接清空旧口令库业务数据并删除旧元数据表（旧密文无法用新密钥解开，不迁移、不半迁移）。
 
 ### AI 文本服务（互调 API）
@@ -67,8 +69,8 @@
 ### 跨端供应商分享
 
 - 桌面「分享到移动端」：把当前默认供应商 + API Key 生成 `wasmnest://assistant-provider/v1/<base64url(JSON)>` 二维码；展示前需风险确认，关闭或 60 秒后销毁。
-- 移动扫码导入：解析后展示供应商 / Base URL / 模型核对摘要，确认后写入并设为默认；导入失败不写半配置，回滚保持原状态。
-- 移动输入框接入宿主键盘信息做键盘避让；设置面板与桌面共用 `AssistantSettingsPanel`（供应商、动效、上下文条数、摘要阈值）。
+- 移动导入：NSH 宿主暂无相机 / 二维码能力（H4），扫码入口显式标注暂不可用；保留 `wasmnest://assistant-provider/v1/...` 分享链接粘贴导入，解析后展示供应商 / Base URL / 模型 / 是否带密钥的核对摘要，确认后写入并设为默认；导入失败按导入前快照回滚，不写半配置。
+- 设置面板贡献面（`surface: settings_panel`）与主会话页设置抽屉共用同一套供应商 / 通用设置组件；贡献面只调 `app.invoke` / `app.storage.*`（不含 `host.save_file`，导出仅主面设置抽屉提供）。
 
 ### 数据管理
 
@@ -76,34 +78,37 @@
 
 ## 使用方式
 
-**桌面**：首次从全局入口或悬浮球打开 → 设置 → 应用设置 → 配置供应商（Base URL / 模型 / API Key）→ 回到对话开始聊天。点击悬浮球可展开壳级常驻小窗，小窗头部可拖动改变位置；「展开整页」进入 `/nest`。记忆 / 审计在对话侧栏的覆盖式页面，导出在设置面板内。
+**桌面**：从工具栏全局入口打开整页 `/nest` → 侧栏「设置」或宿主「设置 → 应用设置」配置供应商（Base URL / 模型 / API Key）→ 回到对话开始聊天。记忆 / 审计在侧栏入口；导出在主会话页设置抽屉（`host.save_file`）。NSH 悬浮球贡献面当前只渲染球体视觉（宿主无打开主面通道，见 `DESIGN.md`）。
 
-**移动**：宿主「服务」页打开「Nest AI 助手」→ 首次先配置供应商与模型 → 返回对话；供应商可从桌面分享二维码扫码导入。设置页由宿主「设置 → 应用设置」挂载。
+**移动**：宿主「服务」页打开「Nest AI 助手」→ 首次先配置供应商与模型 → 返回对话；供应商可在设置抽屉粘贴桌面生成的 `wasmnest://assistant-provider/...` 分享链接导入（扫码受 H4 限制显式暂不可用）。设置面板由宿主「设置 → 应用设置」挂载。
 
 ## 实现结构
 
 ### 工程布局
 
-| 路径                                                  | 职责                                                                                                                               |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `shared/agent/`                                       | pi agent 循环与 `StreamFn` 契约                                                                                                    |
-| `shared/chat/session.ts`                              | 会话编排：前置校验、流式发送、上下文恢复、摘要、记忆提取、会话管理                                                                 |
-| `shared/providers/`                                   | OpenAI 兼容 / Anthropic / Gemini 方言适配、SSE 解析与错误映射                                                                      |
-| `shared/memory/`                                      | 记忆提取 / 注入预算 / 管理面逻辑                                                                                                   |
-| `shared/tools/`                                       | 工具目录、四档风险、运行时、审计、应用工具、记忆工具                                                                               |
-| `shared/components/`                                  | 双端同构 UI：ChatView / AssistantOverlay / AssistantSettingsPanel / MemoryView / AuditView / QuickPanel / NestMascot / Composer 等 |
-| `shared/crypto.ts` / `provider-share.ts` / `types.ts` | 加密封装、分享载荷编解码、共享类型与默认常量                                                                                       |
-| `desktop/src/entry.ts`                                | 整页 `mountApp`、壳级浮层 `mountOverlay`、设置面板 `mountSettings`                                                                 |
-| `desktop/src/components/ProviderSharePanel.vue`       | 桌面供应商分享二维码                                                                                                               |
-| `mobile/src/index.ts` / `settings.ts`                 | 移动运行面激活与设置面板                                                                                                           |
-| `mobile/src/components/`                              | AssistantSurface / ProviderImportPanel / ScanPanel                                                                                 |
-| `rust/plugin/src/`                                    | `lib.rs` 命令分派 / `store.rs` 数据底座 / `crypto.rs` / `chat.rs` / `ai_service.rs` / `attach.rs` / `audit.rs` / `voice/` / `tick.rs` / `export.rs` |
-| `rust/getrandom-stub/`                                | 移动组件化构建的 `getrandom` 最小替身（本 crate 从不调用随机源）                                                                   |
+| 路径                                                       | 职责                                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `shared/agent/`                                            | 本地 Agent 循环（`agent-loop.ts`）/ 响应事件流（`event-stream.ts`）/ `StreamFn` 与三家映射分派             |
+| `shared/pi/types.ts`                                       | pi 协议最小类型镜像（无 npm 运行时代码）                                                                 |
+| `shared/chat/session.ts`                                   | 会话编排：前置校验、流式发送、上下文恢复、摘要、记忆提取、会话管理                                       |
+| `shared/providers/`                                        | OpenAI 兼容 / Anthropic / Gemini 方言适配、SSE 解析与错误映射                                            |
+| `shared/memory/`                                           | 记忆提取 / 注入预算 / 管理面逻辑                                                                         |
+| `shared/tools/`                                            | 工具目录、四档风险、运行时、审计、应用工具、记忆工具                                                     |
+| `shared/store.ts` / `settings-store.ts`                    | NSH signal store：主会话状态 / 设置面板贡献面状态                                                        |
+| `shared/env.ts` / `provider-ops.ts` / `provider-import.ts` | HostBridge 适配（invoke / 事件 / apps 桥 / prefs）、供应商与密钥槽命令封装、导入回滚逻辑                 |
+| `shared/voice.ts` / `attachments.ts` / `qr.ts`             | 语音控制器（100ms 拉取 + `voice:state`）/ 附件控制器 / 纯 TS QR 编码与 Canvas 规格                        |
+| `shared/components/`                                       | 双端同构 NSH TSX：ChatScreen / MessageList / Composer / ToolCards / ProviderSettings / ProviderSharePanel / ProviderImportPanel / MemoryView / AuditView / SettingsPanel / OverlayBall |
+| `shared/ui.tsx` / `i18n/` / `AssistantApp.tsx`             | 自有 UI 层、双语 i18n、按 `surface` 分派的根组件                                                         |
+| `shared/crypto.ts` / `provider-share.ts` / `types.ts`      | 加密封装、分享载荷编解码、共享类型与默认常量                                                             |
+| `desktop/App.tsx` / `mobile/App.tsx`                       | NSH 入口：`mount(AssistantApp)`（同一份共享界面）                                                        |
+| `desktop/scripts/build.js` / `mobile/scripts/build.js`     | `nsh build` → cargo `wasm32-wasip3` → 复制产物到 `.build/plugins/<appId>/` → 注入 `wasmHash`              |
+| `rust/plugin/src/`                                         | `lib.rs` 命令分派 / `store.rs` 数据底座 / `crypto.rs` / `chat.rs` / `ai_service.rs` / `attach.rs` / `audit.rs` / `voice/` / `tick.rs` / `export.rs` |
+| `rust/getrandom-stub/`                                     | 移动组件化构建的 `getrandom` 最小替身（本 crate 从不调用随机源）                                         |
 
 ### 关键约定
 
-- 共享核 `shared/` 不感知端：命令调用 `invoke`、事件订阅 `subscribe`、偏好 `prefs` 都由端侧注入；桌面用 Tauri `listen` 订阅 `assistant:stream:*`，移动用 SDK 事件面。
-- 共享 Rust crate 不属于任何一端：桌面按 `wasm32-wasip3` 直出 Component；移动按 `wasm32-unknown-unknown` + 组件化构建，两端源码同一份。
+- 共享核 `shared/` 不感知端：命令调用 `invoke`、事件订阅 `subscribe`、偏好 `prefs` 都由 `shared/env.ts` 从 `HostBridge` 适配（`app.invoke` / `onPluginEvent` / `app.storage.*` / `host.call("apps.*")`）；贡献面只走 `app.invoke` / storage。
+- 共享 Rust crate 不属于任何一端：双端均按 `wasm32-wasip3`（NSH）构建同一份产物，两端源码同一份。
 - 敏感列（消息正文 / 记忆值 / 密钥槽）一律 AEAD 密文落库，store 不持有会话密钥；解密只在命令层完成。
 - 默认陪伴会话是记忆跨会话共享的默认落点，归档 / 删除有守卫；恢复允许，用于脏数据自愈。
 
@@ -154,43 +159,44 @@
 | 桌面 | `fs:pick` / `fs:read`                     | 附件选择与 UTF-8 文本读取                            |
 | 桌面 | `timer:schedule`                          | 1 秒语音域 tick                                      |
 | 桌面 | `ui:globalEntry`                          | 全局入口 / 壳级悬浮球                                |
-| 移动 | `apps:control`、`network:http`、`storage` | 同上；语音经应用调用桥转写（无附件 / 定时器）        |
+| 移动 | `apps:control`、`network:http`、`storage` | 同上；无附件 / 语音（H3）/ 定时器；供应商粘贴导入     |
 | 移动 | `ui:globalEntry`                          | 全局入口 / 壳级悬浮球 / 设置面板                     |
 
 AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位，准入由目标 API 声明与 Nest 白名单裁决。
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；`test:run` 而非 `test`。桌面产物默认写 `servers/assistant/desktop/.build/plugins/<appId>/`。
+> 包管理器一律 pnpm；`test:run` 而非 `test`。桌面产物默认写 `servers/assistant/desktop/.build/plugins/<appId>/`（移动写 `servers/assistant/mobile/.build/plugins/<appId>/`）。
 
 ### 桌面（`servers/assistant/desktop/`）
 
 | 命令                                                   | 说明                                                                 |
 | ------------------------------------------------------ | -------------------------------------------------------------------- |
 | `pnpm install`                                         | 安装依赖                                                             |
-| `pnpm run dev`                                         | `build.js --watch`                                                   |
+| `nsh check`                                            | TS 类型检查（生成 `.nsh/types`）                                     |
+| `pnpm run dev`                                         | `build.js --watch`（前端重建沿用上次 wasm）                          |
 | `pnpm run dev:host`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`）                         |
-| `pnpm run build`                                       | vite → cargo（`wasm32-wasip3`，共享 crate）→ 产物写出并注入 wasmHash |
-| `pnpm run build:frontend` / `build:rust`               | 分段构建                                                             |
-| `pnpm run test:run`                                    | vitest 单测                                                          |
+| `pnpm run build`                                       | `nsh build` → cargo（`wasm32-wasip3`，共享 crate）→ 产物写出并注入 wasmHash |
+| `pnpm run build:frontend` / `build:rust`               | 分段构建（`bundle.js` / wasm）                                       |
+| `pnpm run test:run`                                    | `nsh test`（纯逻辑 + 无头界面）                                      |
 | `cargo test --manifest-path ../rust/plugin/Cargo.toml` | 共享 Rust crate native 单测                                          |
-| `pnpm run preview` / `capture:preview`                 | 悬浮界面截图 / 预览工具，不进入产品产物                              |
 
 ### 移动（`servers/assistant/mobile/`）
 
 | 命令                | 说明                                                                                   |
 | ------------------- | -------------------------------------------------------------------------------------- |
 | `pnpm install`      | 安装依赖                                                                               |
-| `pnpm run dev`      | SDK dev-shell（命令走 mock，不跑 WASM）                                                |
-| `pnpm run build`    | 直接调平台仓 `wasmnest-mobile/scripts/plugin-build.js --plugin com.wasmnest.assistant` |
-| `pnpm run test:run` | vitest 单测                                                                            |
+| `nsh check`         | TS 类型检查                                                                            |
+| `pnpm run dev`      | `build.js --watch`                                                                     |
+| `pnpm run build`    | `nsh build` → cargo（`wasm32-wasip3`，同一共享 crate）→ 产物写出并注入 `wasmHash`      |
+| `pnpm run test:run` | `nsh test` 无头测试                                                                    |
 
 ### 测试
 
-- **桌面单测**（32 个文件）：入口与浮层契约、会话主链路、三家 provider、SSE 切包、多会话 / 切换 / 摘要、提示词、记忆管理 / 工具 / 提取、工具运行时、应用工具、附件、语音、分享面板、设置面板、键盘与触控样式守卫。
-- **移动单测**（12 个文件）：激活、运行面、设置面板、扫码导入、键盘避让、语音输入、壳级浮球装载、i18n key。
+- **桌面 `nsh test`**（199 项）：纯逻辑 191（三家 provider / SSE / 流式 StreamFn / 本地 Agent 会话切换与多会话 / 提示词 / 记忆管理·工具·提取 / 工具运行时四档与急停 / 应用工具 / 加密 / 分享载荷 / 宿主适配映射 / i18n 完整性）+ 无头界面 8（启动取数与首次声明 / 流式增量 / 停止生成 / 工具确认 / 记忆页 / 设置抽屉与导出 / 设置面板贡献面窄白名单 / overlay 零调用 / 移动端主面降级）。
+- **移动 `nsh test`**（3 项）：主面无附件/语音 + 粘贴导入供应商 / 设置面板窄白名单 / overlay 零调用。
 - **Rust 单测**（72 个）：加密原语、store 映射与 schema、命令参数、默认陪伴会话守卫、记忆 / 审计、附件门禁、语音状态机与 tick、AI 文本服务（请求校验 / 供应商选择 / URL 归一 / 事件名 / 错误分类 / 白名单）。
-- **E2E**：当前无 `assistant.spec.ts`；真实模型调用不作为 CI 必跑项，验收按 `docs/verification/assistant.md` 的人工步骤执行。
+- **未执行**：真实宿主窗口截图与明暗视觉核对、真实宿主 H1 事件通道端到端、真实手机扫码、移动真机（H7）；真实模型调用不作为 CI 必跑项，验收按 `docs/verification/assistant.md` 与 `DESIGN.md` 的缺口清单执行。
 
 ## 排障
 
@@ -200,11 +206,14 @@ AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位�
 | 对话发送按钮不可用 / 点名缺供应商       | 未配置默认供应商或该供应商密钥槽为空。到设置 → 应用设置配置供应商并保存 Key                                                 |
 | 记忆不参与注入                          | 只有 `confirmed` 且 global / 非 app 作用域的事实参与注入；待确认收件箱需先在记忆页确认                                      |
 | 工具调用卡住                            | `write` / `danger` 需用户确认；用户停止后所有在途确认按拒绝结算                                                             |
-| 应用工具全部不可用                      | 宿主未注入应用调用桥（缺 `apps:control`），或目标应用未声明该工具 / 未运行；错误会点名缺什么                                |
+| 应用工具全部不可用                      | 宿主未注入应用调用桥（缺 `apps:control`）或目标应用未运行；NSH 宿主 `apps.list` 目前不回传 `contributes.assistantTools`，`app.invoke.*` 目录为空（`app.list` / `app.open` / `monitor.snapshot` 可用） |
 | 桌面语音开麦被拒                        | 语音服务 `com.wasmnest.speech` 未安装 / 未启用，或宿主定时器注册失败；查启动日志的 `voice degraded`                         |
-| 移动扫码导入失败                        | 二维码已超过 60 秒被销毁、不是 `wasmnest://assistant-provider/` 载荷、或载荷版本不支持；让桌面重新生成                      |
-| 移动没有语音入口                        | 宿主未注入应用调用桥（缺 `apps:control`），或语音服务未安装 / 未运行；入口按桥能力显性隐藏，不会假装可用                    |
+| 移动导入提示不是有效分享链接            | 粘贴内容不是 `wasmnest://assistant-provider/v1/...` 载荷或版本不支持；让桌面重新生成；二维码超过 60 秒自动销毁              |
+| 移动没有语音入口                        | 预期：NSH 移动宿主缺少插件侧流式音频采集面与宿主定时器（H3），不渲染语音入口，也不伪造可用                                   |
 | 移动没有附件入口                        | 预期：附件仅桌面声明，移动清单不含 `assistant.attach-pick`                                                                  |
+| 移动设置面板没有扫码按钮                | 预期：NSH 宿主无相机 / 二维码能力（H4），面板显式标注暂不可用并提供分享链接粘贴导入                                        |
+| 悬浮球点击不展开对话                    | 预期：NSH 宿主把 `overlay` 贡献面装在 52pt 球体槽位且无「打开主面」通道，本版只渲染球体视觉；从工具栏全局入口打开整页      |
+| 导出失败 / 设置面板没有导出按钮         | 导出只在主会话页设置抽屉经 `host.save_file` 提供（设置面板贡献面无该白名单）；Android 保存对话框平台显式不可用，失败可见     |
 | 其他应用调用返回 `not-configured`       | 未配置唯一默认供应商，或 Base URL / 模型为空；去 Nest 设置配置供应商                                                        |
 | 返回 `credential-missing` / `credential-unreadable` | 默认供应商缺 `provider:<id>` 密钥槽，或本地加密密钥未就绪；重新保存 API Key / 重开 Nest                        |
 | 返回 `caller-denied`                    | 调用方不在 P0 白名单（仅 `com.wasmnest.lanbitou`）；新增消费方需评审并更新白名单与测试                                      |
@@ -216,7 +225,15 @@ AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位�
 
 - 应用仓裁决与硬约束：`AGENTS.md`；结构导航：`docs/CODE-MAP.md`
 - 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`
+- 设计系统、动效清单与验证记录：`servers/assistant/DESIGN.md`
 - 功能验收模板与实现记录：`docs/verification/assistant.md`
 - 设计真源（平台仓）：`.scratch/2026-11-11-personal-assistant/spec.md`
 - 语义记忆与工具风险口径：`servers/assistant/shared/memory/`、`servers/assistant/shared/tools/risk.ts`
 - 语音识别服务：`servers/speech/`（本应用消费其 `capture-stream-*` 面）
+
+## NSH 迁移说明（2026-12-19）
+
+- 界面由 Vue + Vite + Tauri 依赖改为 NSH TSX：根 `desktop/App.tsx` / `mobile/App.tsx`（`mount(AssistantApp)`）、`nsh.json`、`theme.json`、`shared/` 共享界面与 signal store；`plugin.json` 移除旧 `main`，补 `ui: { contract: "nsh-ui/1", entry: "bundle.js", assets: ["icon.svg"] }` 与 `contributes.uiEvents: ["assistant:stream:*", "voice:state"]`。
+- 共享核去除 `@earendil-works/pi-agent-core` / `pi-ai` 运行时依赖：本地 Agent 循环与事件流实现保留原事件协议、工具循环、四档风险确认与中止语义（原 6k+ 行逻辑测试迁移为 `nsh test` 纯逻辑用例）。Markdown 改由 NSH `TextView` 渲染；分享二维码改为纯 TS 矩阵 + NSH `Canvas`；设置面板 / 悬浮球为独立贡献面，按宿主启动参数 `surface` 渲染。
+- 宿主调用收敛：`app.invoke` / `onPluginEvent` / `app.storage.*` / `app.backResult`；应用调用桥经 `host.call("apps.list"/"apps.invoke"/"apps.open")` 适配；导出经 `host.save_file`；`nsh.json` 的 `capabilities.host` 列出实际用到的名字。
+- 已知缺口（详见 `DESIGN.md`）：悬浮球贡献面仅球体视觉（宿主无打开主面通道）；`apps.list` 不回传目标应用 `assistantTools`；移动端语音（H3）与扫码（H4）显式不可用/隐藏；移动真机受 H7 阻塞；真实宿主窗口视觉与真实 H1 事件通道端到端未验。

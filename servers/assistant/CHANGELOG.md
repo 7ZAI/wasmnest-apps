@@ -1,5 +1,7 @@
 # Nest 助手（servers/assistant）
 
+> **NSH 迁移状态（2026-12-19）**：双端界面已迁 NSH TSX（`App.tsx` + `nsh.json` + `theme.json` + `shared/` 共享界面 / signal store），旧 Vue/Vite/Tauri 依赖与 `src/` 入口已删除；共享核移除 `pi-agent-core` / `pi-ai` 运行时依赖（本地 Agent 循环与事件流实现）；`plugin.json` 声明 `ui` 与 `contributes.uiEvents`。验证：桌面 `nsh test` 199 项、移动 3 项、Rust native 72 项、双端 `nsh check` / `pnpm run build` 通过；已知缺口与待补验见 `servers/assistant/DESIGN.md`。
+
 系统级个人助手「Nest / 巢」：情感陪伴对话 + 应用调度执行，独立于 BedCode。
 设计真源 = 平台仓 `.scratch/2026-11-11-personal-assistant/spec.md`（D1–D17 定稿），
 票单 = `.scratch/2026-11-11-personal-assistant/issues/`。
@@ -11,6 +13,17 @@
 - `desktop/` / `mobile/` — 双端工程：只写入口与宿主适配，构建产物随宿主分发。
 
 ## 变更记录
+
+### 未发布（2026-12-19）— NSH 界面迁移（M4）
+
+- **界面**：双端改为 NSH TSX 入口（`desktop/App.tsx` / `mobile/App.tsx` → `shared/AssistantApp.tsx`），按宿主启动参数 `surface` 渲染主会话页 / 设置面板贡献面（`settings_panel`）/ 悬浮球（`overlay`）；共享 `shared/components/`（ChatScreen / MessageList / Composer / ToolCards / ProviderSettings / ProviderSharePanel / ProviderImportPanel / MemoryView / AuditView / SettingsPanel / OverlayBall）与自有 `ui` 层；`theme.json` 采用统一暖色语义 token，所有展示只用 token class。
+- **本地 Agent 循环**：新增 `shared/agent/agent-loop.ts`、`event-stream.ts` 与 `shared/pi/types.ts`，提供与 pi-agent-core 1.5 同形的 transcript / 事件协议 / 工具循环 / 四档确认 / abort 语义；移除 `@earendil-works/pi-agent-core`、`pi-ai`、`qrcode`、`vue`、`vue-i18n`、`@tauri-apps/api` 等依赖。
+- **事件通道（H1）**：`plugin.json.contributes.uiEvents` 声明 `["assistant:stream:*", "voice:state"]`，通过 `HostBridge.onPluginEvent` 订阅宿主流式事件与语音状态；无假流、无轮询冒充。
+- **宿主调用**：`shared/env.ts` 适配 `app.invoke` / `app.storage.*` / `apps.list|invoke|open`（`apps:control`）与 `nest.prefs` 偏好；导出走 `host.save_file`（仅主面设置抽屉）；`nsh.json` `capabilities.host` 列出实际使用项。设置面板 / 悬浮球贡献面仅使用 `app.invoke` / storage，窄白名单测试覆盖。
+- **功能载体**：Markdown 改用 NSH `TextView`；供应商分享二维码改为纯 TS 矩阵（`shared/qr.ts`）+ NSH `Canvas`（风险确认与 60 秒倒计时销毁保留）；移动供应商导入改为分享链接粘贴（H4 扫码显式标注暂不可用）；桌面附件 / 语音（`assistant.voice.*` + `voice:state` + 100ms 拉取）保留，移动端语音因 H3 不渲染入口。
+- **后端调整**：`assistant.vault-get-secret` 对缺失密钥槽返回 `{ key, value: null }`（NSH 错误信封只保留 code，无法区分未设置与读取失败）；其余命令行为不变。
+- **测试**：桌面 `nsh test` 199 项（191 纯逻辑迁移 + 8 无头界面：启动 / 首次声明 / 流式增量 / 停止生成 / 工具确认 / 记忆页 / 设置抽屉与导出 / 设置面板贡献面 / overlay 零调用 / 移动主面降级）；移动 `nsh test` 3 项；Rust native 72 项；双端 `nsh check`、`pnpm run build`、`node scripts/run-apps.mjs test:run --only=servers/assistant` 通过。
+- **已知缺口 / 待补验**：真实宿主窗口视觉与明暗核对、真实宿主 H1 事件端到端、真实手机扫码、移动真机（H7）、仓级打包编排三条命令（运行环境保护策略中止）；悬浮球仅球体视觉（宿主无打开主面通道）；`apps.list` 未回传 `assistantTools`；详见 `DESIGN.md` 与 `docs/plans/2026-12-19-nsh-services-migration-findings.md`。
 
 ### 0.0.1（2026-12-15）— Nest AI 文本服务（跨应用无状态生成）
 

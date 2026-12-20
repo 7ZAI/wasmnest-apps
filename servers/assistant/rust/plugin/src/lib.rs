@@ -371,11 +371,19 @@ fn cmd_vault_get_secret(args: &Value) -> Result<Value, String> {
     let store = &WasmHost as &dyn Store;
     let key = crypto::session_key()?; // 密钥未就绪显性报错
     let name = arg_str(args, "key")?;
-    let sec = store
-        .get_secret(&name)?
-        .ok_or_else(|| format!("密钥槽不存在: {name}"))?;
-    let aad = secret_aad(&name);
-    let value = crypto::plaintext_string(crypto::decrypt(&key, &sec.value_enc, &aad)?)?;
+    // 缺失槽返回 value=null（而非命令错误）：宿主错误信封不携带插件错误文案，
+    // 调用方需能区分「未设置」与「读取失败」；解密失败仍显性报错。
+    let value = match store.get_secret(&name)? {
+        Some(sec) => {
+            let aad = secret_aad(&name);
+            Value::String(crypto::plaintext_string(crypto::decrypt(
+                &key,
+                &sec.value_enc,
+                &aad,
+            )?)?)
+        }
+        None => Value::Null,
+    };
     Ok(json!({ "key": name, "value": value }))
 }
 
