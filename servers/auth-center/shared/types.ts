@@ -1,7 +1,7 @@
 /**
  * 认证中心页面 wire 类型（真源 = 本 app Rust 命令面 `auth-center.*`）
  *
- * 就位状态三态（issue #6 D3）：`registered` / `not_ready` / `unknown`。
+ * 就位状态三态：`registered` / `not_ready` / `unknown`。
  * `unknown` 是**读不到**（注册结果尚未写入 / 状态记录不可用），与 `not_ready`
  * （确知未注册）必须分开呈现——两者的排障方向完全不同。
  *
@@ -64,10 +64,14 @@ export interface AuthCenterConsumer {
 /**
  * 宿主 `plugin_list_loaded` 条目（只取本页用到的字段）
  *
- * wire 真源 = wasm-core `HostPluginInfo`（camelCase；`state` 为 `{state, error?}` 标签形状）。
+ * 兼容 NSH 宿主 `PluginInfo.state` 字符串（`active` / `needs_approval` /
+ * `enabled` / `disabled`）与旧宿主 `{state, error?}` 形状。
  */
 export interface HostPluginInfo {
   id: string
   name?: string
+  version?: string
+  service?: boolean
+  has_backend?: boolean
   state?: { state?: string; error?: string } | string
 }

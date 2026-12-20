@@ -7,6 +7,17 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [Unreleased]
+
+### 变更
+
+- 桌面服务界面迁移到 NSH（Native Shell）TSX：`nsh build` 产出 `bundle.js`，经闭合 `host.call`
+  调用 `auth-center.status` / `auth-center.keys.status` / `auth-center.keys.rotate` 与
+  `host.plugin_list_loaded`；移除 Vue + Tauri 前端依赖与旧 `mountApp` / `mountPreview` 契约。
+- 适配 NSH 宿主 `PluginInfo.state`（`active` / `needs_approval` / `enabled` / `disabled`），
+  兼容旧 `{state, error?}` 形状；就位三态与「未安装 / 状态读不到」的区分保持不变。
+- Rust wasm 后端依赖切到已发布 `wasmnest-plugin-api =0.0.5`。
+
 ## [0.0.2] - 2026-11-18
 
 ### 新增

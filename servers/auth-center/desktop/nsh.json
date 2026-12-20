@@ -1,0 +1,17 @@
+{
+  "name": "Auth Center",
+  "id": "com.wasmnest.auth-center",
+  "version": "0.0.2",
+  "build": 1,
+  "entry": "App.tsx",
+  "theme": "theme.json",
+  "appearance": "system",
+  "capabilities": {
+    "host": [
+      "app.invoke",
+      "app.backResult",
+      "route",
+      "host.plugin_list_loaded"
+    ]
+  }
+}

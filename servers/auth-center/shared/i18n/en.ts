@@ -1,7 +1,7 @@
 /**
  * Auth Center English copy (flat dotted keys; namespace added by i18n/index.ts)
  *
- * Copy rules (issue #6 D3): distinguish "known not registered" from "unreadable";
+ * Copy rules: distinguish "known not registered" from "unreadable";
  * unreadable must state the reason rather than fall back to an empty list; for
  * integrated apps, "not installed" and "state unreadable" never impersonate
  * each other.
