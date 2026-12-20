@@ -5,7 +5,7 @@
 WasmNest's desktop and Android hosts provide only mechanisms and security gates. Product capabilities — sessions, terminals, file transfer, AI, agent management — all live here as **wasm apps**, built independently and loaded by the host under explicit permissions. Product apps (`apps/`) and service-type wasm (`servers/`: auth center, runtime monitor, network config and other internal services) coexist in this repo under the same project shape, covered by the same project enumeration and build orchestration.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Vue 3](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)](https://vuejs.org)
+
 [![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-Component-654FF0?logo=webassembly&logoColor=white)](https://component-model.bytecodealliance.org)
 
@@ -38,10 +38,11 @@ The frontend shapes differ between desktop and mobile and must not be mixed (`se
 
 | | Desktop | Mobile |
 | --- | --- | --- |
-| Entry | `src/entry.ts` → `mountApp(root, env)`; optional `mountPreview(root, env)` | `src/index.ts` → `activate(context)` / `deactivate()` |
-| Build | Independent mount bundle, **all dependencies included, no externals** | SDK `wasmnestPlugin()`; `vue` / `vue-i18n` / `pinia` externalized to host globals |
-| Host relation | Runtime dynamic `import` of a single-file bundle | Runtime registration into the host shell (`UIRegistry` / surfaces) |
-| Preview | Real desktop host `tauri:dev` (platform repo) | SDK dev-shell (HMR) |
+| Entry | Root `App.tsx` + `nsh.json` (`nsh-ui/1`) | Root `App.tsx` + `nsh.json` (`nsh-ui/1`) |
+| Shared layer | `shared/` (TSX UI / signal store / pure logic / i18n / own `ui` layer) | Same `shared/` as desktop |
+| Build | `nsh build` + cargo wasm, output `bundle.js` | `nsh build` + cargo wasm, output `bundle.js` |
+| Host relation | Loaded by the host as an NSH `AppView` | Loaded by the host as an NSH `AppView` |
+| Preview | `pnpm run dev:host` (real host) | `pnpm run dev` (watch build) + host/emulator |
 | Rust | Usually `wasm32-wasip3` emitting a Component directly | `wasm32-unknown-unknown` + platform componentizer |
 
 **File Transfer is a dual-end single artifact**: `apps/file-transfer/{desktop,mobile}` contain only frontends; all Rust lives at app level under `apps/file-transfer/rust/`:
@@ -53,35 +54,30 @@ The frontend shapes differ between desktop and mobile and must not be mixed (`se
 
 ```text
 wasmnest-apps/
-├─ apps/<slug>/desktop/            # Desktop app project (mount bundle)
+├─ apps/<slug>/desktop/            # Desktop app project (NSH TSX)
+│  ├─ App.tsx + nsh.json + theme.json  # NSH entry / host capabilities / semantic tokens
 │  ├─ plugin.json                  # Manifest: id / permissions / contributes / rustLibrary
-│  ├─ src/entry.ts                 # mountApp + optional mountPreview
-│  ├─ src/appContext.ts            # AppMountEnv → PluginContext adapter
-│  ├─ src/preview/                 # Read-only task-card preview (optional)
+│  ├─ ../shared/                   # Shared TSX UI / signal store / pure logic / i18n / own ui layer
 │  ├─ rust/                        # WASM backend (file-transfer is the exception)
-│  └─ scripts/build.js             # vite → cargo → copy into host resources → inject wasmHash
-├─ apps/<slug>/mobile/             # Mobile app project (host shell runtime surface)
+│  └─ scripts/build.js             # nsh build → cargo wasm → copy artifacts → inject wasmHash
+├─ apps/<slug>/mobile/             # Mobile app project (same NSH shape)
 │  ├─ plugin.json
-│  ├─ src/index.ts                 # activate / deactivate
+│  ├─ App.tsx + nsh.json + theme.json
 │  └─ rust/ (or sharedRustManifest)
 ├─ servers/<slug>/{desktop,mobile}/  # Service-type wasm projects (L1 / L2, same shape)
 ├─ apps/file-transfer/rust/{core,plugin}/
-├─ e2e/                            # wdio E2E: harness / pages / specs / dual / mobile
 ├─ scripts/
 │  ├─ run-apps.mjs                 # Run one script across all projects serially (apps + servers)
 │  ├─ package-plugins.mjs          # Build + package each plugin as a zip
-│  ├─ e2e.mjs / e2e-dual.mjs / e2e-mobile.mjs   # Desktop / dual-end / single-end-on-device E2E runners
 │  ├─ host-runtime.mjs             # Desktop host runtime resolver (explicit → host:pack → download cache)
 │  ├─ fetch-host.mjs               # Host asset download / sha256 verification / extraction
-│  ├─ install-runtime.mjs          # L2 shared runtime crate build / install
 │  ├─ link-platform-sdk.mjs / unlink-platform-sdk.mjs  # Switch SDK deps to local platform source (a pair)
 │  ├─ platform-paths.mjs           # Projects → platform resolver (WASMNEST_PLATFORM_ROOT)
 │  ├─ plugin-wasm-config.mjs       # wasip3 target / pinned nightly / shared target dir
-│  ├─ qr-decode-bench.mjs          # QR decoding benchmark
-│  ├─ replace-console.mjs          # console.* → unified logger
+
 │  ├─ ci/                          # CI assembly: discover / build-app / app-info / set-app-version
 │  └─ lib/projects.mjs             # Single source of truth for project enumeration (apps + servers)
-├─ docs/                           # CODE-MAP / FRONTEND / BACKEND / CI / E2E / wasm-app-dev / adr / agents / design / verification
+├─ docs/                           # CODE-MAP / FRONTEND / BACKEND / CI / adr / agents / design
 ├─ .github/workflows/              # CI: ci.yml + app-build / app-release / app-build-reusable
 ├─ eslint.config.js                # Frontend resource-access red lines
 ├─ GLOSSARY.md                     # Domain glossary
@@ -99,7 +95,7 @@ Each project (`apps/` and `servers/`) keeps its own pnpm workspace (`pnpm-lock.y
 - Node.js ≥ 22 and pnpm `12.2.1`.
 - Rust stable + the `wasm32-wasip3` / `wasm32-unknown-unknown` targets; `sccache` is required (`.cargo/config.toml` forces `rustc-wrapper`).
 - Running in a real desktop host requires the platform repo's desktop host.
-- E2E prerequisites: desktop E2E needs `tauri-driver` + `WebKitWebDriver`; dual-end / single-end-on-device E2E needs adb + a debug APK (see [`docs/E2E.md`](docs/E2E.md)).
+
 - The SDK defaults to released artifacts locally; to work directly against the platform repo source, use `pnpm run link:platform` (workspace state — always `pnpm run unlink:platform` to restore before committing).
 
 ### Install Dependencies
@@ -129,24 +125,7 @@ pnpm run test:run
 pnpm run build
 ```
 
-A desktop project's `build` writes artifacts directly into the platform host at `src-tauri/resources/plugins/desktop/<id>/`. A mobile project's `build` only produces its own `dist/` by default; writing into host resources is the platform repo's mobile build responsibility (`file-transfer/mobile` is the exception: its `build` goes straight through the platform wrapper script).
-
-### E2E (Automated Testing in a Real Host)
-
-Three runners bring up "host + project under test + driver chain" with one command and clean up afterwards:
-
-```bash
-# Desktop: mount the real wasm app in a real host, click the UI and assert (packed host mode by default)
-node scripts/e2e.mjs --app bedcode
-
-# Dual-end: desktop host + USB device both present (pairing / cross-end flows)
-node scripts/e2e-dual.mjs --app bedcode
-
-# Single-end on device: real device + real mobile host, desktop absent
-node scripts/e2e-mobile.mjs --app file-transfer
-```
-
-Writing, judgment discipline and troubleshooting: [`docs/E2E.md`](docs/E2E.md). Functional acceptance templates: [`docs/verification/`](docs/verification/README.md) (the two do not substitute for each other).
+Desktop and mobile projects both write artifacts to their own `.build/plugins/<appId>/` by default (`nsh build` + cargo wasm); use `--out` to write into platform host resources explicitly.
 
 ### Debug in a Real Host
 
@@ -162,7 +141,7 @@ cd ../../wasmnest-apps/apps/bedcode/desktop
 pnpm run dev:host
 ```
 
-Other desktop projects needing a real host likewise run `pnpm run dev:host` inside their own project. Mobile projects can use the SDK dev-shell first: `pnpm run dev`.
+Other desktop projects needing a real host likewise run `pnpm run dev:host` inside their own project. Mobile projects can start with `pnpm run dev` (watch build) + a host/emulator.
 
 ## Common Commands
 
@@ -175,10 +154,7 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 | `pnpm run test:scripts` | `scripts/` own unit tests (node --test) |
 | `pnpm run lint` | Root eslint (zero errors) |
 | `pnpm run format` | Prettier over `apps/**/src/**` and `servers/**/src/**` |
-| `pnpm run e2e` | Desktop E2E (`node scripts/e2e.mjs`; see `docs/E2E.md`) |
-| `pnpm run e2e:dual` / `e2e:mobile` | Dual-end / single-end-on-device E2E (needs a real device; see `docs/E2E.md` §10–§11) |
 | `pnpm run link:platform` / `unlink:platform` | Switch SDK deps to local platform source / restore exactly (workspace state, never commit) |
-| `pnpm run bench:qr` | QR decoding benchmark |
 | `node scripts/run-apps.mjs <script> [--only=<group>/<slug>[/<end>]]` | Run one script across all projects, filterable by project / end (same entry as the CI matrix) |
 | `node scripts/package-plugins.mjs --list` | Print the resolved plugin list |
 | `node scripts/package-plugins.mjs --target <desktop\|mobile\|all> [--plugin <id>]` | Build, collect artifacts and zip each plugin |
@@ -187,14 +163,14 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 
 | Command | Purpose | Exception |
 | --- | --- | --- |
-| `pnpm run test:run` | That project's vitest | — |
-| `pnpm run build` | Desktop = `node scripts/build.js`; mobile = SDK CLI / platform wrapper | — |
-| `pnpm run build:frontend` / `build:rust` | Desktop partial builds (`ai-chatbox/desktop` also has `build:go` / `build:both`) | Mobile has no partial scripts |
-| `pnpm run dev` | Desktop = watch build; mobile = SDK dev-shell | `bedcode/desktop` has no `dev` |
+| `pnpm run test:run` | That project's `nsh test` | — |
+| `pnpm run build` | `node scripts/build.js` (`nsh build` + cargo wasm) | — |
+| `pnpm run build:frontend` / `build:rust` | Desktop partial builds | Mobile has no partial scripts |
+| `pnpm run dev` | `build.js --watch` | `bedcode/desktop` has no `dev` |
 | `pnpm run dev:host` | Start a real desktop host inside the project | Every desktop project has it |
 | `cargo test --manifest-path rust/Cargo.toml` | Native Rust tests for that project | For `file-transfer`, use the `rust/core` / `rust/plugin` manifests; `bedcode/desktop` also has `pnpm run test:rust` |
 
-> **Never run `pnpm run test`** (vitest watch never exits); always use `test:run`.
+> **Never run `pnpm run test`** (watch never exits); always use `test:run` (`nsh test`).
 
 ## Cross-repo Boundaries
 
@@ -203,7 +179,7 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 - Each app owns its business sources of truth (private database / KV / registries); they are not pushed into the host kernel.
 - Frontend code must not touch network / file / navigation primitives directly; resource access goes through the SDK and host permission gates.
 - Adding, renaming or retiring an app or service also requires syncing the platform repo's registries, route table, lock lists and `release-manifest.json` (`servers/` entries carry `group: 'servers'`; full checklist in [`AGENTS.md`](AGENTS.md) §6).
-- Platform locks read this repo's source: `hostAppBoundaryLock` (byte-validates the six desktop `entry.ts` files, including `servers/auth-center`) and `tailwindContentCoverage` (the old i18n drift lock was retired on 2026-10-27). Read the lock before changing the corresponding surface.
+- Platform locks read this repo's source: after the NSH migration, structural / style locks follow the platform repo's current tests. Adding, renaming or retiring a desktop service requires syncing the platform registries, route table and `release-manifest.json`, otherwise assembly fails.
 
 ## Documentation
 
@@ -213,10 +189,7 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 | Structure / project list / artifact flow | [`docs/CODE-MAP.md`](docs/CODE-MAP.md) |
 | Frontend conventions (both ends / mount contract / preview / i18n) | [`docs/FRONTEND.md`](docs/FRONTEND.md) |
 | Rust backend conventions (crates / commands / permissions / build) | [`docs/BACKEND.md`](docs/BACKEND.md) |
-| Wasm app development guide (desktop / mobile / manifest / red lines) | [`docs/wasm-app-dev/`](docs/wasm-app-dev/) |
 | CI (build, per-project releases, tag discipline) | [`docs/CI.md`](docs/CI.md) |
-| E2E (three runners / anchors / judgment discipline) | [`docs/E2E.md`](docs/E2E.md) |
-| Per-project functional acceptance templates and reporting | [`docs/verification/README.md`](docs/verification/README.md) |
 | Architecture decision records (ADR) | [`docs/adr/`](docs/adr/) |
 | Agent collaboration conventions (domain / issues / triage) | [`docs/agents/`](docs/agents/) |
 | Design documents (NAT traversal, etc.) | [`docs/design/`](docs/design/) |
@@ -230,7 +203,7 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 
 1. Read [`AGENTS.md`](AGENTS.md) and the platform repo's [`docs/public/`](https://github.com/7ZAI/wasmnest/tree/main/docs/public) first; business semantics stay in apps and are not pushed into the host.
 2. Commit in small steps with the project slug as the commit scope; commit source only, never artifacts.
-3. Frontend changes run that project's `test:run`; Rust changes run that crate's `cargo test`. Changes touching macros, inter-app calls or build targets must also run a wasm-target build; interaction-surface changes additionally run that project's E2E (renaming an anchor turns cases red — change them together).
+3. Frontend changes run that project's `test:run` (`nsh test`); Rust changes run that crate's `cargo test`. Changes touching macros, inter-app calls or build targets must also run a wasm-target build; interaction-surface changes also need visual verification in a real host (`pnpm run dev:host`).
 4. CI is GitHub Actions (`.github/workflows/`, see [`docs/CI.md`](docs/CI.md)): verification means actually running local commands, the platform-side locks and CI — the three do not substitute for each other. Report what ran, what did not, and the risk.
 5. Cross-session work is tracked in [GitHub Issues](https://github.com/7ZAI/wasmnest-apps/issues).
 

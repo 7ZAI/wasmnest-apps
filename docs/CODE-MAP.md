@@ -22,8 +22,8 @@
 
 | 方向 | resolver | 环境变量覆盖 |
 | --- | --- | --- |
-| 应用 → 平台（仅 CI / 平台集成脚本） | `scripts/platform-paths.mjs`（宿主 resources 落点等） | `WASMNEST_PLATFORM_ROOT` |
-| 应用 → 宿主运行时 | `scripts/host-runtime.mjs`（解析：显式 → 本机 `host:pack` → 缓存）、`scripts/fetch-host.mjs`（下载 + sha256 校验 + 解包）、`scripts/install-runtime.mjs`（L2 通用 runtime crate）、`host-runtime.lock.json`（版本真源镜像） | `WASMNEST_HOST_BIN` / `WASMNEST_HOST_APP` / `WASMNEST_HOST_VERSION` / `WASMNEST_HOST_CACHE` / `WASMNEST_HOST_PREFER` / `WASMNEST_HOST_BASE_URL` |
+| 应用 → 平台（仅 CI / 平台集成脚本） | `scripts/platform-paths.mjs`（平台仓根定位） | `WASMNEST_PLATFORM_ROOT` |
+| 应用 → 宿主运行时 | `scripts/host-runtime.mjs`（解析：显式 → 本机 `host:pack` → 缓存）、`scripts/fetch-host.mjs`（下载 + sha256 校验 + 解包）、`host-runtime.lock.json`（版本真源镜像） | `WASMNEST_HOST_BIN` / `WASMNEST_HOST_APP` / `WASMNEST_HOST_VERSION` / `WASMNEST_HOST_CACHE` / `WASMNEST_HOST_PREFER` / `WASMNEST_HOST_BASE_URL` |
 | 平台 → 应用 | `../wasmnest/scripts/app-paths.mjs`（读本仓源码；`app-script.mjs` 转发单 app 脚本） | `WASMNEST_APPS_ROOT` |
 
 两个 resolver 都 fail-visible：目录缺失**抛错**，不返回可能无效的路径。
@@ -34,55 +34,40 @@
 
 ```text
 wasmnest-apps/
-├─ apps/<slug>/desktop/            桌面端应用工程（已迁 NSH：App.tsx + nsh.json + theme.json + shared/；未迁移：挂载包形态）
+├─ apps/<slug>/desktop/            桌面端 NSH 应用工程
 │   ├─ plugin.json                 应用清单（id / platform / pluginType / rustLibrary / permissions / contributes）
-│   ├─ App.tsx + nsh.json + theme.json   NSH 入口 / 宿主能力白名单 / 语义 token（已迁移端点）
-│   ├─ ../shared/                  NSH 共享界面 / signal store / 纯逻辑 / i18n / 自有 ui 层（已迁移端点）
-│   ├─ src/entry.ts + appContext.ts + src/preview/   未迁移端点的挂载 / 预览契约（已迁移端点不保留）
-│   ├─ src/                       未迁移端点的 Vue 组件 / composables / utils / i18n / __tests__
+│   ├─ App.tsx + nsh.json + theme.json   NSH 入口 / 宿主能力白名单 / 语义 token
+│   ├─ ../shared/                  NSH 共享界面 / signal store / 纯逻辑 / i18n / 自有 ui 层
+│   ├─ src/__tests__/              `nsh test` 用例
 │   ├─ rust/                       WASM 后端（file-transfer 例外：无本端 rust；Go 路线 app 另有 go/，见 BACKEND.md §9）
-│   ├─ scripts/build.js            已迁移：nsh build → cargo wasm32-wasip3 → 复制产物 → injectWasmHash；未迁移：vite → cargo/tinygo → 复制产物
-│   ├─ vite.config.ts / vitest.config.ts / tailwind.config.js / postcss.config.js   仅未迁移端点保留
+│   ├─ scripts/build.js            nsh build → cargo wasm32-wasip3 → 复制产物 → injectWasmHash
 │   ├─ package.json + pnpm-lock.yaml + pnpm-workspace.yaml    ← 独立 workspace
 │   └─ icon.svg
-├─ apps/<slug>/mobile/             移动端应用工程（已迁 NSH：App.tsx + nsh.json + shared/；未迁移：宿主壳运行面）
+├─ apps/<slug>/mobile/             移动端 NSH 应用工程（与桌面同构）
 │   ├─ plugin.json
-│   ├─ App.tsx                     NSH 入口（已迁移端点，共享 ../shared/）
-│   ├─ src/index.ts                activate(context) / deactivate()（未迁移端点）
-│   ├─ src/<domain>/               按域组织（bedcode 尤其明显：app / host / terminal / task / settings）
+│   ├─ App.tsx + nsh.json + theme.json
 │   ├─ rust/ 或 wasmnest.sharedRustManifest（file-transfer）
-│   └─ vite.config.ts（仅未迁移端点：经 SDK wasmnestPlugin()）
+│   └─ scripts/build.js
 ├─ servers/<slug>/{desktop,mobile}/  服务型 wasm（L1 基础服务 / L2 内部业务；结构与应用**完全一致**）
-├─ shared/qr-scanner/              仓级共享前端扫码栈（四端经 @qr-scanner/* 引用；测试同目录）
+├─ shared/nsh-sdk/                 仓级 NSH HostBridge SDK（各应用共享）
 ├─ apps/file-transfer/rust/
 │   ├─ core/                       双端共享业务核（端口 trait + 纯逻辑，**不依赖任何 SDK**）
 │   └─ plugin/                     双端同构 wasm 产物源（宿主适配 + 命令面；不属于任何一端）
 ├─ scripts/
 │   ├─ lib/projects.mjs            **唯一工程枚举点**：<group>/<slug>/<end>（group ∈ apps / servers）
 │   ├─ run-apps.mjs                仓编排：逐工程串行跑同一条 package.json 脚本
-│   ├─ e2e.mjs                     桌面端 E2E 运行器（构建 → 隔离插件目录 → 起 dev server → 跑 wdio）
-│   ├─ e2e-dual.mjs                双端 E2E 运行器（桌面真宿主 + USB 真机；见 docs/E2E.md §10）
-│   ├─ e2e-mobile.mjs              真机单端 E2E 运行器（真机 + 真移动宿主；见 docs/E2E.md §11）
+
 │   ├─ platform-paths.mjs          应用 → 平台 resolver
 │   ├─ plugin-wasm-config.mjs      桌面 wasip3 target / pinned nightly / 共享 target-dir
 │   ├─ package-plugins.mjs         两端口构建 + 按插件打 zip（发布用）
-│   ├─ replace-console.mjs         console.* → 统一 logger 的机械化替换
+
 │   └─ ci/                         CI / 按 app 发布脚本（见 docs/CI.md）
 │       ├─ app-info.mjs            解析 app 的端 / 插件 id / 版本（双端版本不一致即失败）
 │       ├─ build-app.mjs           单 app 单端构建 + 打包到 dist/release
 │       ├─ set-app-version.mjs     发布时写版本（plugin.json + package.json，全端同版本）
 │       ├─ fetch-cross-repo.mjs    按 R1 布局检出平台仓 / 能力仓（只新建，不覆盖）
 │       └─ prepare-platform.mjs    补齐 WIT 生成物 + 双端 SDK dist
-├─ e2e/                           E2E 三条 lane（真实宿主内挂载真实 wasm app，脚本点击界面）
-│   ├─ wdio.conf.ts                WDIO 配置（tauri-driver + WebKitWebDriver 驱动链）
-│   ├─ wdio.dual.conf.ts           双端 lane 的 WDIO 配置（spec 集切到 e2e/dual/**）
-│   ├─ harness/                    跨 app 通用层：driver.ts（桌面 DOM 原语）/ shell.ts（宿主壳）
-│   │                              / expect.ts（webdriverio 断言）/ adb.ts + cdp.ts + mobile.ts（真机）
-│   │                              / expect-node.ts（无浏览器会话的断言，真机 lane 用）
-│   ├─ pages/<slug>.ts             该 app 的页面对象（app 语义，不碰组件内部结构）
-│   ├─ specs/<slug>.spec.ts        桌面单端用例（一 app 一文件）
-│   ├─ dual/<slug>-<场景>.spec.ts  双端用例（桌面真宿主 + 真机，见 docs/E2E.md §10）
-│   └─ mobile/<slug>-<场景>.spec.ts 真机单端用例（真机 + 真移动宿主，见 docs/E2E.md §11）
+
 ├─ .github/workflows/
 │   ├─ ci.yml                      PR / push：eslint + 各 app 单测
 │   ├─ app-build-reusable.yml      可复用：单 app 单端装配 → 构建 → 打包 → 上传 artifact
@@ -91,8 +76,7 @@ wasmnest-apps/
 ├─ .cargo/config.toml              共享 target-dir（target/wasm-apps）+ jobs=4 + sccache
 ├─ .husky/pre-commit               暂存前端文件 eslint --quiet（error 阻断）
 ├─ eslint.config.js                前端资源访问红线（双端共用一份）
-└─ docs/                           CODE-MAP.md / FRONTEND.md / BACKEND.md / E2E.md / CI.md / wasm-app-dev/（wasm 应用开发指南：桌面主指南 + 桌面 API 参考 + 移动指南 + 红线清单，2026-11-11 自平台仓迁入并按现行代码核对）
-                                   / verification/（按 app 的端到端功能验证模板与报告口径）
+└─ docs/                           CODE-MAP.md / FRONTEND.md / BACKEND.md / CI.md / adr / agents / design
 ```
 
 bedcode 桌面 Rust 后端按三层组织：`src/entry/`（宿主入口与适配：命令面 / 互调契约 / 分派 / 生命周期 / HTTP）、`src/domains/`（按产品功能划分的业务域）、`src/infra/`（锁 / schema / 定时回调）；`lib.rs` 保留顶层同名 re-export，历史 `crate::<name>` 路径继续可用。
@@ -196,21 +180,18 @@ include_str!("../../../desktop/plugin.json")            // 内嵌桌面侧清单
 
 ```text
 apps/<slug>/<end>/ 源码
-   │ 前端：desktop = vite 单文件包（全依赖打包，无 externals）
-   │       mobile  = SDK vite 插件（vue / vue-i18n / pinia 外置为宿主全局 __WASMNEST_SHARED__）
+   │ 前端：nsh build → bundle.js（TSX 单文件产物）
    │ 后端：desktop（一般应用）= wasm32-wasip3 直出 Component
    │       mobile + file-transfer = wasm32-unknown-unknown + 平台组件化工具
    ▼
-平台仓宿主资源（dev 期直接写入，宿主读同一目录）
-   desktop: ../wasmnest/wasmnest-desktop/src-tauri/resources/plugins/desktop/<id>/
-   mobile : ../wasmnest/wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/
-   ├─ index.js        前端入口（桌面宿主经 useAppMount 动态 import）
-   ├─ plugin.json     构建期填充 contributes/permissions，桌面另注入 wasmHash
+本仓产物 apps/<slug>/<end>/.build/plugins/<appId>/
+   ├─ bundle.js       前端入口（宿主按 NSH AppView 装载）
+   ├─ plugin.json     构建期填充 contributes/permissions，并注入 wasmHash
    ├─ icon.svg
    └─ <rustLibrary>.wasm
 ```
 
-桌面 app 的 `pnpm run build` 默认写**本仓** `apps/<slug>/desktop/.build/plugins/<appId>/`（CI 打包经 `scripts/ci/build-app.mjs` 的 `--out` staging 收集，`scripts/ci/check-release-purity.mjs` 保证产物里不含宿主痕迹）；平台 `tauri:dev` / `dev-run.js` 需要产物进宿主 resources 时显式 `--out`；已迁移 NSH 的移动 app（含 file-transfer / news）`build` 为自有 `scripts/build.js`（`nsh build` + cargo wasm → 本端 `.build/plugins/<appId>/`），旧移动 app 的 `wasmnest-plugin build` 才走已删除的平台包装脚本。
+桌面与移动 app 的 `pnpm run build` 都默认写各自工程的 `.build/plugins/<appId>/`（CI 打包经 `scripts/ci/build-app.mjs` 的 `--out` staging 收集，`scripts/ci/check-release-purity.mjs` 保证产物里不含宿主痕迹）；需要写平台宿主 resources 时显式 `--out`。
 
 **发布产物（CI）**：`scripts/ci/build-app.mjs` 在上述构建链之后经 `package-plugins.mjs --skip-build` 打包为
 `dist/release/<slug>-<end>-v<version>.zip` + 同名元数据 JSON（详见 `docs/CI.md` §5）。
@@ -228,19 +209,17 @@ ai-chatbox 桌面端统一 NSH 构建链（`desktop/App.tsx` + `scripts/build.js
 
 | 需求 | 路径 |
 | --- | --- |
-| 桌面挂载契约（宿主侧真源） | `wasmnest-desktop/src/shell/mount/useAppMount.ts`（`mountApp` + 可选 `mountPreview`）、`wasmnest-desktop/src/shell/mount/AppMountSlot.vue`；预览面装载 = 同目录 `AppPreviewTile.vue`；机制票 `.scratch/2026-10-20-app-preview-contract/spec.md` |
-| 桌面应用 → 宿主路由表 | `wasmnest-desktop/src/shell/composables/useShellApps.ts`（`SURFACE_ROUTES`） |
-| 移动运行面契约（类型真源） | `wasmnest-mobile/packages/plugin-sdk-mobile/src/types.ts`（`UIRegistry`） |
-| 移动宿主注册表 | `wasmnest-mobile/src/shell/registry.ts` |
+| NSH 宿主契约（宿主侧真源） | 平台仓 `wasmnest-desktop/IMPLEMENTATION.md`、`wasmnest-mobile/IMPLEMENTATION.md`，以及 `nsh-ui/1` 契约（`nsh.json` / `HostBridge`） |
+| 桌面应用 → 宿主路由表 | 以平台仓当前 NSH 注册表实现为准（应用侧不自建路由表） |
 | manifest 校验 / 生成 / wasmHash | `wasmnest-desktop/packages/plugin-sdk-desktop/bin/{manifest-validate.js,manifest-gen.js,wasm-hash.js}` |
 | 宿主运行时版本真源（平台 ↔ 应用） | 平台 `release-manifest.json` 的 `hostRuntime` ↔ 应用仓 `host-runtime.lock.json`（`scripts/ci/sync-host-lock.mjs` 同步；应用侧解析 `scripts/host-runtime.mjs`、下载 `scripts/fetch-host.mjs`）；口径 `wasmnest-apps/.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` |
 | 权限词汇真源 | `wasmnest-desktop/packages/plugin-sdk-desktop/rust/src/permission.rs`（生成物：同 SDK `bin/permission-vocabulary.json`） |
 | 跨仓版本 / 发布 | `release-manifest.json`、`scripts/check-release-manifest.mjs` |
 | wasip3 工具链 | `scripts/wasip3-toolchain.sh`（`WASIP3_NIGHTLY` 单一事实源） |
-| 构建 / dev 编排 | `wasmnest-desktop/scripts/{plugin-build.js,dev-run.js}`、`wasmnest-mobile/scripts/plugin-build.js`；**`plugin-watch.js` 已随 SDK 发布**（`wasmnest-desktop/packages/plugin-sdk-desktop/bin/plugin-watch.js`，应用侧经包名导入） |
+| 构建 / dev 编排 | 平台仓 NSH 宿主构建与 dev 编排（见平台仓 `docs/frontend.md`、`wasmnest-desktop/IMPLEMENTATION.md`、`wasmnest-mobile/IMPLEMENTATION.md`） |
 | 宿主产物与运行时发布 | `wasmnest-desktop/scripts/package-host.mjs`（`dist-host/` + tar.gz + sha256 + `host-version.json`）、`.github/workflows/host-release.yml`、`scripts/{set-host-version.mjs,update-host-runtime-artifacts.mjs}` |
 | SDK 发布物 | `wasmnest-desktop/packages/plugin-sdk-desktop/{bin/plugin-watch.js,tools/componentize/**}`、`scripts/package-sdks.mjs`（含发布内容断言）、`.github/workflows/sdk-publish.yml` |
-| L2 通用 runtime crate | `wasmnest-desktop/src-tauri/`（包名 `wasmnest-desktop-runtime`、`[[bin]] wasmnest-desktop`、随包 `shell-dist/`、`run_with(plugins_dir)`）；门禁 `wasmnest-desktop/scripts/{sync-shell-dist.mjs,check-runtime-crate.mjs}` |
+
 
 ### 能力仓 `../wasmnest-lib`
 
@@ -252,14 +231,7 @@ ai-chatbox 桌面端统一 NSH 构建链（`desktop/App.tsx` + `scripts/build.js
 
 ### 平台仓锁（读本仓源码的测试；改本仓结构 / 文案前先看）
 
-| 锁 | 钉住什么 |
-| --- | --- |
-| `wasmnest-desktop/src/__tests__/hostAppBoundaryLock.test.ts` | 宿主零 app 源码 import、零 `__WASMNEST_SHARED__`、零旧贡献面；逐字校验 `APP_ENTRIES` 枚举的桌面 `entry.ts`（`apps/{ai-chatbox,file-transfer,bedcode,lanbitou,news}` + `servers/{auth-center,net-config,monitor,speech,vision,assistant}`）的 `mountApp` 契约，另有 `APP_ENTRIES.length` 硬编码计数断言 —— **新增桌面服务须同时加一行并改计数**，否则该应用不受锁保护；**L5** 预览契约退役锁（宿主源码不得再声明 / 装载 `mountPreview`，多任务卡改用保活实例） |
-| `wasmnest-desktop/src/__tests__/shell/appPreviewTile.test.ts` | 多任务预览面行为（缺失 / 成功 / 抛错 / 超时 / 卸载 / 晚到结果 / 不换发令牌 / 装饰层属性） |
-| `wasmnest-desktop/src/__tests__/shell/recentsWiring.test.ts` | 多任务接线：app 卡用 `AppPreviewTile`、system 卡保留 glyph、预览不在动作按钮内 |
-| `wasmnest-desktop/src/__tests__/i18nDriftLock.test.ts` | 宿主 `src/i18n/host-{zh-CN,en}.ts` ↔ `apps/bedcode/desktop/src/i18n/host-{zh-CN,en}.ts` **逐字一致** |
-| `wasmnest-desktop/src/__tests__/tailwindContentCoverage.test.ts` | 宿主 Tailwind content 不得残留 app 路径 |
-| 平台仓 `support/appPaths.ts` 派生的移动侧锁 | 经 `WASMNEST_APPS_ROOT` / `appPath(slug, end, ...)` 读本仓源码 |
+NSH 化后平台仓的结构 / 样式锁以平台仓当前测试为准（`wasmnest-desktop` / `wasmnest-mobile` 的 `__tests__`）。**新增 / 改名 / 停用桌面服务时**须同步平台仓注册表、路由表与 `release-manifest.json`，否则装配红；本仓不复制锁清单。
 
 ---
 

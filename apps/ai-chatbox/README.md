@@ -137,7 +137,7 @@ node scripts/ci/build-app.mjs --app ai-chatbox --end desktop
 - **供应商品牌图标**：旧内联 SVG（`v-html` + `currentColor`）退役；NSH `Image` 不能按主题 token 给 SVG 染色，头像改为品牌色 / 哈希色 + 名称首字。详见 `DESIGN.md`。
 - **更新检查**：仅桌面端渲染（`updates:check` + `app.update.check`）；移动端旧版无该入口，保持不显示。
 - **真实宿主 / 真机**：仅完成 `nsh check` / `nsh test` / `pnpm run build` 无头验证；真实宿主窗口截图、真实 SSE 事件经 HttpEventSink → AppView 的端到端、移动真机（Android 嵌套 `AppView` 等平台前置）待补验。
-- **旧验证链**：旧 Tauri WDIO / `mountPreview` 契约随 Tauri 退役；`docs/verification/ai-chatbox.md` 待收口阶段重写。
+- **旧验证链**：旧 Tauri WDIO / `mountPreview` 契约已随 Tauri 退役；现行验证 = `nsh test` + 真实宿主（`pnpm run dev:host`）目验。
 - **Go 实验后端**：`desktop/go/` 源码保留（历史试点），统一 NSH 构建脚本只构建 Rust wasm 后端，不再产出 Go 变体包。
 
 ## 相关文档

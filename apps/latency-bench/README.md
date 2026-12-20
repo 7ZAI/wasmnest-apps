@@ -107,7 +107,7 @@
 
 - **Rust 单测**：`bench.noop` 形状恒定；`ack` 不携带载荷本体；`full` 原样回环；缺字段 / 非法模式显性报错；未知命令显式拒绝。
 - **`nsh test`**：纯逻辑 7 项（档位 / 字节口径 / 载荷缓存 / 耗时格式化 / `len`+`hash` 元数据 / 行文案 / 记录器）；无头界面 4 项（初始渲染与根路由自报、`0 B` 走 `bench.noop` 并显示记录行、`ack` / `full` 命令参数与 `len`/`hash` 展示、宿主拒绝错误可见）。
-- **旧桌面 E2E**（`e2e/specs/latency-bench.spec.ts`，Tauri WDIO）随 Tauri 退役不可复用；真实宿主点击矩阵待平台 NSH 播放器可用后按新形态补验，`docs/verification/` 同步在收口阶段更新。
+- **真实宿主目验**：旧 Tauri WDIO E2E 已随 Tauri 退役；真实宿主点击矩阵待平台 NSH 播放器可用后按新形态补验。
 
 ## 排障
 

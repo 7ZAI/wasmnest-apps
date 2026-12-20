@@ -164,25 +164,16 @@
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install` | 安装依赖 |
-| `pnpm run dev` | SDK dev-shell（HMR；命令走前端 mock，不跑 WASM） |
-| `pnpm run build` / `package` | `wasmnest-plugin build` / 打包 |
-| `pnpm run test:run` | vitest 单测 |
-
-### 端到端（应用仓根）
-
-```bash
-node scripts/e2e.mjs --app bedcode        # 桌面单端：侧边栏 / 会话 / 任务 / 设置
-node scripts/e2e-dual.mjs --app bedcode   # 双端：真桌面宿主 ↔ USB 真机配对闭环
-```
-
-双端 lane 需要 debug APK + `adb reverse`；判据纪律见 `docs/E2E.md` §10。
+| `pnpm run dev` | `build.js --watch` |
+| `pnpm run build` | `node scripts/build.js`（`nsh build` + cargo wasm） |
+| `pnpm run test:run` | `nsh test` |
 
 ## 测试
 
 - **桌面单测**（55 个文件）：终端渲染管线（尺寸裁决 / 尺寸防抖 / 写入批处理 / 滚动缓冲 / 拉取策略 / IME 状态机）、会话中心、设备中心、连接历史、任务视图与队列、Agent 域、i18n 前缀纪律、插件契约、预览面。
 - **移动单测**（58 个文件）：壳域页签状态机、项目域（项目 / 运行 / Agent 消费面 + 会话目录合并）、终端域、任务域、文件浏览器域、设置、返回键与滑动仲裁。
 - **后端单测**：`pnpm run test:rust`；跨端契约断言写在 `rust/src/d10_contract_test.rs`（`#[cfg(test)]` 模块，不是 `tests/` 集成目标——crate 只声明 `cdylib`，见 Cargo.toml 注释）。
-- **E2E**：`e2e/specs/bedcode.spec.ts`（桌面单端）+ `e2e/dual/bedcode-pairing.spec.ts`（配对闭环，断言状态位而非文案）。
+- **真实宿主目验**：`nsh test` 无头用例 + `pnpm run dev:host` 真实宿主操作；旧 Tauri WDIO E2E 已随 Tauri 退役。
 
 ## 排障
 
@@ -208,5 +199,5 @@ node scripts/e2e-dual.mjs --app bedcode   # 双端：真桌面宿主 ↔ USB 真
 ## 相关文档
 
 - 应用仓裁决与硬约束：`AGENTS.md`；结构导航：`docs/CODE-MAP.md`
-- 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`；E2E：`docs/E2E.md`
+- 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`
 - 认证中心：`servers/auth-center/`（`docs/CODE-MAP.md` §3 的 auth-center 现状说明）

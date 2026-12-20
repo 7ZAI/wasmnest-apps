@@ -219,7 +219,7 @@
 ## 相关文档
 
 - 应用仓裁决与硬约束：`AGENTS.md`；结构与单产物说明：`docs/CODE-MAP.md`
-- 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`；E2E：`docs/E2E.md`
+- 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`
 - 抓取只经宿主出网：`docs/adr/0010-news-egress-only-via-host-http.md`
 - 助手代抓保持不可用：`docs/adr/0011-news-assistant-fetch-stays-unimplemented.md`
-- 功能验收模板：`docs/verification/news.md`；领域词表：`GLOSSARY.md`
+- 领域词表：`GLOSSARY.md`

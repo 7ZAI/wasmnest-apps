@@ -39,4 +39,4 @@
 - 桌面：`nsh check` 通过；`nsh test` **16 passed**（纯逻辑 8 + 无头界面 8）；`pnpm run build` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_news.wasm`（`wasmHash` 注入）；插件 native 单测 **29 passed**。
 - 移动：`nsh check` 通过；`nsh test` **11 passed**（纯逻辑 8 + 移动界面 3）；`pnpm run build` 产出同上（同一份 wasm 摘要）。
 - 覆盖：首屏取数与圈子筛选、详情已读 / 收藏 / 复制兜底、宿主剪贴板与外链失败提示、刷新横幅与 `plugin:news:refreshed` 事件重载、热榜切换 / stale / empty、源表单校验与增改删 + 后端错误 toast、圈子 / 凭据 / AI / 数据页签（刷新间隔、阅读清理、导出 JSON 复制与下载）、阅读流程与原文快照显性禁用、移动设置页 `reportRoute` 与返回键消费、移动不调用阅读命令。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；真实宿主 `plugin:news:refreshed` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；移动真机验收（Android 嵌套 `AppView` 平台前置，A6）；`docs/verification/news.md` 旧 Tauri 路径待收口阶段重写。
+- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；真实宿主 `plugin:news:refreshed` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；移动真机验收（Android 嵌套 `AppView` 平台前置，A6）。旧 Tauri 验证路径已退役。

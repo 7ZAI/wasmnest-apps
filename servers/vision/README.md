@@ -113,7 +113,7 @@
 - **NSH 界面**：桌面 27 项（纯逻辑 20 + 无头界面 7）、移动 27 项（纯逻辑 20 + 无头界面 7）；`nsh check`、`nsh test` 与 `pnpm run build` 均通过。
 - **选图**：新增后端命令 `vision.pick-image`（`platform_pick_files` + `fs_stat` / `fs_read`，校验 MIME 与 8 MiB 上限，返回 `{ mime, dataBase64, bytes }` 或稳定错误码）；`plugin.json` 增补 `fs:pick` / `fs:read` 权限与命令声明。已知平台限制：发布版 SDK 0.0.5 的 `HostFs::fs_read` 只返回 UTF-8 文本，二进制图片在真实宿主会落到 `image-read-failed`；宿主未装配选择器（当前 NSH host-real `platform_picker: None`）时返回 `pick-unavailable`——界面都显性提示，不伪造图片。
 - **桌面页面命令错误语义**：NSH `host.call` 信封不携带技术明细，桌面页面命令把业务失败包装为 `{ ok: false, error: { kind, message } }` 成功回执以保留稳定错误分类；互调 API 仍返回 `Err` 串，成功回执形状不变。
-- **E2E**：当前无 `vision.spec.ts`；真实供应商凭据与本地 Ollama 属外网 / 本机依赖，按服务页人工步骤验证。
+- **真实宿主目验**：真实供应商凭据与本地 Ollama 属外网 / 本机依赖，按服务页人工步骤验证。
 
 ## 排障
 

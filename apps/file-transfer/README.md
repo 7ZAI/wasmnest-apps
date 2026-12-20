@@ -50,4 +50,4 @@ cargo test --offline --manifest-path apps/file-transfer/rust/plugin/Cargo.toml
 - 移动扫码（A5 / H4）：宿主无相机能力，扫码不可用并显式提示；保留粘贴穿透配置导入。
 - 移动贡献面（A7）：设置 / 二级页全部在主面内自绘并 `reportRoute`，不再依赖宿主 `routes` / `settings`。
 - 真实宿主窗口视觉与移动真机验收（A6 / H7）受平台能力限制待补验；无头测试覆盖首屏、事件流、批确认 / 同意、设置保存、返回键逐层消费。
-- 旧 Tauri / Vue / Vite / Vitest / qrcode / html5-qrcode 前端链已移除；E2E 文档旧链路由收口阶段统一重写。
+- 旧 Tauri / Vue / Vite / Vitest / qrcode / html5-qrcode 前端链与旧 E2E 链路均已删除。

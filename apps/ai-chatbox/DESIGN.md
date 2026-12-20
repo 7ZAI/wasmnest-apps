@@ -56,4 +56,4 @@
 - 桌面：`nsh check` 通过；`nsh test` **23 passed**（纯逻辑 13 + 无头界面 10）；`pnpm run build` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_ai_chatbox.wasm`（`wasmHash` 注入）；`cargo test --offline` 插件 native **15 passed**。
 - 移动：`nsh check` 通过；`nsh test` **16 passed**（纯逻辑 13 + 移动界面 3）；`pnpm run build` 产出同上（同一 `rustLibrary` 名、按移动后端独立摘要）；`cargo test --offline` 插件 native **17 passed**。
 - 覆盖：空态 → 模板 → 表单保存与返回、发送（raw 请求形状 / 跨 chunk SSE / 思考过程 / usage / 落盘 / 自动标题）、重新生成覆盖、停止生成（推理-only 与已接收正文落盘）、429 退避重试与终止、缺 API Key / 命令失败可见、剪贴板成功与失败 toast、会话新建 / 切换 / 重命名 / 删除确认 / 返回键消费、供应商编辑 / 拉取模型 / 测试连接（成功与失败）/ 保存 / 删除确认、模型切换持久化、思考显示开关与折叠、locale 事件切换、移动抽屉全流程与路由自报、移动不渲染更新检查分区。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；真实宿主 `ai-chatbox:stream:*` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；真实供应商网络流式对话；移动真机验收（Android 嵌套 `AppView` 平台前置，A6）；`docs/verification/ai-chatbox.md` 旧 Tauri 路径待收口阶段重写。
+- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；真实宿主 `ai-chatbox:stream:*` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；真实供应商网络流式对话；移动真机验收（Android 嵌套 `AppView` 平台前置，A6）。旧 Tauri 验证路径已退役。

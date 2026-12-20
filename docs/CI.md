@@ -127,7 +127,7 @@ $GITHUB_WORKSPACE/
 | 宿主运行时（dev / 验证期）                             | 平台仓 `host-v*` release 资产 + `release-manifest.hostRuntime` | 应用仓 `host-runtime.lock.json` 钉版本，`scripts/fetch-host.mjs` 下载校验；`scripts/ci/sync-host-lock.mjs --check` 校验 lock↔manifest 漂移；**不进 app 发布产物**（`scripts/ci/check-release-purity.mjs`） |
 | 组件化工具                                             | 桌面 SDK 包自带 `tools/componentize`（真源平台仓 `wasmnest-desktop/packages/plugin-sdk-desktop/tools/componentize`） | 移动端与 file-transfer 的 core module → Component；构建链经 SDK 包名定位（`sdk-componentize.mjs`）                       |
 | 桌面 app 产物落点                                      | 应用仓 `apps/<slug>/desktop/.build/plugins/`（默认）、CI staging `dist/ci-plugins/` | `build.js --out` 决定；`package-plugins.mjs` 的 `--plugins-dir` 与 build 同源，不再从平台 resources 取桌面产物 |
-| 移动 app 产物落点                                      | 平台仓 `wasmnest-mobile/src-tauri/resources/plugins/**`  | 移动端构建链本轮不变（写 resources 仍由平台移动构建负责）                                                              |
+| 移动 app 产物落点                                      | 应用仓 `apps/<slug>/mobile/.build/plugins/`（默认）、CI staging `dist/ci-plugins/` | `build.js --out` 决定；`package-plugins.mjs` 的 `--plugins-dir` 与 build 同源 |
 | WIT 生成物                                             | 平台仓 `scripts/compose-wit.mjs`（真源在能力仓）         | `rust/wit/` 不入库，必须现场拼装                                                                                        |
 | `plugin-watch.js` / `wasm-hash.js` / `manifest-gen.js` | 平台仓 SDK                                               | 桌面 build 脚本直接 import                                                                                              |
 
@@ -192,10 +192,10 @@ dist/release/<slug>-<end>-v<version>.json  元数据
 
 构建链**复用各 app 自己的脚本**（`scripts/ci/build-app.mjs` 头注）：
 
-| 端      | 构建命令                                                       | 落点               |
-| ------- | -------------------------------------------------------------- | ------------------ |
-| desktop | `apps/<slug>/desktop` 的 `pnpm run build`                      | 平台桌面 resources |
-| mobile  | 平台仓 `wasmnest-mobile/scripts/plugin-build.js --plugin <id>` | 平台移动 resources |
+| 端      | 构建命令                                      | 落点                          |
+| ------- | --------------------------------------------- | ----------------------------- |
+| desktop | `apps/<slug>/desktop` 的 `pnpm run build`     | 本仓 `dist/ci-plugins/`       |
+| mobile  | `apps/<slug>/mobile` 的 `pnpm run build`      | 本仓 `dist/ci-plugins/`       |
 
 ---
 
@@ -232,7 +232,7 @@ node scripts/ci/set-app-version.mjs bedcode 0.0.2 --dry-run
 | `--lib-ref auto` 报找不到 ref                          | `repos.lib.tag` 没推到 origin：`git -C ../wasmnest-lib push origin <tag>`，或临时 `--lib-ref dev`       |
 | `sccache` 报 `incremental compilation is prohibited`   | 环境里设了 `CARGO_INCREMENTAL=1`，删掉该变量（sccache 会拒绝执行）                                      |
 | app 构建报 `Cannot find module @binblink/.../dist/...` | `prepare-platform.mjs` 没跑（或平台 SDK build 失败），先补齐 SDK dist                                   |
-| 打包报「产物缺失」                                     | 桌面：确认 `package-plugins.mjs --plugins-dir` 与构建的 `--out` 同源；移动：确认走平台移动构建（不是只产 `dist/` 的 `wasmnest-plugin build`） |
+| 打包报「产物缺失」                                     | 双端都确认 `package-plugins.mjs --plugins-dir` 与 `build.js --out` 的产物层同源 |
 | `pnpm install --frozen-lockfile` 404 找不到 SDK        | SDK 还没发布（`0.0.1` 未上 npm）：本地开发跑 `pnpm run link:platform`（会改 lock，别提交）；发布 SDK 后重跑 install 生成 registry 解析的 lock 并提交 |
 | artifact 里版本不是刚改的版本                          | 版本改动没提交 / 构建缓存了旧产物：`app-info --expect-version` 会先挡；必要时清对应 resources 目录重建  |
 | Release 创建失败「tag 已存在」                         | 手动 `publish` 不会覆盖既有 tag；发布新版本请 bump + 重新打 tag                                         |

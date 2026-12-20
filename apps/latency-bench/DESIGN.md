@@ -42,4 +42,4 @@
 - `nsh test`：11 项通过（纯逻辑 7 + 无头界面 4：初始渲染与根路由自报 / `0 B` 走 `bench.noop` 与记录行 / `ack` 与 `full` 命令参数及 `len`/`hash` 展示 / 宿主拒绝错误可见）。
 - `pnpm run build`：通过，产物含 `bundle.js`、`plugin.json`、`icon.svg`、`wasmnest_plugin_latency_bench.wasm`，`wasmHash` 已注入。
 - `cargo test --offline --manifest-path apps/latency-bench/desktop/rust/Cargo.toml`：5 项通过。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（本机仅无头验证）；旧 Tauri WDIO E2E（`e2e/specs/latency-bench.spec.ts`）随 Tauri 退役不可复用，真实宿主点击矩阵待平台 NSH 播放器可用后补验。
+- **未执行**：真实宿主窗口截图与明暗两套视觉核对（本机仅无头验证）；旧 Tauri WDIO E2E 随 Tauri 退役不可复用，真实宿主点击矩阵待平台 NSH 播放器可用后补验。

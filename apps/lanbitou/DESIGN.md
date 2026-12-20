@@ -41,4 +41,4 @@
 - `nsh test`：22 项通过（纯逻辑 15 + 无头界面 7：首屏取数与临时记事打开 / 选择·新建·搜索 / 重命名与删除确认 / 立即保存·分隔符·视图模式持久化 / 设置变更与语言切换 / 剪贴板失败与粘贴 / 归档·只读归档·返回键消费）。
 - `pnpm run build`：通过，产物含 `bundle.js`、`plugin.json`、`icon.svg`、`wasmnest_plugin_lanbitou.wasm`，`wasmHash` 已注入。
 - `cargo test --offline --manifest-path apps/lanbitou/desktop/rust/Cargo.toml`：34 项通过。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；`docs/verification/` 旧 Tauri DOM 验证路径待收口阶段重写。
+- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）。旧 Tauri DOM 验证路径已退役。

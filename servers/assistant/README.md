@@ -196,7 +196,7 @@ AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位�
 - **桌面 `nsh test`**（199 项）：纯逻辑 191（三家 provider / SSE / 流式 StreamFn / 本地 Agent 会话切换与多会话 / 提示词 / 记忆管理·工具·提取 / 工具运行时四档与急停 / 应用工具 / 加密 / 分享载荷 / 宿主适配映射 / i18n 完整性）+ 无头界面 8（启动取数与首次声明 / 流式增量 / 停止生成 / 工具确认 / 记忆页 / 设置抽屉与导出 / 设置面板贡献面窄白名单 / overlay 零调用 / 移动端主面降级）。
 - **移动 `nsh test`**（3 项）：主面无附件/语音 + 粘贴导入供应商 / 设置面板窄白名单 / overlay 零调用。
 - **Rust 单测**（72 个）：加密原语、store 映射与 schema、命令参数、默认陪伴会话守卫、记忆 / 审计、附件门禁、语音状态机与 tick、AI 文本服务（请求校验 / 供应商选择 / URL 归一 / 事件名 / 错误分类 / 白名单）。
-- **未执行**：真实宿主窗口截图与明暗视觉核对、真实宿主 H1 事件通道端到端、真实手机扫码、移动真机（H7）；真实模型调用不作为 CI 必跑项，验收按 `docs/verification/assistant.md` 与 `DESIGN.md` 的缺口清单执行。
+- **未执行**：真实宿主窗口截图与明暗视觉核对、真实宿主 H1 事件通道端到端、真实手机扫码、移动真机（H7）；真实模型调用不作为 CI 必跑项，验收按 `DESIGN.md` 的缺口清单执行。
 
 ## 排障
 
@@ -226,7 +226,7 @@ AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位�
 - 应用仓裁决与硬约束：`AGENTS.md`；结构导航：`docs/CODE-MAP.md`
 - 双端前端形态：`docs/FRONTEND.md`；后端规范：`docs/BACKEND.md`
 - 设计系统、动效清单与验证记录：`servers/assistant/DESIGN.md`
-- 功能验收模板与实现记录：`docs/verification/assistant.md`
+
 - 设计真源（平台仓）：`.scratch/2026-11-11-personal-assistant/spec.md`
 - 语义记忆与工具风险口径：`servers/assistant/shared/memory/`、`servers/assistant/shared/tools/risk.ts`
 - 语音识别服务：`servers/speech/`（本应用消费其 `capture-stream-*` 面）

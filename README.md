@@ -4,7 +4,7 @@
 WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、终端、文件传输、AI、Agent 管理等产品能力全部住在这里，以 **wasm 应用** 的形式独立构建，再由宿主按权限装载。产品应用（`apps/`）与服务型 wasm（`servers/`：认证中心、运行监控、远程服务等内部业务）同构共存于本仓，由同一套工程枚举与构建编排覆盖。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Vue 3](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)](https://vuejs.org)
+
 [![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-Component-654FF0?logo=webassembly&logoColor=white)](https://component-model.bytecodealliance.org)
 
@@ -15,7 +15,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 - **wasm 应用模型**：业务语义全部住进 wasm 应用，宿主只提供机制与权限闸门，按权限按需装载，应用与宿主之间**零源码 import**。
 - **桌面 + 移动双端同构**：产品应用与服务型 wasm 共用一套工程结构，一套构建编排覆盖 `apps/` 与 `servers/`。
 - **逐工程独立版本与发布**：推 tag `<slug>-v<X.Y.Z>` 即触发该工程的 CI 构建与发布；每个工程是独立 pnpm workspace，互不阻塞。
-- **真实宿主 E2E**：三档运行器（桌面 / 双端 / 真机单端）一条命令拉起「宿主 + 被测工程 + 驱动链」，跑完收干净。
+
 - **跨仓边界清晰**：WIT / ABI 真源在能力仓与平台仓，本仓只依赖平台 SDK 生成物，契约改动不在本仓进行。
 
 ## 应用一览（apps/）
@@ -53,10 +53,11 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 
 | | 桌面 | 移动 |
 | --- | --- | --- |
-| 入口 | `src/entry.ts` → `mountApp(root, env)`；可选 `mountPreview(root, env)` | `src/index.ts` → `activate(context)` / `deactivate()` |
-| 构建 | 独立挂载包，**自带全部依赖、无 externals** | SDK `wasmnestPlugin()`，`vue` / `vue-i18n` / `pinia` 外置为宿主全局 |
-| 宿主关系 | 运行时动态 `import` 单文件包 | 运行期注册到宿主壳（`UIRegistry` / surface） |
-| 预览 | 真实桌面宿主 `tauri:dev`（平台仓） | SDK dev-shell（HMR） |
+| 入口 | 根 `App.tsx` + `nsh.json`（`nsh-ui/1`） | 根 `App.tsx` + `nsh.json`（`nsh-ui/1`） |
+| 共享层 | `shared/`（TSX 界面 / signal store / 纯逻辑 / i18n / 自有 ui 层） | 同桌面（同一份 `shared/`） |
+| 构建 | `nsh build` + cargo wasm，产物 `bundle.js` | `nsh build` + cargo wasm，产物 `bundle.js` |
+| 宿主关系 | 宿主按 NSH `AppView` 装载 | 宿主按 NSH `AppView` 装载 |
+| 预览 | `pnpm run dev:host`（真实宿主） | `pnpm run dev`（watch 构建）+ 宿主/模拟器 |
 | Rust | 一般为 `wasm32-wasip3` 直出 Component | `wasm32-unknown-unknown` + 平台组件化工具 |
 
 **File Transfer 是双端单产物**：`apps/file-transfer/{desktop,mobile}` 只有前端，Rust 全部在应用级 `apps/file-transfer/rust/`：
@@ -68,12 +69,11 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 
 | 目录 / 文件 | 职责 |
 | --- | --- |
-| `apps/<slug>/{desktop,mobile}` | 产品应用工程：桌面为独立挂载包，移动为宿主壳运行面；各含 `plugin.json`、前端 `src/` 与 WASM 后端 `rust/` |
+| `apps/<slug>/{desktop,mobile}` | 产品应用工程：NSH TSX 界面 + `shared/` + `plugin.json` + WASM 后端 `rust/` |
 | `servers/<slug>/{desktop,mobile}` | 服务型 wasm 工程（L1 基础服务 / L2 内部业务），结构与应用同构 |
 | `apps/file-transfer/rust/{core,plugin}` | File Transfer 共享业务核与双端同构 crate（双端单产物的例外） |
-| `e2e/` | wdio E2E：harness / pages / specs / dual / mobile |
-| `scripts/` | 构建编排、发布、E2E 运行器与 CI 装配；工程枚举唯一真源为 `scripts/lib/projects.mjs` |
-| `docs/` | CODE-MAP / FRONTEND / BACKEND / CI / E2E / wasm-app-dev / ADR / agents / design / verification 等文档 |
+| `scripts/` | 构建编排、发布与 CI 装配；工程枚举唯一真源为 `scripts/lib/projects.mjs` |
+| `docs/` | CODE-MAP / FRONTEND / BACKEND / CI / ADR / agents / design 等文档 |
 | `.github/workflows/` | CI：`ci.yml` + app-build / app-release / app-build-reusable |
 
 每个工程（`apps/` 与 `servers/`）保留独立 pnpm workspace（各有 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml`），不合并；根 `package.json` 只做编排。工程枚举的唯一真源是 `scripts/lib/projects.mjs`——**新增应用或服务无需改任何脚本**。
@@ -86,7 +86,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 - Node.js ≥ 22、pnpm `12.2.1`。
 - Rust stable + `wasm32-wasip3` / `wasm32-unknown-unknown` 目标；`sccache` 必需（`.cargo/config.toml` 强制 `rustc-wrapper`）。
 - 桌面真实运行需要平台仓桌面宿主。
-- E2E 前置：桌面 E2E 需 `tauri-driver` + `WebKitWebDriver`；双端 / 真机单端 E2E 需 adb + debug APK（详见 [`docs/E2E.md`](docs/E2E.md)）。
+
 - 本地 SDK 默认走发布物；要直接联调平台仓源码时用 `pnpm run link:platform`（工作区状态，提交前必须 `pnpm run unlink:platform` 还原）。
 
 ### 安装依赖
@@ -116,24 +116,7 @@ pnpm run test:run
 pnpm run build
 ```
 
-桌面工程的 `build` 直接把产物写入平台宿主 `src-tauri/resources/plugins/desktop/<id>/`；移动工程的 `build` 默认只产出自身 `dist/`，写入宿主 resources 由平台仓移动构建负责（`file-transfer/mobile` 例外：它的 `build` 直接走平台包装脚本）。
-
-### E2E（真实宿主内自动化测试）
-
-三档运行器一条命令拉起「宿主 + 被测工程 + 驱动链」，跑完收干净：
-
-```bash
-# 桌面端：真实宿主挂载真实 wasm app，脚本点击界面断言（默认 packed 宿主模式）
-node scripts/e2e.mjs --app bedcode
-
-# 双端：桌面宿主 + USB 真机同时在场（配对 / 跨端链路）
-node scripts/e2e-dual.mjs --app bedcode
-
-# 真机单端：真机 + 真移动宿主，桌面不在场
-node scripts/e2e-mobile.mjs --app file-transfer
-```
-
-写法、判据纪律与排障见 [`docs/E2E.md`](docs/E2E.md)；功能验收模板见 [`docs/verification/`](docs/verification/README.md)（两者不可互相替代）。
+桌面与移动工程的 `build` 默认都写各自工程的 `.build/plugins/<appId>/`（`nsh build` + cargo wasm）；需要写平台宿主 resources 时用 `--out` 显式指定。
 
 ### 在真实宿主中调试
 
@@ -149,7 +132,7 @@ cd ../../wasmnest-apps/apps/bedcode/desktop
 pnpm run dev:host
 ```
 
-其它桌面工程需要真实宿主时，同样在各自工程内跑 `pnpm run dev:host`。移动工程可先用 SDK dev-shell：`pnpm run dev`。
+其它桌面工程需要真实宿主时，同样在各自工程内跑 `pnpm run dev:host`。移动工程可先用 `pnpm run dev`（watch 构建）+ 宿主 / 模拟器。
 
 ## 常用命令
 
@@ -162,10 +145,7 @@ pnpm run dev:host
 | `pnpm run test:scripts` | `scripts/` 自身单测（node --test） |
 | `pnpm run lint` | 根 eslint（0 error 口径） |
 | `pnpm run format` | prettier 写 `apps/**/src/**` 与 `servers/**/src/**` |
-| `pnpm run e2e` | 桌面端 E2E（`node scripts/e2e.mjs`，说明见 `docs/E2E.md`） |
-| `pnpm run e2e:dual` / `e2e:mobile` | 双端 / 真机单端 E2E（需真机，见 `docs/E2E.md` §10–§11） |
 | `pnpm run link:platform` / `unlink:platform` | SDK 依赖切本地平台源码 / 精确还原（工作区状态，不可提交） |
-| `pnpm run bench:qr` | 扫码解码基准 |
 | `node scripts/run-apps.mjs <script> [--only=<group>/<slug>[/<end>]]` | 对全部工程跑一条脚本，可按工程 / 端过滤（CI 矩阵同款入口） |
 | `node scripts/package-plugins.mjs --list` | 打印解析后的插件清单 |
 | `node scripts/package-plugins.mjs --target <desktop\|mobile\|all> [--plugin <id>]` | 构建、收集产物并按插件打 zip |
@@ -174,14 +154,14 @@ pnpm run dev:host
 
 | 命令 | 说明 | 例外 |
 | --- | --- | --- |
-| `pnpm run test:run` | 该工程的 vitest | — |
-| `pnpm run build` | 桌面 = `node scripts/build.js`；移动 = SDK CLI / 平台包装脚本 | — |
-| `pnpm run build:frontend` / `build:rust` | 桌面分段构建（`ai-chatbox/desktop` 另有 `build:go` / `build:both`） | 移动端无分段脚本 |
-| `pnpm run dev` | 桌面 = watch 构建；移动 = SDK dev-shell | `bedcode/desktop` 无 `dev` |
+| `pnpm run test:run` | 该工程的 `nsh test` | — |
+| `pnpm run build` | `node scripts/build.js`（`nsh build` + cargo wasm） | — |
+| `pnpm run build:frontend` / `build:rust` | 桌面分段构建 | 移动端无分段脚本 |
+| `pnpm run dev` | `build.js --watch` | `bedcode/desktop` 无 `dev` |
 | `pnpm run dev:host` | 工程内起真实桌面宿主 | 所有桌面工程均有 |
 | `cargo test --manifest-path rust/Cargo.toml` | 该工程的 Rust 单测（native） | `file-transfer` 改跑 `rust/core` / `rust/plugin` 的 manifest；`bedcode/desktop` 另有 `pnpm run test:rust` |
 
-> **禁止运行 `pnpm run test`**（vitest watch 不退出），一律 `test:run`。
+> **禁止运行 `pnpm run test`**（watch 不退出），一律 `test:run`（`nsh test`）。
 
 ## 跨仓边界
 
@@ -190,7 +170,7 @@ pnpm run dev:host
 - 应用自己的业务真源（私有库 / KV / 登记表）由应用自持，不推给宿主内核。
 - 前端不得直连网络 / 文件 / 导航原语；资源访问一律经 SDK 与宿主权限闸门。
 - 新增 / 改名 / 停用应用或服务时，除本仓提交外还必须同步平台仓的注册表、路由表、锁清单与 `release-manifest.json`（`servers/` 工程的条目带 `group: 'servers'`；完整清单见 [`AGENTS.md`](AGENTS.md) §6）。
-- 平台仓有锁读取本仓源码：`hostAppBoundaryLock`（逐字校验 `APP_ENTRIES` 枚举的桌面 `entry.ts`——`apps/{ai-chatbox,bedcode,file-transfer,lanbitou,news}` + `servers/{auth-center,net-config,monitor,speech,vision,assistant}`，另有硬编码 `length` 计数断言：**新增桌面服务必须同时加一行并改计数**，否则不受锁保护）、`tailwindContentCoverage`。改对应面之前先读锁。
+- 平台仓有锁读取本仓源码：NSH 化后的结构与样式锁以平台仓当前测试为准；**新增 / 改名 / 停用桌面服务时**须同步平台仓注册表、路由表与 `release-manifest.json`，否则装配红。
 
 ## 文档
 
@@ -200,10 +180,7 @@ pnpm run dev:host
 | 结构 / 工程清单 / 产物流向 | [`docs/CODE-MAP.md`](docs/CODE-MAP.md) |
 | 前端规范（双端 / 挂载契约 / 预览 / i18n） | [`docs/FRONTEND.md`](docs/FRONTEND.md) |
 | Rust 后端规范（crate / 命令面 / 权限 / 构建） | [`docs/BACKEND.md`](docs/BACKEND.md) |
-| wasm 应用开发指南（桌面 / 移动 / 清单 / 红线） | [`docs/wasm-app-dev/`](docs/wasm-app-dev/) |
 | CI（构建、按工程独立发布、tag 纪律） | [`docs/CI.md`](docs/CI.md) |
-| E2E（三档运行器 / 锚点 / 判据纪律） | [`docs/E2E.md`](docs/E2E.md) |
-| 按工程功能验收模板与报告口径 | [`docs/verification/README.md`](docs/verification/README.md) |
 | 决策记录（ADR） | [`docs/adr/`](docs/adr/) |
 | Agent 协作约定（领域 / issue / triage） | [`docs/agents/`](docs/agents/) |
 | 设计文档（NAT 穿透等） | [`docs/design/`](docs/design/) |
@@ -218,7 +195,7 @@ pnpm run dev:host
 
 1. 先读 [`AGENTS.md`](AGENTS.md) 与平台仓 [`docs/public/`](https://github.com/7ZAI/wasmnest/tree/main/docs/public)；业务语义留在应用，别推给宿主。
 2. 小步提交，commit scope 使用工程 slug；只提交源码，不提交产物。
-3. 改前端跑该工程 `test:run`，改 Rust 跑该 crate `cargo test`；涉及宏 / 互调 / 构建目标的改动必须补跑 wasm 目标构建；改动交互面补跑该工程 E2E（锚点改名 = 用例红，需一起改）。
+3. 改前端跑该工程 `test:run`（`nsh test`），改 Rust 跑该 crate `cargo test`；涉及宏 / 互调 / 构建目标的改动必须补跑 wasm 目标构建；改动交互面另需在真实宿主（`pnpm run dev:host`）目验。
 4. CI 为 GitHub Actions（`.github/workflows/`，说明见 [`docs/CI.md`](docs/CI.md)）：验证 = 本地命令实跑 + 平台仓侧锁 + CI 绿，三者不互相替代；交付时说明「跑了什么 / 没跑什么 / 风险」。
 5. 跨会话任务以 [GitHub Issues](https://github.com/7ZAI/wasmnest-apps/issues) 为真源。
 
