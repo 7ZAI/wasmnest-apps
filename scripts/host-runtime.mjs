@@ -2,7 +2,7 @@
  * 桌面宿主运行时 resolver —— 宿主运行时可分发化 CONTRACT §3 的应用仓唯一吃入口。
  *
  * 本模块**只解析**：不构建（不做 host:pack）、不下载（fetch 见 `scripts/fetch-host.mjs`）。
- * dev-host / e2e / e2e-dual 的桌面侧统一走这里，禁止各自再钉路径。
+ * 所有桌面 dev-host 统一走这里，禁止各自再钉路径。
  *
  * 优先级链（CONTRACT §3.1）：
  *  1. 显式：`--host` > `WASMNEST_HOST_BIN` > `WASMNEST_HOST_APP`；指向不存在 ⇒ 抛错（不静默回退）；

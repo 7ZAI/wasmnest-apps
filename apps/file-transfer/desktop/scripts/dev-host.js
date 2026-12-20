@@ -12,7 +12,7 @@
  *   改代码 → build.js --watch 重建 → 宿主 emit plugin:dev-reload → 前端热重载（不重启宿主）
  *
  * 宿主产物缺失时 **fail-visible**：打印「先执行平台仓 `pnpm run host:pack`」并退出。
- * 不设平台仓 `dev-run.js`（tauri dev 源码流程）回退分支——只维护一条路径，避免双轨。
+ * 不设平台仓 `dev-run.js`（旧源码 dev 流程）回退分支——只维护一条路径，避免双轨。
  *
  * ## 用法
  *
@@ -155,7 +155,7 @@ const hostProc = spawn(host.bin, [], { cwd: dirname(host.bin), stdio: 'inherit',
 
 // ==================== 3. 起本 app 前端 watch ====================
 // 重建 → 宿主 PluginDevWatcher → plugin:dev-reload → 前端热重载。宿主是构建产物
-// （非 tauri dev），写产物不会再触发宿主重建，故无需等待门控，直接起。
+// （非源码 dev），写产物不会再触发宿主重建，故无需等待门控，直接起。
 const watchProc = spawn(
   process.execPath,
   ['scripts/build.js', '--watch', '--out', PLUGINS_DIR],

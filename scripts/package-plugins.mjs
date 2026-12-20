@@ -4,10 +4,10 @@
  *
  * 功能：
  *   1. 按插件清单构建两端插件的前后端：
- *      - 前端：vite build（各插件 build 脚本串联，产物 dist/index.js）
- *      - 后端：cargo build wasm32 + Componentize 组件化（Component Model）
+ *      - 前端：各插件 `scripts/build.js` 的 `nsh build`（产物 `bundle.js`）
+ *      - 后端：cargo build wasm32（wasip3 / unknown-unknown）
  *      构建委托给各 app 自己的 `pnpm run build`（`apps/<slug>/<end>`），与宿主构建链一致。
- *   2. 收集产物（平台仓宿主 `src-tauri/resources/plugins/{desktop,mobile}/<id>/`）为每个插件
+ *   2. 收集各端产物（`.build/plugins` 或 `--out` staging）为每个插件
  *      各打一个 zip：
  *      - <out>/<target>/<id>.zip（zip 根 = 插件文件，与移动端 SDK package 分发格式一致），
  *        一个插件一个包，发布后按需单独安装/更新。
@@ -17,8 +17,8 @@
  *
  * 三仓拆分（spec §5-E6）后本脚本随应用仓走：插件源码在 `<group>/<slug>/{desktop,mobile}`
  * （group ∈ apps / servers，枚举经 `scripts/lib/projects.mjs`），插件清单由目录扫描得出
- * （不再依赖旧仓 `scripts/plugin-package-list.json`）；宿主资源目录仍由平台仓提供
- * （产物落点，见 `scripts/platform-paths.mjs`）。
+ * （不再依赖旧仓 `scripts/plugin-package-list.json`）；产物落点由本仓构建脚本与
+ * `--plugins-dir` / `--out` 决定。
  *
  * 用法：
  *   node scripts/package-plugins.mjs [options]
@@ -36,7 +36,7 @@
  *                                  布局 = <dir>/<backend>/<id>/，每个目录各打一份变体 zip
  *   --version <ver>                zip 文件名版本号（默认读应用仓 package.json 的 version）
  *   --no-zip                       只构建收集产物，不打包 zip
- *   --skip-build                   跳过构建，直接打包平台仓宿主 resources/plugins 已有产物
+ *   --skip-build                   跳过构建，直接打包 `--plugins-dir` / 已有产物目录
  *   --keep-stage                   保留中间 stage 目录（默认完成后清理）
  *   --list                         仅打印解析后的插件清单，不构建不打包
  *
@@ -65,7 +65,7 @@ import { platform } from 'node:os'
 // 不直接读平台仓源码路径——SDK 是 app 的构建期依赖，也是这两个 bin 的唯一真源。
 import { generateManifest } from '@binblink/wasmnest-plugin-sdk-desktop/bin/manifest-gen.js'
 import { verifyWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
-import { mobileHostResourcesDir } from './platform-paths.mjs'
+
 import { listProjects, locate, projectDir } from './lib/projects.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -352,7 +352,7 @@ function buildDesktopPlugin({ group, dir, id }) {
       process.exit(1)
     }
   }
-  // 插件构建 = vite build + cargo wasm（+ file-transfer 组件化）→ 写 --out 指定目录
+  // 插件构建 = nsh build + cargo wasm（+ file-transfer 组件化）→ 写 --out 指定目录
   rmSync(join(desktopPluginsDir, id), { recursive: true, force: true })
   // `--variants` 只有多后端 app 会用到（其余 build.js 忽略未识别参数）：
   // 未安装的后端物化成 <variantsDir>/<backend>/<id>/，供本脚本各打一份 zip。
@@ -366,8 +366,8 @@ function buildDesktopPlugin({ group, dir, id }) {
 }
 
 function buildMobilePlugin({ group, dir, id }) {
-  // 各 app 自己声明构建链（bedcode/ai-chatbox 走 SDK CLI；file-transfer 单产物
-  // 走共享 rust 构建），本脚本只负责编排与打包，不复制构建逻辑。
+  // 各 app 自己声明构建链（NSH app 走自有 scripts/build.js；其余声明式 build
+  // 由本脚本转发），本脚本只负责编排与打包，不复制构建逻辑。
   const pluginDir = projectDir(group, dir, 'mobile', ROOT)
   if (existsSync(join(pluginDir, 'nsh.json'))) {
     rmSync(join(mobilePluginsDir, id), { recursive: true, force: true })
@@ -397,30 +397,19 @@ if (!args.skipBuild) {
 // ==================== 收集产物 ====================
 
 function collectArtifacts() {
-  // 桌面 = 本次构建的 `--out` 目录（构建与读取同源；平台仓不在场也能打包）；
-  // 移动：已迁 NSH 的应用读 `--plugins-dir` / `mobile-plugins`（应用自有 build.js 产出），
-  // 尚未迁移的旧应用仍读平台移动构建写进宿主 resources 的那一份。
+  // 桌面 / 移动都读本次构建的 `--out` 目录（构建与读取同源；平台仓不在场也能打包）。
   const resourcesRoots = {
     desktop: desktopPluginsDir,
     mobile: mobilePluginsDir,
   }
   for (const p of plugins) {
-    const nshMobile =
-      p.target === 'mobile' &&
-      existsSync(join(projectDir(p.group, p.dir, 'mobile', ROOT), 'nsh.json'))
-    const root =
-      p.target === 'desktop'
-        ? resourcesRoots.desktop
-        : nshMobile
-          ? resourcesRoots.mobile
-          : mobileHostResourcesDir()
+    const root = resourcesRoots[p.target]
     const src = resolve(root, p.id)
     const dst = join(stageDir, p.target, p.id)
     if (!existsSync(src)) {
       console.error(
         `[package-plugins] 产物缺失: ${src}\n` +
-          `  桌面：先跑构建（或 --plugins-dir 指向 build.js --out 的那一层）\n` +
-          `  移动：先跑平台移动构建（写宿主 resources）；确认是否误用了 --skip-build`,
+          `  先跑构建（或 --plugins-dir / --out 指向 build.js 的产物层）；确认是否误用了 --skip-build`,
       )
       process.exit(1)
     }

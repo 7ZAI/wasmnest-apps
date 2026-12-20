@@ -113,7 +113,7 @@ export function checkReleasePurity(dir) {
     throw new Error(
       `[release-purity] ✗ app 发布产物里出现宿主 / runtime crate 痕迹（${dir}）：\n` +
         violations.map((v) => `[release-purity]   - ${v.path} —— ${v.reason}`).join('\n') +
-        `\n[release-purity]   → 宿主产物只用于 dev / 验证期（dev:host、fetch-host、install-runtime），` +
+        `\n[release-purity]   → 宿主产物只用于 dev / 验证期（dev:host、fetch-host），` +
         `不得被拷进 app 产物目录；检查构建脚本与打包 stage 的来源。`,
     )
   }
