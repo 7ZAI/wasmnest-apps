@@ -7,6 +7,21 @@
 - 结构参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 - 发布时把 `[Unreleased]` 收为 `## [<version>] - <YYYY-MM-DD>`，与版本号、tag 同一批提交。
 
+## [Unreleased]
+
+### 变更
+
+- 桌面与移动端界面迁移到 NSH（Native Shell）TSX：`nsh build` 产出 `bundle.js`，经闭合 `host.call` 契约调用
+  `monitor.snapshot` / `monitor.notify` / `host.plugin_list_loaded` / `app.storage.*`；移除 Vue + Tauri 前端依赖。
+- 两端共享同一份 NSH 界面与纯函数层（`servers/monitor/shared/`），按平台与窗口宽度自适应布局。
+- 适配 NSH 宿主 `PluginInfo` 清单形状（`service` / `has_backend` / `state`），同时兼容旧 `kind` / `pluginType`。
+- Rust wasm 后端依赖切到已发布 `wasmnest-plugin-api(-mobile) =0.0.5`。
+
+### 移除
+
+- 旧桌面 `mountApp` / `mountPreview` 挂载契约、Vue 组件与 Vite/Vitest 前端构建链。
+- 提供方自定义监控面板页签（依赖旧宿主 `mountMonitorPanel` DOM 装载器；NSH 宿主尚无对应装载契约，见 README）。
+
 ## [0.0.2] - 2026-11-18
 
 ### 新增
