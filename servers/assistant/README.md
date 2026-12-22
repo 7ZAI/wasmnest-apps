@@ -98,7 +98,7 @@
 | `shared/env.ts` / `provider-ops.ts` / `provider-import.ts` | HostBridge 适配（invoke / 事件 / apps 桥 / prefs）、供应商与密钥槽命令封装、导入回滚逻辑                 |
 | `shared/voice.ts` / `attachments.ts` / `qr.ts`             | 语音控制器（100ms 拉取 + `voice:state`）/ 附件控制器 / 纯 TS QR 编码与 Canvas 规格                        |
 | `shared/components/`                                       | 双端同构 NSH TSX：ChatScreen / MessageList / Composer / ToolCards / ProviderSettings / ProviderSharePanel / ProviderImportPanel / MemoryView / AuditView / SettingsPanel / OverlayBall |
-| `shared/ui.tsx` / `i18n/` / `AssistantApp.tsx`             | 自有 UI 层、双语 i18n、按 `surface` 分派的根组件                                                         |
+| `shared/ui/` / `i18n/` / `AssistantApp.tsx`             | 自有 UI 层、双语 i18n、按 `surface` 分派的根组件                                                         |
 | `shared/crypto.ts` / `provider-share.ts` / `types.ts`      | 加密封装、分享载荷编解码、共享类型与默认常量                                                             |
 | `desktop/App.tsx` / `mobile/App.tsx`                       | NSH 入口：`mount(AssistantApp)`（同一份共享界面）                                                        |
 | `desktop/scripts/build.js` / `mobile/scripts/build.js`     | `nsh build` → cargo `wasm32-wasip3` → 复制产物到 `.build/plugins/<appId>/` → 注入 `wasmHash`              |
@@ -166,30 +166,28 @@ AI 文本服务的调用方不需要新增权限：`host-api-call` 无权限位�
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；`test:run` 而非 `test`。桌面产物默认写 `servers/assistant/desktop/.build/plugins/<appId>/`（移动写 `servers/assistant/mobile/.build/plugins/<appId>/`）。
+> 工具链为 `just` + Biome（Rust 原生，零 npm 依赖）；`nsh check` 类型检查，`nsh test` 无头单测。桌面产物默认写 `servers/assistant/desktop/.build/plugins/<appId>/`（移动写 `servers/assistant/mobile/.build/plugins/<appId>/`）。
 
 ### 桌面（`servers/assistant/desktop/`）
 
 | 命令                                                   | 说明                                                                 |
 | ------------------------------------------------------ | -------------------------------------------------------------------- |
-| `pnpm install`                                         | 安装依赖                                                             |
-| `nsh check`                                            | TS 类型检查（生成 `.nsh/types`）                                     |
-| `pnpm run dev`                                         | `build.js --watch`（前端重建沿用上次 wasm）                          |
-| `pnpm run dev:host`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`）                         |
-| `pnpm run build`                                       | `nsh build` → cargo（`wasm32-wasip3`，共享 crate）→ 产物写出并注入 wasmHash |
-| `pnpm run build:frontend` / `build:rust`               | 分段构建（`bundle.js` / wasm）                                       |
-| `pnpm run test:run`                                    | `nsh test`（纯逻辑 + 无头界面）                                      |
+| `nsh check`                                       | TS 类型检查（生成 `.nsh/types`）                                      |
+| `node scripts/build.js --watch`                                         | `build.js --watch`（前端重建沿用上次 wasm）                          |
+| `node scripts/dev-host.js`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`）                         |
+| `node scripts/build.js`                                       | `nsh build` → cargo（`wasm32-wasip3`，共享 crate）→ 产物写出并注入 wasmHash |
+| `node scripts/build.js --frontend-only` / `--rust-only`               | 分段构建（`bundle.js` / wasm）                                       |
+| `nsh test`                                    | `nsh test`（纯逻辑 + 无头界面）                                      |
 | `cargo test --manifest-path ../rust/plugin/Cargo.toml` | 共享 Rust crate native 单测                                          |
 
 ### 移动（`servers/assistant/mobile/`）
 
 | 命令                | 说明                                                                                   |
 | ------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm install`      | 安装依赖                                                                               |
-| `nsh check`         | TS 类型检查                                                                            |
-| `pnpm run dev`      | `build.js --watch`                                                                     |
-| `pnpm run build`    | `nsh build` → cargo（`wasm32-wasip3`，同一共享 crate）→ 产物写出并注入 `wasmHash`      |
-| `pnpm run test:run` | `nsh test` 无头测试                                                                    |
+| `nsh check`    | TS 类型检查                                                                |
+| `node scripts/build.js --watch`      | `build.js --watch`                                                                     |
+| `node scripts/build.js`    | `nsh build` → cargo（`wasm32-wasip3`，同一共享 crate）→ 产物写出并注入 `wasmHash`      |
+| `nsh test` | `nsh test` 无头测试                                                                    |
 
 ### 测试
 

@@ -1,9 +1,10 @@
 /**
  * 记忆管理页（NSH 版）
  *
- * 三视图：已确认 / 待确认收件箱 / 已拒绝；逐条编辑、删除、按作用域与应用过滤；
- * 收件箱逐条确认 / 拒绝；「清空全部记忆」二次确认；记忆总开关与每轮提取开关。
- * 写操作全部经 MemoryManager（共享核），界面不直连命令。
+ * 对齐 Tauri「nest-page」外壳：顶栏标题 / 副标题 / 关闭 + 800px 居中内容列 +
+ * 底部操作条。三视图：已确认 / 待确认收件箱 / 已拒绝；逐条编辑、删除、按作用域
+ * 与应用过滤；收件箱逐条确认 / 拒绝；「清空全部记忆」二次确认；记忆总开关与每轮
+ * 提取开关。写操作全部经 MemoryManager（共享核），界面不直连命令。
  */
 import { signal, Scroll, Text, View } from "nsh";
 import { MemoryManager } from "../memory/manager";
@@ -188,125 +189,141 @@ export function MemoryView(props: {
   void refresh();
 
   return (
-    <View testID="nest-memory-view" class="min-h-0 flex-1 gap-3 bg-background p-4">
-      <View class="flex-row flex-wrap items-start justify-between gap-2">
-        <View class="min-w-0 flex-1 gap-1">
-          <Text role="header" testID="nest-memory-title" class="text-xl font-semibold text-foreground">
-            {t("assistant.memory.title")}
-          </Text>
-          <Hint>{t("assistant.memory.subtitle")}</Hint>
+    <View testID="nest-memory-view" class="min-h-0 flex-1 flex-col bg-background">
+      <View class="border-b border-border bg-card px-6 py-4">
+        <View class="mx-auto w-full max-w-[800px] flex-row items-start justify-between gap-4">
+          <View class="min-w-0 flex-1 gap-1">
+            <Text
+              role="header"
+              testID="nest-memory-title"
+              class="text-xl font-semibold text-foreground"
+            >
+              {t("assistant.memory.title")}
+            </Text>
+            <Hint>{t("assistant.memory.subtitle")}</Hint>
+          </View>
+          <Button
+            size="sm"
+            variant="secondary"
+            testID="nest-memory-close"
+            onPress={() => props.onClose()}
+          >
+            {t("assistant.settings.close")}
+          </Button>
         </View>
-        <Button size="sm" variant="secondary" testID="nest-memory-close" onPress={() => props.onClose()}>
-          {t("assistant.settings.close")}
-        </Button>
       </View>
 
-      <If when={!!errorMessage()}>
-        <ErrorNotice testID="nest-memory-error" message={errorMessage()} />
-      </If>
-      <If when={!!notice()}>
-        <View testID="nest-memory-notice" class="rounded-(--radius) bg-muted px-2 py-1">
-          <Text class="text-xs text-foreground">{notice()}</Text>
-        </View>
-      </If>
+      <Scroll class="min-h-0 flex-1" contentClass="px-6 py-5">
+        <View class="mx-auto w-full max-w-[800px] gap-4">
+          <If when={!!errorMessage()}>
+            <ErrorNotice testID="nest-memory-error" message={errorMessage()} />
+          </If>
+          <If when={!!notice()}>
+            <View testID="nest-memory-notice" class="rounded-(--radius) bg-muted px-3 py-2">
+              <Text class="text-sm text-foreground">{notice()}</Text>
+            </View>
+          </If>
 
-      <Scroll class="min-h-0 flex-1" contentClass="gap-3 pb-4">
-        <View class="flex-row flex-wrap gap-3">
-          <Switch
-            testID="nest-memory-enabled"
-            checked={memoryEnabled()}
-            onChange={(checked) => void toggleMemory(checked)}
-          >
-            {t("assistant.memory.memorySwitch")}
-          </Switch>
-          <Switch
-            testID="nest-memory-extract"
-            checked={extractEnabled()}
-            onChange={(checked) => void toggleExtract(checked)}
-          >
-            {t("assistant.memory.extractSwitch")}
-          </Switch>
-        </View>
-        <Hint>{t("assistant.memory.switchHint")}</Hint>
-
-        <SegmentedTabs
-          value={tab()}
-          accessibilityLabel={t("assistant.memory.title")}
-          onChange={(value) => tab.set(value)}
-          items={[
-            {
-              value: "confirmed",
-              label: t("assistant.memory.tabConfirmed"),
-              count: confirmed().length,
-              testID: "nest-memory-tab-confirmed",
-            },
-            {
-              value: "pending",
-              label: t("assistant.memory.tabPending"),
-              count: pending().length,
-              testID: "nest-memory-tab-pending",
-            },
-            {
-              value: "rejected",
-              label: t("assistant.memory.tabRejected"),
-              count: rejected().length,
-              testID: "nest-memory-tab-rejected",
-            },
-          ]}
-        />
-
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Each
-            of={["", "global", "app", "conversation"] as Array<MemoryScope | "">}
-            key={(item) => item || "all"}
-          >
-            {(item) => (
-              <Button
-                size="sm"
-                variant="secondary"
-                selected={scopeFilter() === item()}
-                testID="nest-memory-scope-filter"
-                onPress={() => scopeFilter.set(item())}
-              >
-                {item() === "" ? t("assistant.memory.filterAll") : scopeLabel(item() as MemoryScope)}
-              </Button>
-            )}
-          </Each>
-          <View class="min-w-40 flex-1">
-            <TextField
-              testID="nest-memory-app-filter"
-              value={appFilter()}
-              placeholder={t("assistant.memory.filterApp")}
-              onChange={(value) => appFilter.set(value)}
-            />
+          <View class="gap-0 rounded-(--radius) border border-border bg-card px-4">
+            <View class="min-h-12 flex-row items-center justify-between gap-4 border-b border-border">
+              <Text class="text-sm text-foreground">{t("assistant.memory.memorySwitch")}</Text>
+              <Switch
+                testID="nest-memory-enabled"
+                checked={memoryEnabled()}
+                onChange={(checked) => void toggleMemory(checked)}
+              />
+            </View>
+            <View class="min-h-12 flex-row items-center justify-between gap-4">
+              <Text class="text-sm text-foreground">{t("assistant.memory.extractSwitch")}</Text>
+              <Switch
+                testID="nest-memory-extract"
+                checked={extractEnabled()}
+                onChange={(checked) => void toggleExtract(checked)}
+              />
+            </View>
           </View>
-        </View>
+          <Hint>{t("assistant.memory.switchHint")}</Hint>
 
-        <If when={tab() === "pending" && pending().length > 0}>
-          <Hint>{t("assistant.memory.inboxHint")}</Hint>
-        </If>
+          <SegmentedTabs
+            value={tab()}
+            accessibilityLabel={t("assistant.memory.title")}
+            onChange={(value) => tab.set(value)}
+            items={[
+              {
+                value: "confirmed",
+                label: t("assistant.memory.tabConfirmed"),
+                count: confirmed().length,
+                testID: "nest-memory-tab-confirmed",
+              },
+              {
+                value: "pending",
+                label: t("assistant.memory.tabPending"),
+                count: pending().length,
+                testID: "nest-memory-tab-pending",
+              },
+              {
+                value: "rejected",
+                label: t("assistant.memory.tabRejected"),
+                count: rejected().length,
+                testID: "nest-memory-tab-rejected",
+              },
+            ]}
+          />
 
-        <If when={currentList().length === 0}>
-          <Hint testID="nest-memory-empty">
-            {loading() ? t("assistant.memory.loading") : t("assistant.memory.empty")}
-          </Hint>
-        </If>
-
-        <If when={currentList().length > 0}>
-          <View testID="nest-memory-list" class="gap-2">
-            <Each of={currentList()} key={(fact) => fact.id}>
+          <View class="flex-row flex-wrap items-center gap-2 rounded-(--radius) border border-border p-3">
+            <Each
+              of={["", "global", "app", "conversation"] as Array<MemoryScope | "">}
+              key={(item) => item || "all"}
+            >
               {(item) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  selected={scopeFilter() === item()}
+                  testID="nest-memory-scope-filter"
+                  onPress={() => scopeFilter.set(item())}
+                >
+                  {item() === "" ? t("assistant.memory.filterAll") : scopeLabel(item() as MemoryScope)}
+                </Button>
+              )}
+            </Each>
+            <View class="min-w-40 flex-1">
+              <TextField
+                testID="nest-memory-app-filter"
+                value={appFilter()}
+                placeholder={t("assistant.memory.filterApp")}
+                onChange={(value) => appFilter.set(value)}
+              />
+            </View>
+          </View>
+
+          <If when={tab() === "pending" && pending().length > 0}>
+            <Hint>{t("assistant.memory.inboxHint")}</Hint>
+          </If>
+
+          <If when={currentList().length === 0}>
+            <Hint testID="nest-memory-empty">
+              {loading() ? t("assistant.memory.loading") : t("assistant.memory.empty")}
+            </Hint>
+          </If>
+
+          <If when={currentList().length > 0}>
+            <View testID="nest-memory-list" class="gap-2">
+              <Each of={currentList()} key={(fact) => fact.id}>
+                {(item) => (
                   <View
                     testID="nest-memory-item"
-                    class="gap-2 rounded-(--radius) border border-border bg-card p-3"
+                    class="gap-2 rounded-(--radius) border border-border bg-secondary p-3.5"
                   >
                     <View class="flex-row flex-wrap items-center gap-2">
-                      <Text testID="nest-memory-item-key" class="text-sm font-medium text-foreground">
+                      <Text testID="nest-memory-item-key" class="text-sm font-semibold text-foreground">
                         {item().key}
                       </Text>
-                      <Text class="text-xs text-muted-foreground">{scopeLabel(item().scope)}</Text>
+                      <View class="rounded-full border border-border bg-card px-2 py-0.5">
+                        <Text class="text-xs text-muted-foreground">{scopeLabel(item().scope)}</Text>
+                      </View>
                       <If when={!!item().scopeRef}>
-                        <MonoText>{item().scopeRef ?? ""}</MonoText>
+                        <MonoText class="text-muted-foreground">{item().scopeRef ?? ""}</MonoText>
                       </If>
                     </View>
 
@@ -322,11 +339,7 @@ export function MemoryView(props: {
                         onChange={(value) => editValue.set(value)}
                       />
                       <View class="flex-row flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onPress={() => void saveEdit(item())}
-                        >
+                        <Button size="sm" variant="primary" onPress={() => void saveEdit(item())}>
                           {t("assistant.memory.save")}
                         </Button>
                         <Button size="sm" variant="secondary" onPress={() => cancelEdit()}>
@@ -336,11 +349,11 @@ export function MemoryView(props: {
                     </If>
 
                     <If when={editingId() !== item().id}>
-                      <Text testID="nest-memory-item-value" class="text-sm text-foreground">
+                      <Text testID="nest-memory-item-value" class="text-sm leading-6 text-foreground">
                         {item().value}
                       </Text>
                       <Hint>{`${sourceLabel(item())} · ${item().updatedAt}`}</Hint>
-                      <View class="flex-row flex-wrap gap-2">
+                      <View class="mt-0.5 flex-row flex-wrap gap-2">
                         <If when={tab() === "pending"}>
                           <Button
                             size="sm"
@@ -379,11 +392,14 @@ export function MemoryView(props: {
                     </If>
                   </View>
                 )}
-            </Each>
-          </View>
-        </If>
+              </Each>
+            </View>
+          </If>
+        </View>
+      </Scroll>
 
-        <View class="flex-row flex-wrap items-center gap-2">
+      <View class="border-t border-border bg-card px-6 py-3">
+        <View class="mx-auto w-full max-w-[800px] flex-row flex-wrap items-center gap-2.5">
           <Button
             size="sm"
             variant="danger"
@@ -398,8 +414,7 @@ export function MemoryView(props: {
             </Hint>
           </If>
         </View>
-      </Scroll>
+      </View>
     </View>
   );
 }
-

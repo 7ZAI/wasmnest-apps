@@ -1,14 +1,16 @@
 /**
  * Nest 供应商设置（共享组件 · NSH 版）
  *
- * 供应商 CRUD（name / apiStyle / baseUrl / model）+ 密钥写入密钥槽 + 设默认。
- * 密钥不进 provider 表：随保存经父级写入 `provider:<id>` 密钥槽；已保存密钥
- * 不回显，只在列表中显示存在性。
+ * 对齐 Tauri：非嵌入时带标题 + 关闭顶栏；供应商列表项为边框卡片（名称 / 默认 /
+ * 密钥状态 + 操作按钮）；新增 / 编辑表单为顶部细分隔块（预设有药丸、apiStyle
+ * 选择、字段、保存 / 取消）。密钥不进 provider 表：随保存经父级写入
+ * `provider:<id>` 密钥槽；已保存密钥不回显，只显示存在性。
  */
 import { signal, Text, View, type JSX } from "nsh";
 import type { ProviderApiStyle, ProviderRecord } from "../types";
 import {
   Button,
+  Chip,
   ErrorNotice,
   FieldLabel,
   Hint,
@@ -171,16 +173,24 @@ export function ProviderSettings(props: {
   ];
 
   return (
-    <View testID="nest-settings" class="gap-3">
+    <View testID="nest-settings" class={`mx-auto w-full max-w-[800px] gap-3 ${props.embedded ? "" : ""}`}>
       <If when={!props.embedded}>
         <SectionHeader
-          title={t("assistant.settings.providers")}
+          title={t("assistant.settings.title")}
           aside={
-            <Button size="sm" variant="secondary" testID="nest-settings-close" onPress={() => props.onClose()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              testID="nest-settings-close"
+              onPress={() => props.onClose()}
+            >
               {t("assistant.settings.close")}
             </Button>
           }
         />
+        <Text class="text-base font-semibold text-foreground">
+          {t("assistant.settings.providers")}
+        </Text>
       </If>
 
       {props.transfer?.() ?? null}
@@ -198,68 +208,78 @@ export function ProviderSettings(props: {
 
       <Each of={props.providers()} key={(provider) => provider.id}>
         {(item) => (
-            <View
-              testID="nest-provider-item"
-              class="gap-2 rounded-(--radius) border border-border bg-background p-3"
-            >
+          <View
+            testID="nest-provider-item"
+            class="rounded-(--radius) border border-border bg-secondary p-3"
+          >
+            <View class="gap-0.5">
               <View class="flex-row flex-wrap items-center gap-2">
-                <Text class="text-sm font-medium text-foreground">{item().name}</Text>
+                <Text class="text-sm text-foreground">{item().name}</Text>
                 <If when={item().isDefault}>
                   <Tag tone="ok" testID="nest-provider-default-badge">
                     {t("assistant.settings.default")}
                   </Tag>
                 </If>
-                <If when={props.keySet()[item().id] !== undefined}>
-                  <Tag tone={props.keySet()[item().id] ? "ok" : "warn"}>
-                    {props.keySet()[item().id]
-                      ? t("assistant.settings.keySet")
-                      : t("assistant.settings.keyMissing")}
-                  </Tag>
-                </If>
               </View>
-              <MonoText>{`${item().baseUrl} · ${item().model}`}</MonoText>
-              <View class="flex-row flex-wrap gap-2">
-                <If when={!item().isDefault}>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    testID="nest-provider-default"
-                    onPress={() => props.onSetDefault(item().id)}
-                  >
-                    {t("assistant.settings.setDefault")}
-                  </Button>
-                </If>
-                <Button size="sm" variant="secondary" onPress={() => startEdit(item())}>
-                  {t("assistant.settings.edit")}
-                </Button>
+              <MonoText class="text-muted-foreground">
+                {`${item().baseUrl} · ${item().model}`}
+              </MonoText>
+              <If when={props.keySet()[item().id] !== undefined}>
+                <Text
+                  class={`text-xs ${
+                    props.keySet()[item().id] ? "text-success-ink" : "text-warning-ink"
+                  }`}
+                >
+                  {props.keySet()[item().id]
+                    ? t("assistant.settings.keySet")
+                    : t("assistant.settings.keyMissing")}
+                </Text>
+              </If>
+            </View>
+            <View class="mt-2 flex-row flex-wrap gap-2">
+              <If when={!item().isDefault}>
                 <Button
                   size="sm"
-                  variant="danger"
-                  testID="nest-provider-delete"
-                  onPress={() => remove(item())}
+                  variant="secondary"
+                  testID="nest-provider-default"
+                  onPress={() => props.onSetDefault(item().id)}
                 >
-                  {t("assistant.settings.delete")}
+                  {t("assistant.settings.setDefault")}
                 </Button>
-              </View>
+              </If>
+              <Button size="sm" variant="secondary" onPress={() => startEdit(item())}>
+                {t("assistant.settings.edit")}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                testID="nest-provider-delete"
+                onPress={() => remove(item())}
+              >
+                {t("assistant.settings.delete")}
+              </Button>
             </View>
+          </View>
         )}
       </Each>
 
-      <View class="gap-3 rounded-(--radius) border border-border bg-background p-3">
+      <View class="gap-2.5 border-t border-border pt-3">
         <Text role="header" class="text-sm font-semibold text-foreground">
           {isEditing() ? t("assistant.settings.editProvider") : t("assistant.settings.addProvider")}
         </Text>
 
         <If when={!isEditing()}>
-          <View testID="nest-provider-presets" class="flex-row flex-wrap items-center gap-1">
+          <View testID="nest-provider-presets" class="gap-1.5">
             <FieldLabel>{t("assistant.settings.presets")}</FieldLabel>
-            <Each of={PRESETS} key={(preset) => preset.label}>
-              {(item) => (
-                <Button size="sm" variant="ghost" onPress={() => applyPreset(item())}>
-                  {item().label}
-                </Button>
-              )}
-            </Each>
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Each of={PRESETS} key={(preset) => preset.label}>
+                {(item) => (
+                  <Chip onPress={() => applyPreset(item())}>
+                    <Text class="text-xs">{item().label}</Text>
+                  </Chip>
+                )}
+              </Each>
+            </View>
           </View>
         </If>
 

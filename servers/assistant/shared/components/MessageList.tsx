@@ -1,16 +1,15 @@
 /**
  * Nest 消息流（共享组件 · NSH 版）
  *
- * 用户消息右对齐气泡；助手消息用 NSH 原生 `TextView` 渲染 Markdown（流式文本
- * 由 TextView 按块增量更新）。思考内容可折叠；错误卡可重试；中止卡提示。
- * 虚拟化列表按消息 id 复用行，逐条状态（思考折叠）在父级按 id 保存；
- * 行内所有字段都在 JSX 表达式里经 `item()` 读取，保证单元格复用与内容变更时刷新。
+ * 对齐 Tauri：内容列 800px 居中；用户消息右对齐蓝色气泡，助手消息透明限宽并用
+ * NSH 原生 `TextView` 渲染 Markdown（流式文本按块增量更新）。思考内容可折叠；
+ * 错误卡可重试；中止卡提示。虚拟化列表按消息 id 复用行，逐条状态（思考折叠）
+ * 在父级按 id 保存；行内所有字段都在 JSX 表达式里经 `item()` 读取。
  */
 import { effect, List, signal, Text, View, type ListRef } from "nsh";
-import { TextView } from "nsh/base";
 import type { ChatMessage } from "../types";
 import type { MascotState } from "../ui/mascot-state";
-import { Button, Hint, Mascot } from "../ui";
+import { Button, Hint, Mascot, MarkdownText, PencilGlyph } from "../ui";
 
 export function MessageList(props: {
   messages: () => ChatMessage[];
@@ -28,7 +27,6 @@ export function MessageList(props: {
     expanded.update((current) => ({ ...current, [id]: !current[id] }));
   };
 
-  // 新消息 / 流式增量到达时，如用户仍在底部则跟随到底
   effect(() => {
     void props.messages();
     void props.streaming();
@@ -45,7 +43,7 @@ export function MessageList(props: {
         class="flex-1"
         each={props.messages()}
         keyExtractor={(message) => message.id}
-        contentClass="gap-3 p-4"
+        contentClass="gap-4 px-7 py-6 items-center"
         ref={listRef}
         initialScrollAtEnd
         onScroll={(event) => {
@@ -53,29 +51,31 @@ export function MessageList(props: {
           nearBottom.set(distance < 120);
         }}
         empty={
-          <View class="flex-1 items-center justify-center gap-3 p-6" testID="nest-messages-empty">
-            <Mascot state={props.mascotState()} size={64} />
-            <Hint>{t("assistant.chat.empty")}</Hint>
+          <View class="flex-1 items-center justify-center p-6" testID="nest-messages-empty">
+            <View class="max-w-[360px] items-center gap-3">
+              <Mascot state={props.mascotState()} size={72} />
+              <Hint>{t("assistant.chat.empty")}</Hint>
+            </View>
           </View>
         }
       >
         {(item) => (
           <View
             testID={`nest-msg-${item().role}`}
-            class={`w-full flex-row ${
+            class={`w-full max-w-[800px] flex-row ${
               item().role === "user" ? "justify-end" : "justify-start"
             }`}
           >
             <If when={item().role === "user"}>
               <View
-                class={`max-w-xl rounded-(--radius) px-3 py-2 ${
+                class={`max-w-[78%] rounded-[14px] px-3.5 py-2.5 ${
                   item().status === "error"
                     ? "border border-destructive/40 bg-danger-light"
-                    : "bg-primary"
+                    : "bg-info"
                 }`}
               >
                 <Text
-                  class={`text-sm leading-6 ${
+                  class={`text-base leading-6 ${
                     item().status === "error" ? "text-danger-ink" : "text-primary-foreground"
                   }`}
                 >
@@ -84,20 +84,24 @@ export function MessageList(props: {
               </View>
             </If>
             <If when={item().role !== "user"}>
-              <View class="w-full max-w-3xl gap-2">
+              <View class="w-full min-w-0 gap-2">
                 <If when={!!item().thinking}>
-                  <View class="gap-1">
+                  <View class="gap-1.5">
                     <Button
                       size="sm"
                       variant="ghost"
                       testID="nest-msg-thinking-toggle"
                       accessibilityLabel={t("assistant.chat.thinking")}
                       onPress={() => toggleExpanded(item().id)}
+                      class="self-start"
                     >
-                      {t("assistant.chat.thinking")}
+                      <PencilGlyph />
+                      <Text class="text-xs font-medium text-muted-foreground">
+                        {t("assistant.chat.thinking")}
+                      </Text>
                     </Button>
                     <If when={expanded()[item().id] === true}>
-                      <View class="rounded-(--radius) border border-border bg-muted p-2">
+                      <View class="rounded-(--radius) bg-muted p-2.5">
                         <Text class="text-xs leading-5 text-muted-foreground">
                           {item().thinking ?? ""}
                         </Text>
@@ -106,22 +110,22 @@ export function MessageList(props: {
                   </View>
                 </If>
                 <If when={!!item().content}>
-                  <TextView
-                    testID="nest-md"
-                    markdown={item().content}
-                    selectable
-                    class="w-full text-foreground"
-                  />
-                </If>
-                <If when={item().status === "streaming"}>
-                  <Text class="text-xs text-muted-foreground">
-                    {props.streaming() ? "…" : ""}
-                  </Text>
+                  <View class="flex-row items-end gap-0.5">
+                    <MarkdownText
+                      testID="nest-md"
+                      markdown={item().content}
+                      selectable
+                      class="min-w-0 flex-1 text-foreground"
+                    />
+                    <If when={item().status === "streaming" && props.streaming()}>
+                      <Text class="text-info">▍</Text>
+                    </If>
+                  </View>
                 </If>
                 <If when={item().status === "error"}>
                   <View
                     testID="nest-msg-error"
-                    class="flex-row flex-wrap items-center gap-2 rounded-(--radius) border border-destructive/40 bg-danger-light p-2"
+                    class="mt-2 flex-row flex-wrap items-center gap-2.5"
                   >
                     <Text class="text-sm text-danger-ink">
                       {item().errorMessage ?? t("assistant.chat.error")}
@@ -137,11 +141,9 @@ export function MessageList(props: {
                   </View>
                 </If>
                 <If when={item().status === "aborted"}>
-                  <View testID="nest-msg-aborted" class="rounded-(--radius) bg-muted px-2 py-1">
-                    <Text class="text-xs text-muted-foreground">
-                      {item().errorMessage ?? t("assistant.chat.stopped")}
-                    </Text>
-                  </View>
+                  <Text testID="nest-msg-aborted" class="mt-1.5 text-sm text-muted-foreground">
+                    {item().errorMessage ?? t("assistant.chat.stopped")}
+                  </Text>
                 </If>
               </View>
             </If>

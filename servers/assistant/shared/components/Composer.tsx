@@ -1,14 +1,29 @@
 /**
  * Nest 输入区（共享组件 · NSH 版）
  *
- * 上部为多行输入框，下部为功能行（附件 / 麦克风 / 当前模型 / 本轮记忆清单 +
- * 发送 / 停止）。流式进行中仍可继续输入草稿，发送键变为停止键；前置条件失败在
- * 卡片上方点名。语音终态结果自动回填输入框（追加在草稿后），不自动发送。
+ * 对齐 Tauri 聊天气泡式输入卡：无边框自适应多行文本框 + 圆形工具行（附件 /
+ * 麦克风 / 当前模型药丸 / 本轮记忆清单）+ 圆形发送 / 停止按钮。流式进行中仍可
+ * 继续输入草稿，发送键变停止键；前置条件失败在卡片上方点名。语音终态结果自动
+ * 回填输入框（追加在草稿后），不自动发送。附件与语音是可选注入。
  */
 import { effect, signal, Text, View } from "nsh";
-import { Input as BaseInput } from "nsh/base";
 import type { MemoryFact, TextAttachment, VoicePhase } from "../types";
-import { Button, ErrorNotice, Hint } from "../ui";
+import {
+  BookmarkGlyph,
+  Button,
+  Chip,
+  CloseXGlyph,
+  ErrorNotice,
+  Hint,
+  IconButton,
+  MicGlyph,
+  PaperclipGlyph,
+  RoundIconButton,
+  SendArrowGlyph,
+  StarGlyph,
+  StopSquareGlyph,
+  TextArea,
+} from "../ui";
 
 export interface ComposerVoiceProps {
   phase: () => VoicePhase;
@@ -29,6 +44,8 @@ export function Composer(props: {
   attachments: () => TextAttachment[] | null;
   attachmentsPicking: () => boolean;
   voice: ComposerVoiceProps | null;
+  /** 移动端触控：圆形按钮放大到 44pt */
+  touch?: boolean;
   t: (key: string) => string;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -83,157 +100,158 @@ export function Composer(props: {
   };
   const liveText = () => (props.voice?.partialText() ?? "").trim();
   const memoryCount = () => props.memoryFacts().length;
+  const roundSize = () => (props.touch ? "md" : "sm");
 
   return (
-    <View testID="nest-composer" class="gap-2 border-t border-border bg-background p-4">
+    <View testID="nest-composer" class="px-6 pb-5 pt-2">
       <If when={!!props.errorMessage()}>
-        <View testID="nest-composer-error" class="gap-2">
+        <View class="mx-auto mb-2 w-full max-w-[800px]">
           <ErrorNotice
+            testID="nest-composer-error"
             message={props.errorMessage()}
             retryTestID="nest-voice-retry"
-            retryLabel={
-              props.voice?.retryable() ? t("assistant.voice.retryRecognition") : undefined
-            }
+            retryLabel={props.voice?.retryable() ? t("assistant.voice.retryRecognition") : undefined}
             onRetry={props.voice?.retryable() ? () => props.voice?.retry() : undefined}
           />
         </View>
       </If>
 
-      <View class="gap-2 rounded-(--radius) border border-input bg-card p-3 focus-within:border-ring">
+      <View class="mx-auto w-full max-w-[800px] gap-0 rounded-[20px] border border-input bg-card focus-within:border-ring">
         <If when={!!liveText()}>
-          <View testID="nest-voice-live" class="flex-row items-center gap-2">
+          <View testID="nest-voice-live" class="flex-row items-center gap-2 px-4 pt-3">
             <View class="h-2 w-2 rounded-full bg-destructive" />
-            <Text class="text-xs text-muted-foreground">{liveText()}</Text>
+            <Text class="text-sm text-foreground">{liveText()}</Text>
           </View>
         </If>
 
         <If when={attachmentCount() > 0}>
-          <View class="flex-row flex-wrap gap-2">
+          <View class="flex-row flex-wrap gap-1.5 px-4 pt-3">
             <Each of={attachments() ?? []} key={(item) => item.id}>
               {(item) => (
                 <View
                   testID="nest-composer-attachment"
-                  class="flex-row items-center gap-1 rounded-full border border-border bg-muted px-2 py-1"
+                  class="flex-row items-center gap-1.5 rounded-full border border-border bg-primary/10 px-2.5 py-1"
                 >
                   <Text class="text-xs text-foreground">{item().name}</Text>
-                  <Button
+                  <IconButton
                     size="sm"
-                    variant="ghost"
                     testID="nest-composer-attachment-remove"
                     accessibilityLabel={`${t("assistant.chat.attachmentRemove")}: ${item().name}`}
                     onPress={() => props.onRemoveAttachment(item().id)}
                   >
-                    {t("assistant.chat.attachmentRemove")}
-                  </Button>
+                    <CloseXGlyph />
+                  </IconButton>
                 </View>
               )}
             </Each>
           </View>
         </If>
 
-        <BaseInput
+        <TextArea
           testID="nest-composer-input"
           value={draft()}
           placeholder={t("assistant.chat.placeholder")}
-          multiline
-          submitBehavior="submit"
           accessibilityLabel={t("assistant.chat.inputLabel")}
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChange={(event) => draft.set(event.value)}
+          onChange={(value) => draft.set(value)}
           onSubmit={() => submit()}
-          class="w-full bg-transparent px-1 py-1 text-sm text-foreground"
+          class="min-h-[60px] w-full bg-transparent px-4 pb-0.5 pt-3.5 text-base text-foreground"
         />
 
-        <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <View class="flex-row flex-wrap items-center gap-1">
+        <View class="flex-row items-center gap-2 px-2.5 pb-2.5 pt-2">
+          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
             <If when={attachments() !== null}>
-              <Button
-                size="sm"
-                variant="ghost"
+              <RoundIconButton
                 testID="nest-composer-attach"
                 accessibilityLabel={t("assistant.chat.attach")}
+                tone="muted"
                 disabled={props.attachmentsPicking() || props.streaming()}
                 busy={props.attachmentsPicking()}
                 onPress={() => props.onPickAttachments()}
               >
-                {t("assistant.chat.attach")}
-              </Button>
+                <PaperclipGlyph />
+              </RoundIconButton>
             </If>
 
-            <If when={props.voice !== null}>
-              <Button
-                size="sm"
-                variant={voiceRecording() ? "danger" : "ghost"}
-                testID="nest-composer-mic"
-                accessibilityLabel={voiceActionLabel()}
-                disabled={false}
-                busy={voiceInFlight()}
-                onPress={() => props.voice?.toggle()}
-              >
-                {voiceRecording() ? `${voiceActionLabel()} ${voiceClock()}` : voiceActionLabel()}
-              </Button>
-            </If>
-
-            <If when={!!props.modelLabel()}>
-              <Button
-                size="sm"
-                variant="ghost"
-                testID="nest-composer-model"
-                accessibilityLabel={props.modelLabel()}
-                onPress={() => props.onOpenSettings()}
-              >
-                {props.modelLabel()}
-              </Button>
-            </If>
-
-            <If when={memoryCount() > 0}>
-              <Button
-                size="sm"
-                variant="ghost"
-                testID="nest-memory-inject"
-                selected={memoryOpen()}
-                onPress={() => memoryOpen.update((open) => !open)}
-              >
-                {`${t("assistant.memory.chip")} · ${memoryCount()}`}
-              </Button>
-            </If>
-          </View>
-
-          <View class="flex-row items-center gap-2">
-            <If when={props.streaming()}>
+            <If when={props.voice !== null && voiceRecording()}>
               <Button
                 size="sm"
                 variant="danger"
-                testID="nest-composer-stop"
-                accessibilityLabel={t("assistant.chat.stop")}
-                onPress={() => props.onStop()}
+                testID="nest-composer-mic"
+                accessibilityLabel={voiceActionLabel()}
+                onPress={() => props.voice?.toggle()}
               >
-                {t("assistant.chat.stop")}
+                {`${voiceActionLabel()} ${voiceClock()}`}
               </Button>
             </If>
+            <If when={props.voice !== null && !voiceRecording()}>
+              <RoundIconButton
+                testID="nest-composer-mic"
+                accessibilityLabel={voiceActionLabel()}
+                tone="muted"
+                busy={voiceInFlight()}
+                onPress={() => props.voice?.toggle()}
+              >
+                <MicGlyph />
+              </RoundIconButton>
+            </If>
+
+            <If when={!!props.modelLabel()}>
+              <Chip
+                testID="nest-composer-model"
+                accessibilityLabel={`${t("assistant.settings.providers")}: ${props.modelLabel()}`}
+                onPress={() => props.onOpenSettings()}
+                class="max-w-[280px]"
+              >
+                <StarGlyph />
+                <Text class="truncate text-xs text-muted-foreground">{props.modelLabel()}</Text>
+              </Chip>
+            </If>
+
+            <If when={memoryCount() > 0}>
+              <Chip
+                testID="nest-memory-inject"
+                selected={memoryOpen()}
+                accessibilityLabel={t("assistant.memory.chip")}
+                onPress={() => memoryOpen.update((open) => !open)}
+              >
+                <BookmarkGlyph />
+                <Text class="text-xs">{`${t("assistant.memory.chip")} · ${memoryCount()}`}</Text>
+              </Chip>
+            </If>
+          </View>
+
+          <View class="flex-row items-center gap-1">
+            <If when={props.streaming()}>
+              <RoundIconButton
+                testID="nest-composer-stop"
+                accessibilityLabel={t("assistant.chat.stop")}
+                tone="danger"
+                size={roundSize()}
+                onPress={() => props.onStop()}
+              >
+                <StopSquareGlyph color="primary-foreground" />
+              </RoundIconButton>
+            </If>
             <If when={!props.streaming()}>
-              <Button
-                size="sm"
-                variant="primary"
+              <RoundIconButton
                 testID="nest-composer-send"
                 accessibilityLabel={t("assistant.chat.send")}
+                tone="primary"
+                size={roundSize()}
                 disabled={!canSend()}
                 onPress={() => submit()}
               >
-                {t("assistant.chat.send")}
-              </Button>
+                <SendArrowGlyph color="primary-foreground" />
+              </RoundIconButton>
             </If>
           </View>
         </View>
 
         <If when={memoryOpen() && memoryCount() > 0}>
-          <View class="gap-1 rounded-(--radius) border border-border bg-background p-2">
+          <View class="mx-3 mb-3 gap-1 rounded-(--radius) border border-border bg-background p-2.5">
             <Each of={props.memoryFacts()} key={(fact) => fact.id}>
               {(fact) => (
-                <Text class="text-xs text-foreground">
-                  {`${fact().key}：${fact().value}`}
-                </Text>
+                <Text class="text-xs text-foreground">{`${fact().key}：${fact().value}`}</Text>
               )}
             </Each>
             <Hint>{t("assistant.memory.injectHint")}</Hint>

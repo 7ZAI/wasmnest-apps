@@ -349,3 +349,56 @@ test("移动端主面：无附件/语音入口，设置抽屉保留粘贴导入�
   );
   await app.waitFor("id:nest-provider-imported");
 });
+test("桌面主面：宽屏常驻侧栏、圆形输入按钮、无移动顶栏", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    ...DESKTOP_VIEW,
+    host: { params: mainParams(), handlers: backend.handlers },
+  });
+  await app.waitFor("id:nest-composer-input");
+  expect(app.shows("id:nest-sidebar")).toBe(true);
+  expect(app.shows("id:nest-composer-send")).toBe(true);
+  expect(app.shows("id:nest-new-conversation")).toBe(true);
+  expect(app.shows("id:nest-sidebar-toggle")).toBe(false);
+});
+
+test("桌面记忆页：顶栏标题 / 关闭按钮 / 开关整行", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    ...DESKTOP_VIEW,
+    host: { params: mainParams(), handlers: backend.handlers },
+  });
+  await app.press("id:nest-open-memory");
+  await app.waitFor("id:nest-memory-view");
+  expect(app.shows("id:nest-memory-title")).toBe(true);
+  expect(app.shows("id:nest-memory-close")).toBe(true);
+  expect(app.shows("id:nest-memory-enabled")).toBe(true);
+  await app.press("id:nest-memory-close");
+  await app.waitUntil(() => app.shows("id:nest-memory-view") === false);
+});
+
+test("桌面审计页：顶栏标题 / 关闭按钮 / 底部清空操作", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    ...DESKTOP_VIEW,
+    host: { params: mainParams(), handlers: backend.handlers },
+  });
+  await app.press("id:nest-open-audit");
+  await app.waitFor("id:nest-audit-view");
+  expect(app.shows("id:nest-audit-title")).toBe(true);
+  expect(app.shows("id:nest-audit-close")).toBe(true);
+  expect(app.shows("id:nest-audit-clear")).toBe(true);
+});
+
+test("桌面设置抽屉：供应商分区与分享二维码入口", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    ...DESKTOP_VIEW,
+    host: { params: mainParams(), handlers: backend.handlers },
+  });
+  await app.press("id:nest-open-settings");
+  await app.waitFor("id:nest-settings-layer");
+  expect(app.shows("id:nest-settings")).toBe(true);
+  expect(app.shows("id:nest-provider-share")).toBe(true);
+  expect(app.shows("id:nest-provider-share-create")).toBe(true);
+});

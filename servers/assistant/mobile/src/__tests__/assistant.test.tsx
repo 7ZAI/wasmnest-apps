@@ -86,3 +86,17 @@ test("移动端：overlay 面只渲染球体，零 host 调用", async () => {
   await app.waitFor("id:nest-global-overlay");
   expect(backend.calls.length).toBe(0);
 });
+test("移动端：窄屏顶栏菜单按钮与抽屉遮罩", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    ...PHONE,
+    host: { params: surfaceParams("main"), handlers: backend.handlers },
+  });
+  await app.waitFor("id:nest-composer-input");
+  expect(app.shows("id:nest-sidebar-toggle")).toBe(true);
+  expect(app.shows("id:nest-sidebar")).toBe(false);
+  await app.press("id:nest-sidebar-toggle");
+  await app.waitFor("id:nest-sidebar");
+  expect(app.shows("id:nest-sidebar-scrim")).toBe(true);
+  expect(app.shows("id:nest-open-settings")).toBe(true);
+});

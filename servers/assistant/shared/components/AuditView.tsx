@@ -1,8 +1,9 @@
 /**
  * 审计页（NSH 版）
  *
- * 每次工具调用一行：工具 / 目标应用 / 命令 / 风险 / 决定 / 参数摘要。只存摘要
- * 不存原文；用户可查看、清空（二次确认）；导出走主会话页设置抽屉。
+ * 对齐 Tauri「nest-page」外壳：顶栏 + 800px 居中内容列 + 底部操作条。每次工具
+ * 调用一行：工具 / 目标应用 / 命令 / 风险 / 决定 / 参数摘要。只存摘要不存原文；
+ * 用户可查看、清空（二次确认）；导出走主会话页设置抽屉。
  */
 import { signal, Scroll, Text, View } from "nsh";
 import {
@@ -68,66 +69,87 @@ export function AuditView(props: {
   void refresh();
 
   return (
-    <View testID="nest-audit-view" class="min-h-0 flex-1 gap-3 bg-background p-4">
-      <View class="flex-row flex-wrap items-start justify-between gap-2">
-        <View class="min-w-0 flex-1 gap-1">
-          <Text role="header" testID="nest-audit-title" class="text-xl font-semibold text-foreground">
-            {t("assistant.audit.title")}
-          </Text>
-          <Hint>{t("assistant.audit.subtitle")}</Hint>
+    <View testID="nest-audit-view" class="min-h-0 flex-1 flex-col bg-background">
+      <View class="border-b border-border bg-card px-6 py-4">
+        <View class="mx-auto w-full max-w-[800px] flex-row items-start justify-between gap-4">
+          <View class="min-w-0 flex-1 gap-1">
+            <Text
+              role="header"
+              testID="nest-audit-title"
+              class="text-xl font-semibold text-foreground"
+            >
+              {t("assistant.audit.title")}
+            </Text>
+            <Hint>{t("assistant.audit.subtitle")}</Hint>
+          </View>
+          <Button
+            size="sm"
+            variant="secondary"
+            testID="nest-audit-close"
+            onPress={() => props.onClose()}
+          >
+            {t("assistant.settings.close")}
+          </Button>
         </View>
-        <Button size="sm" variant="secondary" testID="nest-audit-close" onPress={() => props.onClose()}>
-          {t("assistant.settings.close")}
-        </Button>
       </View>
 
-      <If when={!!errorMessage()}>
-        <ErrorNotice message={errorMessage()} />
-      </If>
-      <If when={!!notice()}>
-        <View class="rounded-(--radius) bg-muted px-2 py-1">
-          <Text class="text-xs text-foreground">{notice()}</Text>
-        </View>
-      </If>
+      <Scroll class="min-h-0 flex-1" contentClass="px-6 py-5">
+        <View class="mx-auto w-full max-w-[800px] gap-3">
+          <If when={!!errorMessage()}>
+            <ErrorNotice message={errorMessage()} />
+          </If>
+          <If when={!!notice()}>
+            <View class="rounded-(--radius) bg-muted px-3 py-2">
+              <Text class="text-sm text-foreground">{notice()}</Text>
+            </View>
+          </If>
 
-      <Scroll class="min-h-0 flex-1" contentClass="gap-2 pb-4">
-        <If when={entries().length === 0}>
-          <Hint testID="nest-audit-empty">{t("assistant.audit.empty")}</Hint>
-        </If>
-        <If when={entries().length > 0}>
-          <View testID="nest-audit-list" class="gap-2">
-            <Each of={entries()} key={(entry) => entry.id}>
-              {(item) => (
-                <View
-                  testID="nest-audit-item"
-                  class="gap-1 rounded-(--radius) border border-border bg-card p-3"
-                >
-                  <View class="flex-row flex-wrap items-center gap-2">
-                    <Text class="text-sm font-medium text-foreground">{item().toolId}</Text>
-                    <If when={!!item().appId}>
-                      <MonoText>{item().appId ?? ""}</MonoText>
+          <If when={entries().length === 0}>
+            <Hint testID="nest-audit-empty">{t("assistant.audit.empty")}</Hint>
+          </If>
+          <If when={entries().length > 0}>
+            <View testID="nest-audit-list" class="gap-2">
+              <Each of={entries()} key={(entry) => entry.id}>
+                {(item) => (
+                  <View
+                    testID="nest-audit-item"
+                    class="gap-1.5 rounded-(--radius) border border-border bg-secondary p-3.5"
+                  >
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <Text class="text-sm font-semibold text-foreground">{item().toolId}</Text>
+                      <If when={!!item().appId}>
+                        <MonoText class="text-muted-foreground">{item().appId ?? ""}</MonoText>
+                      </If>
+                      <Tag tone={item().decision === "allowed" ? "ok" : "warn"}>
+                        {decisionLabel(item().decision)}
+                      </Tag>
+                      <Text class="ml-auto text-xs text-muted-foreground">{item().ts}</Text>
+                    </View>
+                    <View class="flex-row flex-wrap gap-x-4 gap-y-1">
+                      <Text class="text-xs text-muted-foreground">
+                        {`${t("assistant.audit.command")}：${item().command}`}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {`${t("assistant.audit.risk")}：${item().risk}`}
+                      </Text>
+                    </View>
+                    <If when={!!item().argsDigest}>
+                      <View class="mt-1 rounded-(--radius) border border-border bg-card px-2.5 py-2">
+                        <MonoText class="text-muted-foreground">
+                          {item().argsDigest ?? ""}
+                        </MonoText>
+                      </View>
                     </If>
-                    <Tag tone={item().decision === "allowed" ? "ok" : "warn"}>
-                      {decisionLabel(item().decision)}
-                    </Tag>
-                    <Hint>{item().ts}</Hint>
                   </View>
-                  <Text class="text-xs text-muted-foreground">
-                    {`${t("assistant.audit.command")}：${item().command}`}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {`${t("assistant.audit.risk")}：${item().risk}`}
-                  </Text>
-                  <If when={!!item().argsDigest}>
-                    <MonoText>{item().argsDigest ?? ""}</MonoText>
-                  </If>
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
+                )}
+              </Each>
+            </View>
+          </If>
+        </View>
+      </Scroll>
 
-        <View class="flex-row flex-wrap items-center gap-2">
+      <View class="border-t border-border bg-card px-6 py-3">
+        <View class="mx-auto w-full max-w-[800px] flex-row flex-wrap items-center gap-2.5">
           <Button size="sm" variant="danger" testID="nest-audit-clear" onPress={() => void onClear()}>
             {t("assistant.audit.clear")}
           </Button>
@@ -135,7 +157,7 @@ export function AuditView(props: {
             <Hint tone="danger">{t("assistant.audit.clearConfirm")}</Hint>
           </If>
         </View>
-      </Scroll>
+      </View>
     </View>
   );
 }

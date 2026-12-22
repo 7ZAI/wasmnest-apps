@@ -16,7 +16,7 @@
 `theme.json` 复用 monitor / auth-center / net-config / vision / speech 的暖色语义 token（浅 / 深两套）。
 展示代码只用语义 token class（`bg-card`、`text-danger-ink`、`border-border`、`bg-primary` 等），不写裸色值与任意圆角。分享二维码 Canvas 使用固定黑白模块（高对比度数据色），静区 2 模块。
 
-## `ui` 层（`shared/ui.tsx`）
+## `ui` 层（`shared/ui/`）
 
 `Button`（primary / secondary / ghost / danger，sm / md，busy / disabled / selected）、`Card`、`SectionHeader`、`FieldLabel`、`Hint`、`MonoText`、`Tag`、`ErrorNotice`（可带重试按钮）、`NoticeBox`、`EmptyState`、`TextField`（单行 / 多行 / `masked` / `onSubmit`）、`SelectField`（基于 `nsh/base` Select）、`Switch`（完整 track / thumb）、`SegmentedTabs`（基于 Button，`tablist` 语义）、`ConfirmDialog`（基于 `nsh/base` Dialog）、`Mascot`（抽象巢形圆环 + 核心光点，状态用语义色区分）。页面只组合这些组件。
 
@@ -38,10 +38,48 @@
 
 > 说明：旧的 WebKitGTK 逐帧侧滑抽屉在 NSH 用整面条件切换实现（无滑入 / 滑出动画）；「界面动效」偏好仍持久化到 `nest.prefs` 并写入设置，但当前 NSH 界面无长动效可关，其余过渡均以 150ms + `motion-reduce` 分支收口。
 
+## 验证记录（2026-12-22 · NSH UI 逐屏对齐 Tauri 基线）
+
+本轮按 Tauri `tauri-version/servers/assistant` 的 Vue 样式（`nest-tokens` / `nest-page` / `Composer` / `MessageList` / `ToolCards` / `MemoryView` / `AuditView` / `ProviderSettings` / `AssistantSettingsPanel` / `FloatBall` / mobile `ProviderImportPanel`）逐屏对齐，只改界面结构与视觉，不动业务命令与既有 testID；图标改为几何自绘（无 emoji / 字符图标），颜色 / 圆角 / 间距绑定 `theme.json` 语义 token（新增 `brand` / `brand-deep`）。
+
+### 逐屏结论
+
+| 屏幕 | 结论 |
+| --- | --- |
+| 桌面侧栏 | 已对齐：232px 侧栏、图标化新建按钮、会话行选中左侧强调条、图标化设置 / 记忆 / 审计入口；宽屏常驻、窄屏收为抽屉 + 遮罩 |
+| 桌面顶栏 | Tauri 桌面主面无独立顶栏，已移除；窄窗 / 移动改为顶栏（菜单 + 标题 + 模型），含 `safeArea` 顶部让位 |
+| 消息流 | 已对齐：800px 居中列、用户蓝色气泡（14px 圆角）、助手透明 Markdown（原生 TextView）、思考折叠、错误 / 中止卡、流式光标 |
+| 工具卡四档 | 已对齐：awaiting 强调色 / error·rejected 危险色 / stopped 虚线；head 名称 + app + 风险药丸 + 状态右对齐；确认卡 / args / result 版式 |
+| 输入区 | 已对齐：20px 圆角输入卡、无边框自适应文本域、圆形附件 / 麦克风按钮、模型 / 记忆药丸、38px（桌面）/ 44px（移动）圆形发送 / 停止、附件 chips |
+| 设置抽屉 / 供应商 | 已对齐：800px 内容列、供应商边框卡片（名称 / 默认 / 密钥状态 / 操作）、预设药丸、字段、分享二维码（风险确认 + 60s 销毁） |
+| 设置面板贡献面 | 已对齐：分区式（供应商 / 通用 / 数据）+ 细分隔线；动效开关整行；数字字段；清空二次确认 |
+| 记忆页 | 已对齐：nest-page 顶栏（标题 / 副标题 / 关闭）+ 800px 内容列 + 底部操作条；开关整行、分段页签、过滤卡、列表卡 |
+| 审计页 | 已对齐：nest-page 顶栏 + 内容列 + 底部操作条；列表卡、决定药丸、meta 行、摘要等宽块 |
+| 移动主面 | 已对齐：顶栏菜单 + 抽屉（280px）+ 遮罩、`safeArea` 顶部 / 底部与 `keyboardFrame` 键盘避让；粘贴导入供应商保留 |
+| overlay 球体 | 品牌暖橙球 + 白色光核 + 高光（几何绘制）；QuickPanel 平台阻塞（见下） |
+
+### 验证命令与结果（2026-12-22 实跑）
+
+- 桌面 `nsh check`：通过（EXIT=0）
+- 桌面 `nsh test`：**203 passed / 0 failed**（原 199 + 新增 4 视觉 / 交互用例）
+- 桌面 `node scripts/build.js`：成功，wasm hash `448fd4f6…`
+- 移动 `nsh check`：通过（EXIT=0）
+- 移动 `nsh test`：**4 passed / 0 failed**（原 3 + 新增 1 顶栏 / 抽屉用例）
+- 移动 `node scripts/build.js`：成功，同 wasm hash `448fd4f6…`
+- biome lint（`biome lint --diagnostic-level=error servers/assistant`）：**0 error**（环境无全局 `biome`；临时用 `npx --yes @biomejs/biome@2.6.11` 执行）
+- `biome check` 报 72 errors：全部为既有文件的格式化风格差异（仓根 `biome.json` 期望单引号 / 无分号，而工作树既有文件为双引号 / 分号），非本轮引入，仅 format、不含 lint error
+
+### 平台阻塞与未验证项
+
+- **overlay QuickPanel（平台阻塞，已探测确认）**：核对平台仓 `wasmnest-desktop/crates/host-core/src/allowlist.rs` 与 `src/shell/overlays.rs`——`SurfaceKind::Overlay` 属 contribution surface，白名单仅 `app.invoke` / `app.storage.{get,set,delete}` / `ready`；`surface.open` 属 `MANAGEMENT_ONLY_API`（shell-only），`apps.open` 需 `apps:control` 且不在贡献面白名单；`global_overlay_host` 只把 overlay AppView 装在球体槽位并管理位置 / 拖拽，无「点击展开小窗 / 打开主面」通道。故保持品牌球体、不伪造点击交互；平台补齐 `surface.open` / 路由通道后再实现等价 QuickPanel。
+- H3 移动语音 / H4 移动扫码：保持显式不可用说明（未变）。
+- 移动真机 H7：Android 嵌套 AppView 平台前置，未真机验收（无头通过不等于真机通过）。
+- 真实宿主窗口逐屏截图对照：本轮未用 Tauri 旧宿主实跑截图（G1 未就绪），视觉按 Tauri 源样式对齐，待 G1 补证。
+
 ## 验证记录（2026-12-19）
 
-- 桌面：`nsh check` 通过；`nsh test` **199 项通过**（191 纯逻辑 + 8 无头界面：启动 / 首次声明 / 流式增量 / 停止生成 / 工具确认 / 记忆页 / 设置抽屉与导出 / 设置面板贡献面 / overlay 零调用 / 移动端主面降级）；`pnpm run build` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_assistant.wasm`（`wasmHash` 已注入）。
-- 移动：`nsh check` 通过；`nsh test` **3 项通过**（主面无附件/语音 + 粘贴导入供应商 / 设置面板窄白名单 / overlay 零调用）；`pnpm run build` 产出同上。
+- 桌面：`nsh check` 通过；`nsh test` **199 项通过**（191 纯逻辑 + 8 无头界面：启动 / 首次声明 / 流式增量 / 停止生成 / 工具确认 / 记忆页 / 设置抽屉与导出 / 设置面板贡献面 / overlay 零调用 / 移动端主面降级）；`node scripts/build.js` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_assistant.wasm`（`wasmHash` 已注入）。
+- 移动：`nsh check` 通过；`nsh test` **3 项通过**（主面无附件/语音 + 粘贴导入供应商 / 设置面板窄白名单 / overlay 零调用）；`node scripts/build.js` 产出同上。
 - Rust：共享 crate `cargo test --offline` **72 项通过**；双端 `wasm32-wasip3` release 构建通过。
 - 仓级编排：`node scripts/run-apps.mjs test:run --only=servers/assistant` 双端全绿；`node scripts/ci/app-info.mjs --app assistant` 正常解析双端清单。
 - 未执行 / 待补验：
