@@ -140,6 +140,7 @@ test("alert settings persist through app storage and disable alerts", async () =
   const { state, host } = makeHost();
   const app = await open("../../App.tsx", { host, width: 1100, height: 900, platform: "linux" });
   await app.waitFor("id:monitor-alerts-settings-summary");
+  expect(app.shows("id:monitor-alert-enabled")).toBe(false);
   await app.press("id:monitor-alerts-settings-summary");
   await app.waitFor("id:monitor-alert-enabled");
   await app.press("id:monitor-alert-enabled");
@@ -149,4 +150,49 @@ test("alert settings persist through app storage and disable alerts", async () =
   });
   expect((state.storage["monitor.alertSettings.v1"] as any).enabled).toBe(false);
   await app.waitFor("text:预警已关闭（可在下方设置中开启）。");
+});
+
+test("wide and narrow widths follow the Tauri grids and stacked sections", async () => {
+  const wideHost = makeHost();
+  const wide = await open("../../App.tsx", {
+    host: wideHost.host,
+    width: 1440,
+    height: 900,
+    platform: "linux",
+  });
+  await wide.waitFor("id:monitor-kpi-calls");
+  const vitalFirst = wide.layout("id:monitor-kpi-plugins")!;
+  const vitalLast = wide.layout("id:monitor-kpi-memory")!;
+  expect(vitalLast.y).toBe(vitalFirst.y);
+  expect(vitalLast.x).toBeGreaterThan(vitalFirst.x);
+  const overviewFirst = wide.layout("id:monitor-overview-memory")!;
+  const overviewLast = wide.layout("id:monitor-overview-calls")!;
+  expect(overviewLast.y).toBe(overviewFirst.y);
+  expect(overviewLast.x).toBeGreaterThan(overviewFirst.x);
+  await wide.waitFor("id:monitor-plugin-com.wasmnest.other");
+  const ledgerRow = wide.layout("id:monitor-plugin-com.wasmnest.other")!;
+  const inspector = wide.layout("id:monitor-inspector")!;
+  expect(inspector.x).toBeGreaterThan(ledgerRow.x);
+  expect(inspector.y).toBeLessThan(ledgerRow.y + 200);
+  expect(wide.shows("id:monitor-alert-enabled")).toBe(false);
+
+  const narrowHost = makeHost();
+  const narrow = await open("../../App.tsx", {
+    host: narrowHost.host,
+    width: 390,
+    height: 844,
+    platform: "linux",
+  });
+  await narrow.waitFor("id:monitor-kpi-calls");
+  const nFirst = narrow.layout("id:monitor-kpi-plugins")!;
+  const nSecond = narrow.layout("id:monitor-kpi-calls")!;
+  expect(nSecond.y).toBe(nFirst.y);
+  expect(nSecond.x).toBeGreaterThan(nFirst.x);
+  const nOverviewFirst = narrow.layout("id:monitor-overview-memory")!;
+  const nOverviewSecond = narrow.layout("id:monitor-overview-peak")!;
+  expect(nOverviewSecond.y).toBeGreaterThan(nOverviewFirst.y);
+  await narrow.waitFor("id:monitor-plugin-com.wasmnest.other");
+  const nRow = narrow.layout("id:monitor-plugin-com.wasmnest.other")!;
+  const nInspector = narrow.layout("id:monitor-inspector")!;
+  expect(nInspector.y).toBeGreaterThan(nRow.y + nRow.height);
 });

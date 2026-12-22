@@ -1,6 +1,6 @@
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
-import { Tab, Tabs as BaseTabs } from "nsh/base";
+import { Button as BaseButton, Tab, Tabs as BaseTabs } from "nsh/base";
 
 export interface TabItem {
   id: string;
@@ -68,4 +68,30 @@ export function Hint(props: { children?: JSX.Element | string; tone?: "default" 
         ? "text-danger-ink"
         : "text-muted-foreground";
   return <Text class={`text-xs ${tone}`}>{props.children}</Text>;
+}
+
+
+/** Tauri-style filter pills (`.mn-filter-btn`): bordered pill, active filled primary. */
+export function FilterPill(props: {
+  label: string;
+  count: number;
+  active: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      class={`flex-row items-center gap-1.5 rounded-(--radius-button) border px-2.5 py-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
+        props.active
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-(--border-strong) bg-background text-(--text-secondary) hover:border-primary hover:text-foreground"
+      }`}
+    >
+      <Text class="text-xs leading-[15px]">{props.label}</Text>
+      <Text class="text-xs leading-[15px] tabular-nums opacity-80">{props.count}</Text>
+    </BaseButton>
+  );
 }

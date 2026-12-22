@@ -1,8 +1,7 @@
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import { formatNumber } from "../format";
 import type { MonitorStore } from "../store";
 import type { SystemSection } from "../types";
-import { Card } from "../ui";
 
 const TASK_KEYS = [
   "jobsSubmittedTotal",
@@ -17,6 +16,8 @@ const TASK_KEYS = [
 export function SystemPanel(props: { store: MonitorStore }) {
   const store = props.store;
   const t = store.t;
+  const width = () => windowSize().width;
+  const columns = () => (width() <= 760 ? 2 : width() <= 1024 ? 3 : 2);
 
   const titleOf = (section: SystemSection) =>
     section.id === "task" ? t("monitor.task.title") : section.id;
@@ -49,23 +50,36 @@ export function SystemPanel(props: { store: MonitorStore }) {
   };
 
   return (
-    <Card testID="monitor-system-list" class="gap-3">
+    <View
+      testID="monitor-system-list"
+      class="gap-[18px] rounded-(--radius-card) bg-muted p-5"
+    >
       <Each of={store.systems()} key={(section) => section.id}>
         {(section) => (
-          <View class="gap-2" testID={`monitor-system-${section().id}`}>
-            <Text class="text-sm font-medium text-foreground">{titleOf(section())}</Text>
-            <View class="flex-row flex-wrap gap-3">
+          <View class="gap-[18px]" testID={`monitor-system-${section().id}`}>
+            <Text class="text-[22px] font-semibold leading-[29px] text-foreground">
+              {titleOf(section())}
+            </Text>
+            <View
+              style={{
+                display: "grid",
+                gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))`,
+                gap: 16,
+              }}
+            >
               <Each of={entriesOf(section())} key={(entry) => entry.key}>
                 {(entry) => (
-                  <View class="min-w-24 flex-1 gap-0.5">
+                  <View class="min-w-0 flex-col">
                     <Text
-                      class={`text-sm font-medium tabular-nums ${
+                      class={`text-[24px] font-semibold leading-[28px] tabular-nums ${
                         entry().warning ? "text-warning-ink" : "text-foreground"
                       }`}
                     >
                       {entry().value}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">{entry().label}</Text>
+                    <Text class="mt-1.5 text-sm leading-5 text-(--text-secondary)">
+                      {entry().label}
+                    </Text>
                   </View>
                 )}
               </Each>
@@ -73,6 +87,6 @@ export function SystemPanel(props: { store: MonitorStore }) {
           </View>
         )}
       </Each>
-    </Card>
+    </View>
   );
 }

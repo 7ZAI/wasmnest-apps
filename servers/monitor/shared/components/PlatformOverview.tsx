@@ -1,13 +1,15 @@
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import { formatBytes, formatRatio } from "../format";
 import { formatCompact, formatRate } from "../platform";
 import type { MonitorStore } from "../store";
-import { Card, Meter, Section, SectionHeader, StatCard } from "../ui";
+import { Meter, Section, SectionHeader, StatCard } from "../ui";
 import { memoryToneOfRatio } from "../view";
 
 export function PlatformOverview(props: { store: MonitorStore }) {
   const store = props.store;
   const t = store.t;
+  const width = () => windowSize().width;
+  const columns = () => (width() <= 760 ? 1 : width() <= 1024 ? 2 : 4);
 
   const memoryText = () => {
     const totals = store.platform();
@@ -34,24 +36,43 @@ export function PlatformOverview(props: { store: MonitorStore }) {
   return (
     <Section testID="monitor-overview">
       <SectionHeader title={t("monitor.overview.title")} />
-      <View class="flex-row flex-wrap gap-3">
-        <Card class="min-w-56 flex-1 gap-2" testID="monitor-overview-memory">
-          <Text class="text-xs text-muted-foreground">{t("monitor.overview.memory")}</Text>
-          <Text class="text-2xl font-semibold tabular-nums text-foreground">
+      <View
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))`,
+          gap: 12,
+        }}
+      >
+        <View
+          testID="monitor-overview-memory"
+          class="min-w-0 flex-col gap-1.5 rounded-(--radius-card) bg-card px-5 pt-[18px] pb-4"
+        >
+          <Text class="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+            {t("monitor.overview.memory")}
+          </Text>
+          <Text class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] tabular-nums text-foreground">
             {formatBytes(store.platform().memoryCurrentBytes)}
           </Text>
-          <Text class="text-xs text-muted-foreground" testID="monitor-overview-memory-note">
+          <Text
+            class="text-[12.5px] leading-[18px] text-(--text-secondary)"
+            testID="monitor-overview-memory-note"
+          >
             {memoryText()}
           </Text>
           <Meter
             ratio={store.platform().memoryRatio}
             tone={memoryTone()}
             label={t("monitor.overview.memory")}
+            size="thin"
+            class="mt-1.5"
           />
-          <Text class={`text-sm font-medium tabular-nums ${ratioToneClass()}`} testID="monitor-overview-memory-ratio">
+          <Text
+            class={`text-[13px] tabular-nums ${ratioToneClass()}`}
+            testID="monitor-overview-memory-ratio"
+          >
             {ratioText()}
           </Text>
-        </Card>
+        </View>
         <StatCard
           testID="monitor-overview-peak"
           label={t("monitor.overview.peak")}
@@ -68,45 +89,52 @@ export function PlatformOverview(props: { store: MonitorStore }) {
           testID="monitor-overview-calls"
           label={t("monitor.overview.callsRate")}
           value={formatRate(store.platform().callsPerSecond)}
-          note={`${t("monitor.overview.callsNote", {
+          note={t("monitor.overview.callsNote", {
             n: formatCompact(store.platform().callsTotal),
-          })}${store.platform().callsPerSecond === null ? "" : ` ${t("monitor.overview.perSecond")}`}`}
+          })}
         />
       </View>
 
       <If when={store.memoryConsumers().length > 0}>
-        <Card testID="monitor-overview-consumers" class="gap-2">
-          <Text class="text-sm font-medium text-foreground">
+        <View testID="monitor-overview-consumers" class="mt-5">
+          <Text class="text-xs uppercase tracking-[0.08em] text-muted-foreground">
             {t("monitor.overview.consumers")}
           </Text>
-          <Each of={store.memoryConsumers()} key={(consumer) => consumer.id}>
-            {(consumer) => (
-              <View class="flex-row items-center gap-3">
-                <Text class="w-40 text-sm text-foreground">
-                  {consumer().name}
-                </Text>
-                <Text class="w-24 text-right text-sm tabular-nums text-foreground">
-                  {formatBytes(consumer().bytes)}
-                </Text>
-                <Text class="w-16 text-right text-xs tabular-nums text-muted-foreground">
-                  {consumer().share === null ? "—" : formatRatio(consumer().share)}
-                </Text>
-                <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <View
-                    class="h-full rounded-full bg-info"
-                    style={{
-                      width: `${
-                        consumerBase() > 0
-                          ? Math.min(100, (consumer().bytes / consumerBase()) * 100)
-                          : 0
-                      }%`,
-                    }}
-                  />
+          <View class="mt-2.5 gap-2">
+            <Each of={store.memoryConsumers()} key={(consumer) => consumer.id}>
+              {(consumer) => (
+                <View class="gap-1">
+                  <View class="flex-row items-baseline gap-4">
+                    <Text
+                      class="min-w-0 flex-1 text-sm text-foreground"
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {consumer().name}
+                    </Text>
+                    <Text class="text-sm tabular-nums text-(--text-secondary)">
+                      {formatBytes(consumer().bytes)}
+                    </Text>
+                    <Text class="w-12 text-right text-sm tabular-nums text-(--text-secondary)">
+                      {consumer().share === null ? "—" : formatRatio(consumer().share)}
+                    </Text>
+                  </View>
+                  <View class="h-[3px] w-full overflow-hidden rounded-[2px] bg-(--bg-hover)">
+                    <View
+                      class="h-full rounded-[2px] bg-primary opacity-55"
+                      style={{
+                        width: `${
+                          consumerBase() > 0
+                            ? Math.min(100, (consumer().bytes / consumerBase()) * 100)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </View>
                 </View>
-              </View>
-            )}
-          </Each>
-        </Card>
+              )}
+            </Each>
+          </View>
+        </View>
       </If>
     </Section>
   );

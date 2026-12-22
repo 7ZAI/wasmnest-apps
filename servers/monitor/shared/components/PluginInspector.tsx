@@ -13,15 +13,7 @@ import {
 } from "../format";
 import type { MonitorStore } from "../store";
 import type { PluginRow } from "../types";
-import {
-  Badge,
-  Card,
-  Disclosure,
-  Hint,
-  Meter,
-  SectionHeader,
-  StatusPill,
-} from "../ui";
+import { Badge, Card, Disclosure, Meter, StatusPill } from "../ui";
 import { memoryToneOfRatio, roleText, stateTone, trapTotalOf } from "../view";
 
 const LIFECYCLE_KEYS = [
@@ -65,6 +57,22 @@ export function PluginInspector(props: { store: MonitorStore; row: Accessor<Plug
   );
 }
 
+function SheetHead(props: { title: string; aside?: string; asideClass?: string; testID?: string }) {
+  return (
+    <View class="flex-row items-baseline justify-between gap-4">
+      <Text class="text-[20px] font-semibold leading-[26px] text-foreground">{props.title}</Text>
+      {props.aside ? (
+        <Text
+          testID={props.testID}
+          class={`max-w-[58%] text-right text-[13px] leading-[19px] tabular-nums text-(--text-secondary) ${props.asideClass ?? ""}`}
+        >
+          {props.aside}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow> }) {
   const store = props.store;
   const t = store.t;
@@ -80,9 +88,6 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
   });
   const memoryRatio = computed(() =>
     usageRatio(metrics().memory_current_bytes, memoryQuota()),
-  );
-  const memoryPercent = computed(() =>
-    memoryRatio() === null ? 0 : Math.min(100, Math.max(0, (memoryRatio() ?? 0) * 100)),
   );
   const memoryTone = computed(() => memoryToneOfRatio(memoryRatio()));
   const callsInFlight = computed(() => metrics().calls_in_flight ?? 0);
@@ -157,14 +162,49 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
   const trapLabel = (key: string) =>
     (TRAP_KEYS as readonly string[]).includes(key) ? t(`monitor.trap.${key}`) : key;
 
+  const numberBlock = (value: string, label: string, lead = false) => (
+    <View class="min-w-0 flex-col">
+      <Text
+        class={`font-semibold tabular-nums text-foreground ${
+          lead
+            ? "text-[34px] leading-[37px] tracking-[-0.03em]"
+            : "text-[20px] leading-[22px] tracking-[-0.025em]"
+        }`}
+      >
+        {value}
+      </Text>
+      <Text class="mt-1 text-[13px] leading-[18px] text-(--text-secondary)">{label}</Text>
+    </View>
+  );
+
+  const kvRow = (label: string, value: string, tone?: "danger" | "warning") => (
+    <View class="flex-row items-baseline justify-between gap-4">
+      <Text class="text-sm leading-5 text-(--text-secondary)">{label}</Text>
+      <Text
+        class={`text-[15px] font-medium leading-[22px] tabular-nums ${
+          tone === "danger"
+            ? "text-danger-ink"
+            : tone === "warning"
+              ? "text-warning-ink"
+              : "text-foreground"
+        }`}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+
   return (
-    <Card testID="monitor-inspector" class="gap-4">
-      <View class="flex-row flex-wrap items-start justify-between gap-3">
-        <View class="gap-1">
-          <Text role="header" class="text-lg font-semibold text-foreground">
+    <Card testID="monitor-inspector" class="gap-0 p-7">
+      <View class="flex-row flex-wrap items-start justify-between gap-5">
+        <View class="min-w-0 gap-1.5">
+          <Text
+            role="header"
+            class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] text-foreground"
+          >
             {row().name}
           </Text>
-          <Text class="text-xs text-muted-foreground">
+          <Text class="text-sm leading-[20px] text-(--text-secondary)">
             {row().id}
             {row().version ? ` · ${row().version}` : ""}
           </Text>
@@ -173,318 +213,271 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
           <StatusPill
             tone={stateTone(row().state)}
             label={t(`monitor.state.${row().state}`)}
-            testID={`monitor-state-${row().id}`}
           />
           <If when={role() !== ""}>
-            <Badge testID={`monitor-inspector-role`}>
-              {role()}
-            </Badge>
+            <Badge testID="monitor-inspector-role">{role()}</Badge>
           </If>
           <If when={isSelf()}>
-            <Badge>{t("monitor.self")}</Badge>
+            <Badge variant="tag">{t("monitor.self")}</Badge>
           </If>
         </View>
       </View>
 
       <If when={!!row().stateError}>
-        <Text class="text-xs text-danger-ink">{row().stateError}</Text>
+        <Text class="mt-3.5 text-sm leading-[21px] text-danger-ink">{row().stateError}</Text>
       </If>
 
       <If when={row().metricsAvailable}>
-        <View class="gap-4">
-          <View class="gap-2">
-            <Text class="text-sm font-medium text-foreground">
-              {t("monitor.section.memory")}
+        <View class="mt-7">
+          <View class="flex-row items-baseline justify-between gap-4">
+            <Text class="text-[34px] font-semibold leading-[37px] tracking-[-0.03em] tabular-nums text-foreground">
+              {formatBytes(metrics().memory_current_bytes)}
+              <Text class="text-[15px] font-normal tracking-normal text-(--text-secondary)">
+                {` / ${memoryQuota() === null ? "—" : formatBytes(memoryQuota())}`}
+              </Text>
             </Text>
-            <View class="flex-row flex-wrap items-baseline justify-between gap-2">
-              <Text class="text-lg font-semibold tabular-nums text-foreground">
-                {formatBytes(metrics().memory_current_bytes)}
-                <Text class="text-sm text-muted-foreground">
-                  {` / ${memoryQuota() === null ? "—" : formatBytes(memoryQuota())}`}
-                </Text>
+            <Text
+              class="text-right text-[13px] leading-[19px] tabular-nums text-(--text-secondary)"
+              testID={`monitor-memory-ratio-${row().id}`}
+            >
+              {memoryRatio() === null
+                ? "—"
+                : t("monitor.inspector.usage", { ratio: formatRatio(memoryRatio()) })}
+            </Text>
+          </View>
+          <Meter
+            testID={`monitor-memory-${row().id}`}
+            ratio={memoryRatio()}
+            tone={memoryTone()}
+            label={t("monitor.metric.memoryUsage")}
+            class="mt-3.5"
+          />
+          <View class="mt-2.5 flex-row flex-wrap gap-x-[18px] gap-y-1">
+            <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
+              {t("monitor.metric.memoryPeak")} {formatBytes(metrics().memory_peak_bytes)}
+            </Text>
+            <If when={growDeniedText() !== ""}>
+              <Text class="text-[13px] leading-[19px] text-warning-ink">
+                {growDeniedText()}
               </Text>
-              <Text
-                class="text-sm tabular-nums text-muted-foreground"
-                testID={`monitor-memory-ratio-${row().id}`}
+            </If>
+          </View>
+        </View>
+
+        <View class="mt-7">
+          <SheetHead
+            title={t("monitor.section.calls")}
+            aside={`${t("monitor.metric.inFlight")} ${formatNumber(callsInFlight())}`}
+            testID={`monitor-inflight-${row().id}`}
+          />
+          <View
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr)",
+              gap: 20,
+            }}
+            class="mt-3"
+          >
+            {numberBlock(formatNumber(metrics().calls_total), t("monitor.metric.callsTotal"), true)}
+            {numberBlock(formatDurationUs(avgCallUs()), t("monitor.metric.avgDuration"))}
+            {numberBlock(formatDurationUs(metrics().call_duration_us_max), t("monitor.metric.maxDuration"))}
+          </View>
+          <View class="mt-4 flex-row flex-wrap gap-x-[18px] gap-y-1">
+            <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
+              {t("monitor.metric.fuel")} {formatNumber(metrics().fuel_consumed_total)}
+            </Text>
+            <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
+              {t("monitor.metric.activation")} {formatDurationUs(metrics().activation_us_total)}
+            </Text>
+            <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
+              {t("monitor.metric.activationMax")} {formatDurationUs(metrics().activation_us_max)}
+            </Text>
+          </View>
+        </View>
+
+        <View class="mt-7">
+          <SheetHead
+            title={t("monitor.section.histogram")}
+            aside={t("monitor.ledger.calls", { n: formatNumber(bucketTotal()) })}
+          />
+          <View testID={`monitor-histogram-${row().id}`} class="mt-3 gap-3">
+            <If when={bucketTotal() > 0}>
+              <View
+                role="image"
+                accessibilityLabel={histogramLabel()}
+                class="h-2.5 w-full flex-row overflow-hidden rounded-[5px] bg-(--bg-hover)"
               >
-                {memoryRatio() === null
-                  ? "—"
-                  : t("monitor.inspector.usage", { ratio: formatRatio(memoryRatio()) })}
-              </Text>
-            </View>
-            <Meter
-              testID={`monitor-memory-${row().id}`}
-              ratio={memoryRatio()}
-              tone={memoryTone()}
-              label={t("monitor.metric.memoryUsage")}
-            />
-            <View class="flex-row flex-wrap gap-3">
-              <Hint>
-                {t("monitor.metric.memoryPeak")} {formatBytes(metrics().memory_peak_bytes)}
-              </Hint>
-              <If when={growDeniedText() !== ""}>
-                <Hint tone="warning">{growDeniedText()}</Hint>
-              </If>
-            </View>
-          </View>
-
-          <View class="gap-2">
-            <SectionHeader
-              title={t("monitor.section.calls")}
-              aside={
-                <Text
-                  class="text-xs text-muted-foreground"
-                  testID={`monitor-inflight-${row().id}`}
-                >
-                  {t("monitor.metric.inFlight")}{" "}
-                  <Text class="font-medium tabular-nums text-foreground">
-                    {formatNumber(callsInFlight())}
-                  </Text>
-                </Text>
-              }
-            />
-            <View class="flex-row flex-wrap gap-3">
-              <View class="min-w-24 flex-1 gap-0.5">
-                <Text class="text-base font-semibold tabular-nums text-foreground">
-                  {formatNumber(metrics().calls_total)}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("monitor.metric.callsTotal")}
-                </Text>
-              </View>
-              <View class="min-w-24 flex-1 gap-0.5">
-                <Text class="text-base font-semibold tabular-nums text-foreground">
-                  {formatDurationUs(avgCallUs())}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("monitor.metric.avgDuration")}
-                </Text>
-              </View>
-              <View class="min-w-24 flex-1 gap-0.5">
-                <Text class="text-base font-semibold tabular-nums text-foreground">
-                  {formatDurationUs(metrics().call_duration_us_max)}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("monitor.metric.maxDuration")}
-                </Text>
-              </View>
-            </View>
-            <View class="flex-row flex-wrap gap-3">
-              <Hint>
-                {t("monitor.metric.fuel")} {formatNumber(metrics().fuel_consumed_total)}
-              </Hint>
-              <Hint>
-                {t("monitor.metric.activation")} {formatDurationUs(metrics().activation_us_total)}
-              </Hint>
-              <Hint>
-                {t("monitor.metric.activationMax")} {formatDurationUs(metrics().activation_us_max)}
-              </Hint>
-            </View>
-          </View>
-
-          <View class="gap-2">
-            <SectionHeader
-              title={t("monitor.section.histogram")}
-              aside={
-                <Text class="text-xs text-muted-foreground">
-                  {t("monitor.ledger.calls", { n: formatNumber(bucketTotal()) })}
-                </Text>
-              }
-            />
-            <View testID={`monitor-histogram-${row().id}`} class="gap-2">
-              <If when={bucketTotal() > 0}>
-                <View
-                  role="image"
-                  accessibilityLabel={histogramLabel()}
-                  class="h-2.5 w-full flex-row overflow-hidden rounded-full bg-muted"
-                >
-                  <Each of={bucketSegments()} key={(segment) => segment.key}>
-                    {(segment) => (
-                      <View
-                        class={`h-full ${segment().tone}`}
-                        style={{ width: `${segment().percent}%` }}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-              <If when={bucketTotal() === 0}>
-                <Text class="text-sm text-muted-foreground">—</Text>
-              </If>
-              <View class="flex-row flex-wrap gap-3">
                 <Each of={bucketSegments()} key={(segment) => segment.key}>
                   {(segment) => (
-                    <View class="flex-row items-center gap-1.5">
-                      <View class={`h-2 w-2 rounded-full ${segment().tone}`} />
-                      <Text class="text-xs text-muted-foreground">
-                        {t(`monitor.bucket.${segment().key}`)}
-                      </Text>
-                      <Text class="text-xs font-medium tabular-nums text-foreground">
-                        {formatNumber(segment().count)}
-                      </Text>
-                    </View>
+                    <View
+                      class={`h-full ${segment().tone}`}
+                      style={{ width: `${segment().percent}%` }}
+                    />
                   )}
                 </Each>
               </View>
-            </View>
-          </View>
-
-          <View class="gap-2">
-            <SectionHeader
-              title={t("monitor.section.traps")}
-              aside={
-                <Text
-                  class={`text-xs font-medium tabular-nums ${
-                    trapTotal() > 0 ? "text-danger-ink" : "text-muted-foreground"
-                  }`}
-                >
-                  {formatNumber(trapTotal())}
-                </Text>
-              }
-            />
-            <View testID={`monitor-traps-${row().id}`} class="gap-1">
-              <If when={trapEntries().length > 0}>
-                <View class="flex-row flex-wrap gap-3">
-                  <Each of={trapEntries()} key={(trap) => trap.key}>
-                    {(trap) => (
-                      <View class="flex-row items-center gap-1.5">
-                        <Text class="text-sm text-muted-foreground">
-                          {trapLabel(trap().key)}
-                        </Text>
-                        <Text class="text-sm font-medium tabular-nums text-danger-ink">
-                          {formatNumber(trap().value)}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </If>
-              <If when={trapEntries().length === 0}>
-                <Text class="text-sm text-success-ink">
-                  {t("monitor.inspector.noTraps")}
-                </Text>
-              </If>
-            </View>
-          </View>
-
-          <View class="gap-2">
-            <SectionHeader
-              title={t("monitor.section.lifecycle")}
-              aside={
-                <If when={latest()}>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.lastEvent", {
-                      event: lifecycleLabel(latest()?.key ?? ""),
-                      time: formatUnixTime(latest()?.unix, localeTag()),
-                    })}
-                  </Text>
-                </If>
-              }
-            />
-            <View class="flex-row flex-wrap gap-3">
-              <Each of={LIFECYCLE_KEYS} key={(key) => key}>
-                {(key) => (
-                  <View class="min-w-20 flex-1 gap-0.5">
-                    <Text class="text-sm font-medium tabular-nums text-foreground">
-                      {formatNumber(lifecycleValue(key()))}
+            </If>
+            <If when={bucketTotal() === 0}>
+              <Text class="text-[15px] text-(--text-secondary)">—</Text>
+            </If>
+            <View
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              <Each of={bucketSegments()} key={(segment) => segment.key}>
+                {(segment) => (
+                  <View class="flex-row items-center gap-1.5">
+                    <View class={`h-2 w-2 shrink-0 rounded-[2px] ${segment().tone}`} />
+                    <Text class="text-[13px] leading-[18px] text-(--text-secondary)">
+                      {t(`monitor.bucket.${segment().key}`)}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">{lifecycleLabel(key())}</Text>
+                    <Text class="ml-auto text-[13px] font-medium leading-[18px] tabular-nums text-foreground">
+                      {formatNumber(segment().count)}
+                    </Text>
                   </View>
                 )}
               </Each>
             </View>
           </View>
+        </View>
 
-          <View class="flex-row flex-wrap gap-4">
-            <View class="min-w-44 flex-1 gap-2">
-              <Text class="text-sm font-medium text-foreground">
-                {t("monitor.section.authz")}
-              </Text>
-              <View class="flex-row flex-wrap gap-3">
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text class="text-sm tabular-nums text-foreground">
-                    {formatNumber(authz().allow)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.authzAllow")}
-                  </Text>
-                </View>
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text
-                    class={`text-sm tabular-nums ${
-                      (authz().deny ?? 0) > 0 ? "text-danger-ink" : "text-foreground"
-                    }`}
-                  >
-                    {formatNumber(authz().deny)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.authzDeny")}
-                  </Text>
-                </View>
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text class="text-sm tabular-nums text-foreground">
-                    {formatNumber(authz().require_approval)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.authzApproval")}
-                  </Text>
-                </View>
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text
-                    class={`text-sm tabular-nums ${
-                      (authz().records_dropped ?? 0) > 0
-                        ? "text-warning-ink"
-                        : "text-foreground"
-                    }`}
-                  >
-                    {formatNumber(authz().records_dropped)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.authzDropped")}
-                  </Text>
-                </View>
+        <View class="mt-7">
+          <SheetHead
+            title={t("monitor.section.traps")}
+            aside={formatNumber(trapTotal())}
+            asideClass={trapTotal() > 0 ? "font-medium text-danger-ink" : ""}
+          />
+          <View testID={`monitor-traps-${row().id}`} class="mt-3">
+            <If when={trapEntries().length > 0}>
+              <View class="gap-[7px]">
+                <Each of={trapEntries()} key={(trap) => trap.key}>
+                  {(trap) => (
+                    <View class="flex-row items-baseline justify-between gap-4">
+                      <Text class="text-[15px] leading-[22px] text-danger-ink">
+                        {trapLabel(trap().key)}
+                      </Text>
+                      <Text class="text-[15px] font-semibold leading-[22px] tabular-nums text-danger-ink">
+                        {formatNumber(trap().value)}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
               </View>
-            </View>
-            <View class="min-w-44 flex-1 gap-2">
-              <Text class="text-sm font-medium text-foreground">
-                {t("monitor.section.bus")}
-              </Text>
-              <View class="flex-row flex-wrap gap-3">
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text
-                    class={`text-sm tabular-nums ${
-                      (bus().dropped ?? 0) > 0 ? "text-warning-ink" : "text-foreground"
-                    }`}
-                  >
-                    {formatNumber(bus().dropped)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.busDropped")}
-                  </Text>
-                </View>
-                <View class="min-w-20 flex-1 gap-0.5">
-                  <Text class="text-sm tabular-nums text-foreground">
-                    {formatNumber(bus().format_rejected)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("monitor.metric.busFormatRejected")}
-                  </Text>
-                </View>
+            </If>
+            <If when={trapEntries().length === 0}>
+              <View class="flex-row items-center gap-2">
+                <View class="h-2 w-2 rounded-full bg-success-ink" accessibilityElementsHidden />
+                <Text class="text-[15px] leading-[22px] text-success-ink">
+                  {t("monitor.inspector.noTraps")}
+                </Text>
               </View>
+            </If>
+          </View>
+        </View>
+
+        <View class="mt-7">
+          <SheetHead
+            title={t("monitor.section.lifecycle")}
+            aside={
+              latest()
+                ? t("monitor.metric.lastEvent", {
+                    event: lifecycleLabel(latest()?.key ?? ""),
+                    time: formatUnixTime(latest()?.unix, localeTag()),
+                  })
+                : undefined
+            }
+          />
+          <View
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 14,
+            }}
+            class="mt-3"
+          >
+            <Each of={LIFECYCLE_KEYS} key={(key) => key}>
+              {(key) => (
+                <View class="min-w-0 flex-col">
+                  <Text class="text-[20px] font-semibold leading-[22px] tracking-[-0.025em] tabular-nums text-foreground">
+                    {formatNumber(lifecycleValue(key()))}
+                  </Text>
+                  <Text class="mt-1 text-[13px] leading-[18px] text-(--text-secondary)">
+                    {lifecycleLabel(key())}
+                  </Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </View>
+
+        <View
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: 36,
+          }}
+          class="mt-7"
+        >
+          <View class="min-w-0 gap-3">
+            <Text class="text-[20px] font-semibold leading-[26px] text-foreground">
+              {t("monitor.section.authz")}
+            </Text>
+            <View class="gap-1.5">
+              {kvRow(t("monitor.metric.authzAllow"), formatNumber(authz().allow))}
+              {kvRow(
+                t("monitor.metric.authzDeny"),
+                formatNumber(authz().deny),
+                (authz().deny ?? 0) > 0 ? "danger" : undefined,
+              )}
+              {kvRow(
+                t("monitor.metric.authzApproval"),
+                formatNumber(authz().require_approval),
+              )}
+              {kvRow(
+                t("monitor.metric.authzDropped"),
+                formatNumber(authz().records_dropped),
+                (authz().records_dropped ?? 0) > 0 ? "warning" : undefined,
+              )}
             </View>
           </View>
+          <View class="min-w-0 gap-3">
+            <Text class="text-[20px] font-semibold leading-[26px] text-foreground">
+              {t("monitor.section.bus")}
+            </Text>
+            <View class="gap-1.5">
+              {kvRow(
+                t("monitor.metric.busDropped"),
+                formatNumber(bus().dropped),
+                (bus().dropped ?? 0) > 0 ? "warning" : undefined,
+              )}
+              {kvRow(t("monitor.metric.busFormatRejected"), formatNumber(bus().format_rejected))}
+            </View>
+          </View>
+        </View>
 
+        <View class="mt-7">
           <Disclosure
             title={t("monitor.section.quota")}
             testID={`monitor-quota-${row().id}`}
             triggerTestID={`monitor-quota-toggle-${row().id}`}
             content={
-              <View class="flex-row flex-wrap gap-3">
+              <View
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                  gap: 10,
+                }}
+              >
                 <Each of={quotaEntries()} key={(entry) => entry.key}>
                   {(entry) => (
-                    <View class="min-w-40 flex-1 flex-row items-center justify-between gap-2">
-                      <Text class="text-xs text-muted-foreground">{entry().label}</Text>
-                      <Text class="text-sm font-medium tabular-nums text-foreground">
+                    <View class="flex-row items-baseline justify-between gap-4">
+                      <Text class="text-[13px] leading-[19px] text-(--text-secondary)">
+                        {entry().label}
+                      </Text>
+                      <Text class="text-[13px] font-medium leading-[19px] tabular-nums text-foreground">
                         {entry().value}
                       </Text>
                     </View>
@@ -499,11 +492,11 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
       </If>
 
       <If when={!row().metricsAvailable}>
-        <View class="gap-1" testID="monitor-metrics-unavailable">
-          <Text class="text-sm font-medium text-foreground">
+        <View class="mt-5 gap-2 border-t border-(--border-strong) pt-4" testID="monitor-metrics-unavailable">
+          <Text class="text-[20px] font-semibold leading-[26px] text-foreground">
             {t("monitor.inspector.noMetricsTitle")}
           </Text>
-          <Text class="text-sm text-muted-foreground">
+          <Text class="max-w-[520px] text-[15px] leading-[23px] text-(--text-secondary)">
             {t("monitor.inspector.noMetricsHint")}
           </Text>
         </View>

@@ -29,8 +29,8 @@ cd servers/monitor/desktop && nsh check && nsh test
 cd servers/monitor/mobile && nsh check && nsh test
 
 # 构建插件产物（bundle.js + plugin.json + icon.svg + wasm，默认写 .build/plugins/com.wasmnest.monitor/）
-cd servers/monitor/desktop && pnpm run build
-cd servers/monitor/mobile && pnpm run build
+cd servers/monitor/desktop && node scripts/build.js
+cd servers/monitor/mobile && node scripts/build.js
 
 # 仓库编排（双端）
 node scripts/run-apps.mjs test:run --only=servers/monitor
@@ -49,4 +49,4 @@ NSH 界面构建只需要 `nsh` CLI；Rust 后端使用 pinned nightly 工具链
 - 移动端补齐 `storage` / `notify` 权限，与桌面共享预警设置与通知能力。
 - **已知缺口**：旧版「提供方自定义监控面板」依赖宿主 DOM 中介装载 `mountMonitorPanel`；NSH 宿主目前没有对应的
   `host.call` 装载契约，因此监控页不再渲染提供方面板页签（宿主侧已有 `SurfaceKind::MonitorPanel` 定义但未接装载 API）。
-  视觉截图 / 真宿主窗口验收尚未在本机完成（仅完成 `nsh test` 无头行为验证）。
+  2026-12-22 已完成真实桌面宿主 1440/1280/390 明暗截图核对（见 `DESIGN.md` 与 `.scratch/2026-12-21-ui-parity/shots/monitor/INDEX.md`）；Tauri 宿主窗口实跑待 G1，移动真机受 H7 阻塞。

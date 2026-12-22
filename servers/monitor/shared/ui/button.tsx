@@ -3,15 +3,16 @@ import { Text } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { RefreshGlyph } from "./glyph";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "contrast";
 export type ButtonSize = "sm" | "md";
 export type ButtonLayout = "center" | "row-start" | "row-between" | "column";
 
 const variantClass: Record<ButtonVariant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "bg-secondary text-secondary-foreground hover:bg-accent",
-  ghost: "bg-transparent text-foreground hover:bg-muted",
+  ghost: "bg-transparent text-foreground hover:bg-(--bg-hover)",
   danger: "bg-destructive text-primary-foreground hover:bg-destructive/90",
+  contrast: "bg-primary-foreground text-primary hover:opacity-90",
 };
 
 const sizeClass: Record<ButtonSize, string> = {
@@ -41,12 +42,8 @@ export function Button(props: {
 }) {
   const variant = variantClass[props.variant ?? "secondary"];
   const size = sizeClass[props.size ?? "md"];
-  const selected = props.selected
-    ? "bg-accent text-accent-foreground border-border-strong"
-    : props.bordered
-      ? "border-border bg-card"
-      : "border-transparent";
-  const disabled = props.disabled ? "opacity-40" : "active:scale-95";
+  const selected = props.selected ? "bg-card text-foreground" : "";
+  const disabled = props.disabled ? "opacity-55" : "active:scale-[0.98]";
   const layout =
     props.layout === "column"
       ? "flex-col items-stretch justify-start"
@@ -70,7 +67,7 @@ export function Button(props: {
       selected={props.selected}
       expanded={props.expanded}
       onPress={props.onPress}
-      class={`${layout} gap-1.5 border transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none motion-reduce:active:scale-100 ${variant} ${size} ${selected} ${disabled} ${props.class ?? ""}`}
+      class={`${layout} gap-1.5 ${props.variant === "ghost" ? "" : "border"} transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none motion-reduce:active:scale-100 ${variant} ${size} ${selected} ${disabled} ${props.class ?? ""}`}
     >
       {props.loadingGlyph ? <RefreshGlyph spinning={props.busy === true} /> : null}
       {content}

@@ -69,7 +69,7 @@ export function RefreshGlyph(props: { spinning: boolean }) {
       }}
       accessibilityElementsHidden
     >
-      <View class="h-3 w-3 rounded-full border-2 border-muted-foreground border-b-transparent" />
+      <View class="h-3 w-3 rounded-full border-2 border-current border-b-transparent" />
     </View>
   );
 }

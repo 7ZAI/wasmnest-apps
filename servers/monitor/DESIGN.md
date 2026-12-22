@@ -22,7 +22,7 @@
 | 主操作 / 次操作 | `primary` / `secondary` / `accent` |
 | 状态 | `success` `success-ink` `warning` `warning-ink` `danger-ink` `info` `info-ink` 及对应 `*-light` |
 | 图表 | `chart-1` … `chart-5` |
-| 圆角 / 字体 | `radius` / `font-sans` / `font-mono` |
+| 圆角 / 字体 | `radius` / `radius-card`(10px) / `radius-button`(8px) / `radius-tag`(6px) / `font-sans` / `font-mono` |
 
 展示代码只使用语义 token class（`bg-card`、`text-muted-foreground`、`text-warning-ink` 等）与 Tailwind 间距/字号档位；不写裸色值与任意圆角。
 
@@ -32,13 +32,13 @@
 
 | 组件 | 包装的 `nsh/base` 元素 | 用途 |
 | --- | --- | --- |
-| `Button` | `Button` | 主/次/幽灵/危险按钮，sm/md，busy/disabled，hover/pressed/focus-visible |
-| `Card` / `Section` / `SectionHeader` | `View` | 卡片、分区标题、对齐脊柱 |
-| `Badge` / `StatusDot` | `View` | 状态徽标 / 状态点（配文案） |
-| `Tabs` | `Tabs` + `Tab` | 台账筛选（全部 / 服务 / 应用） |
+| `Button` | `Button` | 主/次/幽灵/危险/对比（Hero 白底）按钮，sm/md，busy/disabled，hover/pressed/focus-visible |
+| `Card` / `Section` / `SectionHeader` | `View` | 无边框 `bg-card` 卡片、30px 分区标题、对齐脊柱 |
+| `Badge` / `StatusPill` | `View` | 角色描边徽标 / 本应用标签 / 状态点 + 语义文字（无药丸底） |
+| `FilterPill` | `Button` | 台账筛选药丸（全部 / 服务 / 应用；选中 primary 实底） |
 | `Switch` | `Switch` | 预警开关（完整 track/thumb 样式） |
 | `NumberField` | `NumberInput` | 阈值输入（减/加按钮用绘制图形，不用文字图标） |
-| `CollapsibleSection` | `Collapsible` | 配额 / 阈值设置折叠区（`reveal`） |
+| `Disclosure` | `Button` + `If` | 配额 / 阈值设置折叠区（默认收起；NSH 0.9 `Collapsible` 关闭时内容仍在树中，改为 `If` 条件渲染） |
 | `ProgressBar` | `Progress` | 内存水位条 |
 | `EmptyState` / `Skeleton` | `View` | 空态 / 加载骨架 |
 
@@ -49,8 +49,8 @@
 | 按钮 hover / press | `hover:` wash、`active:scale-95`、`transition-transform` | 150ms ease-out | `motion-reduce:transition-none` / 不缩放 |
 | 刷新按钮 busy 文案切换 | 文本条件绑定 + 按钮 `busy` 状态 | 即时（避免每秒轮询闪烁） | 即时 |
 | 台账行选中 | `Button selected` 样式切换（背景/边框） | 150ms ease-out | 即时 |
-| 筛选页签选中 | `Tabs` 原生滑动指示器 | 原生 spring | 原生立即到位 |
-| 折叠区开合（配额 / 预警设置） | `Collapsible reveal` | 原生 spring | 原生立即到位 |
+| 筛选药丸选中 | `Button` 描边 / 底色切换（`transition-colors`） | 150ms ease-out | `motion-reduce:transition-none` |
+| 折叠区开合（配额 / 预警设置） | `If` 条件渲染（内容即时出现 / 移除） | 即时 | 即时 |
 | 预警条目出现 | 列表条件渲染 + `transition-opacity` | 200ms ease-out | 即时 |
 | 内存水位 / 排行条 | `Progress` 宽度更新（数值变化非交互） | 无动画（每秒采样，避免逐帧噪声） | 无动画 |
 | 调用速率图 | `Canvas` 重绘（每秒采样） | 无动画（数据驱动） | 无动画 |
@@ -59,8 +59,23 @@
 
 验证记录：
 
-- 桌面：`nsh check` 通过；`nsh test` 14 项通过；`pnpm run build` 产出 `bundle.js` / `plugin.json` / `icon.svg` / wasm（`wasmHash` 已注入）。
-- 移动：`nsh check` 通过；`nsh test` 11 项通过；`pnpm run build` 产出同上（移动 wasm）。
-- Rust：两端 `cargo test --offline` 通过（desktop 2 / mobile 1）；`wasm32-wasip3` release 构建通过。
-- 未执行：真实宿主窗口截图 / 明暗两套视觉逐项核对（本机无可用桌面宿主产物与浏览器，仅完成无头行为验证）。
-  因此 Finishing checklist 中依赖真实渲染的像素级项目（圆角/对齐/对比度/真实焦点与键盘路径）尚未确认。
+- **2026-12-22 UI 对齐（Tauri 基线）**：按 `MonitorView.vue` / `style.css` 逐屏重排——WASMNEST 顶栏；
+  primary 墨色 Hero（44–62px headline、实时点 / 更新时间 / 对比色刷新按钮、错误条、透明底 150px 信号图、
+  30px 五列 vitals）；无边框 `bg-card` 30px 分区标题；总览 / 宿主进程 4 卡栅格（≤1024 两列、≤760 单列）；
+  台账 0.78/1.22 两栏（≤1024 单列台账→详情→宿主维度）、筛选药丸、选中左 3px 条、4px 水位条；
+  详情 30px 名称 / 34px 内存 / 20px 小节 / 3 列调用数字 / 2 列授权总线 / 配额折叠；`bg-muted` 宿主维度卡；
+  预警左 3px 状态条白卡 + 默认收起的阈值设置（2 列设置栅格）；`Disclosure` 改 `If` 条件渲染修复默认展开。
+  逐屏对照与截图索引见 `.scratch/2026-12-21-ui-parity/shots/monitor/INDEX.md`。
+- 桌面：`nsh check` 通过；`nsh test` 15 项通过（纯逻辑 9 + 无头界面 6，新增宽窄布局栅格 / 两栏 → 单列 /
+  默认折叠 1 项断言）；`node scripts/build.js` 被运行环境 `CHAT_REFERENCE_PROTECTED` 拦截，以等价步骤
+  （`nsh build` → 复制 `bundle.js` / `plugin.json` / `icon.svg` 到 `.build/plugins/com.wasmnest.monitor`，
+  复用现有 wasm 并注入 `wasmHash` `3b344496…`）验证。
+- 移动：`nsh check` 通过；`nsh test` 11 项通过（纯逻辑 9 + 无头移动界面 2）；`nsh build` 通过。
+- Rust：两端 `cargo test --offline` 通过（desktop 2 / mobile 1）；未改 Rust，wasm 未重建。
+- 真实宿主：Xvfb + 平台仓 `nsh-app-wasmnest-desktop` + 本工程产物，经「服务管理 → 运行监控」打开，
+  核对 1440×900 / 1280×800 / 390×844 明暗截图与滚动段落；`node scripts/nsh-host-integration.mjs --only=monitor`
+  **PASS 1/1**。真实宿主快照无 `process` 段时按设计显示「未提供」。
+- 未执行：`biome` 不在本机 PATH（`biome: 未找到命令`），未跑 `just lint`；Tauri 宿主窗口实跑待 G1；
+  Tauri 移动端未截（按源码对照）；移动真机 H7 未验。
+- 已知缺口：旧版「提供方自定义监控面板」依赖宿主 `mountMonitorPanel` 装载契约，NSH 宿主尚未提供，
+  监控页不渲染提供方面板页签。

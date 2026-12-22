@@ -1,9 +1,9 @@
 import type { Accessor } from "nsh";
-import { platform, Text, View, windowSize } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import { formatBytes, formatNumber, formatRatio } from "../format";
-import type { LedgerFilter, MonitorStore } from "../store";
+import type { MonitorStore } from "../store";
 import type { PluginRow } from "../types";
-import { Badge, Button, Card, Meter, Section, StatusPill, Tabs } from "../ui";
+import { Badge, Button, FilterPill, Meter, Section, StateDot } from "../ui";
 import {
   memoryRatioOfRow,
   memoryToneOfRow,
@@ -11,9 +11,29 @@ import {
   quotaMemoryOfRow,
   stateTone,
   trapTotalOf,
+  type Tone,
 } from "../view";
 import { PluginInspector } from "./PluginInspector";
 import { SystemPanel } from "./SystemPanel";
+
+function stateTextClass(state: PluginRow["state"]): string {
+  switch (state) {
+    case "running":
+      return "text-success-ink";
+    case "degraded":
+    case "approval":
+      return "text-warning-ink";
+    case "error":
+      return "text-danger-ink";
+    default:
+      return "text-(--text-secondary)";
+  }
+}
+
+function dotTone(state: PluginRow["state"]): Exclude<Tone, "info"> {
+  const tone = stateTone(state);
+  return tone === "info" ? "neutral" : tone;
+}
 
 function LedgerRow(props: { store: MonitorStore; row: Accessor<PluginRow>; selected: boolean }) {
   const store = props.store;
@@ -25,129 +45,191 @@ function LedgerRow(props: { store: MonitorStore; row: Accessor<PluginRow>; selec
     <Button
       variant="ghost"
       selected={props.selected}
-      bordered
       testID={`monitor-plugin-${row().id}`}
       accessibilityLabel={`${t("monitor.ledger.select", { name: row().name })}`}
       onPress={() => store.selectedId.set(row().id)}
       layout="column"
-      class="w-full gap-1.5 rounded-(--radius) p-3 hover:bg-muted"
+      class="relative w-full gap-1.5 rounded-(--radius-card) px-4 pt-3.5 pb-3 hover:bg-(--bg-hover)"
     >
-      <View class="w-full gap-1.5">
-        <View class="flex-row flex-wrap items-center gap-2">
-          <StatusPill
-            tone={stateTone(row().state)}
-            label={t(`monitor.state.${row().state}`)}
-            testID={`monitor-state-${row().id}`}
-          />
-          <Text class="text-sm font-medium text-foreground">{row().name}</Text>
+      <If when={props.selected}>
+        <View
+          class="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-[2px] bg-primary"
+          accessibilityElementsHidden
+        />
+      </If>
+      <View class="w-full gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <StateDot tone={dotTone(row().state)} class="h-2 w-2" />
+          <Text
+            class="min-w-0 text-[15px] font-semibold leading-[20px] text-foreground"
+            style={{ numberOfLines: 1 }}
+          >
+            {row().name}
+          </Text>
           <If when={!!row().version}>
-            <Text class="text-xs text-muted-foreground">{row().version ?? ""}</Text>
+            <Text class="shrink-0 text-[13px] leading-[18px] text-muted-foreground">
+              {row().version ?? ""}
+            </Text>
           </If>
           <If when={roleText(row().kind, t) !== ""}>
             <Badge testID={`monitor-role-${row().id}`}>{roleText(row().kind, t)}</Badge>
           </If>
           <If when={row().id === store.bridge.params.appId}>
-            <Badge>{t("monitor.self")}</Badge>
+            <Badge variant="tag">{t("monitor.self")}</Badge>
           </If>
+          <Text
+            class={`ml-auto shrink-0 text-[13px] leading-[18px] ${stateTextClass(row().state)}`}
+            testID={`monitor-state-${row().id}`}
+          >
+            {t(`monitor.state.${row().state}`)}
+          </Text>
         </View>
-        <Text class="text-xs text-muted-foreground">
+        <Text
+          class="text-[13px] leading-[19px] text-muted-foreground"
+          style={{ numberOfLines: 1 }}
+        >
           {row().id}
         </Text>
-        <If when={row().metricsAvailable}>
-          <View class="w-full gap-1.5">
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="text-xs tabular-nums text-foreground">
-                {formatBytes(row().metrics.memory_current_bytes)}
-                <Text class="text-muted-foreground">
-                  {` / ${
-                    quotaMemoryOfRow(row()) === null
-                      ? "—"
-                      : formatBytes(quotaMemoryOfRow(row()))
-                  }`}
-                </Text>
-              </Text>
-              <Text class="text-xs tabular-nums text-muted-foreground">
-                {ratio() === null ? "—" : formatRatio(ratio())}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {t("monitor.ledger.calls", {
-                  n: formatNumber(row().metrics.calls_total),
-                })}
-              </Text>
-              <If when={trapTotalOf(row()) > 0}>
-                <Text class="text-xs font-medium tabular-nums text-danger-ink">
-                  {`${formatNumber(trapTotalOf(row()))} Trap`}
-                </Text>
-              </If>
-            </View>
-            <Meter
-              ratio={ratio()}
-              tone={memoryToneOfRow(row())}
-              label={t("monitor.ledger.select", { name: row().name })}
-            />
-          </View>
-        </If>
-        <If when={!row().metricsAvailable}>
-          <Text class="text-xs text-warning-ink">
-            {t("monitor.ledger.metricsUnavailable")}
-          </Text>
-        </If>
       </View>
+
+      <If when={row().metricsAvailable}>
+        <View class="w-full gap-2">
+          <View class="mt-0.5 flex-row flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <Text class="text-sm font-medium tabular-nums text-foreground">
+              {formatBytes(row().metrics.memory_current_bytes)}
+              <Text class="font-normal text-(--text-secondary)">
+                {` / ${
+                  quotaMemoryOfRow(row()) === null
+                    ? "—"
+                    : formatBytes(quotaMemoryOfRow(row()))
+                }`}
+              </Text>
+            </Text>
+            <Text class="text-sm tabular-nums text-(--text-secondary)">
+              {ratio() === null ? "—" : formatRatio(ratio())}
+            </Text>
+            <Text class="text-sm tabular-nums text-(--text-secondary)">
+              {t("monitor.ledger.calls", {
+                n: formatNumber(row().metrics.calls_total),
+              })}
+            </Text>
+            <If when={trapTotalOf(row()) > 0}>
+              <Text class="text-sm font-semibold tabular-nums text-danger-ink">
+                {`${formatNumber(trapTotalOf(row()))} Trap`}
+              </Text>
+            </If>
+          </View>
+          <Meter
+            ratio={ratio()}
+            tone={memoryToneOfRow(row())}
+            label={t("monitor.ledger.select", { name: row().name })}
+            size="thin"
+          />
+        </View>
+      </If>
+      <If when={!row().metricsAvailable}>
+        <Text class="text-sm leading-[20px] font-medium text-warning-ink">
+          {t("monitor.ledger.metricsUnavailable")}
+        </Text>
+      </If>
     </Button>
+  );
+}
+
+function LedgerList(props: { store: MonitorStore }) {
+  const store = props.store;
+  return (
+    <View class="w-full flex-col gap-1.5" testID="monitor-plugin-list">
+      <Each of={store.filteredRows()} key={(row) => row.id}>
+        {(row) => (
+          <LedgerRow
+            store={store}
+            row={row}
+            selected={store.selectedRow()?.id === row().id}
+          />
+        )}
+      </Each>
+    </View>
   );
 }
 
 export function LedgerSection(props: { store: MonitorStore }) {
   const store = props.store;
   const t = store.t;
-  const wide = () => platform.desktop && windowSize().width >= 760;
+  const width = () => windowSize().width;
+  const wide = () => width() > 1024;
 
   return (
     <Section testID="monitor-ledger-section">
-      <View class="flex-row flex-wrap items-center justify-between gap-3">
-        <Text role="header" class="text-base font-semibold text-foreground">
-          {t("monitor.ledger.title")}
-        </Text>
-        <Tabs
-          items={store.filterOptions()}
-          selected={store.filter()}
-          onSelect={(id) => store.filter.set(id as LedgerFilter)}
-          accessibilityLabel={t("monitor.filter.aria")}
-          testID="monitor-filter-tabs"
-        />
-      </View>
-
-      <If when={!!store.hostInfoWarning() && !store.error()}>
-        <Card class="gap-1">
-          <Text class="text-sm text-warning-ink" testID="monitor-host-warning">
-            {t("monitor.hostInfoUnavailable")}
+      <View class="flex-row flex-wrap items-end justify-between gap-6">
+        <View class="flex-col items-start gap-3">
+          <Text
+            role="header"
+            class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] text-foreground"
+          >
+            {t("monitor.ledger.title")}
           </Text>
-          <Text class="text-xs text-muted-foreground">{store.hostInfoWarning()}</Text>
-        </Card>
-      </If>
-
-      <View class={wide() ? "flex-row items-start gap-4" : "gap-4"}>
-        <View class={`gap-4 ${wide() ? "flex-1 min-w-0" : "w-full"}`}>
-          <View class="w-full gap-2" testID="monitor-plugin-list">
-            <Each of={store.filteredRows()} key={(row) => row.id}>
-              {(row) => (
-                <LedgerRow
-                  store={store}
-                  row={row}
-                  selected={store.selectedRow()?.id === row().id}
+          <View testID="monitor-filter-tabs" class="flex-row flex-wrap gap-1.5">
+            <Each of={store.filterOptions()} key={(option) => option.id}>
+              {(option) => (
+                <FilterPill
+                  testID={option().testID}
+                  label={option().label}
+                  count={option().count}
+                  active={store.filter() === option().id}
+                  onPress={() => store.filter.set(option().id)}
                 />
               )}
             </Each>
+          </View>
+        </View>
+        <If when={!!store.hostInfoWarning() && !store.error()}>
+          <View class="max-w-[320px] gap-1">
+            <Text
+              testID="monitor-host-warning"
+              class="text-right text-[13px] leading-[19px] text-(--text-secondary)"
+            >
+              {t("monitor.hostInfoUnavailable")}
+            </Text>
+            <Text class="text-right text-[13px] leading-[19px] text-muted-foreground">
+              {store.hostInfoWarning() ?? ""}
+            </Text>
+          </View>
+        </If>
+      </View>
+
+      <If when={wide()}>
+        <View
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(320px, 0.78fr) minmax(0, 1.22fr)",
+            gap: 32,
+            alignItems: "start",
+          }}
+        >
+          <View class="min-w-0 flex-col gap-7">
+            <LedgerList store={store} />
+            <If when={store.systems().length > 0}>
+              <SystemPanel store={store} />
+            </If>
+          </View>
+          <View class="min-w-0">
+            <PluginInspector store={store} row={store.selectedRow} />
+          </View>
+        </View>
+      </If>
+
+      <If when={!wide()}>
+        <View class="w-full flex-col gap-7">
+          <LedgerList store={store} />
+          <View class="min-w-0">
+            <PluginInspector store={store} row={store.selectedRow} />
           </View>
           <If when={store.systems().length > 0}>
             <SystemPanel store={store} />
           </If>
         </View>
-
-        <View class={wide() ? "w-96 shrink-0" : "w-full"}>
-          <PluginInspector store={store} row={store.selectedRow} />
-        </View>
-      </View>
+      </If>
     </Section>
   );
 }

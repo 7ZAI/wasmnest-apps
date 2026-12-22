@@ -130,27 +130,17 @@ export function RuntimeSignal(props: {
     const width = Math.max(1, size.width);
     const height = Math.max(1, size.height);
     cx.clearRect(0, 0, width, height);
-    cx.strokeStyle = token("border");
-    cx.lineWidth = 1;
-    for (let i = 1; i <= 3; i++) {
-      const y = (height / 4) * i;
-      cx.beginPath();
-      cx.moveTo(0, y);
-      cx.lineTo(width, y);
-      cx.stroke();
-    }
-    const groups = segments();
-    if (groups.length === 0) return;
-    for (const group of groups) {
+    const ink = token("primary-foreground");
+    cx.strokeStyle = ink;
+    cx.lineWidth = 2;
+    cx.lineJoin = "round";
+    cx.lineCap = "round";
+    for (const group of segments()) {
       if (group.length < 2) continue;
       const coords = group.map((point) => ({ x: point.x * width, y: point.y * height }));
       cx.beginPath();
       cx.moveTo(coords[0].x, coords[0].y);
       for (let i = 1; i < coords.length; i++) cx.lineTo(coords[i].x, coords[i].y);
-      cx.strokeStyle = token("chart-1");
-      cx.lineWidth = 2;
-      cx.lineJoin = "round";
-      cx.lineCap = "round";
       cx.stroke();
 
       cx.beginPath();
@@ -158,13 +148,13 @@ export function RuntimeSignal(props: {
       for (const point of coords) cx.lineTo(point.x, point.y);
       cx.lineTo(coords[coords.length - 1].x, height);
       cx.closePath();
-      cx.globalAlpha = 0.12;
-      cx.fillStyle = token("chart-1");
+      cx.globalAlpha = 0.11;
+      cx.fillStyle = ink;
       cx.fill();
       cx.globalAlpha = 1;
     }
     cx.fillStyle = token("destructive");
-    for (const group of groups) {
+    for (const group of segments()) {
       for (const point of group) {
         if (point.trapDelta > 0) {
           cx.fillRect(point.x * width - 1.5, height - 12, 3, 10);
@@ -175,27 +165,31 @@ export function RuntimeSignal(props: {
     if (latest) {
       cx.beginPath();
       cx.arc(latest.x * width, latest.y * height, 4, 0, Math.PI * 2);
-      cx.fillStyle = token("chart-1");
+      cx.fillStyle = ink;
       cx.fill();
     }
   };
 
   return (
-    <View class="gap-3 rounded-(--radius) border border-border bg-background p-4" testID="monitor-signal">
-      <View class="flex-row flex-wrap items-start justify-between gap-3">
-        <View class="gap-1">
+    <View class="min-w-0 flex-col gap-3.5 text-primary-foreground" testID="monitor-signal">
+      <View class="flex-row items-start justify-between gap-4">
+        <View class="min-w-0">
           <View class="flex-row items-baseline gap-2">
-            <Text class="text-3xl font-semibold tabular-nums text-foreground">
+            <Text class="text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-primary-foreground">
               {currentRateText()}
             </Text>
-            <Text class="text-sm text-muted-foreground">{t("monitor.signal.perSecond")}</Text>
+            <Text class="text-sm text-primary-foreground/75">
+              {t("monitor.signal.perSecond")}
+            </Text>
           </View>
-          <Text class="text-sm text-muted-foreground">{t("monitor.signal.title")}</Text>
+          <Text class="mt-1.5 text-sm leading-[18px] text-primary-foreground/75">
+            {t("monitor.signal.title")}
+          </Text>
         </View>
-        <View class="items-end gap-1">
-          <Text class="text-xs text-muted-foreground">{windowText()}</Text>
+        <View class="flex-col items-end gap-[3px]">
+          <Text class="text-[13px] leading-[18px] text-primary-foreground/75">{windowText()}</Text>
           <If when={peakRate() !== null}>
-            <Text class="text-xs text-muted-foreground">
+            <Text class="text-[13px] leading-[18px] text-primary-foreground/75">
               {t("monitor.signal.peak", { n: formatNumber(peakRate()) })}
             </Text>
           </If>
@@ -204,13 +198,19 @@ export function RuntimeSignal(props: {
       <View
         role="image"
         accessibilityLabel={chartLabel()}
-        class="h-36 w-full overflow-hidden rounded-(--radius) border border-border bg-card"
+        class="relative flex h-[150px] w-full items-center justify-center"
       >
-        <Canvas draw={draw} class="h-full w-full" />
+        <If when={segments().length > 0}>
+          <View class="h-full w-full">
+            <Canvas draw={draw} class="h-full w-full" />
+          </View>
+        </If>
+        <If when={segments().length === 0}>
+          <Text class="text-sm leading-[21px] text-primary-foreground/75">
+            {t("monitor.signal.starting")}
+          </Text>
+        </If>
       </View>
-      <If when={segments().length === 0}>
-        <Text class="text-sm text-muted-foreground">{t("monitor.signal.starting")}</Text>
-      </If>
     </View>
   );
 }

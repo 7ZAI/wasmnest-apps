@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import {
   formatBytes,
   formatNumber,
@@ -9,12 +9,14 @@ import {
 } from "../format";
 import type { MonitorStore } from "../store";
 import type { HostProcessMetrics, ProcessSample, ProcessScope } from "../types";
-import { Card, Section, SectionHeader } from "../ui";
+import { Meter, Section, SectionHeader } from "../ui";
 
 export function HostProcessPanel(props: { store: MonitorStore }) {
   const store = props.store;
   const t = store.t;
   const metrics = () => store.hostProcess();
+  const width = () => windowSize().width;
+  const columns = () => (width() <= 760 ? 1 : width() <= 1024 ? 2 : 4);
 
   const webview = () => metrics()?.webview;
   const webviewPresent = () => webview()?.present === true;
@@ -65,42 +67,53 @@ export function HostProcessPanel(props: { store: MonitorStore }) {
     value: string,
     note: string,
     testID: string,
-    options: { muted?: boolean; wide?: boolean } = {},
+    options: { muted?: boolean } = {},
   ) => (
-    <Card testID={testID} class={`gap-1 ${options.wide ? "min-w-64 flex-1" : "min-w-36 flex-1"}`}>
-      <Text class="text-xs text-muted-foreground">{label}</Text>
+    <View
+      testID={testID}
+      class="min-w-0 flex-col gap-1.5 rounded-(--radius-card) bg-card px-5 pt-[18px] pb-4"
+    >
+      <Text class="text-xs uppercase tracking-[0.08em] text-muted-foreground">{label}</Text>
       <Text
-        class={`text-xl font-semibold tabular-nums ${
-          options.muted ? "text-muted-foreground" : "text-foreground"
+        class={`text-[30px] font-semibold leading-[33px] tracking-[-0.03em] tabular-nums ${
+          options.muted ? "text-(--text-secondary)" : "text-foreground"
         }`}
       >
         {value}
       </Text>
-      <Text class="text-xs text-muted-foreground">{note}</Text>
-    </Card>
+      <Text class="text-[12.5px] leading-[18px] text-(--text-secondary)">{note}</Text>
+    </View>
   );
 
   return (
     <Section testID="monitor-process">
       <SectionHeader title={t("monitor.process.title")} />
       <If when={!metrics()}>
-        <Card testID="monitor-process-unavailable">
-          <Text class="text-sm text-muted-foreground">
-            {t("monitor.process.unavailable")}
-          </Text>
-        </Card>
+        <Text
+          testID="monitor-process-unavailable"
+          class="text-[13px] leading-[19px] text-(--text-secondary)"
+        >
+          {t("monitor.process.unavailable")}
+        </Text>
       </If>
       <If when={!!metrics() && metrics()?.available !== true}>
-        <Card testID="monitor-process-unavailable">
-          <Text class="text-sm text-muted-foreground">
-            {t("monitor.process.notSampled")}
-            <If when={!!metrics()?.reason}>{` · ${metrics()?.reason ?? ""}`}</If>
-          </Text>
-        </Card>
+        <Text
+          testID="monitor-process-unavailable"
+          class="text-[13px] leading-[19px] text-(--text-secondary)"
+        >
+          {t("monitor.process.notSampled")}
+          <If when={!!metrics()?.reason}>{` · ${metrics()?.reason ?? ""}`}</If>
+        </Text>
       </If>
       <If when={metrics()?.available === true}>
-        <View class="gap-3">
-          <View class="flex-row flex-wrap gap-3">
+        <View class="gap-[18px]">
+          <View
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))`,
+              gap: 12,
+            }}
+          >
             {card(
               t("monitor.process.scope.self"),
               pssText(metrics()?.self),
@@ -126,63 +139,82 @@ export function HostProcessPanel(props: { store: MonitorStore }) {
                 : noteOf(metrics()?.otherChildren, true),
               "monitor-process-other",
             )}
-            <Card testID="monitor-process-tree" class="min-w-64 flex-1 gap-2">
-              <Text class="text-xs text-muted-foreground">{t("monitor.process.scope.tree")}</Text>
-              <Text class="text-xl font-semibold tabular-nums text-foreground">
+            <View
+              testID="monitor-process-tree"
+              class="min-w-0 flex-col gap-1.5 rounded-(--radius-card) bg-card px-5 pt-[18px] pb-4"
+            >
+              <Text class="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+                {t("monitor.process.scope.tree")}
+              </Text>
+              <Text class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] tabular-nums text-foreground">
                 {pssText(metrics()?.tree)}
               </Text>
-              <Text class="text-xs text-muted-foreground">
+              <Text class="text-[12.5px] leading-[18px] text-(--text-secondary)">
                 {noteOf(metrics()?.tree, true)}
               </Text>
               <If when={webviewPresent()}>
-                <View class="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <View
-                    class="h-full rounded-full bg-info"
-                    style={{
-                      width: `${
-                        webviewShare() === null ? 0 : Math.min(1, Math.max(0, webviewShare() ?? 0)) * 100
-                      }%`,
-                    }}
-                  />
-                </View>
-                <Text class="text-sm text-info-ink">
+                <Meter
+                  ratio={webviewShare()}
+                  tone="ok"
+                  label={t("monitor.process.webviewShare")}
+                  size="thin"
+                  class="mt-1.5"
+                />
+                <Text class="text-[13px] tabular-nums text-success-ink">
                   {webviewShare() === null ? "—" : formatRatio(webviewShare())}{" "}
-                  {t("monitor.process.webviewShare")}
+                  <Text class="text-[13px] text-(--text-secondary)">
+                    {t("monitor.process.webviewShare")}
+                  </Text>
                 </Text>
               </If>
-            </Card>
+            </View>
           </View>
 
           <If when={detailRows().length > 0}>
-            <Card testID="monitor-process-details" class="gap-2">
-              <Text class="text-sm font-medium text-foreground">
+            <View testID="monitor-process-details" class="gap-2.5">
+              <Text class="text-xs uppercase tracking-[0.08em] text-muted-foreground">
                 {t("monitor.process.details")}
               </Text>
-              <Each of={detailRows()} key={(sample) => String(sample.pid)}>
-                {(sample) => (
-                  <View class="flex-row items-center gap-3">
-                    <Text class="w-40 text-sm text-foreground">
-                      {sample().name || `pid ${sample().pid}`}
-                    </Text>
-                    <Text class="w-24 text-right text-sm tabular-nums text-foreground">
-                      {rowPss(sample())}
-                    </Text>
-                    <Text class="w-16 text-right text-xs tabular-nums text-muted-foreground">
-                      {rowCpu(sample())}
-                    </Text>
-                    <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                      <View
-                        class="h-full rounded-full bg-info"
-                        style={{ width: `${rowCpuScale(sample()) * 100}%` }}
-                      />
+              <View class="gap-2">
+                <Each of={detailRows()} key={(sample) => String(sample.pid)}>
+                  {(sample) => (
+                    <View
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "minmax(120px, 1.1fr) auto auto minmax(80px, 1fr)",
+                        alignItems: "center",
+                        gap: 12,
+                      }}
+                    >
+                      <Text
+                        class="text-[13px] text-foreground"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {sample().name || `pid ${sample().pid}`}
+                      </Text>
+                      <Text class="text-[13px] tabular-nums text-foreground">
+                        {rowPss(sample())}
+                      </Text>
+                      <Text class="text-[13px] tabular-nums text-(--text-secondary)">
+                        {rowCpu(sample())}
+                      </Text>
+                      <View class="h-[3px] w-full overflow-hidden rounded-[2px] bg-(--bg-hover)">
+                        <View
+                          class="h-full rounded-[2px] bg-success-ink opacity-70"
+                          style={{ width: `${rowCpuScale(sample()) * 100}%` }}
+                        />
+                      </View>
                     </View>
-                  </View>
-                )}
-              </Each>
-            </Card>
+                  )}
+                </Each>
+              </View>
+            </View>
           </If>
 
-          <Text class="text-xs text-muted-foreground" testID="monitor-process-hint">
+          <Text
+            class="text-[12.5px] leading-[19px] text-muted-foreground"
+            testID="monitor-process-hint"
+          >
             {cpuHint() ?? t("monitor.process.noCores")}
           </Text>
         </View>
