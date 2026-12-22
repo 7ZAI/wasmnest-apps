@@ -55,7 +55,7 @@
 | `desktop/src/__tests__/`       | `nsh test`：纯逻辑 + 无头界面                                                                                 |
 | `shared/BenchApp.tsx`          | 测量面板：模式 / 体积档、三段计时、结果 `List`、错误可见                                                     |
 | `shared/bench.ts`              | 纯逻辑：档位 / 模式、载荷缓存、UTF-8 字节长度、耗时格式化、`benchRecorder` 记录器                             |
-| `shared/ui.tsx`                | 自有 `ui` 层：Button / Card / SectionHeader / Hint / Tag / ErrorNotice / EmptyState                           |
+| `shared/ui/`                | 自有 `ui` 层：Button / Card / CardGrid（G3 自适应卡片参考实现）/ Segmented / SectionHeader / Hint / Tag / ErrorNotice / EmptyState |
 | `rust/src/lib.rs`              | 插件实现：`bench.noop` / `bench.echo`、模式校验、FNV-1a 64、单测（行为不变）                                  |
 | `plugin.json`                  | 清单：无权限、两条命令、`platform: "desktop"`，`ui: { contract: "nsh-ui/1", entry: "bundle.js", ... }`        |
 | `scripts/build.js`             | `nsh build` → cargo（`wasm32-wasip3`）→ 复制产物 → 注入 wasmHash；支持 `--watch` / `--frontend-only` / `--rust-only` |
@@ -91,14 +91,14 @@
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；构建环境约定（sccache、共享 target-dir、禁止 `CARGO_INCREMENTAL=1`）见 `AGENTS.md`。
+> 工具链为 `just` + Biome（Rust 原生，零 npm 依赖）；构建环境约定（sccache、共享 target-dir、禁止 `CARGO_INCREMENTAL=1`）见 `AGENTS.md`。
 
 | 命令                                     | 说明                                                                   |
 | ---------------------------------------- | ---------------------------------------------------------------------- |
-| `pnpm run dev`                           | `build.js --watch`：改前端 / Rust 自动重建产物                         |
-| `pnpm run build`                         | 全量构建，产物落 `.build/plugins/com.wasmnest.latency-bench/`          |
-| `pnpm run build:frontend` / `build:rust` | 分段构建（`build:rust` 直接编 wasip3 WASM）                            |
-| `pnpm run test:run`                      | `nsh test`（无头界面 + 纯逻辑；`nsh check` 做类型检查）                |
+| `node scripts/build.js --watch`                           | `build.js --watch`：改前端 / Rust 自动重建产物                         |
+| `node scripts/build.js`                         | 全量构建，产物落 `.build/plugins/com.wasmnest.latency-bench/`          |
+| `node scripts/build.js --frontend-only` / `--rust-only` | 分段构建（`build:rust` 直接编 wasip3 WASM）                            |
+| `nsh test`                      | `nsh test`（无头界面 + 纯逻辑；`nsh check` 做类型检查）                |
 | `cargo test --offline --manifest-path apps/latency-bench/desktop/rust/Cargo.toml` | Rust native 单测（5 个用例） |
 
 产物目录包含 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_latency_bench.wasm`，清单里的 `wasmHash` 由构建期注入。
@@ -106,8 +106,8 @@
 ## 测试
 
 - **Rust 单测**：`bench.noop` 形状恒定；`ack` 不携带载荷本体；`full` 原样回环；缺字段 / 非法模式显性报错；未知命令显式拒绝。
-- **`nsh test`**：纯逻辑 7 项（档位 / 字节口径 / 载荷缓存 / 耗时格式化 / `len`+`hash` 元数据 / 行文案 / 记录器）；无头界面 4 项（初始渲染与根路由自报、`0 B` 走 `bench.noop` 并显示记录行、`ack` / `full` 命令参数与 `len`/`hash` 展示、宿主拒绝错误可见）。
-- **真实宿主目验**：旧 Tauri WDIO E2E 已随 Tauri 退役；真实宿主点击矩阵待平台 NSH 播放器可用后按新形态补验。
+- **`nsh test`**：纯逻辑 7 项（档位 / 字节口径 / 载荷缓存 / 耗时格式化 / `len`+`hash` 元数据 / 行文案 / 记录器）；无头界面 7 项（初始渲染与根路由自报、`0 B` 走 `bench.noop` 并显示记录行、`ack` / `full` 命令参数与 `len`/`hash` 展示、宿主拒绝错误可见、`cardColumns` 断点、档位栅格 4-2-1 列实测、390 宽结果行换行不裁切）。
+- **真实宿主目验**：平台 NSH 桌面宿主下完成首屏 / 点击 `0 B (noop)` 出结果行 / 切 `full` 跑 `1 KB` 的真实命令往返，并截取 1440×900 / 1280×800 / 390×844 明暗两套截图（明细与缺口见 `DESIGN.md` 验证记录）。
 
 ## 排障
 
