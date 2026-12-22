@@ -179,6 +179,12 @@ const zhCN: Record<string, string> = {
 
   'pairing.tab.pairing': '设备配对',
   'pairing.tab.devices': '设备列表',
+  'hub.manualAddress': '桌面地址',
+  'hub.manualAddressHint': '地址通过配对码或中继自动发现，当前宿主不支持手动填写地址。',
+  'hub.connectionHistory': '连接历史',
+  'hub.connectionHistoryEmpty': '暂无最近连接',
+  'hub.processing': '正在处理…',
+  'hub.biometricHint': '若设备未设置生物识别，此入口会提示不可用。',
 
   'pairing.code.title': '配对码连接',
   'pairing.code.generate': '生成配对码',
@@ -1478,6 +1484,17 @@ const zhCN: Record<string, string> = {
 
   // ==================== 项目与运行（ADR 0003 / issue #23 M2） ====================
   'project.sidebar.title': '项目',
+  'project.sort.label': '排序',
+  'project.sort.recent': '最近活动',
+  'project.sort.name': '名称',
+  'project.sort.runs': '运行数',
+  'project.filter.all': '全部环境',
+  'project.files.diff': '差异',
+  'project.files.diffBinary': '二进制文件，无法显示差异',
+  'project.files.diffEmpty': '没有未提交改动',
+  'project.run.started': '已启动 {name}',
+  'project.workbench.unmigratedBody': '该功能尚未迁移',
+  'project.workbench.unmigratedTitle': '尚未迁移',
 
   // 项目管理动作
   'project.button.refresh': '刷新',
@@ -2216,6 +2233,20 @@ const zhCN: Record<string, string> = {
   'terminal.resizeConfirm': '当前有其它端正在渲染该终端，是否强制把尺寸切换到此端？',
   'terminal.resizeForce': '强制切换',
   'terminal.sendFailed': '输入发送失败。',
+  'session.terminal.fontFamily': '字体',
+  'session.terminal.fontDefault': '默认等宽（跟随主题）',
+  'session.terminal.lineHeight': '行距',
+  'session.terminal.cursor': '光标',
+  'session.terminal.cursorBlock': '方块',
+  'session.terminal.cursorBar': '竖线',
+  'session.terminal.themeFixed': '固定色板',
+  'session.terminal.themeUnavailable':
+    '终端主题色板由宿主固定（内置 ANSI 16 色，前景 / 背景跟随应用主题），当前不支持切换主题。',
+  'session.terminal.bgImageUnavailableShort': '不可用',
+  'session.terminal.bgImageUnavailable': '背景图在当前 NSH 宿主不可用（宿主未提供终端背景图命令）。',
+  'session.terminal.connected': '已连接',
+  'session.terminal.reconnecting': '重连中…',
+  'session.terminal.connectionLost': '连接已断开',
 }
 
 export default zhCN

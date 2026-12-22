@@ -4,11 +4,10 @@
  * 切片 1 提供：六项导航（移动四项）、路由分发、返回键、主题 / i18n 跟随、
  * Toast、服务状态与设置基础面。业务页面由后续切片替换占位组件。
  */
-import type { JSX } from "nsh";
-import { cleanup, Scroll, signal, Text, View } from "nsh";
+import { cleanup, safeArea, Scroll, signal, Text, View } from "nsh";
 import type { BedcodeStore } from "./store";
-import type { AppRoute, MenuItem } from "./types";
-import { Button, Card, ConfirmDialog, IconButton, StatusDot, TextField } from "./ui";
+import type { MenuItem } from "./types";
+import { Button, Card, ConfirmDialog, IconButton, RefreshGlyph, StatusDot, TextField } from "./ui";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ServerPage } from "./pages/ServerPage";
 import { PairingPage } from "./pages/PairingPage";
@@ -19,6 +18,7 @@ import { ProjectsPage } from "./projects/ProjectsPage";
 import { ProjectWorkbenchPage } from "./projects/ProjectWorkbenchPage";
 import { TerminalPage } from "./terminal/TerminalPage";
 import { TasksPage } from "./tasks/TasksPage";
+import { MobileTasksPage } from "./mobile/tasks/MobileTasksPage";
 import { OrchestrationsPage } from "./orchestration/OrchestrationsPage";
 import { OrchestrationDetailPage } from "./orchestration/OrchestrationDetailPage";
 
@@ -205,7 +205,8 @@ function MobileNav(props: { store: BedcodeStore; active: string; onSelect: (id: 
   return (
     <View
       testID="bedcode-mobile-nav"
-      class="flex-row shrink-0 border-t border-border bg-card px-1 pb-1"
+      class="flex-row shrink-0 border-t border-border bg-card px-1 pt-1"
+      style={{ paddingBottom: Math.max(safeArea().bottom, 4) }}
     >
       <Each of={MOBILE_NAV} key={(tab) => tab.id}>
         {(tab) => (
@@ -216,7 +217,7 @@ function MobileNav(props: { store: BedcodeStore; active: string; onSelect: (id: 
             accessibilityLabel={store.t(tab().labelKey)}
             selected={props.active === tab().id}
             onPress={() => props.onSelect(tab().id)}
-            class="flex-1 flex-col items-center gap-1 py-2"
+            class="flex-1 flex-col items-center gap-1 py-2 min-h-11"
           >
             <NavGlyph path={tab().icon} />
             <Text class="text-xs">{store.t(tab().labelKey)}</Text>
@@ -291,7 +292,12 @@ function RouteView(props: { store: BedcodeStore }) {
         <OrchestrationDetailPage store={store} orchestrationId={route().params.id ?? ""} />
       </If>
       <If when={route().name === "tasks"}>
-        <TasksPage store={store} />
+        <If when={store.isMobile}>
+          <MobileTasksPage store={store} />
+        </If>
+        <If when={!store.isMobile}>
+          <TasksPage store={store} />
+        </If>
       </If>
       <If when={route().name === "pairing"}>
         <If when={store.isMobile}>
@@ -349,6 +355,31 @@ function MobileUnavailablePage(props: { store: BedcodeStore; titleKey: string })
 export function AppShell(props: { store: BedcodeStore }) {
   const store = props.store;
   const collapsed = signal(false);
+  const mobileConnected = signal(false);
+
+  const isTerminalRoute = () => store.route().name === "terminal-window";
+  const showMobileTopBar = () => {
+    const name = store.route().name;
+    return store.isMobile && (name === "tasks" || name === "settings");
+  };
+  const mobileTopTitle = () =>
+    store.route().name === "tasks" ? store.t("app.nav.tasks") : store.t("app.title");
+
+  async function refreshMobileTunnel(): Promise<void> {
+    if (!store.isMobile) return;
+    try {
+      const status = await store.commands.invoke<{ started?: boolean }>("bedcode.tunnel-status", {});
+      mobileConnected.set(status?.started === true);
+    } catch (e) {
+      mobileConnected.set(false);
+      console.warn("[BedCode] mobile tunnel status unavailable", e);
+    }
+  }
+  if (store.isMobile) {
+    queueMicrotask(() => void refreshMobileTunnel());
+    const offTunnel = store.commands.on("bedcode-tunnel-event", () => void refreshMobileTunnel());
+    cleanup(offTunnel);
+  }
 
   const unregisterBack = store.registerBack(() => {
     const current = store.route();
@@ -396,10 +427,41 @@ export function AppShell(props: { store: BedcodeStore }) {
       </If>
 
       <If when={store.isMobile}>
-        <View class="min-h-0 flex-1 flex-col overflow-hidden">
-          <Scroll class="min-w-0 flex-1">
-            <RouteView store={store} />
-          </Scroll>
+        <View
+          class="min-h-0 flex-1 flex-col overflow-hidden"
+          style={{ paddingTop: isTerminalRoute() ? 0 : safeArea().top }}
+        >
+          <If when={showMobileTopBar()}>
+            <View testID="bedcode-mobile-topbar" class="flex-row items-center gap-2 px-4 pb-2 pt-1 shrink-0">
+              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                <Text role="header" class="text-base font-semibold text-foreground">
+                  {mobileTopTitle()}
+                </Text>
+                <StatusDot tone={mobileConnected() ? "ok" : "idle"} />
+                <Text class="text-xs text-muted-foreground" testID="mobile-topbar-status">
+                  {mobileConnected()
+                    ? store.t("app.status.connected")
+                    : store.t("app.status.disconnected")}
+                </Text>
+              </View>
+              <IconButton
+                size="md"
+                testID="mobile-topbar-refresh"
+                accessibilityLabel={store.t("app.refresh")}
+                onPress={() => void refreshMobileTunnel()}
+              >
+                <RefreshGlyph />
+              </IconButton>
+            </View>
+          </If>
+          <If when={isTerminalRoute()}>
+            <TerminalPage store={store} sessionId={store.route().params.id ?? ""} />
+          </If>
+          <If when={!isTerminalRoute()}>
+            <Scroll class="min-w-0 flex-1">
+              <RouteView store={store} />
+            </Scroll>
+          </If>
           <MobileNav store={store} active={mobileTab()} onSelect={onMobileSelect} />
         </View>
       </If>

@@ -34,6 +34,23 @@ const DEFAULT_PLUGINS_DIR = join('.build', 'plugins')
 const PLUGIN_ID = 'com.wasmnest.bedcode'
 const RUST_LIB_NAME = 'bedcode_plugin_terminal_session'
 
+// 内嵌 worker：与 plugin.json `workers[]` 逐条对应（宿主按 plugin_dir/worker/<file> 定位）。
+// worker 与主插件同走 wasm32-wasip3；两个 worker 各自独立 crate。
+const WORKER_DIR = 'worker'
+const WORKERS = [
+  { name: 'outline', file: 'outline.wasm', crateDir: 'worker', libName: 'bedcode_outline_worker' },
+  { name: 'usage', file: 'usage.wasm', crateDir: 'worker-usage', libName: 'bedcode_usage_worker' },
+]
+
+/** 随包 Agent hook 脚本（部署到用户项目里的集成入口，hooks.rs 按名取用）。 */
+const HOOK_SCRIPTS = [
+  'auto_task_hook.py',
+  'codex_task_hook.py',
+  'wasmnest_bridge_pi.ts',
+  'wasmnest_bridge_opencode.ts',
+  'wasmnest_acp_sidecar.mjs',
+]
+
 const DEBUG_MODE = !!process.env.WASMNEST_PLUGIN_DEBUG
 const WASM_PROFILE = DEBUG_MODE ? 'debug' : 'release'
 const CARGO_TARGET_DIR = resolveCargoTargetDir(ROOT, 'rust/Cargo.toml')
@@ -84,6 +101,46 @@ function preservePreviousWasm() {
   return kept
 }
 
+function preserveFromResources(relPath) {
+  const prev = resolve(RESOURCES_DIR, relPath)
+  if (!existsSync(prev)) return null
+  const tmp = mkdtempSync(join(tmpdir(), 'wasmnest-worker-keep-'))
+  const kept = join(tmp, basename(relPath))
+  copyFileSync(prev, kept)
+  return kept
+}
+
+/** `--frontend-only` 时 worker 与主 wasm 同理：保留上一份产物。 */
+function preservePreviousWorkers() {
+  return Object.fromEntries(
+    WORKERS.map(({ file }) => [file, preserveFromResources(`${WORKER_DIR}/${file}`)]),
+  )
+}
+
+function buildWorkers() {
+  console.log('\n[build] ====== Building embedded workers (WASM wasip3) ======')
+  const releaseFlag = DEBUG_MODE ? '' : ' --release'
+  for (const { crateDir } of WORKERS) {
+    const targetDir = resolveCargoTargetDir(ROOT, `${crateDir}/Cargo.toml`)
+    run(
+      `cargo build --target ${WASM_TARGET} --target-dir "${targetDir}" ` +
+        `--manifest-path ${crateDir}/Cargo.toml${releaseFlag}`,
+      { env: wasip3CargoEnv() },
+    )
+  }
+}
+
+/** 复制存在的可选随包资源（缺失即跳过）；flatten 时压平一级路径，落产物根。 */
+function copyOptionalFiles(files, flatten = false) {
+  for (const rel of files) {
+    const src = resolve(ROOT, rel)
+    if (!existsSync(src)) continue
+    const target = flatten ? basename(rel) : rel
+    cpSync(src, resolve(RESOURCES_DIR, target))
+    console.log(`[build] Copied ${rel}${flatten ? ` → ${target}` : ''}`)
+  }
+}
+
 function buildFrontend() {
   console.log('\n[build] ====== Building NSH interface (nsh build) ======')
   const distDir = resolve(ROOT, 'dist')
@@ -131,6 +188,44 @@ function copyArtifacts(opts = {}) {
     copyFileSync(wasmSource, wasmKeep)
   }
 
+  // worker 产物源必须在清空产物目录前解析（与主 wasm 同理）。
+  const workerSources = WORKERS.map((worker) => {
+    const targetDir = resolveCargoTargetDir(ROOT, `${worker.crateDir}/Cargo.toml`)
+    const otherProfile = DEBUG_MODE ? 'release' : 'debug'
+    const candidates = [
+      resolve(targetDir, WASM_TARGET, WASM_PROFILE, `${worker.libName}.wasm`),
+      resolve(targetDir, WASM_TARGET, otherProfile, `${worker.libName}.wasm`),
+      resolve(ROOT, worker.crateDir, 'target', WASM_TARGET, WASM_PROFILE, `${worker.libName}.wasm`),
+      resolve(
+        ROOT,
+        worker.crateDir,
+        'target',
+        WASM_TARGET,
+        otherProfile,
+        `${worker.libName}.wasm`,
+      ),
+    ]
+    if (opts.wasmRebuilt === false) {
+      const kept = opts.keptWorkers?.[worker.file]
+      if (kept && existsSync(kept)) candidates.unshift(kept)
+      candidates.unshift(resolve(RESOURCES_DIR, WORKER_DIR, worker.file))
+    }
+    const source = candidates.find((path) => existsSync(path))
+    if (!source) {
+      console.error(
+        `[build] ERROR: worker "${worker.name}" WASM not found at ${candidates.join(' or ')}`,
+      )
+      process.exit(1)
+    }
+    let copySource = source
+    if (source.startsWith(RESOURCES_DIR + sep)) {
+      const tmpDir = mkdtempSync(join(tmpdir(), 'wasmnest-worker-keep-'))
+      copySource = join(tmpDir, basename(source))
+      copyFileSync(source, copySource)
+    }
+    return { ...worker, source: copySource, origin: source }
+  })
+
   if (existsSync(RESOURCES_DIR)) rmSync(RESOURCES_DIR, { recursive: true })
   mkdirSync(RESOURCES_DIR, { recursive: true })
 
@@ -142,8 +237,21 @@ function copyArtifacts(opts = {}) {
   cpSync(resolve(ROOT, 'plugin.json'), resolve(RESOURCES_DIR, 'plugin.json'))
   const iconSrc = resolve(ROOT, 'icon.svg')
   if (existsSync(iconSrc)) cpSync(iconSrc, resolve(RESOURCES_DIR, 'icon.svg'))
+
+  // Agent hook 脚本按 <resource_dir>/<脚本名> 取用，复制时压平一级路径。
+  copyOptionalFiles(
+    HOOK_SCRIPTS.map((name) => `scripts/${name}`),
+    true,
+  )
   cpSync(wasmKeep, resolve(RESOURCES_DIR, `${RUST_LIB_NAME}.wasm`))
   console.log(`[build] Copied WASM: ${RUST_LIB_NAME}.wasm (from ${wasmSource})`)
+
+  // worker 产物：宿主按 plugin_dir/worker/<file> 定位，必须在产物里真实存在。
+  mkdirSync(resolve(RESOURCES_DIR, WORKER_DIR), { recursive: true })
+  for (const { name, file, source, origin } of workerSources) {
+    cpSync(source, resolve(RESOURCES_DIR, WORKER_DIR, file))
+    console.log(`[build] Copied worker "${name}": ${WORKER_DIR}/${file} (from ${origin})`)
+  }
 
   injectWasmHash(RESOURCES_DIR)
   console.log(`[build] Artifacts copied to: ${RESOURCES_DIR}`)
@@ -193,8 +301,9 @@ function startWatch() {
     timer = setTimeout(() => {
       try {
         const keptWasm = preservePreviousWasm()
+        const keptWorkers = preservePreviousWorkers()
         buildFrontend()
-        copyArtifacts({ wasmRebuilt: false, keptWasm })
+        copyArtifacts({ wasmRebuilt: false, keptWasm, keptWorkers })
       } catch (e) {
         console.error(`[build] watch rebuild failed: ${e.message}`)
       }
@@ -210,14 +319,17 @@ if (watchMode) {
   startWatch()
 } else if (frontendOnly) {
   const keptWasm = preservePreviousWasm()
+  const keptWorkers = preservePreviousWorkers()
   buildFrontend()
-  copyArtifacts({ wasmRebuilt: false, keptWasm })
+  copyArtifacts({ wasmRebuilt: false, keptWasm, keptWorkers })
 } else if (rustOnly) {
   buildRust()
+  buildWorkers()
   copyArtifacts()
 } else {
   buildFrontend()
   buildRust()
+  buildWorkers()
   copyArtifacts()
 }
 

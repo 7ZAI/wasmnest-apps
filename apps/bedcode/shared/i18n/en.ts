@@ -184,6 +184,13 @@ const en: Record<string, string> = {
 
   'pairing.tab.pairing': 'Device Pairing',
   'pairing.tab.devices': 'Device List',
+  'hub.manualAddress': 'Desktop address',
+  'hub.manualAddressHint':
+    'The address is discovered automatically through the pairing code or relay; manual entry is unavailable on this host.',
+  'hub.connectionHistory': 'Connection history',
+  'hub.connectionHistoryEmpty': 'No recent connections',
+  'hub.processing': 'Processing…',
+  'hub.biometricHint': 'If this device has no biometric set up, this entry reports unavailable.',
 
   'pairing.code.title': 'Pairing Code',
   'pairing.code.generate': 'Generate Pairing Code',
@@ -1562,6 +1569,11 @@ const en: Record<string, string> = {
 
   // ==================== Projects & runs (ADR 0003 / issue #23 M2) ====================
   'project.sidebar.title': 'Projects',
+  'project.sort.label': 'Sort',
+  'project.sort.recent': 'Recent activity',
+  'project.sort.name': 'Name',
+  'project.sort.runs': 'Run count',
+  'project.filter.all': 'All environments',
 
   // Project actions
   'project.button.refresh': 'Refresh',
@@ -2535,6 +2547,20 @@ const en: Record<string, string> = {
   'terminal.resizeConfirm': 'Another endpoint renders this terminal; force the size to this endpoint?',
   'terminal.resizeForce': 'Force switch',
   'terminal.sendFailed': 'Failed to send input.',
+  'session.terminal.fontFamily': 'Font',
+  'session.terminal.fontDefault': 'Default monospace (follows theme)',
+  'session.terminal.lineHeight': 'Line height',
+  'session.terminal.cursor': 'Cursor',
+  'session.terminal.cursorBlock': 'Block',
+  'session.terminal.cursorBar': 'Bar',
+  'session.terminal.themeFixed': 'Fixed palette',
+  'session.terminal.themeUnavailable':
+    'The terminal theme palette is fixed by the host (built-in ANSI 16 colors; foreground/background follow the app theme), so switching themes is not supported.',
+  'session.terminal.bgImageUnavailableShort': 'Unavailable',
+  'session.terminal.bgImageUnavailable': 'Background images are not available on this NSH host (no terminal background command is provided).',
+  'session.terminal.connected': 'Connected',
+  'session.terminal.reconnecting': 'Reconnecting…',
+  'session.terminal.connectionLost': 'Connection lost',
 
 }
 

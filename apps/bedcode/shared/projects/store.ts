@@ -10,18 +10,75 @@ import type { Translate } from "../i18n";
 import type { CommandAdapter } from "../platform/commands";
 import type {
   AgentEntry,
+  CodeOutline,
+  CodeSettings,
   CreateProjectResult,
+  DefinitionResult,
   FileContent,
   FileDiff,
+  FileTab,
   GitCommit,
   ProjectDraft,
   ProjectFileNode,
   ProjectView,
+  RunDiagnostics,
   RunView,
 } from "./types";
 
 export const PROJECT_FILE_EXCLUDES = ["node_modules", "target", ".git", "dist", "build"];
 export const PROJECT_GIT_LIMIT = 300;
+
+export const DEFAULT_CODE_SETTINGS: CodeSettings = {
+  fontSize: 13,
+  tabSize: 2,
+  wordWrap: true,
+  lineNumbers: true,
+  fontFamily: "editor",
+};
+
+export const CODE_SETTINGS_STORAGE_KEY = "project.codeSettings";
+
+const OUTLINE_EVENT = "plugin:bedcode:outline";
+
+function normalizeCodeSettings(raw: unknown): CodeSettings {
+  const rec = isRecord(raw) ? raw : {};
+  const clampSize = (value: unknown, min: number, max: number, fallback: number): number => {
+    const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+    return Math.min(Math.max(Math.round(n), min), max);
+  };
+  return {
+    fontSize: clampSize(rec.fontSize, 11, 22, DEFAULT_CODE_SETTINGS.fontSize),
+    tabSize: [2, 4, 8].includes(rec.tabSize as number) ? (rec.tabSize as number) : DEFAULT_CODE_SETTINGS.tabSize,
+    wordWrap: typeof rec.wordWrap === "boolean" ? rec.wordWrap : DEFAULT_CODE_SETTINGS.wordWrap,
+    lineNumbers:
+      typeof rec.lineNumbers === "boolean" ? rec.lineNumbers : DEFAULT_CODE_SETTINGS.lineNumbers,
+    fontFamily: rec.fontFamily === "system" ? "system" : "editor",
+  };
+}
+
+function toOutline(raw: unknown): CodeOutline | null {
+  if (!isRecord(raw)) return null;
+  if (raw.pending === true) return null;
+  const symbols = Array.isArray(raw.symbols)
+    ? raw.symbols
+        .filter((s): s is Record<string, unknown> => isRecord(s))
+        .map((s) => ({
+          name: typeof s.name === "string" ? s.name : "",
+          kind: typeof s.kind === "string" ? s.kind : "",
+          startLine: typeof s.startLine === "number" ? s.startLine : 1,
+          endLine: typeof s.endLine === "number" ? s.endLine : 1,
+          depth: typeof s.depth === "number" ? s.depth : 0,
+          parentIndex: typeof s.parentIndex === "number" ? s.parentIndex : null,
+        }))
+    : [];
+  return {
+    lang: typeof raw.lang === "string" ? raw.lang : "unknown",
+    supported: raw.supported === true,
+    reason: typeof raw.reason === "string" ? raw.reason : null,
+    truncated: raw.truncated === true,
+    symbols,
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
@@ -196,6 +253,41 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
   const fileDiff = signal<FileDiff | null>(null);
   const diffLoading = signal(false);
   const diffError = signal<string | null>(null);
+
+  const tabs = signal<FileTab[]>([]);
+  const activeTabPath = signal("");
+  const fileCache: Record<string, FileContent> = {};
+
+  const codeSettings = signal<CodeSettings>(DEFAULT_CODE_SETTINGS);
+  const codeSettingsLoaded = signal(false);
+
+  const outline = signal<CodeOutline | null>(null);
+  const outlineLoading = signal(false);
+  const outlineError = signal<string | null>(null);
+  const definition = signal<DefinitionResult | null>(null);
+  const definitionLoading = signal(false);
+  const definitionError = signal<string | null>(null);
+  const diagnostics = signal<RunDiagnostics | null>(null);
+  const diagnosticsLoading = signal(false);
+  const diagnosticsError = signal<string | null>(null);
+
+  let outlineSeq = 0;
+  let definitionSeq = 0;
+  let pendingOutlineJob = "";
+  let pendingOutlinePath = "";
+
+  const offOutline = bridge.onPluginEvent(OUTLINE_EVENT, (data) => {
+    if (!isRecord(data)) return;
+    const jobId = typeof data.jobId === "string" ? data.jobId : "";
+    if (pendingOutlineJob && jobId && jobId !== pendingOutlineJob) return;
+    const filePath = typeof data.filePath === "string" ? data.filePath : "";
+    if (pendingOutlinePath && filePath && filePath !== pendingOutlinePath) return;
+    const parsed = toOutline(data.outline);
+    if (!parsed) return;
+    pendingOutlineJob = "";
+    outlineLoading.set(false);
+    outline.set(parsed);
+  });
 
   const gitCommits = signal<GitCommit[]>([]);
   const gitRepo = signal(true);
@@ -466,13 +558,15 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
       );
       if (seq !== fileSeq) return;
       if (typeof raw?.content !== "string") throw new Error("project.file-content returned no content");
-      fileContent.set({
+      const content: FileContent = {
         content: raw.content,
         fileName:
           typeof raw.fileName === "string" && raw.fileName
             ? raw.fileName
             : path.split("/").pop() || path,
-      });
+      };
+      fileCache[path] = content;
+      fileContent.set(content);
     } catch (e) {
       if (seq !== fileSeq) return;
       fileContent.set(null);
@@ -487,6 +581,182 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
     fileContent.set(null);
     fileLoading.set(false);
     fileError.set(null);
+  }
+
+  // ==================== 多标签文件区 ====================
+
+  function fileNameOf(path: string): string {
+    return path.split("/").pop() || path;
+  }
+
+  /** 打开文件：不存在则追加标签并激活；命中缓存直接展示，否则读取。 */
+  async function openFile(projectId: string, path: string): Promise<void> {
+    if (!tabs().some((tab) => tab.path === path)) {
+      tabs.set([...tabs(), { path, name: fileNameOf(path) }]);
+    }
+    await activateTab(projectId, path);
+  }
+
+  /** 激活已有标签：优先用缓存，避免同一文件重复读盘。 */
+  async function activateTab(projectId: string, path: string): Promise<void> {
+    activeTabPath.set(path);
+    const cached = fileCache[path];
+    if (cached) {
+      fileSeq += 1;
+      fileLoading.set(false);
+      fileError.set(null);
+      fileContent.set(cached);
+      return;
+    }
+    await loadFile(projectId, path);
+  }
+
+  /** 关闭标签：激活态被关时回退到相邻标签，否则只是移除。 */
+  function closeTab(projectId: string, path: string): void {
+    const remaining = tabs().filter((tab) => tab.path !== path);
+    delete fileCache[path];
+    tabs.set(remaining);
+    if (activeTabPath() !== path) return;
+    const next = remaining[remaining.length - 1];
+    if (next) {
+      void activateTab(projectId, next.path);
+    } else {
+      activeTabPath.set("");
+      closeFile();
+    }
+  }
+
+  function clearTabs(): void {
+    for (const tab of tabs()) delete fileCache[tab.path];
+    tabs.set([]);
+    activeTabPath.set("");
+    closeFile();
+  }
+
+  // ==================== 代码查看设置 ====================
+
+  async function loadCodeSettings(): Promise<void> {
+    if (codeSettingsLoaded()) return;
+    codeSettingsLoaded.set(true);
+    try {
+      const raw = await bridge.storageGet<CodeSettings>(CODE_SETTINGS_STORAGE_KEY);
+      codeSettings.set(normalizeCodeSettings(raw));
+    } catch (e) {
+      console.warn("[BedCode] code settings load failed, using default:", e);
+    }
+  }
+
+  async function setCodeSettings(patch: Partial<CodeSettings>): Promise<void> {
+    const next = normalizeCodeSettings({ ...codeSettings(), ...patch });
+    codeSettings.set(next);
+    try {
+      await bridge.storageSet(CODE_SETTINGS_STORAGE_KEY, next);
+    } catch (e) {
+      console.error("[BedCode] code settings save failed:", e);
+      throw e;
+    }
+  }
+
+  // ==================== 大纲 / 跳定义 / 结构化诊断 ====================
+
+  async function loadOutline(projectId: string, path: string): Promise<void> {
+    if (commands.mobile) {
+      outlineError.set(t("project.outline.unsupportedLanguage"));
+      return;
+    }
+    const seq = ++outlineSeq;
+    outlineLoading.set(true);
+    outlineError.set(null);
+    outline.set(null);
+    pendingOutlineJob = "";
+    pendingOutlinePath = path;
+    try {
+      const raw = await commands.invoke<unknown>("code.outline", { projectId, filePath: path });
+      if (seq !== outlineSeq) return;
+      if (isRecord(raw) && raw.pending === true) {
+        // 需要真解析：等 worker 终态事件补齐，保持 loading 态
+        pendingOutlineJob = typeof raw.jobId === "string" ? raw.jobId : "";
+        return;
+      }
+      const parsed = toOutline(raw);
+      if (!parsed) throw new Error("code.outline returned no outline");
+      outlineLoading.set(false);
+      outline.set(parsed);
+    } catch (e) {
+      if (seq !== outlineSeq) return;
+      outlineLoading.set(false);
+      outlineError.set(describeHostError(e));
+    }
+  }
+
+  function clearOutline(): void {
+    outlineSeq += 1;
+    pendingOutlineJob = "";
+    outlineLoading.set(false);
+    outlineError.set(null);
+    outline.set(null);
+  }
+
+  async function loadDefinition(
+    projectId: string,
+    path: string,
+    line: number,
+    column: number,
+  ): Promise<void> {
+    if (commands.mobile) {
+      definitionError.set(t("project.definition.loadFailed"));
+      return;
+    }
+    const seq = ++definitionSeq;
+    definitionLoading.set(true);
+    definitionError.set(null);
+    definition.set(null);
+    try {
+      const raw = await commands.invoke<DefinitionResult | null>("code.definition", {
+        projectId,
+        filePath: path,
+        line,
+        column,
+      });
+      if (seq !== definitionSeq) return;
+      definition.set(raw ?? null);
+    } catch (e) {
+      if (seq !== definitionSeq) return;
+      definitionError.set(describeHostError(e));
+    } finally {
+      if (seq === definitionSeq) definitionLoading.set(false);
+    }
+  }
+
+  function clearDefinition(): void {
+    definitionSeq += 1;
+    definitionLoading.set(false);
+    definitionError.set(null);
+    definition.set(null);
+  }
+
+  async function loadDiagnostics(runId: string): Promise<void> {
+    if (commands.mobile) {
+      diagnosticsError.set(t("project.structured.diagnosticsFailed"));
+      return;
+    }
+    diagnosticsLoading.set(true);
+    diagnosticsError.set(null);
+    diagnostics.set(null);
+    try {
+      const raw = await commands.invoke<RunDiagnostics | null>("run.diagnostics", { runId });
+      diagnostics.set(raw ?? null);
+    } catch (e) {
+      diagnosticsError.set(describeHostError(e));
+    } finally {
+      diagnosticsLoading.set(false);
+    }
+  }
+
+  function clearDiagnostics(): void {
+    diagnosticsLoading.set(false);
+    diagnosticsError.set(null);
+    diagnostics.set(null);
   }
 
   async function loadDiff(projectId: string, filePath: string): Promise<void> {
@@ -551,12 +821,20 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
     runs.set([]);
     agents.set([]);
     resetTree();
-    closeFile();
+    clearTabs();
+    clearOutline();
+    clearDefinition();
+    clearDiagnostics();
     gitCommits.set([]);
     gitLoaded.set(false);
     gitBranch.set("");
     gitRepo.set(true);
     gitError.set(null);
+  }
+
+  function dispose(): void {
+    offOutline();
+    reset();
   }
 
   return {
@@ -581,6 +859,30 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
     diffError,
     loadDiff,
     clearDiff,
+    tabs,
+    activeTabPath,
+    openFile,
+    activateTab,
+    closeTab,
+    clearTabs,
+    codeSettings,
+    loadCodeSettings,
+    setCodeSettings,
+    outline,
+    outlineLoading,
+    outlineError,
+    loadOutline,
+    clearOutline,
+    definition,
+    definitionLoading,
+    definitionError,
+    loadDefinition,
+    clearDefinition,
+    diagnostics,
+    diagnosticsLoading,
+    diagnosticsError,
+    loadDiagnostics,
+    clearDiagnostics,
     gitCommits,
     gitRepo,
     gitBranch,
@@ -610,6 +912,7 @@ export function createProjectsStore({ bridge, commands, t }: ProjectsStoreOption
     closeFile,
     loadGit,
     reset,
+    dispose,
   };
 }
 

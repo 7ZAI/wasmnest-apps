@@ -102,3 +102,32 @@ test("日志页：会话列表与详情", async () => {
   await app.waitFor("id:log-detail");
   expect(app.texts().join(" ")).toContain("你好！");
 });
+test("统计页：KPI 六卡 / 节奏热力 / CLI 占比环与空态", async () => {
+  const backend = makeBackend();
+  const app = await openAgents(backend);
+  await app.press("id:hub-tab-stats");
+  await app.waitFor("id:panel-stats");
+
+  await app.waitFor("id:stats-kpi-row");
+  const text = app.texts().join(" ");
+  expect(text).toContain("会话数");
+
+  await app.waitFor("id:stats-heatmap");
+  expect(app.texts().join(" ")).toContain("所选时间窗内没有数据。");
+
+  await app.waitFor("id:stats-donut");
+  expect(app.texts().join(" ")).toContain("pi");
+});
+
+test("备份与还原：弹窗打开并展示备份计划", async () => {
+  const backend = makeBackend();
+  const app = await openAgents(backend);
+
+  await app.press("id:hub-backup-open");
+  await app.waitFor("id:backup-dialog");
+  expect(app.texts().join(" ")).toContain("Pi");
+  await app.press("id:backup-dialog-close");
+
+  await app.press("id:hub-restore-open");
+  await app.waitFor("id:restore-dialog");
+});

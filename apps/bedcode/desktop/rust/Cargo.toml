@@ -84,7 +84,7 @@ rand = "0.8"
 # 为什么是 `src/d10_contract_test.rs`（`#[cfg(test)]` 模块）而不是 `tests/*.rs`：
 # 集成目标需要 crate-type 可链接（rlib），而加 rlib 会连带构建 x86_64 cdylib 并
 # 因 WIT 导出名在 ELF 下非法而链接失败（见 `[lib]` 注释）。单测 harness 不需要。
-# 收益不变：dev-deps 不参与 wasm 构建，`pnpm run build` 的产物链零影响。
+# 收益不变：dev-deps 不参与 wasm 构建，`node scripts/build.js` 的产物链零影响。
 # 能力仓依赖双形态：dev 直接引用本地兄弟目录，能力仓改动即时生效；
 # uat / 发布线切到下方注释掉的 crates.io 精确版本（`=0.0.1`）。
 # 切换只动注释：注释掉 path 行、取消对应版本行的注释，两行成对保留。

@@ -38,6 +38,7 @@ export interface FakeBackendOptions {
   networkInfo?: Record<string, unknown> | null;
   linkCryptoMode?: "off" | "preferred" | "required";
   updateAvailable?: { version: string };
+  orchestrations?: unknown[];
 }
 
 const AGENT_NAMES = [
@@ -321,6 +322,7 @@ export function makeBackend(options: FakeBackendOptions = {}) {
     storage,
     failCommands: { ...(options.failCommands ?? {}) },
     linkCryptoMode: options.linkCryptoMode ?? "off",
+    orchestrations: options.orchestrations,
     backResults: [] as any[],
     updateChecks: 0,
     routeReports: [] as any[],
@@ -443,9 +445,78 @@ export function makeBackend(options: FakeBackendOptions = {}) {
         case "project.pick-dir":
           return { picked: true, path: "/home/user/picked" };
         case "run.list":
-          return { runs: [runView()] };
+          return {
+            runs: [
+              runView(),
+              {
+                ...runView(),
+                id: "run-2",
+                configId: "cfg-2",
+                agentId: "claude",
+                name: "Claude 结构化运行",
+                title: "Claude 结构化运行",
+                status: "running",
+                launchMode: "structured",
+                adapterName: "claude-acp",
+                adapterVersion: "0.3.1",
+                agentSessionId: "sess-acp-1",
+              },
+            ],
+          };
         case "run.start":
-          return { runId: "run-2", name: "New Run" };
+          return { runId: "run-3", name: "New Run" };
+        case "run.diagnostics":
+          return {
+            runId: String(args.runId ?? ""),
+            launchMode: "structured",
+            agentId: "claude",
+            adapterName: "claude-acp",
+            adapterVersion: "0.3.1",
+            agentSessionId: "sess-acp-1",
+            sidecarRunId: "sidecar-1",
+            failureCode: null,
+            failureSummary: null,
+            logPath: "/home/user/.bedcode/runs/acp-run-2.log",
+            logTail: "acp handshake ok\nready",
+          };
+        case "code.outline":
+          if (String(args.filePath ?? "").endsWith(".ts")) {
+            return {
+              lang: "typescript",
+              supported: true,
+              reason: null,
+              truncated: false,
+              symbols: [
+                { name: "main", kind: "function", startLine: 1, endLine: 3, depth: 0, parentIndex: null },
+                { name: "helper", kind: "function", startLine: 4, endLine: 6, depth: 0, parentIndex: null },
+              ],
+            };
+          }
+          return {
+            lang: "unknown",
+            supported: false,
+            reason: "unsupported-language",
+            truncated: false,
+            symbols: [],
+          };
+        case "code.definition":
+          return {
+            status: "found",
+            word: "main",
+            candidates: [
+              {
+                path: "src/main.ts",
+                line: 1,
+                column: 1,
+                name: "main",
+                kind: "function",
+                snippet: "export function main()",
+              },
+            ],
+            truncated: false,
+          };
+        case "session.environment.wsl-distros":
+          return { distros: ["Ubuntu"] };
         case "session.close":
           return { ok: true };
         case "project.file-tree":
@@ -789,7 +860,8 @@ export function makeBackend(options: FakeBackendOptions = {}) {
             ],
             defaults: {},
           };
-        case "orchestration.list":
+        case "orchestration.list": {
+          if (state.orchestrations) return { orchestrations: state.orchestrations };
           return {
             orchestrations: [
               {
@@ -838,6 +910,7 @@ export function makeBackend(options: FakeBackendOptions = {}) {
               },
             ],
           };
+        }
         case "orchestration.get":
           return {
             orchestration: {
@@ -855,6 +928,23 @@ export function makeBackend(options: FakeBackendOptions = {}) {
               planRev: 1,
               approved: false,
               maxParallel: 2,
+              budget: {
+                maxWallSeconds: 3600,
+                maxDispatches: 20,
+                dimensions: {
+                  wall: { limit: 3600, used: 0, unit: "s", source: "default" },
+                  dispatches: { limit: 20, used: 0, unit: "count", source: "default" },
+                  parallel: { limit: 2, used: 0, unit: "count", source: "default" },
+                },
+              },
+              plannerRunId: null,
+              plannerAgent: null,
+              planError: null,
+              plannerOutput: null,
+              contextMode: "fresh",
+              forkSessions: { used: 0, limit: 2 },
+              scheduling: { priority: 0, weight: 1 },
+              realtimeDegraded: false,
               failureReason: null,
               createdAt: "2026-12-20T08:00:00Z",
               updatedAt: "2026-12-20T09:00:00Z",
@@ -888,10 +978,44 @@ export function makeBackend(options: FakeBackendOptions = {}) {
                 role: "coder",
                 agentId: "pi",
                 agentRef: "prof-1",
+                agent: null,
+                matchReason: "",
                 status: "pending",
                 attempt: 0,
                 maxAttempts: 1,
+                dependsOn: [],
+                writeScope: [],
+                acceptance: { type: "none" },
+                runId: null,
+                retryable: false,
                 failureReason: null,
+                dispatchedAt: null,
+                startedAt: null,
+                endedAt: null,
+                worktreeState: null,
+                worktreePath: null,
+                worktreeBranch: null,
+                worktreeBase: null,
+                waitReason: null,
+                retryClass: null,
+                nextDueAt: null,
+                sessionRef: null,
+                checkpointRef: null,
+                contextMode: null,
+                forkOf: null,
+                refs: { runId: null, commandId: null },
+                explain: {
+                  statusSource: "hook",
+                  lastTransition: null,
+                  nextDueAt: null,
+                  waitingOn: null,
+                  capabilities: [],
+                  missingCapabilities: [],
+                  decision: null,
+                  retryClass: null,
+                  contextMode: "fresh",
+                  forkSessions: { used: 0, limit: 2 },
+                },
               },
             ],
             actions: {
@@ -925,7 +1049,7 @@ export function makeBackend(options: FakeBackendOptions = {}) {
                 replyError: null,
               },
             ],
-            gatePolicy: { policy: "off" },
+            gatePolicy: { policy: "off", confirmedAt: null, readonlyAllowVersion: 1 },
             eventSeq: 1,
             degraded: false,
             degradedReason: null,
@@ -944,6 +1068,53 @@ export function makeBackend(options: FakeBackendOptions = {}) {
           return { id: String(args.id ?? "orch-1"), status: "running" };
         case "orchestration.delete":
           return { id: String(args.id ?? "orch-1"), deleted: true, warnings: [] };
+        case "orchestration.plan":
+        case "orchestration.create-task":
+          return { id: "orch-2", status: "draft" };
+        case "orchestration.events":
+          return {
+            events: [
+              {
+                seq: 1,
+                kind: "created",
+                nodeKey: null,
+                attempt: null,
+                payload: {},
+                at: "2026-12-20T09:00:00Z",
+              },
+            ],
+            nextSeq: 1,
+          };
+        case "orchestration.rollup":
+          return {
+            orchestrations: [
+              {
+                id: "orch-1",
+                status: "awaiting-approval",
+                counts: { running: 0, waitingGate: 0, blocked: 0, failed: 0, succeeded: 0, budgetExhausted: 0 },
+                gateOpen: 0,
+                updatedAt: "2026-12-20T09:00:00Z",
+                seq: 1,
+              },
+            ],
+            serverTime: "2026-12-20T09:00:00Z",
+          };
+        case "orchestration.inbox":
+          return { gates: [] };
+        case "orchestration.explain":
+          return { id: String(args.id ?? "orch-1"), nodes: [] };
+        case "orchestration.checkpoint-list":
+          return { checkpoints: [] };
+        case "orchestration.checkpoint-diff":
+          return { stat: "", files: [] };
+        case "orchestration.checkpoint-rollback":
+        case "orchestration.worktree-clean":
+        case "orchestration.set-gate-policy":
+        case "orchestration.set-limits":
+        case "orchestration.set-scheduling":
+          return { id: String(args.id ?? "orch-1"), status: "running" };
+        case "orchestration.worktree-list":
+          return { orchestrationId: String(args.id ?? "orch-1"), maxCount: 4, maxBytes: 0, worktrees: [] };
 
         // ==================== 移动端命令面（bedcode.*） ====================
         // 移动端插件命令返回 HTTP 信封 `{code, message, data}`；fake host 与真

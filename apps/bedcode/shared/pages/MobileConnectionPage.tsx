@@ -8,7 +8,7 @@
 import { cleanup, signal } from "nsh";
 import { Scroll, Text, View } from "nsh";
 import type { BedcodeStore } from "../store";
-import { Button, Card, EmptyState, Notice, SectionHeader, Switch, TextField } from "../ui";
+import { Button, BottomSheet, Card, EmptyState, Notice, SectionHeader, Switch, TextField } from "../ui";
 
 interface PeerTarget {
   nodeId?: string;
@@ -50,12 +50,14 @@ export function MobileConnectionPage(props: { store: BedcodeStore }) {
   const notice = signal<string | null>(null);
   const pairingCode = signal("");
   const qrToken = signal("");
+  const historyOpen = signal(false);
 
   const refreshTunnel = async (): Promise<void> => {
     try {
       const status = await commands.invoke<TunnelStatus>("bedcode.tunnel-status", {});
       tunnel.set(status ?? null);
-      peerTargets.set(Array.isArray(status?.targets) ? status!.targets! : []);
+      const targets = status?.targets;
+      peerTargets.set(Array.isArray(targets) ? targets : []);
     } catch (e) {
       // 隧道面不可得（未配对 / 宿主未启用）时保留下一次重试入口，不伪造在线。
       console.warn("[BedCode] tunnel status unavailable", e);
@@ -181,6 +183,14 @@ export function MobileConnectionPage(props: { store: BedcodeStore }) {
 
         <Card testID="mobile-pairing-card">
           <SectionHeader title={store.t("hub.pairingTitle")} hint={store.t("hub.pairingHint")} />
+          <TextField
+            label={store.t("hub.manualAddress")}
+            value=""
+            onChange={() => {}}
+            disabled={true}
+            hint={store.t("hub.manualAddressHint")}
+            testID="mobile-pairing-address"
+          />
           <View class="flex-row flex-wrap items-end gap-2">
             <TextField
               label={store.t("hub.pairingCode")}
@@ -219,10 +229,16 @@ export function MobileConnectionPage(props: { store: BedcodeStore }) {
               {store.t("hub.biometricAuth")}
             </Button>
           </View>
+          <Text class="text-xs text-muted-foreground" testID="mobile-biometric-hint">
+            {store.t("hub.biometricHint")}
+          </Text>
         </Card>
 
         <Card testID="mobile-qr-card">
           <SectionHeader title={store.t("hub.qrConnect")} hint={store.t("hub.scanUnavailable")} />
+          <Notice tone="warning" testID="mobile-scan-unavailable">
+            {store.t("hub.scanUnavailable")}
+          </Notice>
           <TextField
             label={store.t("hub.qrToken")}
             value={qrToken()}
@@ -273,7 +289,15 @@ export function MobileConnectionPage(props: { store: BedcodeStore }) {
         </Card>
 
         <Card testID="mobile-peer-targets">
-          <SectionHeader title={store.t("hub.relayTargetsTitle")} hint={store.t("hub.relayTargetsHint")} />
+          <SectionHeader
+            title={store.t("hub.relayTargetsTitle")}
+            hint={store.t("hub.relayTargetsHint")}
+            aside={
+              <Button size="sm" variant="ghost" testID="mobile-history-open" onPress={() => historyOpen.set(true)}>
+                {store.t("hub.connectionHistory")}
+              </Button>
+            }
+          />
           <If when={peerTargets().length === 0}>
             <EmptyState title={store.t("hub.noPeerTargets")} hint={store.t("hub.noPeerTargetsHint")} />
           </If>
@@ -305,6 +329,53 @@ export function MobileConnectionPage(props: { store: BedcodeStore }) {
             </Each>
           </View>
         </Card>
+
+        <If when={historyOpen()}>
+          <BottomSheet
+            title={store.t("hub.connectionHistory")}
+            onClose={() => historyOpen.set(false)}
+            testID="mobile-history-sheet"
+          >
+            <View class="gap-2">
+              <If when={peerTargets().length === 0}>
+                <EmptyState title={store.t("hub.connectionHistoryEmpty")} />
+              </If>
+              <Each of={peerTargets()} key={(target) => target.nodeId ?? ""}>
+                {(target) => (
+                  <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-(--radius) border border-border px-3 py-2">
+                    <View class="min-w-0 flex-1 gap-0.5">
+                      <Text class="text-sm text-foreground">
+                        {target().deviceName || target().nodeId || ""}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {store.t("hub.relayTargetMeta", {
+                          node: target().nodeId ?? "",
+                          port: target().port ?? 0,
+                        })}
+                      </Text>
+                    </View>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      testID={`mobile-history-forget-${target().nodeId ?? ""}`}
+                      onPress={() => void forgetPeer(target().nodeId ?? "")}
+                    >
+                      {store.t("hub.forget")}
+                    </Button>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </BottomSheet>
+        </If>
+
+        <If when={busy()}>
+          <View testID="mobile-loading" class="absolute inset-0 items-center justify-center bg-foreground/30">
+            <View class="rounded-(--radius) border border-border bg-card px-4 py-3">
+              <Text class="text-sm text-foreground">{store.t("hub.processing")}</Text>
+            </View>
+          </View>
+        </If>
       </View>
     </Scroll>
   );

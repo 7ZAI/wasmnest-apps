@@ -8,4 +8,6 @@ import "./projects.test";
 import "./terminal-logic.test";
 import "./terminal.test";
 import "./tasks.test";
+import "./mobile-tasks.test";
+import "./mobile-tasks-logic.test";
 import "./flow.test";

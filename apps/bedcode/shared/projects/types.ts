@@ -102,3 +102,67 @@ export interface FileDiff {
   truncated: boolean;
   lines: FileDiffLine[];
 }
+/** 打开中的文件标签（多标签文件区） */
+export interface FileTab {
+  path: string;
+  name: string;
+}
+
+/** 代码查看设置（只保留 NSH Editor 真实可承载的项；主题色板由平台固定） */
+export interface CodeSettings {
+  fontSize: number;
+  tabSize: number;
+  wordWrap: boolean;
+  lineNumbers: boolean;
+  /** 字体族：editor = 编辑器默认等宽，system = 系统等宽 */
+  fontFamily: "editor" | "system";
+}
+
+/** 符号大纲节点（后端扁平数组 + 深度缩进） */
+export interface OutlineSymbol {
+  name: string;
+  kind: string;
+  startLine: number;
+  endLine: number;
+  depth: number;
+  parentIndex: number | null;
+}
+
+export interface CodeOutline {
+  lang: string;
+  supported: boolean;
+  reason: string | null;
+  truncated: boolean;
+  symbols: OutlineSymbol[];
+}
+
+export interface DefinitionCandidate {
+  path: string;
+  line: number;
+  column: number;
+  name: string;
+  kind: string;
+  snippet: string;
+}
+
+export interface DefinitionResult {
+  status: "found" | "ambiguous" | "not-found" | string;
+  word: string | null;
+  candidates: DefinitionCandidate[];
+  truncated: boolean;
+}
+
+/** 结构化运行（ACP）诊断只读摘要 */
+export interface RunDiagnostics {
+  runId: string;
+  launchMode: string;
+  agentId: string | null;
+  adapterName: string | null;
+  adapterVersion: string | null;
+  agentSessionId: string | null;
+  sidecarRunId: string | null;
+  failureCode: string | null;
+  failureSummary: string | null;
+  logPath: string | null;
+  logTail: string;
+}

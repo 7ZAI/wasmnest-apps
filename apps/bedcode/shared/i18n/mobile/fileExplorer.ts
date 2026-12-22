@@ -58,6 +58,11 @@ export const messagesZhCN = {
     lazyLoad: '懒加载',
     loadingChildren: '加载中...',
     loadChildrenFailed: '加载子目录失败',
+    viewerTitle: '文件内容',
+    treeUnavailable: '文件读取不可用',
+    treeUnavailableHint: '移动端未开放文件读取命令，请在桌面端查看项目文件',
+    viewerUnavailable: '文件内容预览不可用',
+    viewerUnavailableHint: '当前平台没有文件内容读取命令，无法在此展示文件；请在桌面端打开查看',
   },
   codeViewer: {
     title: '代码查看',
@@ -132,6 +137,12 @@ export const messagesEn = {
     lazyLoad: 'Lazy Load',
     loadingChildren: 'Loading...',
     loadChildrenFailed: 'Failed to load children',
+    viewerTitle: 'File Content',
+    treeUnavailable: 'File reading unavailable',
+    treeUnavailableHint: 'File reading commands are not exposed on mobile — view project files on desktop',
+    viewerUnavailable: 'File preview unavailable',
+    viewerUnavailableHint:
+      'This platform has no file-content command, so files cannot be shown here; open them on desktop',
   },
   codeViewer: {
     title: 'Code Viewer',

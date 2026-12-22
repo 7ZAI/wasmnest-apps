@@ -59,3 +59,23 @@ test("移动连接页：隧道状态与外网开关", async () => {
   expect(invokes(app, "bedcode.set-allow-wan")[0]).toEqual({ allowWan: false });
   expect(invokedCommands(app).every((name) => name.startsWith("bedcode."))).toBe(true);
 });
+
+test("移动连接页：地址显式不可用与扫码降级说明", async () => {
+  const backend = makeBackend();
+  const app = await openConnection(backend);
+
+  await app.waitFor("id:mobile-pairing-address");
+  expect(app.texts().join(" ")).toContain("不支持手动填写地址");
+  await app.waitFor("id:mobile-scan-unavailable");
+  expect(app.texts().join(" ")).toContain("未接入相机");
+  await app.waitFor("id:mobile-biometric-hint");
+});
+
+test("移动连接页：连接历史底部弹层可打开", async () => {
+  const backend = makeBackend();
+  const app = await openConnection(backend);
+
+  await app.waitFor("id:mobile-history-open");
+  await app.press("id:mobile-history-open");
+  await app.waitFor("id:mobile-history-sheet");
+});

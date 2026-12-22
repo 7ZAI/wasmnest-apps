@@ -360,7 +360,7 @@ export function createBedcodeStore(bridge: HostBridge = createHostBridge()): Bed
     if (statusTimer !== null) clearInterval(statusTimer);
     pairing.dispose();
     agents.dispose();
-    projects.reset();
+    projects.dispose();
     backHandlers.length = 0;
     toastTimer = null;
     statusTimer = null;

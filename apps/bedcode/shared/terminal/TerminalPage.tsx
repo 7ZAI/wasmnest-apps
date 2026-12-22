@@ -1,15 +1,31 @@
 /**
- * 终端面板：PTY 输出轮询（正确性真源）+ `session:output-available` 事件加速、
- * 键盘输入、resize 同步与 UTF-8 边界解码。
+ * 终端面板（主面内）：PTY 输出轮询（正确性真源）+ `session:output-available`
+ * 事件加速、键盘输入、resize 同步与 UTF-8 边界解码。
  *
- * 独立窗口受平台多窗口缺口约束（A2）：当前作为主面内页面提供，入口从项目
- * 工作台的运行卡片进入；窗口能力就绪后再接 `nsh/desktop`。
+ * 版式对齐 Tauri `TerminalWindowView`：会话标题栏（状态圆点 / 名称 / 状态文案）、
+ * 工具栏（任务队列 / 停止 / 设置 / 清屏 / 复制 / 字号）、终端输出区、状态条
+ * （连接状态 / 运行时长）。独立多窗口受平台缺口 A2 约束，入口显式禁用说明，
+ * 主面内终端保持可用。
  */
 import { cleanup, signal } from "nsh";
-import { Scroll, Text, View } from "nsh";
-import { Terminal, type TerminalRef } from "nsh/base";
+import { Text, View } from "nsh";
 import type { BedcodeStore } from "../store";
-import { Button, Card, Hint, Notice, SectionHeader, Tag, TextField } from "../ui";
+import { MobileTerminal } from "../mobile/terminal/MobileTerminal";
+import { TaskQueueModal } from "../tasks/TaskQueueModal";
+import {
+  Button,
+  Hint,
+  IconButton,
+  MinusGlyph,
+  Notice,
+  PlusGlyph,
+  SettingsGlyph,
+  StatusDot,
+  TerminalView,
+  TrashGlyph,
+  type TerminalRef,
+} from "../ui";
+import { TerminalSettingsPanel } from "./TerminalSettingsPanel";
 import {
   ACK_BYTES_THRESHOLD,
   ACK_MAX_IDLE_MS,
@@ -24,6 +40,18 @@ import {
   isLiveSessionStatus,
   nextIdleStreak,
 } from "./pull";
+import {
+  DEFAULT_TERMINAL_SETTINGS,
+  clampFontSize,
+  computeLineHeight,
+  cursorClassForShape,
+  normalizeCursorShape,
+  normalizeFontFamily,
+  normalizeLineHeightRatio,
+  normalizeFontSize,
+  type TerminalCursorShape,
+  type TerminalSettingsValues,
+} from "./settings";
 
 interface SessionView {
   id: string;
@@ -31,6 +59,7 @@ interface SessionView {
   status: string;
   configId?: string;
   createdAt?: string;
+  startedAt?: string;
 }
 
 interface PullReply {
@@ -41,11 +70,22 @@ interface PullReply {
   unacked?: number;
 }
 
+function formatUptime(startedAt: string | null | undefined, nowMs: number, live: boolean): string {
+  if (!startedAt || !live) return "--:--:--";
+  const diff = Math.floor((nowMs - new Date(startedAt).getTime()) / 1000);
+  if (!Number.isFinite(diff) || diff < 0) return "--:--:--";
+  const h = Math.floor(diff / 3600);
+  const m = Math.floor((diff % 3600) / 60);
+  const s = diff % 60;
+  return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
+
 export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) {
   const store = props.store;
   const bridge = store.bridge;
   const commands = store.commands;
   const isMobile = store.isMobile;
+  const toolSize = isMobile ? "md" : "sm";
   const session = signal<SessionView | null>(null);
   const loadError = signal<string | null>(null);
   const terminalRef = signal<TerminalRef | null>(null);
@@ -53,13 +93,25 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
   const resizeConfirm = signal<{ cols: number; rows: number } | null>(null);
   const title = signal("");
   const bell = signal(0);
-  const fontSize = signal(13);
   const pullWarning = signal(false);
   const mobilePhase = signal<string>("idle");
   const mobileDetail = signal<string>("");
-  const mobileInput = signal("");
+
+  const settingsOpen = signal(false);
+  const taskModalOpen = signal(false);
+  const nowMs = signal(Date.now());
+  const connectionRevision = signal(0);
+
+  const fontFamily = signal(DEFAULT_TERMINAL_SETTINGS.fontFamily);
+  const fontSize = signal(DEFAULT_TERMINAL_SETTINGS.fontSize);
+  const lineHeightRatio = signal(DEFAULT_TERMINAL_SETTINGS.lineHeightRatio);
+  const cursorShape = signal<TerminalCursorShape>(DEFAULT_TERMINAL_SETTINGS.cursorShape);
 
   const FONT_SIZE_KEY = "terminal.fontSize";
+  const FONT_FAMILY_KEY = "terminal.fontFamily";
+  const LINE_HEIGHT_KEY = "terminal.lineHeightRatio";
+  const CURSOR_KEY = "terminal.cursorShape";
+
   const decoder = createUtf8StreamDecoder();
   let cursor = 0;
   let delivered = 0;
@@ -75,6 +127,7 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
   let pullTimer: number | null = null;
   let ackTimer: number | null = null;
   let resizeTimer: number | null = null;
+  let uptimeTimer: number | null = null;
   let inFlight = false;
 
   function schedule(ms: number): void {
@@ -160,6 +213,7 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
     } catch (e) {
       failures += 1;
       pullWarning.set(true);
+      connectionRevision.set(connectionRevision() + 1);
       console.warn("[BedCode] terminal output pull failed", e);
       if (failures >= OUTPUT_PULL_MAX_FAILURES) {
         stopPull();
@@ -219,6 +273,7 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
     parked = false;
     throttleUntil = 0;
     failures = 0;
+    pullWarning.set(false);
     outputError.set(null);
     schedule(0);
   }
@@ -237,15 +292,34 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
     void commands
       .invoke("session.input", { sessionId: props.sessionId, data: "", specialKey })
       .catch((e: unknown) => console.warn("[BedCode] special key failed", e));
+    terminalRef()?.clearInput();
+    kick();
   }
 
-  function sendText(): void {
-    const text = mobileInput();
+  /** 移动端「发送」：把文本写入终端输入行，不回车。 */
+  function sendRaw(text: string): void {
     if (!text) return;
-    mobileInput.set("");
     void commands
       .invoke("session.input", { sessionId: props.sessionId, data: text })
       .catch((e: unknown) => console.warn("[BedCode] terminal input failed", e));
+    terminalRef()?.clearInput();
+    kick();
+  }
+
+  /** 移动端「执行」：文本 + 回车（后端 `specialKey: "enter"` 在文本后追加裸回车）。 */
+  function executeRaw(text: string): void {
+    if (!text) return;
+    void commands
+      .invoke("session.input", { sessionId: props.sessionId, data: text, specialKey: "enter" })
+      .catch((e: unknown) => console.warn("[BedCode] terminal execute failed", e));
+    terminalRef()?.clearInput();
+    kick();
+  }
+
+  /** 刷新：重新拉取输出（移动端重新订阅、桌面端立即拉取一轮）。 */
+  function refreshOutput(): void {
+    if (isMobile) void startMobileSubscription();
+    else kick();
   }
 
   function onInput(data: string): void {
@@ -293,7 +367,8 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
           .catch(() => undefined);
         mobilePhase.set("idle");
       }
-      session.set(session() ? { ...session()!, status: "stopped" } : null);
+      const current = session();
+      session.set(current ? { ...current, status: "stopped" } : null);
     } catch (e) {
       console.error("[BedCode] session.close failed", e);
       outputError.set(store.t("terminal.stopFailed"));
@@ -342,6 +417,7 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
     disposed = true;
     stopPull();
     if (resizeTimer !== null) clearTimeout(resizeTimer);
+    if (uptimeTimer !== null) clearInterval(uptimeTimer);
     offOutput();
     offActive();
     offMobileState();
@@ -355,22 +431,57 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
 
   queueMicrotask(async () => {
     try {
-      const saved = await bridge.storageGet<number>(FONT_SIZE_KEY);
-      if (typeof saved === "number" && saved >= 10 && saved <= 24) fontSize.set(saved);
+      const savedSize = await bridge.storageGet<number>(FONT_SIZE_KEY);
+      if (savedSize !== undefined && savedSize !== null) fontSize.set(normalizeFontSize(savedSize));
+      const savedFamily = await bridge.storageGet<string>(FONT_FAMILY_KEY);
+      if (savedFamily !== undefined) fontFamily.set(normalizeFontFamily(savedFamily));
+      const savedLine = await bridge.storageGet<number>(LINE_HEIGHT_KEY);
+      if (savedLine !== undefined && savedLine !== null) {
+        lineHeightRatio.set(normalizeLineHeightRatio(savedLine));
+      }
+      const savedCursor = await bridge.storageGet<string>(CURSOR_KEY);
+      if (savedCursor !== undefined) cursorShape.set(normalizeCursorShape(savedCursor));
     } catch (e) {
-      console.warn("[BedCode] terminal font size load failed", e);
+      console.warn("[BedCode] terminal settings load failed", e);
     }
     void loadSession();
   });
 
-  async function changeFontSize(delta: number): Promise<void> {
-    const next = Math.min(24, Math.max(10, fontSize() + delta));
-    fontSize.set(next);
+  uptimeTimer = setInterval(() => nowMs.set(Date.now()), 1000) as unknown as number;
+
+  async function persistSetting(key: string, value: unknown): Promise<void> {
     try {
-      await bridge.storageSet(FONT_SIZE_KEY, next);
+      await bridge.storageSet(key, value);
     } catch (e) {
-      console.warn("[BedCode] terminal font size save failed", e);
+      console.warn("[BedCode] terminal setting save failed", e);
     }
+  }
+
+  function applySettings(patch: Partial<TerminalSettingsValues>): void {
+    if (patch.fontFamily !== undefined) {
+      const value = normalizeFontFamily(patch.fontFamily);
+      fontFamily.set(value);
+      void persistSetting(FONT_FAMILY_KEY, value);
+    }
+    if (patch.fontSize !== undefined) {
+      const value = clampFontSize(patch.fontSize);
+      fontSize.set(value);
+      void persistSetting(FONT_SIZE_KEY, value);
+    }
+    if (patch.lineHeightRatio !== undefined) {
+      const value = normalizeLineHeightRatio(patch.lineHeightRatio);
+      lineHeightRatio.set(value);
+      void persistSetting(LINE_HEIGHT_KEY, value);
+    }
+    if (patch.cursorShape !== undefined) {
+      const value = normalizeCursorShape(patch.cursorShape);
+      cursorShape.set(value);
+      void persistSetting(CURSOR_KEY, value);
+    }
+  }
+
+  function changeFontSize(delta: number): void {
+    applySettings({ fontSize: clampFontSize(fontSize() + delta) });
   }
 
   async function copyOutput(): Promise<void> {
@@ -384,153 +495,289 @@ export function TerminalPage(props: { store: BedcodeStore; sessionId: string }) 
     }
   }
 
+  function clearScreen(): void {
+    terminalRef()?.reset();
+  }
+
+  const live = () => isLiveSessionStatus(session()?.status ?? "");
+
+  function statusTone(): "ok" | "warn" | "bad" | "idle" {
+    const status = session()?.status ?? "";
+    if (status === "running") return "ok";
+    if (status === "starting" || status === "waitingInput" || status === "asking") return "warn";
+    if (status === "error") return "bad";
+    return "idle";
+  }
+
+  function statusLabel(): string {
+    const status = session()?.status ?? "";
+    if (status === "running") return store.t("session.status.running");
+    if (status === "starting") return store.t("session.status.starting");
+    if (status === "waitingInput" || status === "asking") return store.t("session.status.asking");
+    if (status === "error") return store.t("session.status.error");
+    if (status === "stopped") return store.t("session.status.stopped");
+    return store.t("session.status.unknown");
+  }
+
+  function connectionTone(): "ok" | "warn" | "bad" | "idle" {
+    if (!live()) return "idle";
+    if (outputError()) return "bad";
+    if (pullWarning()) return "warn";
+    return "ok";
+  }
+
+  function connectionLabel(): string {
+    if (!live()) return store.t("session.status.stopped");
+    if (outputError()) return store.t("session.terminal.connectionLost");
+    if (pullWarning()) return store.t("session.terminal.reconnecting");
+    return store.t("session.terminal.connected");
+  }
+
   return (
-    <View testID="bedcode-terminal" class="gap-3">
-      <Card>
-        <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <View class="min-w-0 flex-1 gap-0.5">
+    <View testID="bedcode-terminal" class={isMobile ? "min-h-0 flex-1 flex-col" : "gap-3"}>
+      <If when={isMobile}>
+        <MobileTerminal
+          store={store}
+          sessionName={session()?.name || store.t("session.terminal.defaultName")}
+          statusLabel={statusLabel()}
+          statusTone={statusTone()}
+          live={live()}
+          phase={mobilePhase()}
+          phaseDetail={mobileDetail()}
+          terminal={
+            <TerminalView
+              terminalRef={(node) => terminalRef.set(node)}
+              fontSize={fontSize()}
+              fontFamily={fontFamily() || null}
+              lineHeight={computeLineHeight(fontSize(), lineHeightRatio())}
+              cursorClass={cursorClassForShape(cursorShape())}
+              scrollback={TERMINAL_SCROLLBACK}
+              accessibilityLabel={session()?.name ?? store.t("terminal.title")}
+              onData={(event) => onInput(event.data)}
+              onResize={(event) => onResize({ cols: event.cols, rows: event.rows })}
+              onTitleChange={(event) => title.set(event.title)}
+              onBell={() => bell.set(bell() + 1)}
+              class="h-full w-full bg-background p-2"
+            />
+          }
+          loadError={loadError()}
+          outputError={outputError()}
+          pullWarning={pullWarning()}
+          bell={bell()}
+          title={title()}
+          connectionLabel={connectionLabel()}
+          connectionTone={connectionTone()}
+          uptimeLabel={formatUptime(session()?.startedAt, nowMs(), live())}
+          settings={{
+            fontFamily: fontFamily(),
+            fontSize: fontSize(),
+            lineHeightRatio: lineHeightRatio(),
+            cursorShape: cursorShape(),
+          }}
+          onBack={() => store.navigate("/projects")}
+          onSend={sendRaw}
+          onExecute={executeRaw}
+          onSpecialKey={sendSpecial}
+          onStop={() => void stopSession()}
+          onCopy={() => void copyOutput()}
+          onClear={clearScreen}
+          onRefresh={refreshOutput}
+          onOpenTaskQueue={() => taskModalOpen.set(true)}
+          onSettingsChange={applySettings}
+        />
+      </If>
+
+      <If when={!isMobile}>
+        <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
+          <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
             <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="text-base font-semibold text-foreground">
-                {session()?.name ?? store.t("terminal.title")}
+              <StatusDot tone={statusTone()} />
+              <Text class="min-w-0 truncate font-mono text-sm font-semibold text-foreground">
+                {session()?.name || store.t("session.terminal.defaultName")}
               </Text>
-              <Tag tone={session()?.status === "running" ? "ok" : "muted"}>
-                {session()?.status ?? "—"}
-              </Tag>
+              <Text class="text-xs font-medium text-muted-foreground" testID="terminal-status-label">
+                {statusLabel()}
+              </Text>
               <If when={!!title()}>
                 <Text class="text-xs text-muted-foreground">{title()}</Text>
               </If>
               <If when={bell() > 0}>
-                <Tag tone="warn">{store.t("terminal.bell")}</Tag>
+                <Text class="text-xs font-medium text-warning-ink" testID="terminal-bell">
+                  {store.t("terminal.bell")}
+                </Text>
               </If>
             </View>
-            <Text class="text-xs text-muted-foreground">{store.t("terminal.scope")}</Text>
+            <View class="flex-row flex-wrap items-center gap-1">
+              <Button
+                size={toolSize}
+                variant="ghost"
+                testID="terminal-font-dec"
+                accessibilityLabel={store.t("session.terminal.fontSize")}
+                onPress={() => changeFontSize(-1)}
+              >
+                <MinusGlyph />
+              </Button>
+              <Button
+                size={toolSize}
+                variant="ghost"
+                testID="terminal-font-inc"
+                accessibilityLabel={store.t("session.terminal.fontSize")}
+                onPress={() => changeFontSize(1)}
+              >
+                <PlusGlyph />
+              </Button>
+              <Button
+                size={toolSize}
+                variant="ghost"
+                testID="terminal-copy"
+                onPress={() => void copyOutput()}
+              >
+                {store.t("terminal.copy")}
+              </Button>
+              <Button
+                size={toolSize}
+                variant="ghost"
+                testID="terminal-open-tasks"
+                onPress={() => taskModalOpen.set(true)}
+              >
+                {store.t("terminal.tasks")}
+              </Button>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                testID="terminal-clear"
+                accessibilityLabel={store.t("session.terminal.clearScreen")}
+                onPress={clearScreen}
+              >
+                <TrashGlyph />
+              </IconButton>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                testID="terminal-settings-open"
+                accessibilityLabel={store.t("session.terminal.settings")}
+                selected={settingsOpen()}
+                onPress={() => settingsOpen.set(!settingsOpen())}
+              >
+                <SettingsGlyph />
+              </IconButton>
+              <Button
+                size={toolSize}
+                variant="danger"
+                testID="terminal-stop"
+                disabled={!live()}
+                onPress={() => void stopSession()}
+              >
+                {store.t("project.run.stop")}
+              </Button>
+              <Button
+                size={toolSize}
+                variant="ghost"
+                testID="terminal-open-window"
+                disabled
+                accessibilityLabel={store.t("session.terminal.windowTitle")}
+              >
+                {store.t("session.terminal.windowTitle")}
+              </Button>
+            </View>
           </View>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Button size="sm" variant="ghost" onPress={() => store.navigate("/projects")}>
-              {store.t("project.workbench.back")}
-            </Button>
-            <Button size="sm" variant="ghost" testID="terminal-font-dec" onPress={() => void changeFontSize(-1)}>
-              A-
-            </Button>
-            <Button size="sm" variant="ghost" testID="terminal-font-inc" onPress={() => void changeFontSize(1)}>
-              A+
-            </Button>
-            <Button size="sm" variant="ghost" testID="terminal-copy" onPress={() => void copyOutput()}>
-              {store.t("terminal.copy")}
-            </Button>
-            <Button size="sm" variant="ghost" testID="terminal-open-tasks" onPress={() => store.navigate("/tasks")}>
-              {store.t("terminal.tasks")}
-            </Button>
+
+          <View class="gap-1 border-b border-border px-3 py-2">
+            <Hint testID="terminal-window-unavailable">{store.t("terminal.unavailable")}</Hint>
+            <Hint>{store.t("terminal.capabilityHint")}</Hint>
+            <If when={pullWarning()}>
+              <Notice tone="warning" testID="terminal-pull-warning">
+                {store.t("terminal.pullWarning")}
+              </Notice>
+            </If>
+          </View>
+
+          <View class="h-[32rem] overflow-hidden" testID="terminal-surface">
+            <TerminalView
+              terminalRef={(node) => terminalRef.set(node)}
+              fontSize={fontSize()}
+              fontFamily={fontFamily() || null}
+              lineHeight={computeLineHeight(fontSize(), lineHeightRatio())}
+              cursorClass={cursorClassForShape(cursorShape())}
+              scrollback={TERMINAL_SCROLLBACK}
+              accessibilityLabel={session()?.name ?? store.t("terminal.title")}
+              onData={(event) => onInput(event.data)}
+              onResize={(event) => onResize({ cols: event.cols, rows: event.rows })}
+              onTitleChange={(event) => title.set(event.title)}
+              onBell={() => bell.set(bell() + 1)}
+              class="h-full w-full bg-background p-2"
+            />
+          </View>
+
+          <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5">
+            <View class="flex-row items-center gap-1.5">
+              <StatusDot tone={connectionTone()} />
+              <Text class="text-xs text-muted-foreground" testID="terminal-connection-state">
+                {connectionLabel()}
+              </Text>
+            </View>
+            <View class="flex-row items-center gap-2">
+              <Text class="text-xs uppercase tracking-wide text-muted-foreground">
+                {store.t("session.terminal.uptime")}
+              </Text>
+              <Text class="font-mono text-xs tabular-nums text-foreground" testID="terminal-uptime">
+                {formatUptime(session()?.startedAt, nowMs(), live())}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <If when={!!loadError()}>
+          <Notice tone="danger" testID="terminal-error">{loadError() ?? ""}</Notice>
+        </If>
+        <If when={!!outputError()}>
+          <Notice tone="danger" testID="terminal-output-error">{outputError() ?? ""}</Notice>
+        </If>
+        <If when={!!resizeConfirm()}>
+          <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-(--radius) border border-warning/40 bg-warning-light px-3 py-2">
+            <Text class="text-xs text-warning-ink">{store.t("terminal.resizeConfirm")}</Text>
             <Button
               size="sm"
               variant="danger"
-              testID="terminal-stop"
-              disabled={!session() || !isLiveSessionStatus(session()?.status ?? "")}
-              onPress={() => void stopSession()}
+              testID="terminal-resize-force"
+              onPress={() => {
+                const pending = resizeConfirm();
+                resizeConfirm.set(null);
+                if (pending) void sendResize(pending.cols, pending.rows, true);
+              }}
             >
-              {store.t("project.run.stop")}
+              {store.t("terminal.resizeForce")}
             </Button>
           </View>
-        </View>
-        <Hint>{store.t("terminal.capabilityHint")}</Hint>
-        <Hint>{store.t("terminal.voiceUnavailable")}</Hint>
-        <Hint>{store.t("terminal.pasteUnavailable")}</Hint>
-        <If when={pullWarning()}>
-          <Notice tone="warning" testID="terminal-pull-warning">
-            {store.t("terminal.pullWarning")}
-          </Notice>
         </If>
-      </Card>
 
-      <If when={!!loadError()}>
-        <Notice tone="danger" testID="terminal-error">{loadError() ?? ""}</Notice>
-      </If>
-      <If when={!!outputError()}>
-        <Notice tone="danger" testID="terminal-output-error">{outputError() ?? ""}</Notice>
-      </If>
-      <If when={!!resizeConfirm()}>
-        <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-(--radius) border border-warning/40 bg-warning-light px-3 py-2">
-          <Text class="text-xs text-warning-ink">{store.t("terminal.resizeConfirm")}</Text>
-          <Button
-            size="sm"
-            variant="danger"
-            testID="terminal-resize-force"
-            onPress={() => {
-              const pending = resizeConfirm();
-              resizeConfirm.set(null);
-              if (pending) void sendResize(pending.cols, pending.rows, true);
+        <If when={settingsOpen()}>
+          <TerminalSettingsPanel
+            t={store.t}
+            isMobile={isMobile}
+            settings={{
+              fontFamily: fontFamily(),
+              fontSize: fontSize(),
+              lineHeightRatio: lineHeightRatio(),
+              cursorShape: cursorShape(),
             }}
-          >
-            {store.t("terminal.resizeForce")}
-          </Button>
-        </View>
-      </If>
-
-      <If when={isMobile}>
-        <Card testID="mobile-terminal-status">
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Text class="text-sm text-foreground">
-              {store.t("terminal.mobilePhase", { phase: mobilePhase() })}
-            </Text>
-            <If when={mobileDetail() !== ""}>
-              <Text class="text-xs text-muted-foreground">{mobileDetail()}</Text>
-            </If>
-          </View>
-          <Hint>{store.t("terminal.mobileStreamHint")}</Hint>
-          <View class="flex-row flex-wrap items-end gap-2">
-            <TextField
-              label={store.t("terminal.inputLabel")}
-              value={mobileInput()}
-              onChange={mobileInput.set}
-              onSubmit={sendText}
-              testID="mobile-terminal-input"
-              class="min-w-48 flex-1"
-            />
-            <Button size="sm" variant="primary" testID="mobile-terminal-send" onPress={sendText}>
-              {store.t("terminal.send")}
-            </Button>
-          </View>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Button size="sm" variant="secondary" testID="mobile-terminal-ctrl-c" onPress={() => sendSpecial("ctrl_c")}>
-              Ctrl+C
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-tab" onPress={() => sendSpecial("tab")}>
-              Tab
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-esc" onPress={() => sendSpecial("escape")}>
-              Esc
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-up" onPress={() => sendSpecial("up")}>
-              ↑
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-down" onPress={() => sendSpecial("down")}>
-              ↓
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-left" onPress={() => sendSpecial("left")}>
-              ←
-            </Button>
-            <Button size="sm" variant="secondary" testID="mobile-terminal-right" onPress={() => sendSpecial("right")}>
-              →
-            </Button>
-          </View>
-        </Card>
-      </If>
-
-      <Card class="min-h-96 p-0">
-        <View class="h-[32rem] overflow-hidden rounded-(--radius)" testID="terminal-surface">
-          <Terminal
-            ref={(node) => terminalRef.set(node)}
-            fontSize={fontSize()}
-            scrollback={TERMINAL_SCROLLBACK}
-            accessibilityLabel={session()?.name ?? store.t("terminal.title")}
-            onData={(event) => onInput(event.data)}
-            onResize={(event) => onResize({ cols: event.cols, rows: event.rows })}
-            onTitleChange={(event) => title.set(event.title)}
-            onBell={() => bell.set(bell() + 1)}
-            class="h-full w-full bg-background p-2"
+            onChange={applySettings}
+            onClose={() => settingsOpen.set(false)}
           />
-        </View>
-      </Card>
+        </If>
+      </If>
+
+      <If when={taskModalOpen()}>
+        <TaskQueueModal
+          store={store}
+          sessionId={props.sessionId}
+          onClose={() => taskModalOpen.set(false)}
+          onOpenTasksPage={() => {
+            taskModalOpen.set(false);
+            store.navigate("/tasks");
+          }}
+        />
+      </If>
     </View>
   );
 }

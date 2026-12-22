@@ -32,6 +32,7 @@ test("设备配对页：已配对设备列表展示并可打开历史", async ()
   const app = await openAt(backend, "/pairing");
   await app.waitFor("id:bedcode-pairing");
 
+  await app.press("id:pairing-tab-devices");
   await app.waitFor("id:pairing-device-name");
   expect(app.texts().join(" ")).toContain("Pixel 9");
   await app.press("id:pairing-device-history-d1");
@@ -44,6 +45,8 @@ test("连接历史：统计与清空确认", async () => {
   const backend = makeBackend();
   const app = await openAt(backend, "/pairing");
   await app.waitFor("id:bedcode-pairing");
+  await app.press("id:pairing-tab-devices");
+  await app.waitFor("id:pairing-device-name");
   await app.press("id:pairing-device-history-d1");
   await app.waitFor("id:bedcode-history");
 
@@ -54,6 +57,7 @@ test("连接历史：统计与清空确认", async () => {
   await app.waitFor("id:history-empty");
   expect(app.texts().join(" ")).toContain("暂无连接历史");
 });
+
 test("配对页：生成二维码、倒计时与复制连接串", async () => {
   const backend = makeBackend();
   const app = await openAt(backend, "/pairing");
@@ -72,6 +76,29 @@ test("配对页：生成二维码、倒计时与复制连接串", async () => {
   );
 });
 
+test("配对页：二维码生成后可取消关闭回到占位", async () => {
+  const backend = makeBackend();
+  const app = await openAt(backend, "/pairing");
+  await app.waitFor("id:bedcode-pairing");
+
+  await app.press("id:pairing-qr-generate");
+  await app.waitFor("id:pairing-qr-canvas");
+  await app.press("id:pairing-qr-clear");
+  await app.waitUntil(() => app.texts().join(" ").includes("点击下方按钮生成二维码"));
+});
+
+test("配对页：顶层页签在设备配对与设备列表间切换", async () => {
+  const backend = makeBackend();
+  const app = await openAt(backend, "/pairing");
+  await app.waitFor("id:bedcode-pairing");
+
+  await app.waitFor("id:pairing-code");
+  await app.press("id:pairing-tab-devices");
+  await app.waitFor("id:pairing-devices-panel");
+  await app.press("id:pairing-tab-pairing");
+  await app.waitFor("id:pairing-code");
+});
+
 test("配对页：LAN/WAN 切换与隧道状态", async () => {
   const backend = makeBackend();
   const app = await openAt(backend, "/pairing");
@@ -79,4 +106,17 @@ test("配对页：LAN/WAN 切换与隧道状态", async () => {
   await app.press("id:pairing-qr-tab-wan");
   await app.waitFor("id:pairing-tunnel-mode");
   expect(app.texts().join(" ")).toContain("内网直连");
+});
+
+test("设备列表：在线/离线分区行卡与移除确认", async () => {
+  const backend = makeBackend();
+  const app = await openAt(backend, "/pairing");
+  await app.waitFor("id:bedcode-pairing");
+  await app.press("id:pairing-tab-devices");
+  await app.waitFor("id:pairing-device-name");
+
+  await app.press("id:pairing-device-remove-d1");
+  await app.waitFor("id:pairing-remove-confirm");
+  await app.press("id:pairing-remove-confirm-ok");
+  await app.waitUntil(() => !app.texts().join(" ").includes("Pixel 9"));
 });

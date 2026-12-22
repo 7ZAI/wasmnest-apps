@@ -58,7 +58,7 @@
 - 切片 3（Agent 管理）、切片 4（项目 / 运行 / 文件）、切片 5（终端核心）、切片 6（任务队列 /
   定时任务 / 历史）与切片 7（主面内终端窗口）已迁 NSH；切片 8 的移动端共享页面（外壳 /
   设置 / 配对 / Agent / 项目与文件 / 终端 / 任务）已同构并通过双端 `nsh check` / `nsh test` /
-  `pnpm run build`。
+  `node scripts/build.js`。
 - 已交付能力：六项导航（移动四项）、返回键、服务状态、链路加密、版本更新、配对码
   生成 / 状态 / 取消、设备在线 / 离线、连接历史分组与清空、网络信息、Agent 探测 / 安装 /
   Skills / 供应商 / 统计 / 日志 / 备份还原、项目列表与工作台（运行启停、文件树、代码与
@@ -66,7 +66,7 @@
   任务队列 / 历史 / 定时任务。
 - 显式缺口：QR 二维码展示与移动扫码（H4）、独立终端窗口（A2，当前以主面内页面承载）、
   系统通知与语音输入（宿主能力待接入）、Android 真机验收（H7）。真实宿主窗口目验待补。
-- 验证（2026-12-20）：双端 `nsh check` / `nsh test`（各 47 passed）/ `pnpm run build`；
+- 验证（2026-12-20）：双端 `nsh check` / `nsh test`（各 47 passed）/ `node scripts/build.js`；
   桌面 `cargo test` 1468 passed / 1 ignored，移动 81 passed。
 
 ### 工程布局
@@ -150,12 +150,12 @@
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm install` | 安装依赖 |
-| `pnpm run build` | 全量构建，产物落 `.build/plugins/com.wasmnest.bedcode/` |
-| `pnpm run build:frontend` / `build:rust` | 分段构建（`build:rust` = `build.js --rust-only`） |
-| `pnpm run dev:host` | 起真实桌面宿主（预构建 + 启动，**前端不参与 watch**） |
-| `pnpm run test:run` | vitest 单测 |
-| `pnpm run test:rust` | 后端 native 单测 |
+| `nsh check` | 类型检查（本工程零 npm 依赖） |
+| `node scripts/build.js` | 全量构建，产物落 `.build/plugins/com.wasmnest.bedcode/` |
+| `node scripts/build.js --frontend-only` / `--rust-only` | 分段构建（`build:rust` = `build.js --rust-only`） |
+| `node scripts/dev-host.js` | 起真实桌面宿主（预构建 + 启动，**前端不参与 watch**） |
+| `nsh test` | `nsh test` 无头单测 |
+| `cargo test --manifest-path rust/Cargo.toml` | 后端 native 单测 |
 
 > 本端**没有 `dev` 脚本**：前端最重，dev 期不参与 watch；改前端后需重跑 `build` / `dev:host`。
 
@@ -163,17 +163,17 @@
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm install` | 安装依赖 |
-| `pnpm run dev` | `build.js --watch` |
-| `pnpm run build` | `node scripts/build.js`（`nsh build` + cargo wasm） |
-| `pnpm run test:run` | `nsh test` |
+| `nsh check` | 类型检查 |
+| `node scripts/build.js --watch` | `build.js --watch` |
+| `node scripts/build.js` | 构建（`nsh build` + cargo wasm） |
+| `nsh test` | `nsh test` |
 
 ## 测试
 
 - **桌面单测**（55 个文件）：终端渲染管线（尺寸裁决 / 尺寸防抖 / 写入批处理 / 滚动缓冲 / 拉取策略 / IME 状态机）、会话中心、设备中心、连接历史、任务视图与队列、Agent 域、i18n 前缀纪律、插件契约、预览面。
 - **移动单测**（58 个文件）：壳域页签状态机、项目域（项目 / 运行 / Agent 消费面 + 会话目录合并）、终端域、任务域、文件浏览器域、设置、返回键与滑动仲裁。
-- **后端单测**：`pnpm run test:rust`；跨端契约断言写在 `rust/src/d10_contract_test.rs`（`#[cfg(test)]` 模块，不是 `tests/` 集成目标——crate 只声明 `cdylib`，见 Cargo.toml 注释）。
-- **真实宿主目验**：`nsh test` 无头用例 + `pnpm run dev:host` 真实宿主操作；旧 Tauri WDIO E2E 已随 Tauri 退役。
+- **后端单测**：`cargo test --manifest-path rust/Cargo.toml`；跨端契约断言写在 `rust/src/d10_contract_test.rs`（`#[cfg(test)]` 模块，不是 `tests/` 集成目标——crate 只声明 `cdylib`，见 Cargo.toml 注释）。
+- **真实宿主目验**：`nsh test` 无头用例 + `node scripts/dev-host.js` 真实宿主操作；旧 Tauri WDIO E2E 已随 Tauri 退役。
 
 ## 排障
 

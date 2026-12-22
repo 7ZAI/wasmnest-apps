@@ -57,3 +57,9 @@ test("移动路由回报：切页经 host.post(route) 上报", async () => {
   );
   expect(invokedCommands(app).every((name) => name.startsWith("bedcode."))).toBe(true);
 });
+test("移动编排面：桌面专属能力，按平台不可用显式说明", async () => {
+  const backend = makeBackend();
+  const app = await openMobile(backend, "/orchestrations");
+  await app.waitFor("id:bedcode-mobile-unavailable");
+  expect(app.texts().join(" ")).toContain("Agent 编排");
+});

@@ -12,8 +12,7 @@ import {
   agentAvatarClass,
   agentInitial,
 } from "../catalog";
-import { Button, Card, ConfirmDialog, EmptyState, Hint, Notice, SectionHeader, StatusDot, Tag } from "../../ui";
-import { failedUninstallFromLast } from "../store";
+import { Button, Card, ConfirmDialog, EmptyState, Hint, Notice, SectionHeader, Tag } from "../../ui";
 
 const OS_LABELS: Record<string, string> = {
   linux: "Linux",
@@ -78,7 +77,7 @@ function AgentCard(props: {
     !(info()?.method === "npm-global" && !props.nodeReady);
   const update = () => store.agents.install()?.updates?.[props.id] ?? null;
   return (
-    <Card testID={`agent-card-${props.id}`} class="gap-2">
+    <Card testID={`agent-card-${props.id}`} class="min-w-[280px] flex-1 gap-2">
       <View class="flex-row items-start gap-3">
         <View
           class={`h-9 w-9 shrink-0 items-center justify-center rounded-full ${agentAvatarClass(props.id)}`}
@@ -421,7 +420,7 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
         </Notice>
       </If>
 
-      <View class="gap-2" testID="overview-clis">
+      <View class="flex-row flex-wrap gap-2" testID="overview-clis">
         <Each of={agentsMeta.agents()} key={(agent) => agent.id}>
           {(agent) => (
             <AgentCard

@@ -6,9 +6,8 @@
  */
 import { signal } from "nsh";
 import { Scroll, Text, View } from "nsh";
-import { TextView } from "nsh/base";
 import type { BedcodeStore } from "../../store";
-import { Button, Card, EmptyState, Hint, Modal, Notice, SectionHeader, SelectField, Tag, TextField } from "../../ui";
+import { Button, Card, EmptyState, Hint, MarkdownText, Modal, Notice, SectionHeader, SelectField, Tag, TextField } from "../../ui";
 import { formatDuration, formatTime } from "../store";
 import type { NormalizedEventView, UsageSessionDetail, UsageSessionRow } from "../types";
 
@@ -324,7 +323,7 @@ export function LogsTab(props: { store: BedcodeStore }) {
               <Notice tone="warning">{store.t("hub.lg.detail.truncatedSimple")}</Notice>
             </If>
             <Scroll class="max-h-96">
-              <TextView markdown={detailText()} selectable class="text-sm" />
+              <MarkdownText markdown={detailText()} selectable class="text-sm" />
             </Scroll>
           </View>
         </Modal>
