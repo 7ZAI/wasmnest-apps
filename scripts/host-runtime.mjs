@@ -395,7 +395,7 @@ export function resolveHostRuntime({
     } else if (preference === 'local') {
       throw new Error(
         '[host-runtime] WASMNEST_HOST_PREFER=local，但未找到本机 host:pack 产物。\n' +
-          '[host-runtime]   → 先构建：cd <平台仓>/wasmnest-desktop && pnpm run host:pack\n' +
+          '[host-runtime]   → 先构建：cd <平台仓>/wasmnest-desktop && nsh package --target linux\n' +
           '[host-runtime]   → 或去掉 WASMNEST_HOST_PREFER，改用缓存：node scripts/fetch-host.mjs',
       )
     }
@@ -428,17 +428,17 @@ function compatMismatchMessage(field, label, got, want) {
     lines.push(
       `[host-runtime]   → 换用内嵌 SDK ${want} 的宿主版本：node scripts/fetch-host.mjs --version <host-version>`,
     )
-    lines.push('[host-runtime]   → 或按当前 SDK 重建 app：pnpm run build')
+    lines.push('[host-runtime]   → 或按当前 SDK 重建 app：just build')
   } else if (field === 'witVersion') {
     lines.push(
       `[host-runtime]   → 换用 WIT ${want} 的宿主版本：node scripts/fetch-host.mjs --version <host-version>`,
     )
-    lines.push('[host-runtime]   → 或按当前 WIT 全量重建 app 产物：pnpm run build')
+    lines.push('[host-runtime]   → 或按当前 WIT 全量重建 app 产物：just build')
   } else {
     lines.push(
       `[host-runtime]   → 换用挂载契约 ${want} 的宿主版本：node scripts/fetch-host.mjs --version <host-version>`,
     )
-    lines.push('[host-runtime]   → 或按当前宿主契约重建 app：pnpm run build')
+    lines.push('[host-runtime]   → 或按当前宿主契约重建 app：just build')
   }
   return lines.join('\n')
 }
@@ -455,7 +455,7 @@ export function assertHostCompatible(meta, expected = {}) {
     throw new Error(
       '[host-runtime] 宿主缺少 host-version.json，无法校验 sdkVersion / witVersion / mountContract。\n' +
         '[host-runtime]   → 换用含版本事实的新宿主产物：node scripts/fetch-host.mjs --version <host-version>\n' +
-        '[host-runtime]   → 或平台仓重新打包：cd <平台仓>/wasmnest-desktop && pnpm run host:pack',
+        '[host-runtime]   → 或平台仓重新打包：cd <平台仓>/wasmnest-desktop && nsh package --target linux',
     )
   }
 
@@ -469,7 +469,7 @@ export function assertHostCompatible(meta, expected = {}) {
         `[host-runtime] 宿主缺少 ${field} 字段（${label}；host-version.json 未提供），` +
           '旧宿主无法做分发版本校验。\n' +
           '[host-runtime]   → 换用新宿主产物：node scripts/fetch-host.mjs --version <host-version>\n' +
-          '[host-runtime]   → 或平台仓重新打包：cd <平台仓>/wasmnest-desktop && pnpm run host:pack',
+          '[host-runtime]   → 或平台仓重新打包：cd <平台仓>/wasmnest-desktop && nsh package --target linux',
       )
     }
     if (String(got) !== String(want)) {
@@ -502,9 +502,9 @@ export function hostRuntimeMissingHint({ version } = {}) {
     '  1) 下载已发布的宿主产物（推荐，只拿到应用仓也能用）：',
     `       node scripts/fetch-host.mjs --version ${resolved || '<host-version>'}`,
     '  2) 本机有平台仓时现场构建：',
-    '       cd <平台仓>/wasmnest-desktop && pnpm run host:pack',
+    '       cd <平台仓>/wasmnest-desktop && nsh package --target linux',
     '  3) 显式指定一份宿主产物目录：',
-    '       pnpm run dev:host -- --host <host-desktop 目录>',
+    '       node scripts/dev-host.js --host <host-desktop 目录>',
   ].join('\n')
 }
 

@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# ==================== 前端 Biome 门禁（仅校验暂存的工程前端文件）====================
+# 覆盖 apps/ 与 servers/ 两个分组的各端 src/、shared/、App.tsx 与仓根 shared/ 的
+# 前端源码；只阻断 error（warning 不卡，与 `just lint` 的 0-error 基准一致）。
+# Biome 未安装时跳过，不阻断提交。
+STAGED=$(git diff --cached --name-only --diff-filter=ACMR \
+  | grep -E '^(apps|servers)/[^/]+/(desktop|mobile)/(src/.*|App\.tsx)$|^(apps|servers)/[^/]+/shared/.*$|^shared/.*$' \
+  | grep -E '\.(js|jsx|cjs|mjs|ts|tsx|cts|mts)$' || true)
+
+if [ -n "$STAGED" ]; then
+  if ! command -v biome >/dev/null 2>&1; then
+    echo "biome 未安装（需要 Biome 工具链），跳过前端门禁。"
+    exit 0
+  fi
+  echo "Biome: 校验暂存的工程前端文件 ..."
+  if ! printf '%s\n' "$STAGED" | xargs biome lint --no-errors-on-unmatched --diagnostic-level=error; then
+    echo ":: Biome 发现 error，提交已阻断。请修复后重新 git add 再提交。"
+    exit 1
+  fi
+fi

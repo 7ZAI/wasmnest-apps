@@ -1,14 +1,14 @@
 // 平台 SDK 本地 link 的纯实现（plan / apply / revert / status）。
 //
 // 口径：
-// - 默认路径 = **发布物**：桌面 / 移动 npm SDK 用精确版本；应用仓不依赖平台工作树；
+// - 默认路径 = **发布物**：桌面 / 移动 npm SDK 用精确版本；应用仓不依赖平台工作树（NSH 迁移后本仓已无 npm 依赖）；
 // - 本地开发需要把 SDK / 能力仓 dev-deps 指回本地源码时，显式运行
 //   `scripts/link-platform-sdk.mjs` 切换；`unlink-platform-sdk.mjs` 还原；
 // - link 状态只存在于工作区（package.json 的 `file:`、`.cargo/config.toml` 的
 //   `[patch]`、根 `.platform-sdk-link.json`），**不可提交**。
 //
-// 本文件不执行子进程：pnpm install 由 CLI 注入（`runPnpmInstalls({ spawn })`），
-// 便于 node:test 在临时 fixture 上真实验证「写入 / 还原 / 幂等 / fail-visible」。
+// 本文件不执行子进程：只做依赖声明 / cargo patch / marker 的读写与判定，
+// 便于 node:test 在临时 fixture 上验证「写入 / 还原 / 幂等 / fail-visible」。
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
@@ -133,7 +133,7 @@ function sdkNameForFile(root, file) {
 
 /**
  * 生成本地 `file:` spec。跨平台统一 `file:<posix 相对路径>`：
- * - 相对路径锚点 = 该 package.json 所在目录（pnpm 语义）；
+ * - 相对路径锚点 = 该 package.json 所在目录；
  * - Windows 的 `\` 一律转 `/`；不加尾斜杠。
  */
 export function toFileSpec(fromDir, targetDir) {
@@ -142,12 +142,19 @@ export function toFileSpec(fromDir, targetDir) {
 }
 
 /** 读 package.json 里的 SDK 依赖 spec（dependencies 优先，其次 devDependencies） */
-export function readSdkSpec(packageFile, sdkName = SDK_PACKAGE_NAME) {
+export function readSdkSpecOrNull(packageFile, sdkName = SDK_PACKAGE_NAME) {
+  if (!existsSync(packageFile)) return null
   const pkg = JSON.parse(readFileSync(packageFile, 'utf8'))
   for (const section of ['dependencies', 'devDependencies']) {
     const spec = pkg[section]?.[sdkName]
     if (typeof spec === 'string') return { section, spec }
   }
+  return null
+}
+
+export function readSdkSpec(packageFile, sdkName = SDK_PACKAGE_NAME) {
+  const found = readSdkSpecOrNull(packageFile, sdkName)
+  if (found) return found
   throw new Error(`[link-platform-sdk] ${packageFile} 未声明 ${sdkName} 依赖`)
 }
 
@@ -280,7 +287,20 @@ function readMarker(markerFile) {
 export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
   const root = resolve(appsRoot)
   const platform = resolve(platformRoot)
-  const resolvedTargets = SDK_TARGETS.map((target) => {
+  const markerFile = join(root, MARKER_FILE_NAME)
+  const previousMarker = readMarker(markerFile)
+  const warnings = []
+  const resolvedTargets = []
+  const packageEdits = []
+
+  for (const target of SDK_TARGETS) {
+    // 只改写真正声明了该 SDK 的 package.json：NSH 应用工程零 npm 依赖，
+    // 当前只有根 package.json 命中桌面 SDK，没有工程命中移动 SDK。
+    const files = packageFilesForSdk(root, target).filter(
+      (file) => readSdkSpecOrNull(file, target.name) !== null,
+    )
+    if (files.length === 0) continue
+
     const sdkDir = target.packageDir(platform)
     const required = [join(sdkDir, 'package.json')]
     if (target.end === 'desktop') {
@@ -294,28 +314,27 @@ export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
         )
       }
     }
-    return { ...target, sdkDir }
-  })
-
-  const markerFile = join(root, MARKER_FILE_NAME)
-  const previousMarker = readMarker(markerFile)
-  const warnings = []
-
-  const packageEdits = resolvedTargets.flatMap((target) =>
-    packageFilesForSdk(root, target).map((file) => {
+    resolvedTargets.push({ ...target, sdkDir })
+    for (const file of files) {
       const { section, spec } = readSdkSpec(file, target.name)
       // marker 存在时以它记录的原始值为准（重复 link 不把 file: 值当成原始值）
       const from = previousMarker?.files?.[file] ?? spec
-      const to = toFileSpec(dirname(file), target.sdkDir)
+      const to = toFileSpec(dirname(file), sdkDir)
       if (spec !== from && spec !== to) {
         throw new Error(
           `[link-platform-sdk] ${file} 的当前依赖值 ${spec} 既不是原始值 ${from} 也不是 link 值 ${to}；` +
             `请先手工核对（可能需要先 unlink）。`,
         )
       }
-      return { file, section, sdkName: target.name, from, to }
-    }),
-  )
+      packageEdits.push({ file, section, sdkName: target.name, from, to })
+    }
+  }
+
+  if (resolvedTargets.length === 0) {
+    throw new Error(
+      '[link-platform-sdk] 没有任何 package.json 声明平台 SDK 依赖（请检查根 package.json）。',
+    )
+  }
 
   let resolvedLibRoot = null
   if (libRoot) {
@@ -341,7 +360,11 @@ export function createLinkPlan({ appsRoot, platformRoot, libRoot }) {
     markerFile,
     cargoConfigFile: join(root, '.cargo', 'config.toml'),
     packageEdits,
-    block: renderLinkBlock({ sdkDir: resolvedTargets[0].sdkDir, libRoot: resolvedLibRoot }),
+    block: renderLinkBlock({
+      sdkDir: (resolvedTargets.find((target) => target.end === 'desktop') ?? resolvedTargets[0])
+        .sdkDir,
+      libRoot: resolvedLibRoot,
+    }),
     previousMarker,
     warnings,
   }
@@ -382,22 +405,28 @@ export function applyLinkPlan(plan, { now = () => new Date().toISOString() } = {
 
 /**
  * 还原：按 marker 记录的原始 spec 写回；marker 缺失时把 `file:` 依赖写回精确版本。
- * 删除 `.cargo/config.toml` 的 link 块与 marker。**不执行 pnpm install**（发布版 SDK
+ * 删除 `.cargo/config.toml` 的 link 块与 marker。**不执行依赖安装**（发布版 SDK
  * 未发布时会失败，由调用方决定何时装回）。幂等：重复执行不抛错。
  */
 export function revertLink({ appsRoot }) {
   const root = resolve(appsRoot)
   const markerFile = join(root, MARKER_FILE_NAME)
   const marker = readMarker(markerFile)
-  const files = marker ? Object.keys(marker.files) : allPackageFiles(root)
+  const entries = marker
+    ? Object.keys(marker.files).map((file) => ({
+        file,
+        sdkName: marker.sdks?.[file] ?? sdkNameForFile(root, file),
+      }))
+    : allPackageFiles(root)
+        .map((file) => ({ file, sdkName: sdkNameForFile(root, file) }))
+        .filter(({ file, sdkName }) => readSdkSpecOrNull(file, sdkName) !== null)
   const exactVersion = resolveSdkExactVersion(root)
   const restored = []
 
-  for (const file of files) {
+  for (const { file, sdkName } of entries) {
     if (!existsSync(file)) {
       throw new Error(`[link-platform-sdk] 还原失败：${file} 不存在（marker 与工作区不一致，请手工核对）`)
     }
-    const sdkName = marker?.sdks?.[file] ?? sdkNameForFile(root, file)
     const { spec } = readSdkSpec(file, sdkName)
     const target = marker ? marker.files[file] : spec.startsWith('file:') ? exactVersion : spec
     if (spec === target) continue
@@ -431,12 +460,21 @@ export function inspectLinkStatus({ appsRoot }) {
   const cargoConfigFile = join(root, '.cargo', 'config.toml')
   const blockPresent =
     existsSync(cargoConfigFile) && readFileSync(cargoConfigFile, 'utf8').includes(LINK_BLOCK_BEGIN)
-  const specs = allPackageFiles(root).map((file) => {
+  const specs = []
+  for (const file of allPackageFiles(root)) {
     // marker 记过「该文件属于哪个 SDK」就以它为准（与 revertLink 同一口径）；
-    // 只在老 marker（无 sdks 字段）时退回按路径推断。
-    const sdkName = marker?.sdks?.[file] ?? sdkNameForFile(root, file)
-    return { file, sdkName, spec: readSdkSpec(file, sdkName).spec }
-  })
+    // 只在老 marker（无 sdks 字段）时退回按路径推断。未声明 SDK 依赖的工程直接跳过。
+    const candidates = marker?.sdks?.[file]
+      ? [marker.sdks[file]]
+      : SDK_TARGETS.map((target) => target.name)
+    for (const sdkName of candidates) {
+      const found = readSdkSpecOrNull(file, sdkName)
+      if (found) {
+        specs.push({ file, sdkName, spec: found.spec })
+        break
+      }
+    }
+  }
 
   if (!marker) {
     const reasons = []
@@ -455,41 +493,21 @@ export function inspectLinkStatus({ appsRoot }) {
     const expected = toFileSpec(dirname(file), sdkDirs.get(sdkName))
     if (spec !== expected) reasons.push(`${file}: ${spec}（marker 期望 ${expected}）`)
   }
+  const usedSdks = new Set(specs.map(({ sdkName }) => sdkName))
   for (const [sdkName, sdkDir] of sdkDirs) {
-    if (!existsSync(join(sdkDir, 'package.json'))) {
+    if (usedSdks.has(sdkName) && !existsSync(join(sdkDir, 'package.json'))) {
       reasons.push(`marker 指向的平台 SDK 不存在: ${sdkDir}（${sdkName}；平台仓被移动 / 删除？）`)
     }
   }
   const currentFiles = new Set(specs.map(({ file }) => file))
   for (const file of Object.keys(marker.files)) {
-    if (!currentFiles.has(file)) reasons.push(`${file}: marker 记录的文件已不存在`)
+    if (currentFiles.has(file)) continue
+    reasons.push(
+      existsSync(file)
+        ? `${file}: marker 记录的文件未声明 SDK 依赖`
+        : `${file}: marker 记录的文件已不存在`,
+    )
   }
   if (!blockPresent) reasons.push('.cargo/config.toml 缺 link patch 块')
   return { state: reasons.length === 0 ? 'linked' : 'inconsistent', marker, reasons }
-}
-
-/**
- * 依次在给定目录执行 `pnpm install --no-frozen-lockfile`。
- * 用 argv 数组（非 shell 字符串），路径含空格不需要转义 / 引号。失败即抛错点名目录。
- */
-export function runPnpmInstalls({ dirs, spawn, stdio = 'inherit' }) {
-  if (typeof spawn !== 'function') {
-    throw new Error('[link-platform-sdk] runPnpmInstalls 需要注入 spawn（CLI 用 node:child_process.spawnSync）')
-  }
-  const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
-  const installed = []
-  for (const dir of dirs) {
-    const result = spawn(pnpm, ['install', '--no-frozen-lockfile'], { cwd: dir, stdio })
-    if (result.error) {
-      throw new Error(`[link-platform-sdk] 无法执行 pnpm（${dir}）: ${result.error.message}`)
-    }
-    if (result.status !== 0) {
-      throw new Error(
-        `[link-platform-sdk] pnpm install 失败（${dir}，退出码 ${result.status}）；` +
-          `link 状态已写入，修复后可重跑本脚本或执行 unlink-platform-sdk.mjs。`,
-      )
-    }
-    installed.push(dir)
-  }
-  return installed
 }

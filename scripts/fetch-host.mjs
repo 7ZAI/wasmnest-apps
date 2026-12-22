@@ -158,7 +158,7 @@ function missingArtifactError({ lock, version, platform, arch }) {
       `[fetch-host] lock 的版本是 ${lock.hostRuntime.version}，但请求的是 ${version}：` +
         '跨版本没有可信 sha256，拒绝下载。\n' +
         '[fetch-host]   → 先同步 lock：node scripts/ci/sync-host-lock.mjs\n' +
-        '[fetch-host]   → 或用 --from 指定本地 host:pack 产物',
+        '[fetch-host]   → 或用 --from 指定本地宿主产物',
     )
   }
   const available = Object.keys(lock?.hostRuntime?.artifacts ?? {})
@@ -167,7 +167,7 @@ function missingArtifactError({ lock, version, platform, arch }) {
       `（可用：${available.length ? available.join(' / ') : '无，宿主尚未发布'}）。\n` +
       `[fetch-host]   → 平台仓发布后同步 lock：node scripts/ci/sync-host-lock.mjs\n` +
       `[fetch-host]   → 或本地 bootstrap：node scripts/fetch-host.mjs --from <host-desktop 目录|tar.gz>\n` +
-      `[fetch-host]   → 或直接用本地产物起宿主：pnpm run dev:host -- --host <host-desktop 目录>`,
+      `[fetch-host]   → 或直接用本地产物起宿主：node scripts/dev-host.js --host <host-desktop 目录>`,
   )
 }
 
@@ -221,7 +221,7 @@ async function download(url, fetchImpl) {
       throw new Error(
         `[fetch-host] 宿主资产不存在（404）：${url}\n` +
           '[fetch-host]   → 该版本可能尚未发布 / 资产命名不符 CONTRACT §1.2。\n' +
-          '[fetch-host]   → 用本机 host:pack 产物：pnpm run dev:host -- --host <host-desktop 目录>',
+          '[fetch-host]   → 用本机宿主产物：node scripts/dev-host.js --host <host-desktop 目录>',
       )
     }
     throw new Error(

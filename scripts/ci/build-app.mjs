@@ -9,8 +9,8 @@
  * 加载的后端（rust），变体包同前端 / 同清单、只换 wasm，元数据 `variants` 数组登记。
  *
  * 构建链**复用各 app 自己的脚本**（不在 CI 里另写一套编译命令）：
- *  - desktop：`apps/<slug>/desktop` 的 `pnpm run build`
- *    （vite → cargo → 复制到平台宿主 resources → 注入 wasmHash）；
+ *  - desktop：`apps/<slug>/desktop` 的 `build` 脚本
+ *    （nsh build → cargo wasm → 复制产物 → 注入 wasmHash）；
  *  - mobile：平台仓 `wasmnest-mobile/scripts/plugin-build.js --plugin <id>`
  *    （自有 rust 走 SDK CLI；file-transfer 单产物走共享 crate；两者都写宿主 resources）。
  * 打包复用 `scripts/package-plugins.mjs --skip-build`（同一套 zip 格式 + 桌面 wasmHash 复核）。
@@ -19,8 +19,8 @@
  * **本脚本不改版本**（改版本 = 发布动作，走 `scripts/ci/set-app-version.mjs`）。
  * 构建后再复核宿主 resources 里的 `plugin.json` 版本，防止拿到陈旧产物。
  *
- * 前置：应用仓根已 `pnpm install`（打包脚本从根 node_modules 解析 SDK bin）、
- * 本端工程已 `pnpm install`、平台侧前置已跑（`prepare-platform.mjs`）。
+ * 前置：无（清单生成 / wasm 摘要工具已收口在 `scripts/lib/sdk-bin/`，
+ * 组件包表提取工具在 `scripts/tools/componentize/`）。应用工程零 npm 依赖。
  *
  * 用法（在应用仓根执行）：
  *   node scripts/ci/build-app.mjs --app <slug> --end desktop|mobile [--version x.y.z]
@@ -107,12 +107,9 @@ function fileInfo(path, what) {
 async function generateDesktopManifest(pluginDir) {
   let mod
   try {
-    mod = await import('@binblink/wasmnest-plugin-sdk-desktop/bin/manifest-gen.js')
+    mod = await import('../lib/sdk-bin/bin/manifest-gen.js')
   } catch (e) {
-    fail(
-      `无法加载桌面 SDK 的 manifest-gen（${e.message}）。` +
-        `先在应用仓根跑 pnpm install（打包/清单生成都靠它）。`,
-    )
+    fail(`无法加载 manifest-gen（${e.message}）。工具应位于 scripts/lib/sdk-bin/bin/。`)
   }
   const { changed, report } = mod.generateManifest(pluginDir)
   if (changed) for (const line of report) log(`  [manifest] ${line}`)

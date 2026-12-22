@@ -2,33 +2,29 @@
 // 把应用仓的桌面 / 移动 SDK 依赖显式切到**本地平台源码**（默认走发布物，不生效）。
 //
 // 用法：
-//   node scripts/link-platform-sdk.mjs               # link + 根与各端工程的 pnpm install
-//   node scripts/link-platform-sdk.mjs --status      # 只打印当前是 linked / published
-//   node scripts/link-platform-sdk.mjs --no-install  # 只写依赖 / patch / marker
+//   node scripts/link-platform-sdk.mjs             # 写入依赖 / patch / marker（不执行依赖安装）
+//   node scripts/link-platform-sdk.mjs --status    # 只打印当前是 linked / published
 //
 // 解析：
 //   WASMNEST_PLATFORM_ROOT  平台仓根（默认：主工作树的兄弟目录 wasmnest）
 //   WASMNEST_LIB_ROOT       能力仓根（默认：平台根 / 主工作树的兄弟 wasmnest-lib）
 //
 // 写入（均为工作区状态，**不可提交**）：
-//   · 根 + 各 desktop / mobile 工程的 package.json：SDK 依赖 → file:<relative>
+//   · 声明了 SDK 依赖的 package.json（当前只有根 package.json；零 npm 依赖的工程自动跳过）：
+//     SDK 依赖 → file:<relative>
 //   · 根 .cargo/config.toml：[patch.crates-io] + [patch."...wasmnest-lib"] 追加块
 //   · 根 .platform-sdk-link.json：marker（记录原始 spec，供 unlink 精确还原）
-// 已知缺口：SDK 发布前 pnpm-lock.yaml 仍解析到 file:；提交前跑 unlink-platform-sdk.mjs，
-// 否则 lock / package.json 的 link 状态会混进提交。
-import { execFileSync, spawnSync } from 'node:child_process'
+// 提交前跑 unlink-platform-sdk.mjs，否则 lock / package.json 的 link 状态会混进提交。
+import { execFileSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
   applyLinkPlan,
   createLinkPlan,
-  desktopAppDirs,
   inspectLinkStatus,
-  mobileAppDirs,
   resolveLibRoot,
   resolvePlatformRoot,
-  runPnpmInstalls,
 } from './platform-sdk-link.mjs'
 
 const APPS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -71,9 +67,8 @@ const argv = process.argv.slice(2)
 
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(
-    '用法: node scripts/link-platform-sdk.mjs [--status | --no-install]\n' +
+    '用法: node scripts/link-platform-sdk.mjs [--status]\n' +
       '  --status      只打印当前状态（linked / published / inconsistent）\n' +
-      '  --no-install  只写依赖与 patch，不执行 pnpm install\n' +
       '环境: WASMNEST_PLATFORM_ROOT（平台仓根）、WASMNEST_LIB_ROOT（能力仓根）',
   )
   process.exit(0)
@@ -104,14 +99,8 @@ console.log(
     `（marker: ${plan.markerFile}）`,
 )
 
-if (argv.includes('--no-install')) {
-  console.log('[link-platform-sdk] 跳过 pnpm install（--no-install）；依赖已写入但 node_modules 未更新。')
-} else {
-  const dirs = [APPS_ROOT, ...desktopAppDirs(APPS_ROOT), ...mobileAppDirs(APPS_ROOT)]
-  console.log(`[link-platform-sdk] pnpm install --no-frozen-lockfile（${dirs.length} 个目录）...`)
-  runPnpmInstalls({ dirs, spawn: spawnSync })
-  console.log('[link-platform-sdk] 依赖安装完成')
-}
+// 应用仓已无 npm 依赖，link 只写依赖声明 / cargo patch / marker，不执行安装。
+console.log('[link-platform-sdk] 应用仓零 npm 依赖，无需执行依赖安装。')
 
 console.log(
   '[link-platform-sdk] 注意：file: 依赖、lock 更新、.cargo/config.toml patch 与 marker 都是 link 状态，' +

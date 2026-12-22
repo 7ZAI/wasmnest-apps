@@ -1,0 +1,82 @@
+language js
+
+or {
+  `$obj.$prop` as $expr where {
+    $obj <: or { `window`, `globalThis`, `self`, `global` },
+    $prop <: or { `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `__TAURI__` },
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。改走 HostBridge / 宿主命令面；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `$obj[$prop]` as $expr where {
+    $obj <: or { `window`, `globalThis`, `self`, `global` },
+    $prop <: or { `"fetch"`, `'fetch'`, `"XMLHttpRequest"`, `'XMLHttpRequest'`, `"WebSocket"`, `'WebSocket'`, `"EventSource"`, `'EventSource'`, `"__TAURI__"`, `'__TAURI__'` },
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。改走 HostBridge / 宿主命令面；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `$obj.$method($args)` as $expr where {
+    $obj <: or { `window`, `globalThis`, `self`, `global` },
+    $method <: or { `open`, `assign`, `replace` },
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止自行导航 / 打开窗口：打开外部链接走宿主命令 open_external_url；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `location.$method($args)` as $expr where {
+    $method <: or { `assign`, `replace`, `open` },
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止自行导航：打开外部链接走宿主命令 open_external_url；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `location.href = $val` as $expr where {
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止自行导航：打开外部链接走宿主命令 open_external_url；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `location[$prop] = $val` as $expr where {
+    $prop <: or { `"href"`, `'href'`, `"location"`, `'location'` },
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止自行导航：打开外部链接走宿主命令 open_external_url；确需豁免请写 biome-ignore 并注明理由。",
+      severity = "error"
+    )
+  },
+  `navigator.sendBeacon($args)` as $expr where {
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+      severity = "error"
+    )
+  },
+  `navigator["sendBeacon"]($args)` as $expr where {
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+      severity = "error"
+    )
+  },
+  `navigator['sendBeacon']($args)` as $expr where {
+    register_diagnostic(
+      span = $expr,
+      message = "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+      severity = "error"
+    )
+  },
+  `__TAURI__` as $expr where {
+    register_diagnostic(
+      span = $expr,
+      message = "Tauri 已退役（项目改用 NSH，无 WebView）：宿主能力走 NSH 原生接口，不要再引入 __TAURI__ / @tauri-apps 插件。",
+      severity = "error"
+    )
+  }
+}

@@ -391,7 +391,7 @@ test('fetchHostRuntime：网络不可达 ⇒ 报错带 CONTRACT §4.3 三选一�
           throw new TypeError('fetch failed')
         },
       }),
-    /\[host-runtime\][\s\S]*fetch-host\.mjs[\s\S]*host:pack[\s\S]*--host/s,
+    /\[host-runtime\][\s\S]*fetch-host\.mjs[\s\S]*nsh package --target linux[\s\S]*--host/s,
   )
   assertNoCache(join(cacheRoot, '0.0.1'))
 })

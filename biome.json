@@ -1,0 +1,93 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "root": true,
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "apps/*/desktop/App.tsx",
+      "apps/*/mobile/App.tsx",
+      "apps/*/desktop/src/**/*.{ts,tsx,js,mjs}",
+      "apps/*/mobile/src/**/*.{ts,tsx,js,mjs}",
+      "apps/*/shared/**/*.{ts,tsx,js,mjs}",
+      "servers/*/desktop/App.tsx",
+      "servers/*/mobile/App.tsx",
+      "servers/*/desktop/src/**/*.{ts,tsx,js,mjs}",
+      "servers/*/mobile/src/**/*.{ts,tsx,js,mjs}",
+      "servers/*/shared/**/*.{ts,tsx,js,mjs}",
+      "shared/**/*.{ts,tsx,js,mjs}",
+      "!**/__tests__",
+      "!**/*.test.ts",
+      "!**/*.test.tsx",
+      "!**/*.spec.ts",
+      "!**/*.spec.tsx",
+      "!**/.worktrees",
+      "!**/.scratch"
+    ]
+  },
+  "plugins": [
+    {
+      "path": "./scripts/biome/resource-access.grit",
+      "includes": ["apps/**", "servers/**", "shared/**"]
+    }
+  ],
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded",
+      "trailingCommas": "all",
+      "arrowParentheses": "always"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        "useValidAriaRole": "off"
+      },
+      "style": {
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "fetch": "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+              "XMLHttpRequest": "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+              "WebSocket": "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+              "EventSource": "前端禁止直接发起网络 / 文件访问：HTTP / WebSocket / 文件访问只能由 Rust 端发起并经权限仲裁。",
+              "__TAURI__": "Tauri 已退役（项目改用 NSH，无 WebView）：宿主能力走 NSH 原生接口，不要再引入 __TAURI__ / @tauri-apps 插件。"
+            }
+          }
+        },
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": [
+                  "@tauri-apps/plugin-http",
+                  "@tauri-apps/plugin-http/*",
+                  "@tauri-apps/plugin-fs",
+                  "@tauri-apps/plugin-fs/*",
+                  "@tauri-apps/plugin-shell",
+                  "@tauri-apps/plugin-shell/*",
+                  "@tauri-apps/plugin-updater",
+                  "@tauri-apps/plugin-updater/*",
+                  "@tauri-apps/plugin-opener",
+                  "@tauri-apps/plugin-opener/*"
+                ],
+                "message": "Tauri 已退役（项目改用 NSH，无 WebView）：宿主能力走 NSH 原生接口，不要再引入 __TAURI__ / @tauri-apps 插件。"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

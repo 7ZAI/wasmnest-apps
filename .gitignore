@@ -1,5 +1,5 @@
-# 应用仓（wasmnest-apps）：各 app 保留独立 pnpm workspace（lock/依赖图各自维护），
-# 根只放编排脚本与共享 lint 配置。
+# 应用仓（wasmnest-apps）：应用工程零 npm 依赖；工具链统一用 just + Biome
+# （Rust 原生，无 Node 包管理器）。
 
 # 依赖与构建产物
 **/node_modules/
@@ -9,7 +9,6 @@
 **/coverage/
 **/.vite/
 *.tsbuildinfo
-.eslintcache
 .stylelintcache
 
 # 插件构建产物（index.js / plugin.json / wasm 由 build 脚本生成，不入库；
@@ -50,8 +49,10 @@ temp/
 *.bak
 *.backup
 
-# 本机包管理器缓存 / 文件管理器回收站（pnpm store 落在仓根时）
+# 历史 Node 包管理器本机缓存（已退役，勿提交）
 .pnpm-store/
+
+# 文件管理器回收站
 .Trash-*/
 
 

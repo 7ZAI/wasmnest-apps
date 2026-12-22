@@ -10,7 +10,7 @@
 
 | 文件                                       | 触发                            | 作用                                         | 产物                           |
 | ------------------------------------------ | ------------------------------- | -------------------------------------------- | ------------------------------ |
-| `.github/workflows/ci.yml`                 | PR / push `dev`·`main` / 手动   | `eslint`（0 error，仓级一条）+ **逐工程** `test:run`（`test` 矩阵）+ 各 crate `cargo test`（native） | 无（只做校验）                 |
+| `.github/workflows/ci.yml`                 | PR / push `dev`·`main` / 手动   | `Biome`（0 error，仓级一条）+ **逐工程** `test:run`（`test` 矩阵）+ 各 crate `cargo test`（native） | 无（只做校验）                 |
 | `.github/workflows/app-build.yml`          | **手动**（选工程 + 端 + 版本）  | 单工程构建；勾 `publish` 则建 tag + Release  | workflow artifact（+ Release） |
 | `.github/workflows/app-release.yml`        | **推 tag `<slug>-v<X.Y.Z>`**    | 该工程全端构建 + GitHub Release              | Release 附件                   |
 | `.github/workflows/app-build-reusable.yml` | 仅被上面两个 `uses:` 调用       | 单工程单端：装配跨仓 → 构建 → 打包 → 上传   | artifact（30 天）              |
@@ -23,13 +23,11 @@
 CI 与之一致：`ci.yml` 先用 `discover` 从唯一枚举点（`scripts/lib/projects.mjs`，经
 `node scripts/ci/app-info.mjs --list` 暴露）生成矩阵，再**一个「工程 × 端」一个 `test` job**
 （`fail-fast: false`）——谁红谁挂牌，新增 app / 服务（或新增一端）都不需要改工作流。
-`eslint` 保持仓级一条（`eslint .`，0 error），Rust native 单测仍逐 crate 串行（共用
+`Biome` 保持仓级一条（`just lint`，0 error），Rust native 单测仍逐 crate 串行（共用
 `target/wasm-apps`）。
 
-测试步骤固定 `--maxWorkers=2` + `NODE_OPTIONS=--max-old-space-size=6144`：GitHub runner
-只有 2 核，vitest 默认 `maxWorkers=1` 会把几十个测试文件挤进同一个 fork，模块缓存累积
-（bedcode 桌面 39 个文件实测涨到 6GB 后整 job OOM，看起来像用例失败）；而 `4 worker ×
-3G` 的堆上限太贴边（时绿时红）。2 worker × 6G 在 16G runner 上是稳定档位。
+单测统一走各工程 `test:run`（`nsh test`，NSH 自带无头测试运行器，一次性执行）；CI 里
+保留 `NODE_OPTIONS=--max-old-space-size=6144` 给脚本 / 构建进程，不再依赖 vitest worker 参数。
 
 逐工程 job 的名字随工程增减而变，因此分支保护的必需检查指向**固定名的汇总门**：
 `gate`（`lint + 单测`，`needs: [lint, test]` + `if: always()`，任一上游非 success 即失败）。
@@ -95,22 +93,21 @@ per-app tag 只是**分发版本**，二者互不影响。
 
 ## 3. 跨仓装配（CI 什么时候需要检出兄弟仓）
 
-**是否需要兄弟仓由依赖声明自己说话**，不靠分支名：`ci.yml` 的 `discover` 会读
-`package.json`（`file:`）与各 `Cargo.toml`（`path = "../../../../../wasmnest/..."`）算出
-仓库级开关 `repoNeedsPlatform` ——
-`uat` / 发布线写发布物版本 ⇒ `false`（不需要任何 `[patch]`，也不需要为依赖检兄弟仓）；
-`dev` / 联调线写本地相对路径 ⇒ `true`（每个 job 都先装配）。同一份 workflow 两条线通用。
+**是否需要兄弟仓由依赖声明自己说话**，不靠分支名：`ci.yml` 的 `discover` 会读各
+`Cargo.toml`（`path = "../../../../../wasmnest/..."`）算出仓库级开关
+`repoNeedsPlatform` —— 发布线写 crates.io 精确版本 ⇒ `false`；`dev` / 联调线写本地相对
+路径 ⇒ `true`（每个 job 都先装配）。同一份 workflow 两条线通用。
 
 即使 `false`，仍会用到兄弟仓的有三类：
 
-1. **构建链读平台仓真源**：`file-transfer/mobile` 的 build 脚本、WIT 拼装、移动端产物落点
-   （→ `app-build*` / `app-release` 必跑 `fetch-cross-repo.mjs` + `prepare-platform.mjs`）；
-2. **少数测试读平台仓源码**（宿主 i18n 目录 / 主题 CSS 不在 npm 包里）：`discover` 会按
+1. **构建链 / 发布脚本读平台仓真源**：宿主打包与跨仓版本对齐（`app-build*` /
+   `app-release` 仍跑 `fetch-cross-repo.mjs` 检出兄弟仓）；
+2. **少数测试读平台仓源码**（宿主 i18n 目录 / 主题 CSS 不在应用仓里）：`discover` 会按
    源码算出逐工程 `needsPlatform`（与上面的仓库级开关取 OR），只给需要的工程做跨仓检出；
 3. 平台仓 / 能力仓版本真源（`release-manifest.json`、`host-runtime.lock.json`）。
 
-> 两句口径别混：`dev` 与内部依赖版本号是互斥的（dev 只写 path / `file:`，版本号只在 uat
-> 与发布 tag 上出现）；合并 uat → dev 时保留 dev 的依赖声明，其余按 uat 落地。
+> 两句口径别混：`dev` 与内部依赖版本号是互斥的（dev 只写 path，版本号只在发布 tag 上
+> 出现）；合并发布线 → dev 时保留 dev 的依赖声明，其余按发布线落地。
 
 当需要装配时，布局固定为 R1 兄弟目录：
 
@@ -123,13 +120,13 @@ $GITHUB_WORKSPACE/
 
 | 依赖                                                   | 来自                                                     | 说明                                                                                                                    |
 | ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| 双端 SDK 包                                            | 平台仓 `wasmnest-{desktop,mobile}/packages/plugin-sdk-*` | **默认按已发布版本精确依赖**（npm `0.0.1` / crate `=0.0.1`）；本地平台开发才 `pnpm run link:platform`（改 `file:` + `.cargo/config.toml` 的 `[patch]`，不提交）。SDK 发布 = 平台仓 `.github/workflows/sdk-publish.yml`（tag `sdk-v*`） |
+| Rust 插件 API crate                                    | crates.io `wasmnest-plugin-api` / `wasmnest-plugin-api-mobile`（当前 `=0.0.5`） | **按已发布精确版本依赖**；应用前端与工具链零 npm 依赖，不再有 npm SDK 包 / lock / `file:` link 流程 |
 | 宿主运行时（dev / 验证期）                             | 平台仓 `host-v*` release 资产 + `release-manifest.hostRuntime` | 应用仓 `host-runtime.lock.json` 钉版本，`scripts/fetch-host.mjs` 下载校验；`scripts/ci/sync-host-lock.mjs --check` 校验 lock↔manifest 漂移；**不进 app 发布产物**（`scripts/ci/check-release-purity.mjs`） |
-| 组件化工具                                             | 桌面 SDK 包自带 `tools/componentize`（真源平台仓 `wasmnest-desktop/packages/plugin-sdk-desktop/tools/componentize`） | 移动端与 file-transfer 的 core module → Component；构建链经 SDK 包名定位（`sdk-componentize.mjs`）                       |
+| 组件化工具                                             | 本仓 `scripts/tools/componentize/`（随仓 v4 工具）        | 移动端与 file-transfer 的 core module → Component；包表提取（`--list-packages`）同一份工具，零 npm 依赖 |
 | 桌面 app 产物落点                                      | 应用仓 `apps/<slug>/desktop/.build/plugins/`（默认）、CI staging `dist/ci-plugins/` | `build.js --out` 决定；`package-plugins.mjs` 的 `--plugins-dir` 与 build 同源，不再从平台 resources 取桌面产物 |
 | 移动 app 产物落点                                      | 应用仓 `apps/<slug>/mobile/.build/plugins/`（默认）、CI staging `dist/ci-plugins/` | `build.js --out` 决定；`package-plugins.mjs` 的 `--plugins-dir` 与 build 同源 |
-| WIT 生成物                                             | 平台仓 `scripts/compose-wit.mjs`（真源在能力仓）         | `rust/wit/` 不入库，必须现场拼装                                                                                        |
-| `plugin-watch.js` / `wasm-hash.js` / `manifest-gen.js` | 平台仓 SDK                                               | 桌面 build 脚本直接 import                                                                                              |
+| WIT 真源                                               | 能力仓 `../wasmnest-lib`                                 | 平台仓不再拼装 / 持有 WIT 生成物（NSH 迁移后）                                                                          |
+| `manifest-gen.js` / `manifest-validate.js` / `wasm-hash.js` / 权限词汇 | 本仓 `scripts/lib/sdk-bin/bin/`（原 SDK bin 随仓收口） | 构建 / 打包脚本直接相对 import，不依赖 `node_modules`                                                                    |
 
 检出规则（`scripts/ci/fetch-cross-repo.mjs`）：
 
@@ -141,18 +138,11 @@ $GITHUB_WORKSPACE/
 > ⚠ **tag 必须推到 origin**：`repos.lib.tag`（如 `lib-v0.0.2`）若只在本地存在，
 > `--lib-ref auto` 会失败并提示「tag 未推送」。临时可用 `--lib-ref dev` 指定分支。
 
-### 平台侧生成物
+### 平台侧生成物（已退役）
 
-`scripts/ci/prepare-platform.mjs` 在构建前补齐两样**不入库**的东西：
-
-1. **WIT**：`node <platform>/scripts/compose-wit.mjs --all`（双端 `rust/wit/` 生成物）；
-2. **SDK `dist/`**：桌面 SDK 走 `wasmnest-desktop` workspace，install 必须**同时选中两个工程**
-   （`--filter wasmnest-desktop --filter "@binblink/wasmnest-plugin-sdk-desktop..."`）：根工程提供
-   tsup 的 optional peer `typescript`，SDK 工程自带 `tsup`——只 filter 根工程会 `tsup: not found`。
-   移动 SDK 在自己的 workspace 里 `pnpm install && pnpm run build`。
-   缺失时 app 构建会在 `import` 期炸，故这里 fail-visible。
-   已存在则跳过（CI 是 fresh checkout，dist 不入库，所以必然构建；本机跑时不想重建就自动跳过，
-   `--force` 强制重建）。
+NSH 迁移后不再需要 WIT 拼装或双端 SDK `dist`：WIT / 契约真源由能力仓维护，清单与
+组件化工具已随应用仓收口（`scripts/lib/sdk-bin/`、`scripts/tools/componentize/`）。
+原 `scripts/ci/prepare-platform.mjs` 已退役为占位，CI 不再调用。
 
 ---
 
@@ -161,14 +151,16 @@ $GITHUB_WORKSPACE/
 | 项           | CI 取值                                                     | 说明                                                                       |
 | ------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Node         | 22                                                          | 工作流显式钉版本（不跟随 runner 默认）                                     |
-| pnpm         | 读根 `packageManager`（`pnpm/action-setup@v4`）             | 一律 pnpm，禁止 npm                                                        |
+| just         | 官方安装脚本（`1.60.0`）                                    | 根命令入口（`just check` / `just test-run` / `just lint`）                 |
+| Biome        | `biomejs/setup-biome@v2`（`2.6.11`）                       | 前端 lint / format + 资源访问红线                                          |
+| nsh          | `native-shell/setup-nsh@v1`，版本 `0.9`                      | 单测 job 跑 `nsh check` + `nsh test`；构建工作流跑 `nsh build`             |
 | Rust stable  | `wasm32-unknown-unknown`                                    | 移动端 / file-transfer / 组件化工具                                        |
 | Rust nightly | 值取自 `scripts/plugin-wasm-config.mjs` 的 `WASIP3_NIGHTLY` | `wasm32-wasip3`（桌面 non-file-transfer）；workflow 现场读取，不复制字面量 |
 | sccache      | `mozilla-actions/sccache-action` + GHA 后端                 | `.cargo/config.toml` 强制 `rustc-wrapper = sccache`，CI 必须装（不绕过）   |
 | cargo 并发   | `.cargo/config.toml` 的 `jobs = 4`                          | 与 4 vCPU runner 匹配；不支持 `CARGO_INCREMENTAL=1`（sccache 会拒绝）      |
 | 共享 target  | `target/wasm-apps`（应用仓根）                              | 各 app 共用一份依赖图                                                      |
 
-缓存：pnpm store（按 lockfile 哈希）+ sccache GHA 后端。fork PR 无缓存写权限，首次会慢。
+缓存：仅 sccache GHA 后端（无 npm 依赖缓存）。fork PR 无缓存写权限，首次会慢。
 
 ---
 
@@ -194,8 +186,8 @@ dist/release/<slug>-<end>-v<version>.json  元数据
 
 | 端      | 构建命令                                      | 落点                          |
 | ------- | --------------------------------------------- | ----------------------------- |
-| desktop | `apps/<slug>/desktop` 的 `pnpm run build`     | 本仓 `dist/ci-plugins/`       |
-| mobile  | `apps/<slug>/mobile` 的 `pnpm run build`      | 本仓 `dist/ci-plugins/`       |
+| desktop | `apps/<slug>/desktop` 的 `node scripts/build.js` | 本仓 `dist/ci-plugins/`       |
+| mobile  | `apps/<slug>/mobile` 的 `node scripts/build.js`  | 本仓 `dist/ci-plugins/`       |
 
 ---
 
@@ -205,12 +197,12 @@ dist/release/<slug>-<end>-v<version>.json  元数据
 # 0) 三个仓按 R1 摆在同级目录（已有布局可跳过 fetch，直接用现有目录）
 node scripts/ci/fetch-cross-repo.mjs --platform-ref dev --lib-ref dev
 
-# 1) 根依赖 + 平台侧生成物（WIT + SDK dist）
-pnpm install --frozen-lockfile
-node scripts/ci/prepare-platform.mjs --ends all
+# 1) 根脚本自测 + Biome（零 npm 依赖）
+just test-scripts
+just lint
 
-# 2) 单 app 单端依赖 + 构建 + 打包
-(cd apps/bedcode/desktop && pnpm install --frozen-lockfile)
+# 2) 单 app 单端类型检查 + 单测 + 构建 + 打包
+(cd apps/bedcode/desktop && nsh check && nsh test)
 node scripts/ci/build-app.mjs --app bedcode --end desktop
 # → dist/release/bedcode-desktop-v0.0.1.zip / .json
 
@@ -231,9 +223,9 @@ node scripts/ci/set-app-version.mjs bedcode 0.0.2 --dry-run
 | `platform-paths` 报「平台仓缺失」                      | 三仓不在同一父目录：设 `WASMNEST_PLATFORM_ROOT`，或让目录名恒为 `wasmnest`                              |
 | `--lib-ref auto` 报找不到 ref                          | `repos.lib.tag` 没推到 origin：`git -C ../wasmnest-lib push origin <tag>`，或临时 `--lib-ref dev`       |
 | `sccache` 报 `incremental compilation is prohibited`   | 环境里设了 `CARGO_INCREMENTAL=1`，删掉该变量（sccache 会拒绝执行）                                      |
-| app 构建报 `Cannot find module @binblink/.../dist/...` | `prepare-platform.mjs` 没跑（或平台 SDK build 失败），先补齐 SDK dist                                   |
+| 构建报缺少 `manifest-gen.js` / `permission-vocabulary.json` | 检出不全：工具已随仓（`scripts/lib/sdk-bin/bin/`），确认完整 checkout，无需安装任何 Node 包               |
 | 打包报「产物缺失」                                     | 双端都确认 `package-plugins.mjs --plugins-dir` 与 `build.js --out` 的产物层同源 |
-| `pnpm install --frozen-lockfile` 404 找不到 SDK        | SDK 还没发布（`0.0.1` 未上 npm）：本地开发跑 `pnpm run link:platform`（会改 lock，别提交）；发布 SDK 后重跑 install 生成 registry 解析的 lock 并提交 |
+| 构建报 `wasmnest-plugin-api` 版本不符                  | 对齐各 crate `Cargo.toml` 的精确版本（当前 `=0.0.5`）与 `host-runtime.lock.json` 的版本轴（`cargo update -p` / 重建产物） |
 | artifact 里版本不是刚改的版本                          | 版本改动没提交 / 构建缓存了旧产物：`app-info --expect-version` 会先挡；必要时清对应 resources 目录重建  |
 | Release 创建失败「tag 已存在」                         | 手动 `publish` 不会覆盖既有 tag；发布新版本请 bump + 重新打 tag                                         |
 

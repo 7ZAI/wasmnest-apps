@@ -94,7 +94,7 @@ pub(crate) trait SessionCenterApi {
 | 一般桌面应用 | `wasm32-wasip3`（cdylib 直出 Component，免 componentize） | ai-chatbox / bedcode / monitor（servers）的 desktop | pinned nightly，由 `scripts/plugin-wasm-config.mjs` 的 `WASIP3_NIGHTLY` 注入 `RUSTUP_TOOLCHAIN`（单一事实源对齐平台 `scripts/wasip3-toolchain.sh`） |
 | 移动应用 + 双端共享核 | `wasm32-unknown-unknown` + 组件化工具 | 全部 mobile crate；`file-transfer/rust/plugin` | stable 可编；经桌面 SDK 包自带的 `tools/componentize`（真源平台仓 `wasmnest-desktop/packages/plugin-sdk-desktop/tools/componentize`）编码为 Component（原地覆盖，幂等） |
 
-统一经各 app `pnpm run build` / `build:rust`，**不要在命令行自带 target / toolchain 字面量**（真源在 `scripts/plugin-wasm-config.mjs`）。`WASMNEST_PLUGIN_DEBUG=1` 出 debug wasm（保留 DWARF）。
+统一经各 app `node scripts/build.js` / `node scripts/build.js --rust-only`，**不要在命令行自带 target / toolchain 字面量**（真源在 `scripts/plugin-wasm-config.mjs`）。`WASMNEST_PLUGIN_DEBUG=1` 出 debug wasm（保留 DWARF）。
 
 共享 target 目录 = `<appsRoot>/target/wasm-apps`（见 `docs/CODE-MAP.md` §4）。
 
@@ -127,12 +127,12 @@ pub(crate) trait SessionCenterApi {
 cargo test --manifest-path <crate>/Cargo.toml            # 通用
 cargo test --manifest-path apps/file-transfer/rust/core/Cargo.toml
 cargo test --manifest-path apps/file-transfer/rust/plugin/Cargo.toml
-pnpm run test:rust                                        # 仅 bedcode/desktop 提供
+cargo test --manifest-path apps/bedcode/desktop/rust/Cargo.toml
 ```
 
 - 共享业务核（`rust/core`）与双端同构 crate（`rust/plugin`）**各在自身 crate 根测**；core 不依赖 SDK，是纯逻辑单测的主场。
 - 构造 SDK 结构体夹具时**只列本用例断言字段 + `..Default::default()`** —— 逐字段列全会把 SDK 追加可选字段变成批红。
-- **native 测试的覆盖边界**：`cargo test` 不展开 `#[plugin_api]` 宏、不产 wasm 产物。改动涉及宏路径 / 互调面 / 构建目标时，native 全绿**不等于**验证通过，必须再跑一次 wasm 目标构建（`pnpm run build` 或 `build:rust`）。
+- **native 测试的覆盖边界**：`cargo test` 不展开 `#[plugin_api]` 宏、不产 wasm 产物。改动涉及宏路径 / 互调面 / 构建目标时，native 全绿**不等于**验证通过，必须再跑一次 wasm 目标构建（`node scripts/build.js` 或 `node scripts/build.js --rust-only`）。
 - 跨端真实互连测试在 `../wasmnest-test/cross-end-tests`（本仓改动涉及传输 / 认证面时去那边跑）。
 
 ---

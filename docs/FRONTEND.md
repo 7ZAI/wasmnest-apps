@@ -13,7 +13,7 @@
 | 共享层 | `shared/`（TSX 界面 / signal store / 纯逻辑 / i18n / 自有 `ui` 层） | 同一份 `shared/` |
 | 构建 | `nsh build` + cargo wasm → `bundle.js` | 同桌面 |
 | 宿主关系 | 宿主按 NSH `AppView` 装载 | 宿主按 NSH `AppView` 装载 |
-| 预览 / 调试 | `pnpm run dev:host`（真实宿主） | `pnpm run dev`（watch 构建）+ 宿主 / 模拟器 |
+| 预览 / 调试 | `node scripts/dev-host.js`（真实宿主） | `node scripts/build.js --watch`（watch 构建）+ 宿主 / 模拟器 |
 
 ---
 
@@ -28,10 +28,10 @@
 
 1. **动手前**：加载 `/skill:modern-web-guidance`，用 2–5 个英文动作词检索**一个**平台能力（多特性拆多次检索）：
    ```bash
-   pnpx modern-web-guidance@latest search "light dismiss dialog"
-   pnpx modern-web-guidance@latest retrieve "<id>"
+   npx -y modern-web-guidance@latest search "light dismiss dialog"
+   npx -y modern-web-guidance@latest retrieve "<id>"
    ```
-   无 pnpm 时用 `npx -y modern-web-guidance@latest ...`（CLI 离线、无 API key）。检索无匹配就如实说明并继续，**不硬套**指南。
+   CLI 离线、无 API key（不属项目依赖）。检索无匹配就如实说明并继续，**不硬套**指南。
 2. **裁决**：按 §0.2 把指南与本仓红线对齐，再写样式 / 组件；检索建议不得直接覆盖本仓 token / 原生 UI / 产物形态约束。
 3. **审核**：对照取回的 guide 逐条核对实现（含 fallback 分支）；交付说明写明检索过的 id 与裁决结论，不写「参考了最佳实践」这类空话。
 
@@ -95,9 +95,9 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 ### 1.5 迭代路径
 
-- 真实宿主：各桌面工程内 `pnpm run dev:host`（宿主来源与兼容性校验见 `scripts/host-runtime.mjs`）。
-- **`bedcode/desktop` 没有 `dev` 脚本**（前端最重，dev 期不参与 watch）：改了它的 UI 要单独 `pnpm run build` 或 `build:frontend`。
-- 组件级验证：该工程 `pnpm run test:run`（`nsh test`）。
+- 真实宿主：各桌面工程内 `node scripts/dev-host.js`（宿主来源与兼容性校验见 `scripts/host-runtime.mjs`）。
+- **`bedcode/desktop` 没有 `dev` 脚本**（前端最重，dev 期不参与 watch）：改了它的 UI 要单独 `node scripts/build.js` 或 `node scripts/build.js --frontend-only`。
+- 组件级验证：该工程 `nsh test`。
 
 ### 1.6 禁止复活旧形态
 
@@ -116,8 +116,8 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 ### 2.2 构建与预览
 
 - 与桌面同构：`scripts/build.js`（`nsh build` + cargo wasm）→ `.build/plugins/<appId>/bundle.js`。
-- `pnpm run dev` = `build.js --watch`；`pnpm run test:run` = `nsh test`。
-- 真机验收依赖平台移动宿主能力；平台未就绪时只做到 `nsh check` / `nsh test` / `pnpm run build`，并在文档中如实标注未做真机验收。
+- `node scripts/build.js --watch` = watch 构建；`nsh test` = 无头单测。
+- 真机验收依赖平台移动宿主能力；平台未就绪时只做到 `nsh check` / `nsh test` / `node scripts/build.js`，并在文档中如实标注未做真机验收。
 
 ### 2.3 平台能力与降级
 
@@ -138,7 +138,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 ## 4. 资源访问红线（静态锁）
 
-真源 = 仓根 `eslint.config.js`（`wasmnest/frontend-no-resource-access`，双端共用一份）。前端只做 UI，一切 HTTP / WS / 文件访问由 Rust 端发起并经权限仲裁。
+真源 = 仓根 `biome.json` + `scripts/biome/resource-access.grit`（前端资源访问红线，双端共用一份）。前端只做 UI，一切 HTTP / WS / 文件访问由 Rust 端发起并经权限仲裁。
 
 **禁止**：
 
@@ -151,9 +151,9 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 **放行**：全部业务访问经 `HostBridge.appInvoke` / `hostCall`；宿主只读白名单见 `shared/nsh-sdk/index.ts`。
 
-确需豁免时在违规行写 `eslint-disable-next-line` 并注明理由 —— 豁免随 code review 可见，不静默放行。
+确需豁免时在违规行写 `biome-ignore` 并注明理由 —— 豁免随 code review 可见，不静默放行。
 
-门禁：仓根 `pnpm run lint`（0 error 口径）；`.husky/pre-commit` 对暂存前端文件跑 `eslint --quiet`（error 阻断，warning 不卡）。
+门禁：仓根 `just lint`（0 error 口径，覆盖各端 `src/`、`shared/`、`App.tsx` 与仓根 `shared/`）；`.githooks/pre-commit` 对暂存前端文件跑 Biome（error 阻断，warning 不卡）。
 
 ---
 
@@ -167,10 +167,10 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 ## 6. 测试
 
-- 运行位置：app 目录 `pnpm run test:run` = `nsh test`（无头）。**禁止 `pnpm run test`**（watch 不退出）。
+- 运行位置：app 目录 `nsh check`（类型检查）、`nsh test`（无头一次性执行，不 watch；工程不提供重复的 `test` 脚本）。
 - 每 app 至少覆盖：契约（`mount` / command 名与参数）、关键逻辑（纯函数 / store / 状态机）、边界与错误路径。
 - 禁止：无断言 / 恒真断言 / 只测 mock / 快照替代行为断言。
-- 交互面改动另需在真实宿主（`pnpm run dev:host`）目验；宿主不可用时显性记录未验证项。
+- 交互面改动另需在真实宿主（`node scripts/dev-host.js`）目验；宿主不可用时显性记录未验证项。
 
 ---
 
@@ -200,3 +200,12 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 - 动效只动 `transform` / `opacity`；尊重 `prefers-reduced-motion`；页面切换不做位移，禁止 `mode="out-in"` 式先出后进。
 - z 层级按宿主段位：应用弹层 40–43，面内局部 ≤ 39；不得写高于 43 的值。
 - 组件级样式随组件封装；跨端共享界面优先放 `shared/`，不新造跨应用 UI 框架。
+
+---
+
+## 9. NSH 代码风格基线
+
+- 目录与命名遵循 NSH Coding Guides：`shared/` 是应用唯一源码层；`shared/ui/`（`index.ts` 统一出口 + 按 `button` / `form` / `surface` / `overlay` 等拆分的组件文件）是应用自有 UI 层，页面不直接 import `nsh/base`，新控件先在 `ui` 层补 variant。
+- 颜色与主题只用 `theme.json` 语义 token（`bg-*` / `text-*` / `token()`），不写裸色值、任意圆角与第三方色板。
+- 组件与信号遵循 NSH 惯用法（组件体只运行一次；props 不解构；状态单一所有者；`on<Event>` 单对象载荷等），详见 NSH Coding Guides。
+- 每个工程 `nsh check` 与 `nsh test` 都必须通过；根 `just lint` 0 error。

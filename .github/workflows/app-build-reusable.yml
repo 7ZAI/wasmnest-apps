@@ -8,8 +8,8 @@
 # 口径（与 docs/CI.md 对应）：
 #   - 三仓 R1 兄弟布局：wasmnest-apps（本仓）+ wasmnest（平台）+ wasmnest-lib（能力）；
 #   - 跨仓依赖由 `scripts/ci/fetch-cross-repo.mjs` 检出（只新建，不覆盖既有检出）；
-#   - WIT 是生成物、双端 SDK dist 不入库 → `scripts/ci/prepare-platform.mjs` 先补齐；
-#   - 构建链复用各 app 自己的 `package.json` 脚本（见 `scripts/ci/build-app.mjs` 头注）；
+#   - 应用仓零 npm 依赖（工具链 = nsh / cargo / node），无需安装 Node 包；
+#   - 构建链复用各 app 自己的 `build` 脚本（见 `scripts/ci/build-app.mjs` 头注）；
 #   - 产物 = `dist/release/<slug>-<end>-v<version>.zip` + 同名元数据 JSON。
 #
 # 工具链：stable（wasm32-unknown-unknown）+ pinned nightly（wasm32-wasip3，桌面 non-file-transfer）；
@@ -94,18 +94,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: 安装 pnpm（版本 = 应用仓 packageManager）
-        uses: pnpm/action-setup@v4
+      - name: 安装 NSH（nsh build）
+        uses: native-shell/setup-nsh@v1
         with:
-          package_json_file: wasmnest-apps/package.json
-
-      - name: 缓存 pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('wasmnest-apps/**/pnpm-lock.yaml', 'wasmnest/**/pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-${{ runner.os }}-
+          version: "0.9"
 
       - name: 安装 sccache（.cargo/config.toml 的 rustc-wrapper 依赖）
         uses: mozilla-actions/sccache-action@v0.0.9
@@ -135,12 +127,6 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: 安装应用仓根依赖
-        run: pnpm install --frozen-lockfile
-
-      - name: 补齐平台侧生成物（WIT 拼装 + SDK dist）
-        run: node scripts/ci/prepare-platform.mjs --ends ${{ matrix.end }}
-
       # 工程目录经 resolver 解析（apps / servers 两个分组；`--field dir` 给出 `<group>/<slug>`），
       # 不在 YAML 里拼 `apps/`——服务型 wasm 住在 `servers/` 下。
       - name: 解析本端工程目录
@@ -149,10 +135,6 @@ jobs:
           set -euo pipefail
           base=$(node scripts/ci/app-info.mjs --app "${{ inputs.app }}" --field dir)
           echo "dir=wasmnest-apps/$base/${{ matrix.end }}" >> "$GITHUB_OUTPUT"
-
-      - name: 安装本端依赖
-        run: pnpm install --frozen-lockfile
-        working-directory: ${{ steps.project.outputs.dir }}
 
       # Go 后端工程（go/ 目录存在即判定，标准布局新 app 自动覆盖；钉版组合 =
       # 平台仓 SDK go/README.md 的 Phase 0 实证：Go 1.27.3 / TinyGo 0.43.0 /

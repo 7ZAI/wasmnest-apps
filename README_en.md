@@ -42,7 +42,7 @@ The frontend shapes differ between desktop and mobile and must not be mixed (`se
 | Shared layer | `shared/` (TSX UI / signal store / pure logic / i18n / own `ui` layer) | Same `shared/` as desktop |
 | Build | `nsh build` + cargo wasm, output `bundle.js` | `nsh build` + cargo wasm, output `bundle.js` |
 | Host relation | Loaded by the host as an NSH `AppView` | Loaded by the host as an NSH `AppView` |
-| Preview | `pnpm run dev:host` (real host) | `pnpm run dev` (watch build) + host/emulator |
+| Preview | `node scripts/dev-host.js` (real host) | `node scripts/build.js --watch` (watch build) + host/emulator |
 | Rust | Usually `wasm32-wasip3` emitting a Component directly | `wasm32-unknown-unknown` + platform componentizer |
 
 **File Transfer is a dual-end single artifact**: `apps/file-transfer/{desktop,mobile}` contain only frontends; all Rust lives at app level under `apps/file-transfer/rust/`:
@@ -69,9 +69,10 @@ wasmnest-apps/
 ├─ scripts/
 │  ├─ run-apps.mjs                 # Run one script across all projects serially (apps + servers)
 │  ├─ package-plugins.mjs          # Build + package each plugin as a zip
-│  ├─ host-runtime.mjs             # Desktop host runtime resolver (explicit → host:pack → download cache)
+│  ├─ host-runtime.mjs             # Desktop host runtime resolver (explicit → local host artifact → download cache)
 │  ├─ fetch-host.mjs               # Host asset download / sha256 verification / extraction
-│  ├─ link-platform-sdk.mjs / unlink-platform-sdk.mjs  # Switch SDK deps to local platform source (a pair)
+│  ├─ lib/sdk-bin/bin/             # Vendored manifest-gen / manifest-validate / wasm-hash / permission vocabulary
+│  ├─ tools/componentize/          # Vendored componentizer (+ --list-packages), zero npm deps
 │  ├─ platform-paths.mjs           # Projects → platform resolver (WASMNEST_PLATFORM_ROOT)
 │  ├─ plugin-wasm-config.mjs       # wasip3 target / pinned nightly / shared target dir
 
@@ -79,50 +80,49 @@ wasmnest-apps/
 │  └─ lib/projects.mjs             # Single source of truth for project enumeration (apps + servers)
 ├─ docs/                           # CODE-MAP / FRONTEND / BACKEND / CI / adr / agents / design
 ├─ .github/workflows/              # CI: ci.yml + app-build / app-release / app-build-reusable
-├─ eslint.config.js                # Frontend resource-access red lines
+├─ biome.json                      # Biome lint/format config
+├─ scripts/biome/resource-access.grit  # Frontend resource-access red lines (GritQL)
+├─ justfile                        # Root command entry (just + Biome, zero npm dependencies)
 ├─ GLOSSARY.md                     # Domain glossary
 ├─ host-runtime.lock.json          # Host runtime version lock
 └─ .cargo/config.toml              # Shared target/wasm-apps + jobs=4 + sccache
 ```
 
-Each project (`apps/` and `servers/`) keeps its own pnpm workspace (`pnpm-lock.yaml` and `pnpm-workspace.yaml`); they are not merged. The root `package.json` only orchestrates. The single source of truth for project enumeration is `scripts/lib/projects.mjs` — adding an app or service requires no script changes.
+**App projects have zero npm dependencies**: each project keeps only its `package.json` scripts entry (running `nsh` / `node scripts/build.js` / `cargo`). The root toolchain is `just` + Biome (Rust-native, no npm package manager or lockfiles); manifest / wasm-hash / componentize tools live in `scripts/lib/sdk-bin/` and `scripts/tools/componentize/`. The single source of truth for project enumeration is `scripts/lib/projects.mjs` — adding an app or service requires no script changes.
 
 ## Quick Start
 
 ### Prerequisites
 
-- The four repos in a sibling layout; this repo reads platform paths from `../wasmnest` by default. The WIT contract source lives in `../wasmnest-lib`, and apps consume it only through generated platform SDK artifacts.
-- Node.js ≥ 22 and pnpm `12.2.1`.
+- The four repos in a sibling layout; this repo reads platform paths from `../wasmnest` by default. The WIT contract source lives in `../wasmnest-lib`; app Rust backends depend on `wasmnest-plugin-api` from crates.io.
+- Node.js ≥ 22 (only for `scripts/*.mjs` orchestration), `just`, and Biome `2.6.x` (Rust-native toolchain, zero npm dependencies).
+- NSH CLI `0.9.x` (`nsh check` / `nsh test` / `nsh build`; CI installs it with `native-shell/setup-nsh@v1`).
 - Rust stable + the `wasm32-wasip3` / `wasm32-unknown-unknown` targets; `sccache` is required (`.cargo/config.toml` forces `rustc-wrapper`).
 - Running in a real desktop host requires the platform repo's desktop host.
 
-- The SDK defaults to released artifacts locally; to work directly against the platform repo source, use `pnpm run link:platform` (workspace state — always `pnpm run unlink:platform` to restore before committing).
-
-### Install Dependencies
+### Install Git Hooks
 
 ```bash
-# App repo root dependencies (eslint / prettier / husky)
-pnpm install
-
-# Every project (apps + servers, both ends) is installed independently
-for app in apps/*/desktop apps/*/mobile servers/*/desktop servers/*/mobile; do
-  [ -f "$app/package.json" ] && (cd "$app" && pnpm install)
-done
+just install-hooks
 ```
+
+App projects have no npm dependencies, so no Node packages need to be installed.
 
 ### Test and Build
 
 ```bash
 # Whole repo, serially per project (apps + servers)
-pnpm run test:run
-pnpm run build
-pnpm run lint
-pnpm run test:scripts        # scripts/ own unit tests (node --test)
+just check                   # nsh check type check per project
+just test-run
+just build
+just lint
+just test-scripts            # scripts/ own unit tests (node --test)
 
 # One project (BedCode desktop in this example)
 cd apps/bedcode/desktop
-pnpm run test:run
-pnpm run build
+nsh check
+nsh test
+node scripts/build.js
 ```
 
 Desktop and mobile projects both write artifacts to their own `.build/plugins/<appId>/` by default (`nsh build` + cargo wasm); use `--out` to write into platform host resources explicitly.
@@ -134,14 +134,14 @@ Desktop and mobile projects both write artifacts to their own `.build/plugins/<a
 ```bash
 # Platform repo: build a distributable host runtime (no platform source dependency)
 cd ../wasmnest/wasmnest-desktop
-pnpm run host:pack
+nsh package --target linux
 
-# Apps repo: load this project's artifact in a real host (every desktop project has dev:host)
+# Apps repo: load this project's artifact in a real host (every desktop project has dev-host)
 cd ../../wasmnest-apps/apps/bedcode/desktop
-pnpm run dev:host
+node scripts/dev-host.js --host <host-artifact-dir>
 ```
 
-Other desktop projects needing a real host likewise run `pnpm run dev:host` inside their own project. Mobile projects can start with `pnpm run dev` (watch build) + a host/emulator.
+Other desktop projects needing a real host likewise run `node scripts/dev-host.js --host <host-artifact-dir>` inside their own project. Mobile projects can start with `node scripts/build.js --watch` + a host/emulator.
 
 ## Common Commands
 
@@ -149,12 +149,14 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm run test:run` | Run `test:run` per project serially (apps + servers; missing scripts print skip, never silently ignored) |
-| `pnpm run build` | Build every project serially |
-| `pnpm run test:scripts` | `scripts/` own unit tests (node --test) |
-| `pnpm run lint` | Root eslint (zero errors) |
-| `pnpm run format` | Prettier over `apps/**/src/**` and `servers/**/src/**` |
-| `pnpm run link:platform` / `unlink:platform` | Switch SDK deps to local platform source / restore exactly (workspace state, never commit) |
+| `just test-run` | Run `test:run` per project serially (apps + servers; missing scripts print skip, never silently ignored) |
+| `just build` | Build every project serially |
+| `just check` | Run `nsh check` (TypeScript type check) per project serially |
+| `just test-scripts` | `scripts/` own unit tests (node --test) |
+| `just test-host` | Real-host integration tests (Xvfb + platform NSH host + desktop artifacts; see `docs/integration-testing.md`) |
+| `just lint` | Biome lint + frontend resource-access lock (zero errors) |
+| `just format` | Biome formatter over app frontends and root `shared/` (including `.tsx`) |
+| `just install-hooks` | Install git hooks (`core.hooksPath` → `.githooks`) |
 | `node scripts/run-apps.mjs <script> [--only=<group>/<slug>[/<end>]]` | Run one script across all projects, filterable by project / end (same entry as the CI matrix) |
 | `node scripts/package-plugins.mjs --list` | Print the resolved plugin list |
 | `node scripts/package-plugins.mjs --target <desktop\|mobile\|all> [--plugin <id>]` | Build, collect artifacts and zip each plugin |
@@ -163,18 +165,19 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 
 | Command | Purpose | Exception |
 | --- | --- | --- |
-| `pnpm run test:run` | That project's `nsh test` | — |
-| `pnpm run build` | `node scripts/build.js` (`nsh build` + cargo wasm) | — |
-| `pnpm run build:frontend` / `build:rust` | Desktop partial builds | Mobile has no partial scripts |
-| `pnpm run dev` | `build.js --watch` | `bedcode/desktop` has no `dev` |
-| `pnpm run dev:host` | Start a real desktop host inside the project | Every desktop project has it |
-| `cargo test --manifest-path rust/Cargo.toml` | Native Rust tests for that project | For `file-transfer`, use the `rust/core` / `rust/plugin` manifests; `bedcode/desktop` also has `pnpm run test:rust` |
+| `nsh test` | That project's unit tests | — |
+| `nsh check` | That project's type check | — |
+| `node scripts/build.js` | Build (`nsh build` + cargo wasm) | — |
+| `node scripts/build.js --frontend-only` / `--rust-only` | Desktop partial builds | Mobile has no partial scripts |
+| `node scripts/build.js --watch` | Watch build | `bedcode/desktop` has no `dev` |
+| `node scripts/dev-host.js` | Start a real desktop host inside the project | Every desktop project has it |
+| `cargo test --manifest-path rust/Cargo.toml` | Native Rust tests for that project | For `file-transfer`, use the `rust/core` / `rust/plugin` manifests |
 
-> **Never run `pnpm run test`** (watch never exits); always use `test:run` (`nsh test`).
+> `test:run` = `nsh test` (headless, one-shot; it does not watch). Projects no longer provide a duplicate `test` script.
 
 ## Cross-repo Boundaries
 
-- Apps depend only on platform SDK packages (`@binblink/wasmnest-plugin-sdk-desktop` / `-mobile`) and **never import host source**. The host frontend likewise never imports app source; it loads artifacts at runtime.
+- Apps depend only on `wasmnest-plugin-api` / `wasmnest-plugin-api-mobile` from crates.io (exact versions) with **zero npm dependencies and zero host source imports**. The host frontend likewise never imports app source; it loads artifacts at runtime.
 - WIT / ABI sources are not here: the core WIT lives in the capability repo, end composition and SDK artifacts in the platform repo. Contract changes do not happen in this repo.
 - Each app owns its business sources of truth (private database / KV / registries); they are not pushed into the host kernel.
 - Frontend code must not touch network / file / navigation primitives directly; resource access goes through the SDK and host permission gates.
@@ -203,7 +206,7 @@ Other desktop projects needing a real host likewise run `pnpm run dev:host` insi
 
 1. Read [`AGENTS.md`](AGENTS.md) and the platform repo's [`docs/public/`](https://github.com/7ZAI/wasmnest/tree/main/docs/public) first; business semantics stay in apps and are not pushed into the host.
 2. Commit in small steps with the project slug as the commit scope; commit source only, never artifacts.
-3. Frontend changes run that project's `test:run` (`nsh test`); Rust changes run that crate's `cargo test`. Changes touching macros, inter-app calls or build targets must also run a wasm-target build; interaction-surface changes also need visual verification in a real host (`pnpm run dev:host`).
+3. Frontend changes run that project's `test:run` (`nsh test`); Rust changes run that crate's `cargo test`. Changes touching macros, inter-app calls or build targets must also run a wasm-target build; interaction-surface changes also need visual verification in a real host (`node scripts/dev-host.js`).
 4. CI is GitHub Actions (`.github/workflows/`, see [`docs/CI.md`](docs/CI.md)): verification means actually running local commands, the platform-side locks and CI — the three do not substitute for each other. Report what ran, what did not, and the risk.
 5. Cross-session work is tracked in [GitHub Issues](https://github.com/7ZAI/wasmnest-apps/issues).
 

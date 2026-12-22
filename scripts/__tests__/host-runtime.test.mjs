@@ -528,7 +528,7 @@ test('assertHostCompatible：sdkVersion 不匹配 ⇒ 点名 + 换宿主 / 重�
       assert.match(err.message, /\[host-runtime\].*sdkVersion 不匹配/)
       assert.match(err.message, /宿主 0\.0\.2.*期望 0\.0\.1/)
       assert.match(err.message, /fetch-host\.mjs --version/)
-      assert.match(err.message, /pnpm run build/)
+      assert.match(err.message, /just build/)
       return true
     },
   )
@@ -551,7 +551,7 @@ test('assertHostCompatible：mountContract 不匹配 ⇒ 点名 + 换宿主 / �
     (err) => {
       assert.match(err.message, /\[host-runtime\].*mountContract 不匹配/)
       assert.match(err.message, /fetch-host\.mjs --version/)
-      assert.match(err.message, /pnpm run build/)
+      assert.match(err.message, /just build/)
       return true
     },
   )
@@ -579,8 +579,8 @@ test('hostRuntimeMissingHint：含下载 / 本机构建 / 显式指定三条可�
   const hint = hostRuntimeMissingHint({ version: '0.0.1' })
   assert.match(hint, /\[host-runtime\].*未找到桌面宿主运行时/)
   assert.match(hint, /node scripts\/fetch-host\.mjs --version 0\.0\.1/)
-  assert.match(hint, /pnpm run host:pack/)
-  assert.match(hint, /pnpm run dev:host -- --host <host-desktop 目录>/)
+  assert.match(hint, /nsh package --target linux/)
+  assert.match(hint, /node scripts\/dev-host\.js --host <host-desktop 目录>/)
 })
 
 test('hostRuntimeMissingHint：未给 version 时用 lock / env 解析，缺失则留占位符', (t) => {

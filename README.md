@@ -14,7 +14,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 
 - **wasm 应用模型**：业务语义全部住进 wasm 应用，宿主只提供机制与权限闸门，按权限按需装载，应用与宿主之间**零源码 import**。
 - **桌面 + 移动双端同构**：产品应用与服务型 wasm 共用一套工程结构，一套构建编排覆盖 `apps/` 与 `servers/`。
-- **逐工程独立版本与发布**：推 tag `<slug>-v<X.Y.Z>` 即触发该工程的 CI 构建与发布；每个工程是独立 pnpm workspace，互不阻塞。
+- **逐工程独立版本与发布**：推 tag `<slug>-v<X.Y.Z>` 即触发该工程的 CI 构建与发布；各工程独立版本、独立发布，互不阻塞（工程零 npm 依赖，工具链为 `just` + Biome）。
 
 - **跨仓边界清晰**：WIT / ABI 真源在能力仓与平台仓，本仓只依赖平台 SDK 生成物，契约改动不在本仓进行。
 
@@ -57,7 +57,7 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 | 共享层 | `shared/`（TSX 界面 / signal store / 纯逻辑 / i18n / 自有 ui 层） | 同桌面（同一份 `shared/`） |
 | 构建 | `nsh build` + cargo wasm，产物 `bundle.js` | `nsh build` + cargo wasm，产物 `bundle.js` |
 | 宿主关系 | 宿主按 NSH `AppView` 装载 | 宿主按 NSH `AppView` 装载 |
-| 预览 | `pnpm run dev:host`（真实宿主） | `pnpm run dev`（watch 构建）+ 宿主/模拟器 |
+| 预览 | `node scripts/dev-host.js`（真实宿主） | `node scripts/build.js --watch`（watch 构建）+ 宿主/模拟器 |
 | Rust | 一般为 `wasm32-wasip3` 直出 Component | `wasm32-unknown-unknown` + 平台组件化工具 |
 
 **File Transfer 是双端单产物**：`apps/file-transfer/{desktop,mobile}` 只有前端，Rust 全部在应用级 `apps/file-transfer/rust/`：
@@ -76,44 +76,42 @@ WasmNest 的桌面与 Android 宿主只提供机制与安全闸门；会话、�
 | `docs/` | CODE-MAP / FRONTEND / BACKEND / CI / ADR / agents / design 等文档 |
 | `.github/workflows/` | CI：`ci.yml` + app-build / app-release / app-build-reusable |
 
-每个工程（`apps/` 与 `servers/`）保留独立 pnpm workspace（各有 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml`），不合并；根 `package.json` 只做编排。工程枚举的唯一真源是 `scripts/lib/projects.mjs`——**新增应用或服务无需改任何脚本**。
+**应用工程零 npm 依赖**：每个工程只保留 `package.json` scripts 入口（执行 `nsh` / `node scripts/build.js` / `cargo`）。仓根工具链 = `just` + Biome（Rust 原生，无 npm 包管理器、无 lock 文件）；清单 / wasm 摘要 / 组件化工具收口在 `scripts/lib/sdk-bin/` 与 `scripts/tools/componentize/`。工程枚举的唯一真源是 `scripts/lib/projects.mjs`——**新增应用或服务无需改任何脚本**。
 
 ## 快速开始
 
 ### 前置条件
 
-- 四仓按 sibling 布局摆放；本仓默认从 `../wasmnest` 读取平台路径。WIT 契约真源在 `../wasmnest-lib`，应用只经平台 SDK 的生成物使用它。
-- Node.js ≥ 22、pnpm `12.2.1`。
+- 四仓按 sibling 布局摆放；本仓默认从 `../wasmnest` 读取平台路径。WIT 契约真源在 `../wasmnest-lib`，应用 Rust 后端依赖 crates.io 的 `wasmnest-plugin-api`。
+- Node.js ≥ 22（只跑 `scripts/*.mjs` 编排脚本）、`just`、Biome `2.6.x`（Rust 原生工具链，零 npm 依赖）。
+- NSH CLI `0.9.x`（`nsh check` / `nsh test` / `nsh build`；CI 用 `native-shell/setup-nsh@v1` 安装）。
 - Rust stable + `wasm32-wasip3` / `wasm32-unknown-unknown` 目标；`sccache` 必需（`.cargo/config.toml` 强制 `rustc-wrapper`）。
 - 桌面真实运行需要平台仓桌面宿主。
 
-- 本地 SDK 默认走发布物；要直接联调平台仓源码时用 `pnpm run link:platform`（工作区状态，提交前必须 `pnpm run unlink:platform` 还原）。
-
-### 安装依赖
+### 安装 git hooks
 
 ```bash
-# 应用仓根依赖（eslint / prettier / husky）
-pnpm install
-
-# 每个工程（apps + servers，双端）独立安装
-for app in apps/*/desktop apps/*/mobile servers/*/desktop servers/*/mobile; do
-  [ -f "$app/package.json" ] && (cd "$app" && pnpm install)
-done
+just install-hooks
 ```
+
+应用工程没有 npm 依赖，不需要安装任何 Node 包。
 
 ### 运行测试与构建
 
 ```bash
 # 全仓逐工程串行（apps + servers）
-pnpm run test:run
-pnpm run build
-pnpm run lint
-pnpm run test:scripts        # scripts/ 自身单测（node --test）
+just check                   # 逐工程 nsh check 类型检查
+just test-run
+just build
+just lint
+just test-scripts            # scripts/ 自身单测（node --test）
+just test-host               # NSH 真实宿主内集成测试（Xvfb + 平台仓宿主 + 各 desktop 产物）
 
 # 单个工程（以 BedCode 桌面为例）
 cd apps/bedcode/desktop
-pnpm run test:run
-pnpm run build
+nsh check
+nsh test
+node scripts/build.js
 ```
 
 桌面与移动工程的 `build` 默认都写各自工程的 `.build/plugins/<appId>/`（`nsh build` + cargo wasm）；需要写平台宿主 resources 时用 `--out` 显式指定。
@@ -125,14 +123,14 @@ pnpm run build
 ```bash
 # 平台仓：构建可分发的宿主产物（不含平台源码依赖）
 cd ../wasmnest/wasmnest-desktop
-pnpm run host:pack
+nsh package --target linux
 
-# 应用仓：用真实宿主加载本工程产物（所有桌面工程均有 dev:host）
+# 应用仓：用真实宿主加载本工程产物（所有桌面工程均有 dev-host）
 cd ../../wasmnest-apps/apps/bedcode/desktop
-pnpm run dev:host
+node scripts/dev-host.js --host <宿主产物目录>
 ```
 
-其它桌面工程需要真实宿主时，同样在各自工程内跑 `pnpm run dev:host`。移动工程可先用 `pnpm run dev`（watch 构建）+ 宿主 / 模拟器。
+其它桌面工程需要真实宿主时，同样在各自工程内跑 `node scripts/dev-host.js --host <宿主产物目录>`。移动工程可先用 `node scripts/build.js --watch`（watch 构建）+ 宿主 / 模拟器。
 
 ## 常用命令
 
@@ -140,12 +138,14 @@ pnpm run dev:host
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm run test:run` | 逐工程串行跑 `test:run`（apps + servers；缺脚本打印 skip，不静默略过） |
-| `pnpm run build` | 逐工程串行构建 |
-| `pnpm run test:scripts` | `scripts/` 自身单测（node --test） |
-| `pnpm run lint` | 根 eslint（0 error 口径） |
-| `pnpm run format` | prettier 写 `apps/**/src/**` 与 `servers/**/src/**` |
-| `pnpm run link:platform` / `unlink:platform` | SDK 依赖切本地平台源码 / 精确还原（工作区状态，不可提交） |
+| `just test-run` | 逐工程串行跑 `test:run`（apps + servers；缺脚本打印 skip，不静默略过） |
+| `just build` | 逐工程串行构建 |
+| `just check` | 逐工程串行跑 `nsh check`（TypeScript 类型检查） |
+| `just test-scripts` | `scripts/` 自身单测（node --test） |
+| `just test-host` | 真实宿主集成测试（Xvfb 起平台仓 NSH 桌面宿主，逐 app 打开/渲染/激活/交互验证；见 `docs/integration-testing.md`） |
+| `just lint` | Biome 静态检查 + 前端资源访问红线（0 error 口径） |
+| `just format` | Biome 写回 `apps/**`、`servers/**` 前端源码与仓根 `shared/`（含 `.tsx`） |
+| `just install-hooks` | 安装 git hooks（`core.hooksPath` → `.githooks`） |
 | `node scripts/run-apps.mjs <script> [--only=<group>/<slug>[/<end>]]` | 对全部工程跑一条脚本，可按工程 / 端过滤（CI 矩阵同款入口） |
 | `node scripts/package-plugins.mjs --list` | 打印解析后的插件清单 |
 | `node scripts/package-plugins.mjs --target <desktop\|mobile\|all> [--plugin <id>]` | 构建、收集产物并按插件打 zip |
@@ -154,18 +154,19 @@ pnpm run dev:host
 
 | 命令 | 说明 | 例外 |
 | --- | --- | --- |
-| `pnpm run test:run` | 该工程的 `nsh test` | — |
-| `pnpm run build` | `node scripts/build.js`（`nsh build` + cargo wasm） | — |
-| `pnpm run build:frontend` / `build:rust` | 桌面分段构建 | 移动端无分段脚本 |
-| `pnpm run dev` | `build.js --watch` | `bedcode/desktop` 无 `dev` |
-| `pnpm run dev:host` | 工程内起真实桌面宿主 | 所有桌面工程均有 |
-| `cargo test --manifest-path rust/Cargo.toml` | 该工程的 Rust 单测（native） | `file-transfer` 改跑 `rust/core` / `rust/plugin` 的 manifest；`bedcode/desktop` 另有 `pnpm run test:rust` |
+| `nsh test` | 该工程的单测 | — |
+| `nsh check` | 该工程的类型检查 | — |
+| `node scripts/build.js` | 构建（`nsh build` + cargo wasm） | — |
+| `node scripts/build.js --frontend-only` / `--rust-only` | 桌面分段构建 | 移动端无分段脚本 |
+| `node scripts/build.js --watch` | watch 构建 | `bedcode/desktop` 无 `dev` |
+| `node scripts/dev-host.js` | 工程内起真实桌面宿主 | 所有桌面工程均有 |
+| `cargo test --manifest-path rust/Cargo.toml` | 该工程的 Rust 单测（native） | `file-transfer` 改跑 `rust/core` / `rust/plugin` 的 manifest |
 
-> **禁止运行 `pnpm run test`**（watch 不退出），一律 `test:run`（`nsh test`）。
+> `test:run` = `nsh test`（无头一次性执行，不 watch）；工程不再提供重复的 `test` 脚本。
 
 ## 跨仓边界
 
-- 应用只依赖平台仓 SDK 包（`@binblink/wasmnest-plugin-sdk-desktop` / `-mobile`），**零宿主源码 import**；宿主前端同样不 import 应用源码，只在运行时装载产物。
+- 应用只依赖 crates.io 的 `wasmnest-plugin-api` / `wasmnest-plugin-api-mobile`（精确版本），**零 npm 依赖、零宿主源码 import**；宿主前端同样不 import 应用源码，只在运行时装载产物。
 - WIT / ABI 真源不在本仓：核心 WIT 在能力仓，端组合与 SDK 生成物在平台仓。改契约不在本仓进行。
 - 应用自己的业务真源（私有库 / KV / 登记表）由应用自持，不推给宿主内核。
 - 前端不得直连网络 / 文件 / 导航原语；资源访问一律经 SDK 与宿主权限闸门。
@@ -180,6 +181,7 @@ pnpm run dev:host
 | 结构 / 工程清单 / 产物流向 | [`docs/CODE-MAP.md`](docs/CODE-MAP.md) |
 | 前端规范（双端 / 挂载契约 / 预览 / i18n） | [`docs/FRONTEND.md`](docs/FRONTEND.md) |
 | Rust 后端规范（crate / 命令面 / 权限 / 构建） | [`docs/BACKEND.md`](docs/BACKEND.md) |
+| 测试规范（分层 / 无头 / 真实宿主集成 / 跨端 / 当前阻塞） | [`docs/integration-testing.md`](docs/integration-testing.md) |
 | CI（构建、按工程独立发布、tag 纪律） | [`docs/CI.md`](docs/CI.md) |
 | 决策记录（ADR） | [`docs/adr/`](docs/adr/) |
 | Agent 协作约定（领域 / issue / triage） | [`docs/agents/`](docs/agents/) |
@@ -195,7 +197,7 @@ pnpm run dev:host
 
 1. 先读 [`AGENTS.md`](AGENTS.md) 与平台仓 [`docs/public/`](https://github.com/7ZAI/wasmnest/tree/main/docs/public)；业务语义留在应用，别推给宿主。
 2. 小步提交，commit scope 使用工程 slug；只提交源码，不提交产物。
-3. 改前端跑该工程 `test:run`（`nsh test`），改 Rust 跑该 crate `cargo test`；涉及宏 / 互调 / 构建目标的改动必须补跑 wasm 目标构建；改动交互面另需在真实宿主（`pnpm run dev:host`）目验。
+3. 改前端跑该工程 `test:run`（`nsh test`），改 Rust 跑该 crate `cargo test`；涉及宏 / 互调 / 构建目标的改动必须补跑 wasm 目标构建；改动交互面另需在真实宿主（`node scripts/dev-host.js`）目验。
 4. CI 为 GitHub Actions（`.github/workflows/`，说明见 [`docs/CI.md`](docs/CI.md)）：验证 = 本地命令实跑 + 平台仓侧锁 + CI 绿，三者不互相替代；交付时说明「跑了什么 / 没跑什么 / 风险」。
 5. 跨会话任务以 [GitHub Issues](https://github.com/7ZAI/wasmnest-apps/issues) 为真源。
 

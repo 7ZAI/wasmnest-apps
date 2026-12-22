@@ -1,11 +1,3 @@
 {
-  "$schema": "https://json.schemastore.org/prettierrc",
-  "semi": false,
-  "singleQuote": true,
-  "printWidth": 100,
-  "tabWidth": 2,
-  "trailingComma": "all",
-  "endOfLine": "lf",
-  "arrowParens": "always",
-  "vueIndentScriptAndStyle": false
+  "$comment": "已迁移到 Biome：格式化配置见仓根 biome.json（just format / just check-format）。"
 }

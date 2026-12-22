@@ -26,7 +26,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
     └── ...
 ```
 
-The repo is a pnpm workspace of independent apps, but the domain vocabulary is shared across apps (agent / CLI / mount / preview / plugin …). Keep one root glossary unless a term is genuinely app-scoped; if that happens, migrate to `GLOSSARY-MAP.md` + per-app glossaries rather than inventing synonyms.
+The repo holds independent NSH apps with zero npm dependencies (toolchain: just + Biome), but the domain vocabulary is shared across apps (agent / CLI / mount / preview / plugin …). Keep one root glossary unless a term is genuinely app-scoped; if that happens, migrate to `GLOSSARY-MAP.md` + per-app glossaries rather than inventing synonyms.
 
 ## Use the glossary's vocabulary
 

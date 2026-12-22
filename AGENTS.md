@@ -52,10 +52,10 @@
 
 ## 2. 三仓边界（禁止反向引用）
 
-- 应用只依赖**平台仓 SDK 包**：桌面 `@binblink/wasmnest-plugin-sdk-desktop`、移动 `@binblink/wasmnest-plugin-sdk-mobile`。**默认口径 = 已发布物精确版本**（npm `0.0.1` + `wasmnest-plugin-api =0.0.1`，见 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` §2.2）；平台仓开发者要指回本地源码，必须显式 `pnpm run link:platform`（`unlink:platform` 还原，状态由 `link:platform --status` 打印）——**不许**把 `file:` / `path` 提交回仓库。构建链需要的小工具（`bin/wasm-hash.js`、`bin/plugin-watch.js`、`tools/componentize/`）都随该 npm 包分发，应用侧一律经包名取用。
+- 应用**零 npm 依赖**：前端只依赖 NSH 与仓内 `shared/`；Rust 后端依赖 crates.io 发布的 `wasmnest-plugin-api`（桌面）/ `wasmnest-plugin-api-mobile`（移动）精确版本，**不许**把 `path` / `[patch]` link 状态提交回仓库。清单 / wasm 摘要 / 权限词汇工具收口在 `scripts/lib/sdk-bin/bin/`，组件化工具收口在 `scripts/tools/componentize/`，不再依赖任何 npm 包。
 - 桌面 `build.js` / `dev-host.js` **禁止 import `scripts/platform-paths.mjs`**（G2 导入锁，`scripts/__tests__/g2-import-lock.test.mjs` 机器判）；`platform-paths.mjs` 只留给 CI / 平台集成脚本。
 - 平台仓读应用源码的**唯一入口**是两个 resolver（见 `docs/CODE-MAP.md` §1），禁止在调用方散落硬编码。
-- **ABI / WIT 真源不在本仓**：核心 WIT 在能力仓，端组合与 SDK 生成物在平台仓（`rust/wit` 是生成物，禁止手改）。应用只是 SDK 绑定使用方——改契约不在本仓进行。
+- **ABI / WIT 真源不在本仓**：核心 WIT 与契约常量在能力仓；应用只是 `wasmnest-plugin-api` 绑定使用方——改契约不在本仓进行。
 - 平台仓读本仓源码的**锁**（改本仓结构 / 文案前先看）：见 `docs/CODE-MAP.md` §5。NSH 化后的结构与样式锁以平台仓当前测试为准；新增 / 改名 / 停用桌面服务须同步平台仓注册表、路由表与 `release-manifest.json`。
 
 ---
@@ -63,7 +63,7 @@
 ## 3. 发布与版本钉法
 
 - 平台仓 `release-manifest.json` 是**跨仓版本唯一表达**：`repos.apps.tag` = 应用仓 HEAD 精确 tag（当前线 `apps-v0.0.x`），`apps` 段逐端列 `<rustLibrary>.wasm`。
-- 判据由平台仓 `pnpm run check:manifest` 校验。**新增 / 改名 / 停用应用或变更 `rustLibrary` 时**，除本仓提交外必须在平台仓同步更新该 manifest，否则装配红。
+- 判据由平台仓 `just check-manifest` 校验。**新增 / 改名 / 停用应用或变更 `rustLibrary` 时**，除本仓提交外必须在平台仓同步更新该 manifest，否则装配红。
 - 应用仓独立打 tag：`apps-vX.Y.Z`（不与其他仓同号）。发布装配按该 tag 取应用仓；未打 tag 的本地改动不进发布。
 - **宿主运行时是另一条版本轴**（真源 = 平台仓 `release-manifest.json` 的 `hostRuntime`）：应用仓签入 `host-runtime.lock.json` 钉住「我要求哪个宿主」，由 `node scripts/ci/sync-host-lock.mjs` 从 manifest 同步、CI 校验漂移。宿主产物由平台仓发布（`host-v<版本>` tag + `host-desktop-<版本>-<platform>-<arch>.tar.gz` + `.sha256`），应用侧 `node scripts/fetch-host.mjs` 取用。宿主运行时**不进 app 发布产物**（`scripts/ci/check-release-purity.mjs` 机器判，D8）。
 - **版本号只在发布时设置**（dev 日常不改）：bump 号段 / 各仓设置点 / 发布动作见 `../wasmnest/docs/public/versioning.md`；应用版本号仅作显示语义，装配不读它。
@@ -94,7 +94,7 @@
 - **注释禁止引用内部文档章节**（commenting.md §1，硬约束）：注释必须自解释，读者只读代码 + 注释即可理解。以下引用一律禁止，出现即不合格：`§x.y` / `§x`（spec §、ADR §、设计 §、AGENTS §）、`票 NN` / `票据 NN` / `T0X`、`ADR ####` / `ADR-0017`、`issue NN`、`spec v2` / `spec Decision N` 等内部标签。**唯一豁免**：外部标准 RFC 引用（`RFC 6762 §8.3`）与代码路径坐标。引用被禁时改写为直接描述代码逻辑 / 动机，不保留标签名。
 
 - Commit scope 用 app slug（如 `(file-transfer)`）；commit 格式、禁止 AI 标记、--force 禁令、开工自检、在途改动不碰、只提交源码、锁文件只经包管理器变更等**全部通用于 `../wasmnest/docs/public/git.md`**。
-- **git worktree 的 target 共享桶（硬规范，四仓统一）**：本仓在 worktree 里同样按仓根 `.cargo/config.toml` 的 `target-dir = "target/wasm-apps"` 落盘，于是每棵 worktree 各自长出一整套 wasm 构建桶。**新建 / 启用 worktree 后先做这一步再构建**：在平台仓根跑 `pnpm run target:worktrees`（= `wasmnest/scripts/worktree-shared-target.mjs`）——它把该 worktree 的 `target`（含 `target/wasm-apps`）软链到 `<容器根>/target-shared/wasmnest-apps/…`。脚本幂等、构建中的 worktree 自动跳过（勿在活构建里换链）；已有实体目录用 `--migrate`；清理删共享桶内容（删 worktree 里的 `target` 只删链接、不省空间）。规范真源：`../wasmnest/docs/public/git.md` §8。
+- **git worktree 的 target 共享桶（硬规范，四仓统一）**：本仓在 worktree 里同样按仓根 `.cargo/config.toml` 的 `target-dir = "target/wasm-apps"` 落盘，于是每棵 worktree 各自长出一整套 wasm 构建桶。**新建 / 启用 worktree 后先做这一步再构建**：在平台仓根跑 `just target-worktrees`（= `wasmnest/scripts/worktree-shared-target.mjs`）——它把该 worktree 的 `target`（含 `target/wasm-apps`）软链到 `<容器根>/target-shared/wasmnest-apps/…`。脚本幂等、构建中的 worktree 自动跳过（勿在活构建里换链）；已有实体目录用 `--migrate`；清理删共享桶内容（删 worktree 里的 `target` 只删链接、不省空间）。规范真源：`../wasmnest/docs/public/git.md` §8。
 - 组件 PascalCase、composable `use` 前缀 camelCase、文件名与导出一致（命名通则见 public/commenting.md §2）。
 
 ### 4.4 Rust 编写与审核（强制 skill）
@@ -109,32 +109,36 @@
 
 ## 5. 命令
 
-> **包管理器一律 pnpm（禁止 npm）**；各 app 目录独立 `pnpm install`。**禁止 `pnpm run test`**（watch 不退出）——一律 `test:run`（`nsh test`）。
+> **工具链为 Rust 原生工具链（just + Biome），零 npm 依赖，不使用任何 Node 包管理器。** 根 `just install-hooks` 安装 git hooks。单测一律 `nsh test`（无头一次性执行）；工程不提供重复的 `test` 脚本。
 
 ### 本仓（应用仓根）
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm install` | 安装根依赖（eslint / prettier / husky）；各 app 依赖仍需进各自目录装 |
-| `pnpm run test:run` | 逐 app 串行跑 `test:run`（`scripts/run-apps.mjs`；缺脚本打印 skip，不静默略过） |
-| `pnpm run build` | 逐 app 串行跑 `build` |
-| `pnpm run lint` | 根 eslint（0 error 口径；warning 不阻断） |
-| `pnpm run format` | prettier 写 `apps/**/src/**` 与 `servers/**/src/**`（两个分组的工程前端同权） |
+| `just install-hooks` | 安装 git hooks（`core.hooksPath` → `.githooks`，pre-commit 跑 Biome + 死链锁） |
+| `just test-run` | 逐 app 串行跑 `test:run`（`scripts/run-apps.mjs`；缺脚本打印 skip，不静默略过） |
+| `just test-scripts` | `scripts/` 自身单测（`node --test scripts/__tests__/*.test.mjs`） |
+| `just test-host` | 真实宿主集成测试：Xvfb + 平台仓 NSH 桌面宿主 + 各 desktop 产物，逐 app 打开 / 渲染 / 激活 / 交互断言（`--only=<slug>` 裁剪；说明见 `docs/integration-testing.md`） |
+| `just check` | 逐 app 串行跑 `nsh check`（TypeScript 类型检查） |
+| `just build` | 逐 app 串行跑 `build`（`node scripts/build.js`） |
+| `just lint` | Biome 静态检查 + 前端资源访问红线（0 error 口径；warning 不阻断） |
+| `just format` | Biome 格式化写回各工程 `src/`、`shared/`、`App.tsx` 与仓根 `shared/`（含 `.tsx`） |
 
 ### 单个 app（`apps/<slug>/<end>/` 内）
 
 | 命令 | 说明 | 例外 |
 | --- | --- | --- |
-| `pnpm run test:run` | 该 app 的 `nsh test` | 无 |
-| `pnpm run build` | `node scripts/build.js`（`nsh build` + cargo wasm） | 无 |
-| `pnpm run build:frontend` / `build:rust` | 桌面分段构建 | 移动端无分段脚本 |
-| `pnpm run dev` | `build.js --watch` | **`bedcode/desktop` 无 dev 脚本**（前端最重，dev 期不参与 watch） |
+| `nsh test` | 该 app 的单测 | 无 |
+| `nsh check` | 该 app 的类型检查 | 无 |
+| `node scripts/build.js` | 构建（`nsh build` + cargo wasm） | 无 |
+| `node scripts/build.js --frontend-only` / `--rust-only` | 桌面分段构建 | 移动端无分段脚本 |
+| `node scripts/build.js --watch` | watch 构建 | **`bedcode/desktop` 无 dev 脚本**（前端最重，dev 期不参与 watch） |
 | `node scripts/fetch-host.mjs` | 取宿主运行时：按 `host-runtime.lock.json` 下载 GitHub Release 资产 → **sha256 校验（lock 为权威）** → 解包进缓存（临时目录 → 校验 → 原子 rename + `.complete`）；`--from <目录|tar.gz>` 本地 bootstrap，`--print` 只打印解析结果 | bootstrap / 离线用 `--from`，未发布时 `artifacts` 为空会显性失败 |
-| `pnpm run dev:host`（桌面各 app 工程内） | **应用工程内起真实桌面宿主**：宿主来源统一走 `scripts/host-runtime.mjs`（显式 `--host`/`WASMNEST_HOST_BIN` → 本机 `host:pack` 产物 → 下载缓存），启动前按 lock 比对 `sdkVersion` / `witVersion` / `mountContract`（不匹配即退出，不再只是 warning）；本 app 产物写 `--plugins-dir`（默认 `.dev-host/plugins`），经 `WASMNEST_PLUGINS_DIR` 递给宿主 → 宿主 watcher 触发前端热重载，**不依赖平台仓源码** | **bedcode 例外**：前端不参与 watch（既有口径），dev:host 只预构建 + 起宿主，改前端需重跑 |
+| `node scripts/dev-host.js`（桌面各 app 工程内） | **应用工程内起真实桌面宿主**：宿主来源统一走 `scripts/host-runtime.mjs`（显式 `--host`/`WASMNEST_HOST_BIN` → 本机宿主产物 → 下载缓存），启动前按 lock 比对 `sdkVersion` / `witVersion` / `mountContract`（不匹配即退出，不再只是 warning）；本 app 产物写 `--plugins-dir`（默认 `.dev-host/plugins`），经 `WASMNEST_PLUGINS_DIR` 递给宿主 → 宿主 watcher 触发前端热重载，**不依赖平台仓源码** | **bedcode 例外**：前端不参与 watch（既有口径），dev:host 只预构建 + 起宿主，改前端需重跑 |
 | `node scripts/build.js` | **默认产物写本仓 `apps/<slug>/desktop/.build/plugins/<appId>/`**（G2：不再写平台宿主 resources；刻意不落 `dist/`——vite `emptyOutDir` 会把它清空） | 桌面各 app |
 | `node scripts/build.js --out <dir>` | 产物目录改到 `<dir>/<appId>/`（也可用 env `WASMNEST_PLUGINS_DIR`）；写平台宿主 resources 必须走这条显式路径 | 桌面各 app 均支持 |
 | `node scripts/build.js --backend go\|rust\|both` / `--install <go\|rust>` | 多后端 app（ai-chatbox）：编哪些后端（默认 both）/ 装哪一份（默认 rust）；`--variants <dir>` 额外物化未安装后端供打包链各打一份 zip；其他 app 忽略这些参数 | 仅 `apps/ai-chatbox/desktop`（Go 工具链缺失时缺省 both 告警降级为 rust，显式点名 go 则硬失败） |
-| `cargo test --manifest-path <crate>/Cargo.toml` | 该 crate 的 Rust 单测（native） | `bedcode/desktop` 另有 `pnpm run test:rust` |
+| `cargo test --manifest-path <crate>/Cargo.toml` | 该 crate 的 Rust 单测（native） | 无 |
 
 > 桌面与移动 app 的 `build` 默认写各自工程的 `.build/plugins/<appId>/`；写平台宿主 resources 只能经 `--out` 显式指定。
 
@@ -142,11 +146,10 @@
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm run plugins:build`（`wasmnest-desktop/`） | 桌面全量应用构建（经 `app-script.mjs` 调本仓各 app `build`） |
-| `node scripts/app-script.mjs <slug> desktop <script>` | 平台侧转发单 app 脚本 |
-| `pnpm run plugins:build`（`wasmnest-mobile/`） | 移动端构建（扫描 `apps/*/mobile`） |
-| `pnpm run check:manifest` | `release-manifest.json` 一致性 |
-| `pnpm run check:wit` | WIT 拼装漂移锁（仅改了契约真源后需要） |
+| `just check-manifest` | `release-manifest.json` 一致性（平台仓根） |
+| `just test-run` / `just lint` | 平台仓根脚本自测 / Biome 检查（平台仓根） |
+| `node scripts/app-script.mjs <slug> desktop <script>` | 平台侧转发单 app 脚本（直接执行工程 `package.json` script 命令） |
+| `node scripts/dev-apps.mjs --end desktop --out <dir>` | 按平台清单预构建随包应用到指定目录 |
 
 ### 仓级工具（应用仓根）
 
@@ -157,8 +160,7 @@
 | `node scripts/ci/build-app.mjs --app <slug> --end <desktop\|mobile>` | 单 app 单端构建 + 打包到 `dist/release/<slug>-<end>-v<version>.zip`（+ 元数据 JSON；CI 与本机同一条链） |
 | `node scripts/ci/app-info.mjs --app <slug>` | 解析 app 的端 / 插件 id / 版本；双端版本不一致即失败（发布判据） |
 | `node scripts/ci/set-app-version.mjs <slug> <x.y.z>` | **发布时**写 app 版本（`plugin.json` + `package.json`，全端同版本） |
-| `node scripts/ci/fetch-cross-repo.mjs` / `node scripts/ci/prepare-platform.mjs` | CI 用：按 R1 布局检出平台仓 / 能力仓；补齐 WIT 生成物与双端 SDK `dist`（只新建，不覆盖既有检出） |
-| `pnpm run link:platform` / `unlink:platform` | 显式把 SDK 指回本地平台仓（`WASMNEST_PLATFORM_ROOT` → 主工作树兄弟 `wasmnest`）：改 npm `file:` + 写 `.cargo/config.toml` 的 `[patch]` + 跑 install；`--status` 看当前是 linked 还是 published。link 状态（package.json / lock / patch / marker）**不得提交** |
+| `node scripts/ci/fetch-cross-repo.mjs` | CI 用：按 R1 布局检出平台仓 / 能力仓（只新建，不覆盖既有检出） |
 
 
 **构建环境约定**：`.cargo/config.toml` 强制 `rustc-wrapper = "sccache"`（未装则 cargo 直接失败，这是显性设计，不要绕过）；**绝不要设 `CARGO_INCREMENTAL=1`**（sccache 会拒绝执行，一切 cargo 命令成批失败）；全仓共享 `target/wasm-apps`（不要用 `cargo clean` 清平台仓目录）；`jobs = 4` 可用 `CARGO_BUILD_JOBS` 覆盖（内存吃紧时调小）。
@@ -170,7 +172,7 @@
 | 任务 | 动手前必读 |
 | --- | --- |
 | 前端 UI / CSS / 客户端 JS（新增或修改界面 / 布局 / 表单 / 性能 / 无障碍） | **先加载 `/skill:modern-web-guidance`**，按 `docs/FRONTEND.md` §0 检索并按 §0.2 裁决（本仓红线优先）；再按端读 §1 / §2 与对应 app 源码 |
-| 改桌面应用界面 / 交互 | 先过上一行 §0 前置；再读 `docs/FRONTEND.md` §1 + 该 app `App.tsx` / `nsh.json` / `shared/` + `shared/nsh-sdk/`；跑该 app `nsh test` + 真实宿主（`pnpm run dev:host`）目验 |
+| 改桌面应用界面 / 交互 | 先过上一行 §0 前置；再读 `docs/FRONTEND.md` §1 + 该 app `App.tsx` / `nsh.json` / `shared/` + `shared/nsh-sdk/`；跑该 app `nsh test` + 真实宿主（`node scripts/dev-host.js`）目验 |
 | 改移动应用界面 / 运行面 | 先过 §0 前置；再读 `docs/FRONTEND.md` §2 + 该 app `App.tsx` / `nsh.json` / `shared/`；平台能力不可用时按 §2.3 显性降级 |
 | 写 / 改 Rust 后端 / 新增命令 | **先加载 `/skill:rust-best-practices`**，再读 `docs/BACKEND.md`（尤其 §8 检查清单）+ 该 crate + SDK rust crate；命令面与 `plugin.json` 同步 |
 | 改 manifest / 权限 | `docs/BACKEND.md` §5 + SDK `rust/src/permission.rs`（唯一词汇真源）——**不得自造词汇表外的权限字符串** |
@@ -181,19 +183,19 @@
 | 新增移动应用 | 复制现有 NSH 移动 app 骨架；平台移动构建扫描 `apps/*/mobile` → 更新 `release-manifest.json` |
 | 跨应用互调 | `docs/BACKEND.md` §3（平台 `host-api-call` + 被调方 `plugin.json.api` 声明 + `#[plugin_api]`）；**禁止跨应用直接耦合源码** |
 | 发布 / 版本 | §3 + `docs/CI.md`（按 app 独立发版：`<slug>-v<X.Y.Z>` tag / 手动构建）+ `scripts/package-plugins.mjs` |
-| 取用 / 校验宿主运行时（dev:host、lock、宿主产物） | 本仓 `scripts/host-runtime.mjs`（解析）、`scripts/fetch-host.mjs`（下载校验）、`host-runtime.lock.json`、平台仓 `wasmnest-desktop/scripts/package-host.mjs` + `release-manifest.json` 的 `hostRuntime`；口径见 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` |
+| 取用 / 校验宿主运行时（dev:host、lock、宿主产物） | 本仓 `scripts/host-runtime.mjs`（解析）、`scripts/fetch-host.mjs`（下载校验）、`host-runtime.lock.json`、平台仓桌面宿主打包产物（`nsh package --target linux`）+ `release-manifest.json` 的 `hostRuntime`；口径见 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` |
 | 排查「改了没生效」/ 产物路径 | `docs/CODE-MAP.md` §4；确认产物是否真写进了本 app 的 `.build/plugins/<appId>/` 或 dev staging |
 
 ---
 
 ## 7. 完成定义与验证
 
-**本仓 CI = GitHub Actions**（`.github/workflows/`：`ci.yml` = eslint + 各 app 单测；`app-build.yml` / `app-release.yml` / `app-build-reusable.yml` = 按 app 独立构建与发布，说明与排障见 `docs/CI.md`）。CI 不替代本地验证；验证 = 本地命令实跑 + 平台仓侧锁 + CI 绿。（通用验证底线——实跑贴结果 / 钩子跳过 ≠ 通过 / 禁止假绿——见 `../wasmnest/docs/public/testing.md` §5。）**当前迁移期口径（用户 2026-10-18）**：不逐项跑集成 / 全量回归，收口后统一跑；日常改动至少跑针对性单测与所在 app 测试。以下为收口后的标准清单，按改动类型执行，**必须实际运行并贴出结果**，无法运行要说明原因与风险：
+**本仓 CI = GitHub Actions**（`.github/workflows/`：`ci.yml` = Biome + 各 app 单测；`app-build.yml` / `app-release.yml` / `app-build-reusable.yml` = 按 app 独立构建与发布，说明与排障见 `docs/CI.md`）。CI 不替代本地验证；验证 = 本地命令实跑 + 平台仓侧锁 + CI 绿。（通用验证底线——实跑贴结果 / 钩子跳过 ≠ 通过 / 禁止假绿——见 `../wasmnest/docs/public/testing.md` §5。）**当前迁移期口径（用户 2026-10-18）**：不逐项跑集成 / 全量回归，收口后统一跑；日常改动至少跑针对性单测与所在 app 测试。以下为收口后的标准清单，按改动类型执行，**必须实际运行并贴出结果**，无法运行要说明原因与风险：
 
-- 改前端（任一 app）→ 该 app `pnpm run test:run` 全绿；应用仓根 `pnpm run lint`（0 error）；UI 改动至少在一个真实环境目验（桌面：`pnpm run dev:host`；移动：dev-shell 或 Android dev）。
-- 改桌面 app 的**交互面**（分区 / 面板 / 弹窗 / 表单等用户可点的东西）→ 除 `nsh test` 外，在真实宿主（`pnpm run dev:host`）目验；宿主不可用时显性记录未验证项。
-- 改 Rust 后端 → 该 crate `cargo test` 全绿；确认 `plugin.json` 命令 / 权限与实现一致；构建产物成功写出（`pnpm run build` 或平台 `plugins:build`）。
-- 改 manifest / 权限 / 应用清单 → 构建链 `manifest --check` 通过；平台仓 `pnpm run check:manifest` 通过（涉及 id / rustLibrary / 端变化时）。
+- 改前端（任一 app）→ 该 app `nsh check` 与 `nsh test` 全绿；应用仓根 `just lint`（0 error）；UI 改动至少在一个真实环境目验（桌面：`node scripts/dev-host.js`；移动：dev-shell 或 Android dev）。
+- 改桌面 app 的**交互面**（分区 / 面板 / 弹窗 / 表单等用户可点的东西）→ 除 `nsh test` 外，在真实宿主（`node scripts/dev-host.js`）目验；宿主不可用时显性记录未验证项。
+- 改 Rust 后端 → 该 crate `cargo test` 全绿；确认 `plugin.json` 命令 / 权限与实现一致；构建产物成功写出（`node scripts/build.js` 或平台 `node scripts/dev-apps.mjs --end desktop --out <dir>`）。
+- 改 manifest / 权限 / 应用清单 → 构建链 `manifest --check` 通过；平台仓 `just check-manifest` 通过（涉及 id / rustLibrary / 端变化时）。
 - 改桌面 `App.tsx` / `nsh.json` → 平台仓桌面测试全量；真实宿主装载目验。
 - 改共享业务核（`apps/file-transfer/rust/core`）或双端同构 crate（`rust/plugin`）→ 该 crate `cargo test` + **双端 app 各自构建成功**（native 测试不覆盖宏路径）。
 - 新增 / 删除应用 → §6 对应跨仓清单逐项核对，并在平台仓跑对应测试。
@@ -209,10 +211,11 @@
 | 结构 / 导航 / 应用清单 / 产物流向 | 本仓 `docs/CODE-MAP.md` |
 | 前端规范（双端） | 本仓 `docs/FRONTEND.md` |
 | 后端规范（Rust / WASM） | 本仓 `docs/BACKEND.md` |
+| 集成测试（无头 / 真实宿主 / 跨端 / 当前阻塞） | 本仓 `docs/integration-testing.md` |
 
 | CI / 按 app 独立构建与发布（触发方式 / tag / 跨仓装配 / 排障） | 本仓 `docs/CI.md`、`.github/workflows/`、`scripts/ci/` |
 | NSH 宿主契约（宿主侧真源） | `../wasmnest/wasmnest-desktop/IMPLEMENTATION.md`、`../wasmnest/wasmnest-mobile/IMPLEMENTATION.md`，以及 `nsh-ui/1` 契约（`nsh.json` / `HostBridge`） |
-| 权限词汇 / manifest 校验 | `../wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/rust/src/permission.rs`、同 SDK `bin/{manifest-gen.js,manifest-validate.js,wasm-hash.js}` |
+| 权限词汇 / manifest 校验 | 本仓 `scripts/lib/sdk-bin/bin/{manifest-gen.js,manifest-validate.js,wasm-hash.js,permission-vocabulary.json}` |
 | 跨仓版本 / 发布 | `../wasmnest/release-manifest.json`、`../wasmnest/scripts/check-release-manifest.mjs` |
 | 四仓通用规范（git 提交 / 注释命名 / 测试验证 / 版本号管理 / issue 管理） | `../wasmnest/docs/public/{git,commenting,testing,versioning,issues}.md` |
 | 契约包名与版本真源 | `../wasmnest-lib/contracts/wasmnest-plugin-package.rs`、`../wasmnest-lib/wasmnest-wasm-core/wit/core.wit` |

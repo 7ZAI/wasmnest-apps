@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 应用仓命令编排：在全部 app 工程目录里跑同一条 package.json 脚本。
+ * 应用仓命令编排：在全部 app 工程目录里跑同一条工程脚本。
  *
  * 用法：`node scripts/run-apps.mjs <script> [--only=<group>/<slug>] [args...]`
  *
@@ -15,14 +15,14 @@
  * - **串行执行**：各 app 共用应用仓 `target/wasm-apps` 与磁盘，并发会互相争抢；
  * - 任一失败即最终 exit 1（汇总打印，不吞错误）。
  *
- * 为什么需要它：应用仓各 app 保留独立 pnpm workspace（各有自己的 lock 与依赖图，
- * 不合并成单 workspace——SDK 在平台仓、经 `file:` 依赖跨仓引用），因此需要一层
- * 编排把「全部 app」跑成一条命令。
+ * 为什么需要它：应用工程零 npm 依赖，但每个工程仍以 `package.json` scripts 暴露
+ * `nsh` / `node scripts/build.js` 入口（仓根 `justfile` 经此编排）。脚本命令直接交
+ * shell 执行，不依赖任何 Node 包管理器。
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { APPS_ROOT, listProjects } from './lib/projects.mjs'
+import { projectScriptCommand, readProjectScripts } from './lib/project-script.mjs'
 
 const [, , script, ...rawArgs] = process.argv
 if (!script) {
@@ -39,6 +39,9 @@ for (const a of rawArgs) {
   if (a.startsWith('--only=')) only = a.slice('--only='.length)
   else extra.push(a)
 }
+// `--` 是包管理器转发参数的分隔符（CI 里 `test:run --only=... -- --maxWorkers=2`）；
+// 直接执行脚本时去掉它，参数原样追加。
+if (extra[0] === '--') extra.shift()
 
 /** 全部工程目录（apps/servers × <slug> × {desktop,mobile}，按 package.json 存在与否筛选） */
 function appProjects() {
@@ -60,9 +63,11 @@ function appProjects() {
 const results = []
 for (const dir of appProjects()) {
   const rel = dir.slice(APPS_ROOT.length + 1)
-  let scripts = {}
+  let scripts
+  let command
   try {
-    scripts = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')).scripts ?? {}
+    scripts = readProjectScripts(dir)
+    command = projectScriptCommand(dir, script, extra)
   } catch (e) {
     console.error(`[run-apps] ${rel} 的 package.json 解析失败：${e.message}`)
     results.push({ rel, status: 'fail' })
@@ -73,11 +78,11 @@ for (const dir of appProjects()) {
     results.push({ rel, status: 'skip' })
     continue
   }
-  console.log(`\n[run-apps] ====== ${rel} :: pnpm run ${script} ======`)
-  const res = spawnSync('pnpm', ['run', script, ...extra], {
+  console.log(`\n[run-apps] ====== ${rel} :: ${command} ======`)
+  const res = spawnSync(command, {
     cwd: dir,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: true,
   })
   results.push({ rel, status: res.status === 0 ? 'ok' : 'fail' })
 }

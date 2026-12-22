@@ -6,7 +6,7 @@
  *   1. 按插件清单构建两端插件的前后端：
  *      - 前端：各插件 `scripts/build.js` 的 `nsh build`（产物 `bundle.js`）
  *      - 后端：cargo build wasm32（wasip3 / unknown-unknown）
- *      构建委托给各 app 自己的 `pnpm run build`（`apps/<slug>/<end>`），与宿主构建链一致。
+ *      构建委托给各 app 自己的 `build` 脚本（`apps/<slug>/<end>/package.json`），与宿主构建链一致。
  *   2. 收集各端产物（`.build/plugins` 或 `--out` staging）为每个插件
  *      各打一个 zip：
  *      - <out>/<target>/<id>.zip（zip 根 = 插件文件，与移动端 SDK package 分发格式一致），
@@ -34,7 +34,7 @@
  *   --out <dir>                    输出目录（默认 dist/plugin-packages，相对仓库根）
  *   --variants-dir <dir>           多后端变体目录（默认 <out>/variants；由 build.js --variants 写入）
  *                                  布局 = <dir>/<backend>/<id>/，每个目录各打一份变体 zip
- *   --version <ver>                zip 文件名版本号（默认读应用仓 package.json 的 version）
+ *   --version <ver>                日志里显示的打包版本号（默认读首个插件的 plugin.json 版本）
  *   --no-zip                       只构建收集产物，不打包 zip
  *   --skip-build                   跳过构建，直接打包 `--plugins-dir` / 已有产物目录
  *   --keep-stage                   保留中间 stage 目录（默认完成后清理）
@@ -60,17 +60,16 @@ import { deflateRawSync } from 'node:zlib'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
-import { platform } from 'node:os'
-// 桌面端 manifest 自动填充 / 产物 WASM 摘要复核：经 SDK 包（node_modules 解析）引用，
-// 不直接读平台仓源码路径——SDK 是 app 的构建期依赖，也是这两个 bin 的唯一真源。
-import { generateManifest } from '@binblink/wasmnest-plugin-sdk-desktop/bin/manifest-gen.js'
-import { verifyWasmHash } from '@binblink/wasmnest-plugin-sdk-desktop/bin/wasm-hash.js'
+// 桌面端 manifest 自动填充 / 产物 WASM 摘要复核：工具源码已随本仓收口（scripts/lib/sdk-bin），
+// 不再需要仓根 node_modules 或包管理器安装的 SDK 包。
+import { generateManifest } from './lib/sdk-bin/bin/manifest-gen.js'
+import { verifyWasmHash } from './lib/sdk-bin/bin/wasm-hash.js'
 
 import { listProjects, locate, projectDir } from './lib/projects.mjs'
+import { projectScriptCommand } from './lib/project-script.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
-const IS_WIN = platform() === 'win32'
 
 // ==================== 参数解析 ====================
 
@@ -178,17 +177,25 @@ function warn(msg) {
   console.warn(`[package-plugins] 警告: ${msg}`)
 }
 
-/** 执行命令（stdio 透传，失败即终止）；Windows 下 pnpm 需 pnpm.cmd */
-function toExecutable(c) {
-  return IS_WIN && c === 'pnpm' ? 'pnpm.cmd' : c
-}
+/** 执行命令（stdio 透传，失败即终止） */
 function run(cmdArray, { cwd, label }) {
-  const cmd = cmdArray.map(toExecutable)
+  const cmd = cmdArray
   console.log(`\n[package-plugins] ${label || cmd.join(' ')}\n  $ ${cmd.join(' ')}  (cwd=${cwd})`)
   try {
     execSync(cmd.join(' '), { cwd, stdio: 'inherit' })
   } catch (e) {
     console.error(`[package-plugins] 命令失败（${label || cmd.join(' ')}）: ${e.message}`)
+    process.exit(1)
+  }
+}
+
+/** 执行一条完整 shell 命令（工程 package.json 的 script 命令） */
+function runShell(command, { cwd, label }) {
+  console.log(`\n[package-plugins] ${label}\n  $ ${command}  (cwd=${cwd})`)
+  try {
+    execSync(command, { cwd, stdio: 'inherit' })
+  } catch (e) {
+    console.error(`[package-plugins] 命令失败（${label}）: ${e.message}`)
     process.exit(1)
   }
 }
@@ -333,7 +340,11 @@ const stageDir = join(outDir, 'stage')
 const desktopPluginsDir = resolve(ROOT, args.pluginsDir || join(args.out, 'plugins'))
 const mobilePluginsDir = resolve(ROOT, args.pluginsDir || join(args.out, 'mobile-plugins'))
 const variantsDir = resolve(ROOT, args.variantsDir || join(args.out, 'variants'))
-const version = args.version || readJson(join(ROOT, 'package.json'), 'package.json').version
+const firstManifestPath = join(
+  projectDir(plugins[0].group, plugins[0].dir, plugins[0].target, ROOT),
+  'plugin.json',
+)
+const version = args.version || readJson(firstManifestPath, 'plugin.json').version
 
 function buildDesktopPlugin({ group, dir, id }) {
   const pluginDir = projectDir(group, dir, 'desktop', ROOT)
@@ -377,7 +388,12 @@ function buildMobilePlugin({ group, dir, id }) {
     })
     return
   }
-  run(['pnpm', 'run', 'build'], {
+  const command = projectScriptCommand(pluginDir, 'build')
+  if (!command) {
+    console.error(`[package-plugins] ${id} 未声明 build 脚本（${pluginDir}/package.json）`)
+    process.exit(1)
+  }
+  runShell(command, {
     cwd: pluginDir,
     label: `构建移动端插件 ${id}`,
   })

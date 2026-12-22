@@ -2,42 +2,30 @@
  * `compat.witPackages` 生产者 —— 从**组件二进制本身**提取 WIT 包 → 版本（ADR 0061 §6.2）
  *
  * 为什么不是从源码猜：应用的 import 面由构建决定（feature / 条件编译 / 链路），
- * 只有 `wit_component::decode` 解出的 world 成员是权威事实。实现复用随桌面 SDK
- * 分发的 `tools/componentize`（同 crate 已有 `wit-component`，加一个只读模式
- * `--list-packages`），不新增外部依赖、不引平台仓源码路径。
+ * 只有 `wit_component::decode` 解出的 world 成员是权威事实。实现复用随本仓收口的
+ * `scripts/tools/componentize`（已有 `wit-component`，带只读模式 `--list-packages`），
+ * 不新增外部依赖、不引平台仓源码路径，也不需要 npm 包。
  *
  * fail-visible：SDK 定位失败 / 工具编译失败 / 解码失败 / 缺 `wasmnest:plugin`
  * 一律抛错——发布物宁可发不出，也不发一个没有包表的包（宿主 vendor 门禁会拒）。
  */
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 
 import { APPS_ROOT } from './projects.mjs'
 
-const SDK_PACKAGE_JSON = '@binblink/wasmnest-plugin-sdk-desktop/package.json'
-const REL_MANIFEST = 'tools/componentize/Cargo.toml'
+const COMPONENTIZE_MANIFEST = join(APPS_ROOT, 'scripts', 'tools', 'componentize', 'Cargo.toml')
 
 /** 可写 staging 目录（目标缓存留在 `<staging>/target`，多次构建复用） */
 const STAGE_DIR = join(APPS_ROOT, 'target', 'componentize-lister')
 
-/** 解析 SDK 包内组件化工具 manifest（经包名，不出现平台仓相对路径） */
-export function sdkComponentizeManifest(requireFn = createRequire(import.meta.url)) {
-  let pkgJson
-  try {
-    pkgJson = requireFn.resolve(SDK_PACKAGE_JSON)
-  } catch (e) {
-    throw new Error(
-      `解析 ${SDK_PACKAGE_JSON} 失败：${e.message}\n` +
-        '  本步骤需要桌面 SDK 提供 tools/componentize；先在该工程 / 仓根 pnpm install（或 link-platform-sdk）。',
-    )
+/** 解析仓内组件化工具 manifest（不依赖任何 npm 包） */
+export function sdkComponentizeManifest() {
+  if (!existsSync(COMPONENTIZE_MANIFEST)) {
+    throw new Error(`组件化工具缺失：${COMPONENTIZE_MANIFEST}（请检查应用仓检出是否完整）`)
   }
-  const manifest = resolve(dirname(pkgJson), REL_MANIFEST)
-  if (!existsSync(manifest)) {
-    throw new Error(`组件化工具缺失：${manifest}（升级 SDK 或 link-platform-sdk 指回本地平台仓）`)
-  }
-  return manifest
+  return COMPONENTIZE_MANIFEST
 }
 
 /** 物化 SDK 内工具到可写 staging（每次覆盖源文件；保留 target 缓存） */

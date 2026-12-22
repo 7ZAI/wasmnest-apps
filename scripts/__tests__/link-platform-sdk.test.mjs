@@ -1,8 +1,7 @@
 // A2 票据：平台 SDK 本地 link / unlink 的 seam 单测（node:test）。
 //
 // 被测面 = `scripts/platform-sdk-link.mjs` 的纯函数（plan / apply / revert / status）。
-// 不真跑 pnpm install / cargo：用临时目录 + 最小 fixture 覆盖「写入、还原、幂等、
-// fail-visible、路径含空格」；真实 install 由票据验证步骤单独执行。
+// 用临时目录 + 最小 fixture 覆盖「写入、还原、幂等、fail-visible、路径含空格」。
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,7 +17,6 @@ import {
   inspectLinkStatus,
   resolvePlatformRoot,
   revertLink,
-  runPnpmInstalls,
   toFileSpec,
 } from '../platform-sdk-link.mjs'
 
@@ -205,6 +203,35 @@ describe('link-platform-sdk / createLinkPlan + applyLinkPlan', () => {
     assert.equal(config.split(LINK_BLOCK_BEGIN).length - 1, 1)
   })
 
+  it('未声明 SDK 依赖的工程跳过，只改写声明了依赖的 package.json', (t) => {
+    const fx = makeFixture()
+    t.after(() => rmSync(fx.root, { recursive: true, force: true }))
+
+    // 模拟 NSH 迁移后的现状：应用工程 package.json 只有 scripts，没有任何 npm 依赖。
+    for (const file of packageFiles(fx.appsRoot).slice(1)) {
+      const pkg = readJson(file)
+      delete pkg.dependencies
+      writeJson(file, pkg)
+    }
+
+    const marker = link(fx)
+
+    assert.deepEqual(Object.keys(marker.files), [join(fx.appsRoot, 'package.json')])
+    assert.equal(
+      specOf(join(fx.appsRoot, 'package.json')),
+      'file:../platform/wasmnest-desktop/packages/plugin-sdk-desktop',
+    )
+    for (const file of packageFiles(fx.appsRoot).slice(1)) {
+      assert.equal(specOf(file), undefined)
+    }
+    assert.equal(inspectLinkStatus({ appsRoot: fx.appsRoot }).state, 'linked')
+
+    const result = revertLink({ appsRoot: fx.appsRoot })
+    assert.equal(result.restored.length, 1)
+    assert.equal(specOf(join(fx.appsRoot, 'package.json')), '0.0.1')
+    assert.equal(inspectLinkStatus({ appsRoot: fx.appsRoot }).state, 'published')
+  })
+
   it('幂等：连续 link 两次不重复写块，marker 仍记录原始值', (t) => {
     const fx = makeFixture()
     t.after(() => rmSync(fx.root, { recursive: true, force: true }))
@@ -281,8 +308,8 @@ describe('link-platform-sdk / revertLink', () => {
   })
 })
 
-describe('link-platform-sdk / 路径与命令', () => {
-  it('路径含空格：file: spec 不转义，pnpm install 走 argv 数组而非 shell 字符串', (t) => {
+describe('link-platform-sdk / 路径与空格', () => {
+  it('路径含空格：file: spec 不转义', (t) => {
     const fx = makeFixture({ platformDirName: 'platform with space' })
     t.after(() => rmSync(fx.root, { recursive: true, force: true }))
 
@@ -294,29 +321,6 @@ describe('link-platform-sdk / 路径与命令', () => {
     assert.equal(
       toFileSpec(join(fx.root, 'a b', 'desktop'), join(fx.root, 'c d', 'sdk')),
       'file:../../c d/sdk',
-    )
-
-    const calls = []
-    const dirs = [fx.appsRoot, join(fx.appsRoot, 'apps', 'bedcode', 'desktop')]
-    const installed = runPnpmInstalls({
-      dirs,
-      spawn: (cmd, args, opts) => {
-        calls.push({ cmd, args, opts })
-        return { status: 0 }
-      },
-    })
-    assert.equal(installed.length, 2)
-    assert.deepEqual(calls[0].args, ['install', '--no-frozen-lockfile'])
-    assert.equal(calls[0].opts.cwd, dirs[0])
-    assert.equal(calls[1].opts.cwd, dirs[1])
-
-    assert.throws(
-      () =>
-        runPnpmInstalls({
-          dirs: [join(fx.root, 'a b', 'desktop')],
-          spawn: () => ({ status: 1 }),
-        }),
-      /a b\/desktop/,
     )
   })
 })

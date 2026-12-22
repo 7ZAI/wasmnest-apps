@@ -2,10 +2,10 @@
 // 撤销 `link-platform-sdk.mjs` 的本地平台源码切换，回到发布物精确版本。
 //
 // 行为：
-//   · 按 marker（.platform-sdk-link.json）记录的原始 spec 写回根与各端工程的 package.json；
-//     marker 缺失时把 `file:` 依赖写回精确版本；
+//   · 按 marker（.platform-sdk-link.json）记录的原始 spec 写回声明了 SDK 依赖的 package.json
+//     （当前只有根 package.json）；marker 缺失时把 `file:` 依赖写回精确版本；
 //   · 删除 .cargo/config.toml 的 link patch 块；
-//   · 删除 marker；**不自动执行 pnpm install**（发布版 SDK 未发布时 install 会失败）。
+//   · 删除 marker；应用仓零 npm 依赖，不需要再执行依赖安装。
 // 幂等：重复执行不抛错。
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +30,5 @@ if (result.restored.length === 0 && !result.cargoConfigRestored) {
 }
 
 console.log(
-  '[unlink-platform-sdk] 未自动执行 pnpm install：发布版 SDK（' +
-    `${exactVersion}）未发布 / 未同步时 install 会失败。` +
-    '装回发布版 SDK：先发布 SDK，再在根与各 app 目录执行 pnpm install；在此之前可继续用 link 模式。',
+  `[unlink-platform-sdk] 依赖已还原为发布版精确版本（${exactVersion}）；应用仓零 npm 依赖，无需安装。`,
 )

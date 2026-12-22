@@ -31,7 +31,7 @@ target-dir = "target/wasm-apps"
 #
 # 经验公式：jobs = min(核心数, floor(可用内存GiB / 1.5))；本机（16 核 / 可用 ~6GiB）= 4。
 # 覆盖方式（优先级：环境变量 > 本机 ~/.cargo/config.toml > 本文件）：
-#   CARGO_BUILD_JOBS=3 pnpm run build          # 同时开着模拟器等最重场景
+#   CARGO_BUILD_JOBS=3 just build          # 同时开着模拟器等最重场景
 #   ~/.cargo/config.toml 写 [build] jobs = 8   # 大内存机器提速
 # 动态自适应由平台仓 `scripts/adaptive-run.mjs` 注入 CARGO_BUILD_JOBS，本文件静态兜底。
 jobs = 4

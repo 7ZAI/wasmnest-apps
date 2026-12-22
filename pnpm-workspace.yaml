@@ -1,6 +1,1 @@
-# 应用仓根 workspace 配置（只承载仓级编排与 lint 工具链；各 app 自有独立 workspace）
-#
-# pnpm 12 默认拒绝依赖的构建脚本（安全策略），这里显式声明白名单：
-# - esbuild：lint / 脚本工具链的 TS 原生二进制（postinstall 落平台二进制）
-allowBuilds:
-  esbuild: true
+# 已退役：应用仓不再使用 pnpm（工具链改为 just + Biome，零 npm 依赖）。
