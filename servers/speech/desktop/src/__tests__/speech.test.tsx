@@ -527,3 +527,59 @@ test("locale event switches copy to English", async () => {
   await app.waitFor("text:Speech Service");
   expect(app.texts()).toContain("Refresh");
 });
+test("desktop records render as a table with headers and per-row metadata", async () => {
+  const { host } = makeHost({
+    channels: [{ channel: "remote", available: true, readiness: "ready" }],
+    records: [
+      {
+        id: "r1",
+        createdAt: 1700000000000,
+        channel: "remote",
+        provider: "xfyun-rtasr",
+        modelId: "rtasr",
+        audioBytes: 1024,
+        textChars: 12,
+        elapsedMs: 2400,
+        errorKind: "network",
+      },
+    ],
+  });
+  const app = await open("../../App.tsx", { host, width: 1200, height: 900, platform: "linux" });
+  await app.waitFor("id:speech-records");
+  await app.waitFor("id:speech-record-r1");
+  for (const header of ["时间", "供应商", "模型", "字节", "字符", "耗时"]) {
+    expect(app.texts()).toContain(header);
+  }
+  expect(app.texts().some((text) => text.includes("rtasr"))).toBe(true);
+  expect(app.texts()).toContain("network");
+});
+
+test("recording shows capture level stats and recording badge", async () => {
+  const { state, host } = makeHost();
+  state.capturePulls = [
+    {
+      bytes: 2048,
+      level: { rms: 0.42, peak: 0.7, windowSamples: 1 },
+      truncated: false,
+      provider: "xfyun-rtasr",
+      sessionState: "streaming",
+      seq: 1,
+      partialText: "你好",
+    },
+  ];
+  const app = await open("../../App.tsx", {
+    host,
+    width: 1200,
+    height: 900,
+    platform: "linux",
+    clock: {},
+  });
+  await app.waitFor("id:speech-diagnostics");
+  await app.press("id:speech-record-start");
+  await app.waitFor("id:speech-record-stop");
+  expect(app.shows("id:speech-recording-tag")).toBe(true);
+  await app.clock!.runFor(120);
+  await app.waitFor("id:speech-capture-stats");
+  expect(app.texts().some((text) => text.includes("已采集"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("电平"))).toBe(true);
+});

@@ -69,7 +69,7 @@
 | `shared/SpeechApp.tsx`                                           | 双端根组件（桌面诊断 / 分享二维码；移动导入 / 设备录音缺口说明）           |
 | `shared/store.ts`                                                | signal store：设置 / 探测 / 分享 / 100 ms 采集轮询 / 任务轮询 / 导入       |
 | `shared/form.ts` / `validation.ts` / `speechShare.ts` / `qr.ts`  | 表单与校验、分享载荷解析、纯 TS QR 矩阵与画布规划                          |
-| `shared/logic.ts` / `i18n/` / `ui.tsx`                           | 回执归一、错误分类、格式化、凭据密钥、文案与 styled 组件层                 |
+| `shared/logic.ts` / `i18n/` / `shared/ui/`                           | 回执归一、错误分类、格式化、凭据密钥、文案与 styled 组件层                 |
 | `desktop/` / `mobile/`                                           | NSH 入口 `App.tsx`、`nsh.json`、`theme.json`、`plugin.json`、构建脚本与测试 |
 
 ### 关键约定
@@ -124,18 +124,18 @@
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；`test:run` 而非 `test`。桌面产物默认写 `servers/speech/desktop/.build/plugins/<appId>/`。
+> 工具链为 `just` + Biome（Rust 原生，零 npm 依赖）；`nsh test` 为无头一次性执行。桌面产物默认写 `servers/speech/desktop/.build/plugins/<appId>/`。
 
 ### 桌面（`servers/speech/desktop/`）
 
 | 命令                                                   | 说明                                                     |
 | ------------------------------------------------------ | -------------------------------------------------------- |
-| `pnpm install`                                         | 安装依赖                                                 |
-| `pnpm run dev`                                         | `build.js --watch`                                       |
-| `pnpm run dev:host`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`）             |
-| `pnpm run build`                                       | vite → cargo（`wasm32-wasip3`）→ 产物写出并注入 wasmHash |
-| `pnpm run build:frontend` / `build:rust`               | 分段构建                                                 |
-| `pnpm run test:run`                                    | vitest 单测                                              |
+| `nsh check`                                       | 类型检查                                                 |
+| `node scripts/build.js --watch`                                         | `build.js --watch`                                       |
+| `node scripts/dev-host.js`                                    | 起真实桌面宿主（产物写 `.dev-host/plugins`）             |
+| `node scripts/build.js`                                       | nsh build → cargo（`wasm32-wasip3`）→ 产物写出并注入 wasmHash |
+| `node scripts/build.js --frontend-only` / `--rust-only`               | 分段构建                                                 |
+| `nsh test`                                    | `nsh test` 无头单测                                      |
 | `cargo test --manifest-path ../rust/core/Cargo.toml`   | 共享核 native 单测                                       |
 | `cargo test --manifest-path ../rust/plugin/Cargo.toml` | 桌面插件 native 单测                                     |
 
@@ -143,10 +143,10 @@
 
 | 命令                                         | 说明                                                                                |
 | -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `pnpm install`                               | 安装依赖                                                                            |
-| `pnpm run dev`                               | SDK dev-shell（命令走 mock，不跑 WASM）                                             |
-| `pnpm run build`                             | 直接调平台仓 `wasmnest-mobile/scripts/plugin-build.js --plugin com.wasmnest.speech` |
-| `pnpm run test:run`                          | vitest 单测                                                                         |
+| `nsh check`                             | 类型检查                                                                            |
+| `node scripts/build.js --watch`                               | `build.js --watch`（watch 构建）                                                    |
+| `node scripts/build.js`                             | 移动端 `node scripts/build.js`（`nsh build` + cargo wasm）                         |
+| `nsh test`                          | `nsh test` 无头单测                                                                 |
 | `cargo test --manifest-path rust/Cargo.toml` | 移动插件 native 单测                                                                |
 
 ### 测试

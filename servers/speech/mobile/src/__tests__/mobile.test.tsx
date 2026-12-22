@@ -59,6 +59,7 @@ function makeHost(overrides: Record<string, any> = {}) {
     view: mobileView(),
     storage: {} as Record<string, string>,
     failStorageWrite: false,
+    failSettingsSet: false,
     cryptoInitResponse: { ok: true, initialized: true },
     records: [] as unknown[],
     ...overrides,
@@ -88,6 +89,7 @@ function makeHost(overrides: Record<string, any> = {}) {
         case "speech.records-list":
           return state.records;
         case "speech.settings-set": {
+          if (state.failSettingsSet) throw new Error("internal: settings write failed");
           const provider = args.remote?.provider ?? state.view.settings.remote.provider;
           const ready =
             args.apiKey === "" || args.xfyun?.apiKey === ""
@@ -297,4 +299,54 @@ test("mobile readiness reflects probe reasons and channel badge", async () => {
   await app.waitUntil(() => !app.shows("id:speech-loading"));
   expect(app.texts().some((text) => text.includes("凭据缺失"))).toBe(true);
   expect(app.texts().some((text) => text.includes("远端 · 不可用"))).toBe(true);
+});
+test("mobile status card exposes readiness probe and local-unavailable note", async () => {
+  const { host } = makeHost();
+  const app = await open("../../App.tsx", { host, width: 390, height: 844, platform: "android" });
+  await app.waitFor("id:speech-status");
+  expect(app.shows("id:speech-probe")).toBe(true);
+  expect(app.shows("id:speech-readiness")).toBe(true);
+  expect(app.shows("id:speech-local-unavailable")).toBe(true);
+  const before = callsOf(app, "speech.channels-probe").length;
+  await app.press("id:speech-probe");
+  await app.waitUntil(() => callsOf(app, "speech.channels-probe").length > before);
+});
+
+test("mobile records render as cards with metadata labels", async () => {
+  const { host } = makeHost({
+    records: [
+      {
+        id: "r1",
+        createdAt: 1700000000000,
+        channel: "remote",
+        provider: "openai-compatible",
+        modelId: "whisper-1",
+        language: "zh",
+        audioBytes: 1024,
+        textChars: 12,
+        elapsedMs: 1200,
+        callerTag: "bedcode",
+      },
+    ],
+  });
+  const app = await open("../../App.tsx", { host, width: 390, height: 844, platform: "android" });
+  await app.waitFor("id:speech-record-r1");
+  expect(app.shows("id:speech-records")).toBe(true);
+  expect(app.texts().some((text) => text.includes("whisper-1"))).toBe(true);
+  expect(app.texts()).toContain("调用方");
+  expect(app.texts()).toContain("bedcode");
+});
+
+test("mobile import backend failure keeps preview and shows explicit error", async () => {
+  const { state, host } = makeHost();
+  const app = await open("../../App.tsx", { host, width: 390, height: 844, platform: "android" });
+  await app.waitFor("id:speech-import");
+  state.failSettingsSet = true;
+  await app.type("id:speech-import-input", shareUri(sharePayload()));
+  await app.press("id:speech-import-parse");
+  await app.waitFor("id:speech-import-preview");
+  await app.press("id:speech-import-confirm");
+  await app.waitFor("id:speech-import-error");
+  expect(app.shows("id:speech-import-preview")).toBe(true);
+  expect(app.texts().some((text) => text.includes("内部错误"))).toBe(true);
 });
