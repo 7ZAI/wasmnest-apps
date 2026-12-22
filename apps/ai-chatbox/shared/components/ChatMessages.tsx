@@ -5,7 +5,7 @@ import { effect, List, signal, Text, View } from "nsh";
 import type { ListRef } from "nsh";
 import type { ChatMessage as ChatMessageData } from "../types";
 import type { AiChatStore } from "../store";
-import { Button, Hint } from "../ui";
+import { BubbleGlyph, Button, Hint } from "../ui";
 import { ChatMessage } from "./ChatMessage";
 
 export function ChatMessages(props: { store: AiChatStore }) {
@@ -64,10 +64,10 @@ export function ChatMessages(props: { store: AiChatStore }) {
       empty={
         <View
           testID="chat-messages-empty"
-          class="flex-1 items-center justify-center gap-2 p-6"
+          class="flex-1 items-center justify-center gap-3 p-6"
         >
-          <View class="h-14 w-14 items-center justify-center rounded-full bg-muted">
-            <Text class="text-lg text-muted-foreground">{store.t("roleAssistant")}</Text>
+          <View class="h-12 w-12 items-center justify-center rounded-full bg-muted">
+            <BubbleGlyph />
           </View>
           <Hint>{store.t("startNewChat")}</Hint>
         </View>

@@ -25,12 +25,13 @@ export class SseBuffer {
   private extractEvents(): string[] {
     let text = this.buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     const events: string[] = [];
-    let sep: number;
-    while ((sep = text.indexOf("\n\n")) !== -1) {
+    let sep = text.indexOf("\n\n");
+    while (sep !== -1) {
       const eventText = text.slice(0, sep);
       text = text.slice(sep + 2);
       const data = extractDataLines(eventText);
       if (data) events.push(data);
+      sep = text.indexOf("\n\n");
     }
     this.buffer = text;
     return events;

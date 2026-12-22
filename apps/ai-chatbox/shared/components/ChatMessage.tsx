@@ -4,11 +4,10 @@
  * 虚拟化列表的单元格复用。
  */
 import { Text, View } from "nsh";
-import { TextView } from "nsh/base";
 import { codeBlockTextStyle } from "../config";
 import type { ChatMessage as ChatMessageData } from "../types";
 import type { AiChatStore } from "../store";
-import { Button, ChevronGlyph } from "../ui";
+import { ChevronGlyph, CopyGlyph, IconButton, MarkdownText, TrashGlyph, UserGlyph } from "../ui";
 import { ProviderAvatar } from "./ProviderAvatar";
 
 export function ChatMessage(props: {
@@ -28,7 +27,7 @@ export function ChatMessage(props: {
   return (
     <View
       testID={isUser() ? "chat-msg-user" : "chat-msg-assistant"}
-      class={`w-full flex-row gap-2 ${isUser() ? "justify-end" : "justify-start"}`}
+      class={`group w-full flex-row gap-3 ${isUser() ? "justify-end" : "justify-start"}`}
     >
       <If when={!isUser()}>
         <ProviderAvatar
@@ -44,7 +43,7 @@ export function ChatMessage(props: {
         }`}
       >
         <If when={!!props.message().model || !!props.message().usage}>
-          <View class="flex-row flex-wrap items-center gap-2">
+          <View class={`flex-row flex-wrap items-center gap-2 ${isUser() ? "justify-end" : ""}`}>
             <If when={!!props.message().model}>
               <Text class="font-mono text-xs text-muted-foreground">
                 {props.message().model}
@@ -65,22 +64,22 @@ export function ChatMessage(props: {
 
         <If when={!isUser() && store.showReasoning() && !!props.message().reasoning}>
           <View class="w-full gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              testID={`chat-msg-reasoning-${props.index()}`}
-              accessibilityLabel={store.t("thinkingProcess")}
-              onPress={props.onToggleReasoning}
-              justify="start"
-              class="gap-1 px-1.5"
-            >
-              <ChevronGlyph direction={props.reasoningExpanded() ? "down" : "right"} />
-              <Text class="text-xs text-muted-foreground">{store.t("thinkingProcess")}</Text>
-            </Button>
+            <View class="w-full rounded-(--radius) bg-muted">
+              <IconButton
+                size="sm"
+                accessibilityLabel={store.t("thinkingProcess")}
+                testID={`chat-msg-reasoning-${props.index()}`}
+                onPress={props.onToggleReasoning}
+                class="w-full justify-start gap-1.5 rounded-(--radius) px-2"
+              >
+                <ChevronGlyph direction={props.reasoningExpanded() ? "down" : "right"} />
+                <Text class="text-xs text-muted-foreground">{store.t("thinkingProcess")}</Text>
+              </IconButton>
+            </View>
             <If when={props.reasoningExpanded()}>
               <View
                 testID={`chat-msg-reasoning-body-${props.index()}`}
-                class="w-full rounded-(--radius) border border-border bg-muted p-2"
+                class="w-full rounded-(--radius) border border-border bg-background p-2.5"
               >
                 <View class="gap-0.5">
                   <Each of={(props.message().reasoning ?? "").split("\n")} key="index">
@@ -97,8 +96,8 @@ export function ChatMessage(props: {
         </If>
 
         <If when={isUser()}>
-          <View class="rounded-(--radius) border border-input bg-muted px-3 py-2">
-            <TextView
+          <View class="rounded-(--radius) border border-input bg-card px-3.5 py-2.5">
+            <MarkdownText
               testID="chat-msg-markdown"
               markdown={props.message().content}
               selectable
@@ -109,7 +108,7 @@ export function ChatMessage(props: {
         </If>
 
         <If when={!isUser()}>
-          <TextView
+          <MarkdownText
             testID="chat-msg-markdown"
             markdown={props.message().content}
             selectable
@@ -131,32 +130,30 @@ export function ChatMessage(props: {
 
         <View class="w-full flex-row justify-end">
           <View class="flex-row items-center gap-0.5">
-            <Button
+            <IconButton
               size={actionSize()}
-              variant="ghost"
-              testID={`chat-msg-copy-${props.index()}`}
               accessibilityLabel={store.t("copyMessage")}
+              testID={`chat-msg-copy-${props.index()}`}
               disabled={!props.message().content}
               onPress={() => void store.copyText(props.message().content)}
             >
-              {store.t("copy")}
-            </Button>
-            <Button
+              <CopyGlyph />
+            </IconButton>
+            <IconButton
               size={actionSize()}
-              variant="ghost"
-              testID={`chat-msg-delete-${props.index()}`}
               accessibilityLabel={store.t("deleteMessage")}
+              testID={`chat-msg-delete-${props.index()}`}
               onPress={() => store.deleteMessage(props.message())}
             >
-              {store.t("delete")}
-            </Button>
+              <TrashGlyph />
+            </IconButton>
           </View>
         </View>
       </View>
 
       <If when={isUser()}>
-        <View class="h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary">
-          <Text class="text-xs font-medium text-primary-foreground">{store.t("roleUser")}</Text>
+        <View class="mt-0.5 h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary">
+          <UserGlyph />
         </View>
       </If>
     </View>

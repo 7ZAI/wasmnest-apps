@@ -123,6 +123,7 @@ const zhCN = {
   rateLimitMaxDelay: "最大等待",
   rateLimitOff: "关闭",
 
+  versionUpdate: "版本更新",
   versionLabel: "当前版本 {version}",
   checkUpdate: "检查更新",
   checkingUpdate: "检查中...",

@@ -35,7 +35,7 @@ AI 大模型对话应用：接入任意 OpenAI 兼容供应商与 Anthropic / Ge
 | `shared/errors.ts` | 宿主信封 / 命令错误解析、限流判定、本地化文案映射（不输出技术详情） |
 | `shared/store.ts` | signal store：配置 / 会话 / 消息 / 流式 / 限流退避 / 页面与确认框 / 返回键 / 路由自报 / 更新检查 |
 | `shared/AiChatApp.tsx` + `shared/components/` | 双端主面：会话列表（侧栏 / 抽屉）、消息列表（虚拟化 `List`）、单条消息、输入区、设置页、供应商摘要 / 模板 / 表单、模型列表、设置分区 |
-| `shared/ui.tsx` | 自有 UI 层（Button / IconButton / 绘制图标 / TextField / SelectField / NumberField / SliderField / Segmented / Switch / Modal / ConfirmDialog / Notice / EmptyState 等） |
+| `shared/ui/` | 自有 UI 层（Button / IconButton / 绘制图标 / TextField / SelectField / NumberField / SliderField / Segmented / Switch / Modal / ConfirmDialog / Notice / EmptyState 等） |
 | `shared/i18n/` | 合并后的 zh-CN / en 全量文案（`{param}` 插值，跟随 `onLocaleChange`） |
 | `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json` / `theme.json` | NSH 入口、宿主能力白名单、语义 token |
 | `desktop/scripts/build.js` / `mobile/scripts/build.js` | 统一构建：`nsh build`（bundle.js）→ `cargo build --target wasm32-wasip3 --features wasm` → 复制产物并注入 `wasmHash` 到 `.build/plugins/<appId>/` |
@@ -90,17 +90,16 @@ AI 大模型对话应用：接入任意 OpenAI 兼容供应商与 Anthropic / Ge
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；`test:run` = `nsh test`，禁止 `pnpm run test`（watch 不退出）。
+> 工具链为 `just` + Biome（Rust 原生，零 npm 依赖）；`nsh check` 类型检查，`nsh test` 无头一次性执行。
 
 ### 桌面（`apps/ai-chatbox/desktop/`）
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm install` | 安装本工程依赖（独立 workspace） |
-| `pnpm run test:run` | `nsh test` 无头用例（纯逻辑 + 界面） |
-| `nsh check` | 生成 `.nsh` 类型并做 TypeScript 类型检查 |
-| `pnpm run build` | `nsh build` + `cargo build`（wasm32-wasip3）→ 产物写 `.build/plugins/com.wasmnest.ai-chatbox/` 并注入 `wasmHash` |
-| `pnpm run dev` / `pnpm run dev:host` | 前端 watch / 在真实桌面宿主中运行本 app |
+| `nsh check` | 类型检查 |
+| `nsh test` | `nsh test` 无头用例（纯逻辑 + 界面） |
+| `node scripts/build.js` | `nsh build` + `cargo build`（wasm32-wasip3）→ 产物写 `.build/plugins/com.wasmnest.ai-chatbox/` 并注入 `wasmHash` |
+| `node scripts/build.js --watch` / `node scripts/dev-host.js` | 前端 watch / 在真实桌面宿主中运行本 app |
 | `cargo test --offline --manifest-path rust/Cargo.toml` | Rust 后端 native 单测 |
 | `--out <dir>` | 改产物根目录；`--frontend-only` / `--rust-only` 分段构建 |
 
@@ -108,10 +107,9 @@ AI 大模型对话应用：接入任意 OpenAI 兼容供应商与 Anthropic / Ge
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm install` | 安装依赖（独立 workspace） |
-| `pnpm run test:run` | `nsh test` 无头用例 |
 | `nsh check` | 类型检查 |
-| `pnpm run build` | `nsh build` + `cargo build`（wasm32-wasip3）→ 产物写 `.build/plugins/com.wasmnest.ai-chatbox/`，写进宿主 resources 由平台仓移动构建负责 |
+| `nsh test` | `nsh test` 无头用例 |
+| `node scripts/build.js` | `nsh build` + `cargo build`（wasm32-wasip3）→ 产物写 `.build/plugins/com.wasmnest.ai-chatbox/`，写进宿主 resources 由平台仓移动构建负责 |
 | `cargo test --offline --manifest-path rust/Cargo.toml` | Rust 后端 native 单测 |
 
 ### 仓级编排（应用仓根）
@@ -136,8 +134,8 @@ node scripts/ci/build-app.mjs --app ai-chatbox --end desktop
 - **代码高亮主题**：`TextView` 使用固定语义 token 调色板并随明暗主题切换，旧 `codeTheme` 具名主题（github-light / github-dark / dracula 等）不再提供选择（仅保留配置字段兼容读取）；代码字号 / 行距仍可调并作用于 `TextView` 代码块。详见 `DESIGN.md`。
 - **供应商品牌图标**：旧内联 SVG（`v-html` + `currentColor`）退役；NSH `Image` 不能按主题 token 给 SVG 染色，头像改为品牌色 / 哈希色 + 名称首字。详见 `DESIGN.md`。
 - **更新检查**：仅桌面端渲染（`updates:check` + `app.update.check`）；移动端旧版无该入口，保持不显示。
-- **真实宿主 / 真机**：仅完成 `nsh check` / `nsh test` / `pnpm run build` 无头验证；真实宿主窗口截图、真实 SSE 事件经 HttpEventSink → AppView 的端到端、移动真机（Android 嵌套 `AppView` 等平台前置）待补验。
-- **旧验证链**：旧 Tauri WDIO / `mountPreview` 契约已随 Tauri 退役；现行验证 = `nsh test` + 真实宿主（`pnpm run dev:host`）目验。
+- **真实宿主 / 真机**：已完成 `nsh check` / `nsh test` / `node scripts/build.js` 无头验证与真实桌面宿主截图（1440×900 / 1280×800 明暗 + 设置 / 模板 / 表单 / 空态 / 无供应商，见 `.scratch/2026-12-21-ui-parity/shots/ai-chatbox/INDEX.md`）；真实 SSE 事件经 HttpEventSink → AppView 的端到端、移动真机（Android 嵌套 `AppView` 等平台前置）待补验。
+- **旧验证链**：旧 Tauri WDIO / `mountPreview` 契约已随 Tauri 退役；现行验证 = `nsh test` + 真实宿主（`node scripts/dev-host.js`）目验。
 - **Go 实验后端**：`desktop/go/` 源码保留（历史试点），统一 NSH 构建脚本只构建 Rust wasm 后端，不再产出 Go 变体包。
 
 ## 相关文档

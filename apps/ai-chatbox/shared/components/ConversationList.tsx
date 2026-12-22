@@ -6,9 +6,10 @@ import { relativeTimeText } from "../format";
 import type { AiChatStore } from "../store";
 import { isPlaceholderTitle, type ConversationMeta } from "../types";
 import {
+  BubbleGlyph,
   Button,
   ChevronGlyph,
-  EmptyState,
+  CloseGlyph,
   IconButton,
   PencilGlyph,
   PlusGlyph,
@@ -57,21 +58,17 @@ function ConversationRow(props: {
     editingConversationId.set(null);
     stopEscapeBinding();
   };
-  const cancel = () => {
-    editingConversationId.set(null);
-    stopEscapeBinding();
-  };
   cleanup(stopEscapeBinding);
 
   return (
     <View
       testID={`chat-conv-row-${props.conv().id}`}
-      class={`mx-1 flex-row items-center gap-0.5 rounded-(--radius) px-1 ${
-        props.selected() ? "bg-accent" : "hover:bg-muted"
+      class={`group mx-1 flex-row items-center gap-0.5 rounded-(--radius) px-2 py-1.5 ${
+        props.selected() ? "bg-accent" : "hover:bg-accent"
       }`}
     >
       <If when={editing()}>
-        <View class="flex-1 gap-1 py-1">
+        <View class="flex-1 py-1">
           <TextField
             value={draft()}
             onChange={(value) => draft.set(value)}
@@ -81,20 +78,6 @@ function ConversationRow(props: {
             accessibilityLabel={store.t("rename")}
             testID="chat-rename-input"
           />
-          <View class="flex-row gap-1">
-            <Button
-              size="sm"
-              variant="primary"
-              testID="chat-rename-save"
-              disabled={!draft().trim()}
-              onPress={commit}
-            >
-              {store.t("saveProvider")}
-            </Button>
-            <Button size="sm" variant="ghost" testID="chat-rename-cancel" onPress={cancel}>
-              {store.t("cancel")}
-            </Button>
-          </View>
         </View>
       </If>
       <If when={!editing()}>
@@ -118,6 +101,7 @@ function ConversationRow(props: {
             </If>
           </View>
         </Button>
+        <View class="flex-row items-center">
         <IconButton
           size={props.touch ? "md" : "sm"}
           testID={`chat-conv-rename-${props.conv().id}`}
@@ -134,6 +118,7 @@ function ConversationRow(props: {
         >
           <TrashGlyph />
         </IconButton>
+        </View>
       </If>
     </View>
   );
@@ -163,7 +148,7 @@ export function SidebarConversationList(props: { store: AiChatStore }) {
         </View>
       </If>
       <If when={!store.sidebarCollapsed()}>
-        <View class="gap-2 border-b border-border px-3 py-2">
+        <View class="gap-2 border-b border-border px-3 py-2.5">
           <View class="flex-row items-center justify-between gap-1">
             <Text class="text-sm font-medium text-muted-foreground">
               {store.t("conversations")}
@@ -192,12 +177,19 @@ export function SidebarConversationList(props: { store: AiChatStore }) {
         <Scroll class="flex-1">
           <View class="flex-col gap-0.5 py-1">
             <If when={!store.loadingHistory() && store.conversations().length === 0}>
-              <View class="px-2 py-3">
-                <EmptyState
-                  testID="chat-conversations-empty"
-                  title={store.t("noConversations")}
-                  hint={store.t("noConversationsHint")}
-                />
+              <View
+                testID="chat-conversations-empty"
+                class="flex-1 items-center justify-center px-4 py-6"
+              >
+                <View class="h-12 w-12 items-center justify-center rounded-full bg-muted">
+                  <BubbleGlyph />
+                </View>
+                <Text class="mt-3 text-xs text-muted-foreground">
+                  {store.t("noConversations")}
+                </Text>
+                <Text class="mt-1 text-xs text-muted-foreground">
+                  {store.t("noConversationsHint")}
+                </Text>
               </View>
             </If>
             <Each of={store.conversations()} key={(conv) => conv.id}>
@@ -227,36 +219,49 @@ export function DrawerConversationList(props: {
   const store = props.store;
   return (
     <View testID="chat-drawer-list" class="flex-1 flex-col bg-card">
-      <View class="flex-row items-center justify-between border-b border-border px-3 py-1">
+      <View class="flex-row items-center justify-between border-b border-border pl-4 pr-2 pt-2 pb-1.5">
         <Text class="text-base font-medium text-foreground">{store.t("conversations")}</Text>
         <IconButton
+          size="md"
           testID="chat-drawer-close"
           accessibilityLabel={store.t("close")}
           onPress={() => store.setDrawerOpen(false)}
         >
-          <ChevronGlyph direction="left" />
+          <CloseGlyph />
         </IconButton>
       </View>
-      <View class="px-3 py-2">
+      <View class="px-3 pt-2.5 pb-1.5">
         <Button
           variant="primary"
           testID="chat-new-conversation-drawer"
           disabled={!store.hasProvider()}
           onPress={props.onNew}
-          class="w-full"
+          class="min-h-11 w-full rounded-(--radius)"
         >
-          {store.t("newConversation")}
+          <View class="flex-row items-center gap-1.5">
+            <PlusGlyph tone="onPrimary" />
+            <Text class="text-sm font-medium text-primary-foreground">
+              {store.t("newConversation")}
+            </Text>
+          </View>
         </Button>
       </View>
       <Scroll class="flex-1">
         <View class="flex-col gap-0.5 pb-2">
           <If when={!store.loadingHistory() && store.conversations().length === 0}>
-            <View class="px-2 py-3">
-              <EmptyState
-                testID="chat-conversations-empty"
-                title={store.t("noConversations")}
-                hint={store.t("noConversationsHint")}
-              />
+            <View
+              testID="chat-conversations-empty"
+              class="flex-1 items-center justify-center px-6 py-6"
+            >
+              <View class="h-12 w-12 items-center justify-center rounded-(--radius) bg-muted">
+                <BubbleGlyph />
+              </View>
+              <Text class="mt-3 text-xs text-muted-foreground">
+                {store.t("noConversations")}
+              </Text>
+              <Text class="mt-1 text-xs text-muted-foreground">
+                {store.t("noConversationsHint")}
+              </Text>
             </View>
           </If>
           <Each of={store.conversations()} key={(conv) => conv.id}>

@@ -53,7 +53,7 @@ export function ProviderSummarySection(props: {
                 <ProviderAvatar presetId={item().presetId} name={item().name} size={28} />
                 <Text class="flex-1 text-left text-sm text-foreground">{item().name}</Text>
                 <If when={store.activeProviderId() === item().id}>
-                  <Tag tone="info">{store.t("activeProvider")}</Tag>
+                  <Tag tone="muted">{store.t("activeProvider")}</Tag>
                 </If>
                 <ChevronGlyph direction="right" />
               </Button>

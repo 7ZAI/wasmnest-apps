@@ -15,15 +15,11 @@ import {
 } from "../types";
 import { formatSeconds } from "../format";
 import type { AiChatStore } from "../store";
-import {
-  Button,
-  Hint,
-  NumberField,
-  SectionHeader,
-  Segmented,
-  SliderField,
-  Tag,
-} from "../ui";
+import { Button, Hint, InlineSlider, NumberStepper, Segmented, Tag } from "../ui";
+
+function GroupTitle(props: { children: string }) {
+  return <Text class="text-xs font-medium text-muted-foreground">{props.children}</Text>;
+}
 
 export function AppSettingsSection(props: { store: AiChatStore }) {
   const store = props.store;
@@ -64,27 +60,24 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
   return (
     <View class="gap-4">
       <View class="gap-2">
-        <SectionHeader title={store.t("codeRendering")} />
+        <GroupTitle>{store.t("codeRendering")}</GroupTitle>
         <View class="rounded-(--radius) border border-border bg-card">
-          <View class="flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
             <Text class="text-sm text-foreground">{store.t("codeFontSize")}</Text>
-            <View class="flex-row items-center gap-2">
-              <NumberField
-                testID="code-font-size"
-                value={config().codeFontSize}
-                min={CODE_FONT_SIZE_MIN}
-                max={CODE_FONT_SIZE_MAX}
-                step={1}
-                touch={store.isMobile}
-                accessibilityLabel={store.t("codeFontSize")}
-                onChange={(value) => update({ codeFontSize: value })}
-              />
-              <Text class="text-xs text-muted-foreground">px</Text>
-            </View>
+            <NumberStepper
+              testID="code-font-size"
+              value={config().codeFontSize}
+              min={CODE_FONT_SIZE_MIN}
+              max={CODE_FONT_SIZE_MAX}
+              step={1}
+              touch={store.isMobile}
+              accessibilityLabel={store.t("codeFontSize")}
+              onChange={(value) => update({ codeFontSize: value })}
+            />
           </View>
 
-          <View class="gap-1 border-b border-border px-3.5 py-2.5">
-            <SliderField
+          <View class="min-h-12 justify-center border-b border-border px-3.5 py-2.5">
+            <InlineSlider
               testID="code-line-height"
               label={store.t("codeLineHeight")}
               value={config().codeLineHeight}
@@ -97,7 +90,7 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
             />
           </View>
 
-          <View class="flex-row items-center justify-between gap-4 px-3.5 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-4 px-3.5 py-2.5">
             <Text class="text-sm text-foreground">{store.t("codeTheme")}</Text>
             <Hint testID="code-palette-hint" class="flex-1 text-right">
               {store.t("codePaletteHint")}
@@ -107,9 +100,9 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
       </View>
 
       <View class="gap-2">
-        <SectionHeader title={store.t("thinking")} />
+        <GroupTitle>{store.t("thinking")}</GroupTitle>
         <View class="rounded-(--radius) border border-border bg-card">
-          <View class="flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
             <Text class="text-sm text-foreground">{store.t("thinkingMode")}</Text>
             <Segmented
               value={config().thinkingMode}
@@ -124,7 +117,7 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
           <If when={config().thinkingMode === "enabled"}>
             <View
               testID="reasoning-effort-row"
-              class="flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5"
+              class="min-h-12 flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5"
             >
               <Text class="text-sm text-foreground">{store.t("reasoningEffort")}</Text>
               <Segmented
@@ -138,7 +131,7 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
               />
             </View>
           </If>
-          <View class="flex-row items-center justify-between gap-4 px-3.5 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-4 px-3.5 py-2.5">
             <Text class="text-sm text-foreground">{store.t("showReasoning")}</Text>
             <Segmented
               value={config().showReasoning ? "on" : "off"}
@@ -152,12 +145,12 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
       </View>
 
       <View class="gap-2">
-        <SectionHeader title={store.t("rateLimitGroup")} />
+        <GroupTitle>{store.t("rateLimitGroup")}</GroupTitle>
         <View class="rounded-(--radius) border border-border bg-card">
-          <View class="flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-4 border-b border-border px-3.5 py-2.5">
             <Text class="text-sm text-foreground">{store.t("rateLimitMaxRetries")}</Text>
             <View class="flex-row items-center gap-2">
-              <NumberField
+              <NumberStepper
                 testID="rate-limit-max-retries"
                 value={config().rateLimitMaxRetries}
                 min={RATE_LIMIT_MAX_RETRIES_MIN}
@@ -174,8 +167,8 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
               </If>
             </View>
           </View>
-          <View class="border-b border-border px-3.5 py-2.5">
-            <SliderField
+          <View class="min-h-12 justify-center border-b border-border px-3.5 py-2.5">
+            <InlineSlider
               testID="rate-limit-initial-delay"
               label={store.t("rateLimitInitialDelay")}
               value={config().rateLimitInitialDelayMs}
@@ -187,8 +180,8 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
               onChange={(value) => update({ rateLimitInitialDelayMs: value })}
             />
           </View>
-          <View class="px-3.5 py-2.5">
-            <SliderField
+          <View class="min-h-12 justify-center px-3.5 py-2.5">
+            <InlineSlider
               testID="rate-limit-max-delay"
               label={store.t("rateLimitMaxDelay")}
               value={config().rateLimitMaxDelayMs}
@@ -205,18 +198,19 @@ export function AppSettingsSection(props: { store: AiChatStore }) {
 
       <If when={!store.isMobile}>
         <View class="gap-2" testID="update-section">
-          <SectionHeader title={store.t("pluginSettings")} />
           <View class="gap-2 rounded-(--radius) border border-border bg-card px-3.5 py-3">
             <View class="flex-row items-center justify-between gap-3">
-              <Hint>
-                {store.t("versionLabel", { version: currentVersion() || "—" })}
-              </Hint>
+              <View class="flex-row items-center gap-2">
+                <Text class="text-sm font-medium text-foreground">{store.t("versionUpdate")}</Text>
+                <Hint>{`v${currentVersion() || "—"}`}</Hint>
+              </View>
               <Button
                 size="sm"
-                variant="secondary"
+                variant="ghost"
                 testID="check-update"
                 busy={store.updateStatus() === "checking"}
                 disabled={store.updateStatus() === "checking"}
+                class="text-info-ink"
                 onPress={() => void store.checkUpdate()}
               >
                 {store.updateStatus() === "checking"

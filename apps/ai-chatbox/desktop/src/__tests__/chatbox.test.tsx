@@ -257,7 +257,7 @@ test("会话管理：新建 / 重命名 / 删除确认 / 返回键消费", async
   await app.press(`id:chat-conv-rename-${created!.id}`);
   await app.waitFor("id:chat-rename-input");
   await app.type("id:chat-rename-input", "改名后的会话");
-  await app.press("id:chat-rename-save");
+  await app.keyboard.press("enter");
   await app.waitUntil(() =>
     backend.state.conversations.some((c) => c.id === created!.id && c.title === "改名后的会话"),
   );
@@ -415,8 +415,7 @@ test("思考过程按配置显示 / 隐藏，可折叠展开，locale 事件切�
   await app.waitUntil(() => app.texts().join(" ").includes("隐藏的思考"));
 
   await app.host.send("locale", { locale: "en" });
-  await app.waitUntil(() => app.texts().join(" ").includes("Copy"));
-  expect(app.texts().join(" ")).toContain("Thinking");
+  await app.waitUntil(() => app.texts().join(" ").includes("Thinking"));
 });
 
 test("会话重命名：Escape 取消不保存", async () => {

@@ -5,7 +5,7 @@
 import { safeArea, Scroll, Text, View } from "nsh";
 import { PROVIDER_PRESETS, type ProviderPreset } from "../types";
 import type { AiChatStore } from "../store";
-import { Button, Hint, Notice, PlusGlyph } from "../ui";
+import { Button, ChevronGlyph, Hint, Notice, PlusGlyph } from "../ui";
 import { AppSettingsSection } from "./AppSettingsSection";
 import { ProviderAvatar } from "./ProviderAvatar";
 import { ProviderForm } from "./ProviderForm";
@@ -30,8 +30,8 @@ export function ProviderConfigPage(props: { store: AiChatStore }) {
   return (
     <View testID="chat-config-page" class="flex-1 overflow-hidden bg-background text-foreground">
       <View
-        class="flex-row items-center gap-2 border-b border-border bg-card px-3 pb-2"
-        style={{ paddingTop: store.isMobile ? safeArea().top + 4 : 8 }}
+        class="h-12 flex-row items-center gap-2 border-b border-border bg-card px-4"
+        style={{ paddingTop: store.isMobile ? safeArea().top : 0, height: store.isMobile ? safeArea().top + 48 : 48 }}
       >
         <Button
           size={store.isMobile ? "md" : "sm"}
@@ -39,10 +39,12 @@ export function ProviderConfigPage(props: { store: AiChatStore }) {
           testID="chat-config-back"
           accessibilityLabel={backLabel()}
           onPress={() => store.configGoBack()}
+          class="-ml-2 gap-1.5 px-2"
         >
-          {backLabel()}
+          <ChevronGlyph direction="left" />
+          <Text class="text-sm text-muted-foreground">{backLabel()}</Text>
         </Button>
-        <Text role="header" class="flex-1 text-sm font-medium text-foreground">
+        <Text role="header" class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
           {headerTitle()}
         </Text>
       </View>
@@ -65,7 +67,7 @@ export function ProviderConfigPage(props: { store: AiChatStore }) {
       <If when={view() === "settings"}>
         <Scroll class="flex-1" testID="chat-config-settings">
           <View class="w-full items-center px-4 py-4">
-            <View class="w-full max-w-3xl gap-4">
+            <View class="w-full max-w-3xl gap-5">
               <ProviderSummarySection
                 store={store}
                 onAdd={() => store.openTemplates()}
@@ -79,41 +81,45 @@ export function ProviderConfigPage(props: { store: AiChatStore }) {
 
       <If when={view() === "templates"}>
         <Scroll class="flex-1" testID="chat-config-templates">
-          <View class="w-full items-center px-4 py-4">
-            <View class="w-full max-w-3xl gap-3">
-              <Hint>{store.t("selectTemplate")}</Hint>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={PROVIDER_PRESETS} key={(preset) => preset.id}>
-                  {(item) => (
-                    <Button
-                      variant="secondary"
-                      testID={`chat-config-template-${item().id}`}
-                      accessibilityLabel={item().name}
-                      onPress={() => choosePreset(item())}
-                      class="min-w-36 flex-1 px-3 py-4"
-                    >
-                      <View class="items-center gap-2">
-                        <ProviderAvatar presetId={item().id} name={item().name} size={40} />
-                        <Text class="text-sm text-foreground">{item().name}</Text>
-                      </View>
-                    </Button>
-                  )}
-                </Each>
-                <Button
-                  variant="secondary"
-                  testID="chat-config-template-custom"
-                  accessibilityLabel={store.t("customTemplate")}
-                  onPress={() => choosePreset(null)}
-                  class="min-w-36 flex-1 border-dashed px-3 py-4"
-                >
-                  <View class="items-center gap-2">
-                    <View class="h-10 w-10 items-center justify-center rounded-full bg-muted">
-                      <PlusGlyph />
+          <View class="w-full gap-3 p-4">
+            <Hint>{store.t("selectTemplate")}</Hint>
+            <View
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              <Each of={PROVIDER_PRESETS} key={(preset) => preset.id}>
+                {(item) => (
+                  <Button
+                    variant="secondary"
+                    testID={`chat-config-template-${item().id}`}
+                    accessibilityLabel={item().name}
+                    onPress={() => choosePreset(item())}
+                    class="min-h-[92px] gap-2 px-3 py-4"
+                  >
+                    <View class="items-center gap-2">
+                      <ProviderAvatar presetId={item().id} name={item().name} size={40} />
+                      <Text class="text-sm text-foreground">{item().name}</Text>
                     </View>
-                    <Text class="text-sm text-foreground">{store.t("customTemplate")}</Text>
+                  </Button>
+                )}
+              </Each>
+              <Button
+                variant="secondary"
+                testID="chat-config-template-custom"
+                accessibilityLabel={store.t("customTemplate")}
+                onPress={() => choosePreset(null)}
+                class="min-h-[92px] gap-2 border-dashed px-3 py-4"
+              >
+                <View class="items-center gap-2">
+                  <View class="h-10 w-10 items-center justify-center rounded-full bg-muted">
+                    <PlusGlyph />
                   </View>
-                </Button>
-              </View>
+                  <Text class="text-sm text-foreground">{store.t("customTemplate")}</Text>
+                </View>
+              </Button>
             </View>
           </View>
         </Scroll>
@@ -121,7 +127,7 @@ export function ProviderConfigPage(props: { store: AiChatStore }) {
 
       <If when={view() === "form"}>
         <Scroll class="flex-1" testID="chat-config-form">
-          <View class="w-full items-center px-4 py-4">
+          <View class="w-full px-6 py-6">
             <View class="w-full max-w-xl">
               <ProviderForm store={store} />
             </View>

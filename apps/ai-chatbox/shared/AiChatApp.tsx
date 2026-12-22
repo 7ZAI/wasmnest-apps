@@ -13,7 +13,7 @@ import { ChatInput } from "./components/ChatInput";
 import { ChatMessages } from "./components/ChatMessages";
 import { DrawerConversationList, SidebarConversationList } from "./components/ConversationList";
 import { ProviderConfigPage } from "./components/ProviderConfigPage";
-import { Button, ConfirmDialog, Notice } from "./ui";
+import { BotGlyph, Button, ConfirmDialog, GearGlyph, IconButton, MenuGlyph, Notice, PlusGlyph } from "./ui";
 
 function NoProviderView(props: { store: AiChatStore }) {
   const store = props.store;
@@ -22,16 +22,15 @@ function NoProviderView(props: { store: AiChatStore }) {
       testID="chat-no-provider"
       class="flex-1 items-center justify-center gap-2 p-6"
     >
-      <View class="mb-1 h-14 w-14 items-center justify-center rounded-full border border-border bg-card">
-        <Text class="text-base font-semibold text-muted-foreground">
-          {store.t("roleAssistant")}
-        </Text>
+      <View class="mb-1 h-14 w-14 items-center justify-center rounded-(--radius) border border-border bg-card">
+        <BotGlyph class="scale-150" />
       </View>
       <Text class="text-sm text-muted-foreground">{store.t("pleaseConfigure")}</Text>
-      <Text class="text-center text-xs text-muted-foreground">{store.t("emptyHint")}</Text>
+      <Text class="mb-2 text-center text-xs text-muted-foreground">{store.t("emptyHint")}</Text>
       <Button
         variant="primary"
         testID="chat-configure-model"
+        class="min-h-9 px-4"
         onPress={() => store.openSettings("templates")}
       >
         {store.t("configureModel")}
@@ -156,7 +155,7 @@ export function AiChatApp() {
           <View class="min-h-0 flex-1 flex-row overflow-hidden">
             <View
               class={`flex-col overflow-hidden ${
-                store.sidebarCollapsed() ? "w-12" : "w-56"
+                store.sidebarCollapsed() ? "w-9" : "w-52"
               }`}
             >
               <SidebarConversationList store={store} />
@@ -166,18 +165,18 @@ export function AiChatApp() {
               <View class="flex-row items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
                 <Text
                   testID="chat-title"
-                  class="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+                  class="min-w-0 max-w-[10rem] truncate text-sm font-medium text-foreground"
                 >
                   {store.currentTitle()}
                 </Text>
-                <Button
+                <IconButton
                   size="sm"
-                  variant="secondary"
                   testID="chat-settings"
+                  accessibilityLabel={store.t("pluginSettings")}
                   onPress={() => store.openSettings("settings")}
                 >
-                  {store.t("pluginSettings")}
-                </Button>
+                  <GearGlyph />
+                </IconButton>
               </View>
 
               <If when={!store.hasProvider()}>
@@ -194,41 +193,43 @@ export function AiChatApp() {
         <If when={store.isMobile}>
           <View class="min-h-0 flex-1 flex-col overflow-hidden">
             <View
-              class="flex-row items-center gap-1 border-b border-border bg-card px-2 pb-1"
+              class="flex-row items-center justify-between border-b border-border bg-card px-2 pb-2"
               style={{ paddingTop: safeTop() + 4 }}
             >
-              <Button
+              <IconButton
                 size="md"
-                variant="ghost"
                 testID="chat-open-drawer"
+                accessibilityLabel={store.t("conversations")}
                 onPress={() => store.setDrawerOpen(true)}
               >
-                {store.t("conversations")}
-              </Button>
+                <MenuGlyph />
+              </IconButton>
               <Text
                 testID="chat-title"
                 class="min-w-0 flex-1 truncate text-center text-sm font-medium text-foreground"
               >
                 {store.currentTitle()}
               </Text>
-              <If when={store.hasProvider()}>
-                <Button
+              <View class="flex-row items-center">
+                <If when={store.hasProvider()}>
+                  <IconButton
+                    size="md"
+                    testID="chat-mobile-new-conversation"
+                    accessibilityLabel={store.t("newConversation")}
+                    onPress={() => void store.newConversation()}
+                  >
+                    <PlusGlyph />
+                  </IconButton>
+                </If>
+                <IconButton
                   size="md"
-                  variant="ghost"
-                  testID="chat-mobile-new-conversation"
-                  onPress={() => void store.newConversation()}
+                  testID="chat-settings"
+                  accessibilityLabel={store.t("settingsTitle")}
+                  onPress={() => store.openSettings("settings")}
                 >
-                  {store.t("newConversation")}
-                </Button>
-              </If>
-              <Button
-                size="md"
-                variant="ghost"
-                testID="chat-settings"
-                onPress={() => store.openSettings("settings")}
-              >
-                {store.t("settingsTitle")}
-              </Button>
+                  <GearGlyph />
+                </IconButton>
+              </View>
             </View>
 
             <If when={!store.hasProvider()}>
@@ -241,11 +242,11 @@ export function AiChatApp() {
             <If when={store.drawerOpen()}>
               <View testID="chat-drawer" class="absolute inset-0 z-10">
                 <View
-                  class="absolute inset-0 bg-foreground/20"
+                  class="absolute inset-0 bg-foreground/30"
                   onPress={() => store.setDrawerOpen(false)}
                 />
                 <View
-                  class="absolute inset-y-0 left-0 w-72 flex-col border-r border-border bg-card shadow-lg"
+                  class="absolute inset-y-0 left-0 w-72 max-w-[320px] flex-col border-r border-border bg-card"
                   style={{ paddingBottom: safeBottom() }}
                 >
                   <DrawerConversationList

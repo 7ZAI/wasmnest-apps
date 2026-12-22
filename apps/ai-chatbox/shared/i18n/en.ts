@@ -123,6 +123,7 @@ const en: { [K in keyof typeof zhCN]: string } = {
   rateLimitMaxDelay: "Max Delay",
   rateLimitOff: "Off",
 
+  versionUpdate: "Version Update",
   versionLabel: "Version {version}",
   checkUpdate: "Check for Updates",
   checkingUpdate: "Checking...",
