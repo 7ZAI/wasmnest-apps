@@ -17,11 +17,11 @@
 
 ## 主题与 token
 
-`theme.json` 复用服务层统一暖色语义 token（浅 / 深两套）。展示代码只用语义 token class（`bg-background`、`bg-card`、`text-muted-foreground`、`text-danger-ink`、`border-border` 等），不写裸色值与任意圆角。
+`theme.json` 复用服务层统一暖色语义 token（浅 / 深两套），并补 `radius-card` / `radius-button` / `radius-tag` 三档圆角（与 Tauri 版 `--radius-*` 对齐）。展示代码只用语义 token class（`bg-background`、`bg-card`、`text-muted-foreground`、`text-danger-ink`、`border-border` 等），不写裸色值与任意圆角。
 
-## `ui` 层（`shared/ui.tsx`）
+## `ui` 层（`shared/ui/`）
 
-`Button`（primary / secondary / ghost / danger，size / selected / busy / disabled）、`Card`、`TextField`（单行 / 多行 / masked）、`SelectField`（`nsh/base` Select + 自绘 trigger）、`NumberField`（`nsh/base` NumberInput + 自绘加减 glyph）、`Switch`、`Tabs`、`Modal`（原生 Dialog + Scroll）、`ConfirmDialog`（原生 Dialog）、`Notice`、`Tag`、`EmptyState`、`Hint`、`FieldLabel`。页面只组合这些组件。
+`Button`（primary / secondary / ghost / danger / **link**（下划线文字按钮），size / selected / busy / disabled）、`IconButton`（32px 方形图标按钮）、`Card`（无边框 `bg-card` 块面）、`TextField`（单行 / 多行 / masked）、`SelectField`（`nsh/base` Select + 自绘 trigger）、`NumberField`（`nsh/base` NumberInput + 自绘加减 glyph）、`Switch`、`Tabs`、`Modal`（原生 Dialog + Scroll）、`ConfirmDialog`（原生 Dialog）、`Notice`（无边框色块）、`Tag`、`EmptyState`（无虚线边框）、`Hint`、`FieldLabel`、图标 glyph（刷新 / 设置 / 返回 / 星标，View 线条自绘）。页面只组合这些组件。
 
 ## 动效清单（Motion inventory）
 
@@ -34,9 +34,21 @@
 | 刷新中 / 保存中（busy） | Button `busy` / `disabled` 状态 | 即时 | 即时 |
 | 主题切换 | 宿主 `theme` 事件 + `setColorScheme`（nsh-sdk） | 原生 token 切换 | 原生 |
 
+## UI 对齐（2026-12-22，Tauri 基线）
+
+按 `docs/plans/2026-12-21-nsh-ui-parity-with-tauri.md` §4.4 逐屏对照 Tauri `NewsView.vue` / `NewsCard.vue` / `HotBoardPanel.vue` / `DetailPage.vue` / `SettingsPanel.vue`：
+
+- **顶栏**：52px、三列网格（左右 72px 槽）、居中文字分段（14px，选中 info 下划线）、右侧刷新 / 设置 32px 图标按钮；移动端为 44px 三等分 tabbar + 设置图标。
+- **信息流**：桌面 680px 内容列居中；头部标题 14px + 提示 12px + 截止时间 / 条数；配额条单行；圈子 chip 为文字下划线样式；卡片为无边框 `bg-card`（12px 14px 13px 18px 内边距、未读 3px 竖条、标题 16px / 摘要 14px 两行截断、已读淡化、收藏星标）；空态为左对齐大标题 + 动作 + 源列表卡片 + 类型标签。
+- **热榜**：760px 内容列；标题 + 条数 + 刷新图标；平台 chip 28px 药丸（选中 `bg-accent` + `border-strong`，需登录虚线 + warning 点）；榜单行无边框卡片、24px 方排名、指标右对齐。
+- **详情**：覆盖在顶栏下方，760px 内容列；返回 + 标签、kicker、26px 标题、下划线文字动作 + 实心主操作、15px/26px 摘要、来源块顶部分隔线。
+- **设置**：52px 页头 + 168px 竖排页签（选中 `bg-accent` + 左 2px info 条）+ 760px 内容列；列表行为无边框卡片，行动作统一为下划线文字按钮。
+- 截图与逐屏索引：`.scratch/2026-12-21-ui-parity/shots/news/INDEX.md`（Tauri 预览页 vs NSH 真实宿主，1440×900 / 1280×800 × 明暗）。
+
 ## 验证记录
 
-- 桌面：`nsh check` 通过；`nsh test` **16 passed**（纯逻辑 8 + 无头界面 8）；`pnpm run build` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_news.wasm`（`wasmHash` 注入）；插件 native 单测 **29 passed**。
-- 移动：`nsh check` 通过；`nsh test` **11 passed**（纯逻辑 8 + 移动界面 3）；`pnpm run build` 产出同上（同一份 wasm 摘要）。
+- 桌面：`nsh check` 通过；`nsh test` **19 passed**（纯逻辑 8 + 无头界面 11）；`node scripts/build.js` 产出 `bundle.js` / `plugin.json` / `icon.svg` / `wasmnest_plugin_news.wasm`（`wasmHash` 注入）；插件 native 单测 **29 passed**；`biome lint` 0 error。
+- 移动：`nsh check` 通过；`nsh test` **11 passed**（纯逻辑 8 + 移动界面 3）；`node scripts/build.js` 产出同上（同一份 wasm 摘要）。
+- 真实宿主：`run-news-host.mjs` 隔离 XDG + 预置 `plugin.db` 种子数据，1440×900 / 1280×800 × 明暗四组截图完成（信息流 / 热榜 / 设置源页签 / 详情），见截图索引。
 - 覆盖：首屏取数与圈子筛选、详情已读 / 收藏 / 复制兜底、宿主剪贴板与外链失败提示、刷新横幅与 `plugin:news:refreshed` 事件重载、热榜切换 / stale / empty、源表单校验与增改删 + 后端错误 toast、圈子 / 凭据 / AI / 数据页签（刷新间隔、阅读清理、导出 JSON 复制与下载）、阅读流程与原文快照显性禁用、移动设置页 `reportRoute` 与返回键消费、移动不调用阅读命令。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）；真实宿主 `plugin:news:refreshed` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；移动真机验收（Android 嵌套 `AppView` 平台前置，A6）。旧 Tauri 验证路径已退役。
+- **未执行**：真实宿主 `plugin:news:refreshed` 经 HttpEventSink → AppView 的端到端（仅假宿主事件驱动）；移动真机验收（Android 嵌套 `AppView` 平台前置，A6/H7）；Tauri 宿主窗口实跑（只跑应用面预览页）。旧 Tauri 验证路径已退役。

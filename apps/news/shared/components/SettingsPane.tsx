@@ -28,9 +28,9 @@ import {
   Notice,
   NumberField,
   Switch,
-  Tabs,
   TextField,
 } from "../ui";
+import { ChevronLeftGlyph } from "../ui/glyph";
 import { bytesLabel, quotaFromSettings } from "../validation";
 import { CircleFormModal, CredentialFormModal, SourceFormModal } from "./forms";
 
@@ -213,13 +213,60 @@ export function SettingsPane(props: { store: NewsStore }) {
     if (json !== null) exportedJson.set(json);
   }
 
+  const tabButton = (
+    item: { value: SettingsTab; label: string; testID?: string },
+    vertical: boolean,
+  ) => (
+    <View
+      testID={item.testID}
+      role="tab"
+      accessibilityLabel={item.label}
+      accessibilityState={{ selected: store.settingsTab() === item.value }}
+      onPress={() => store.setSettingsTab(item.value)}
+      class={
+        vertical
+          ? `relative h-[34px] w-full flex-row items-center rounded-(--radius) px-2.5 ${
+              store.settingsTab() === item.value ? "bg-accent" : "bg-transparent hover:bg-muted"
+            }`
+          : "relative h-11 shrink-0 flex-row items-center px-1"
+      }
+    >
+      <If when={vertical && store.settingsTab() === item.value}>
+        <View class="absolute left-0 w-[2px] rounded-full bg-info" style={{ top: 7, bottom: 7 }} />
+      </If>
+      <Text
+        class={`text-sm ${
+          store.settingsTab() === item.value
+            ? "font-semibold text-foreground"
+            : vertical
+              ? "font-medium text-muted-foreground"
+              : "text-muted-foreground"
+        }`}
+      >
+        {item.label}
+      </Text>
+      <If when={!vertical && store.settingsTab() === item.value}>
+        <View class="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-info" />
+      </If>
+    </View>
+  );
+
   return (
-    <View class="flex-1 gap-3 overflow-hidden p-3" testID="news-settings">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" testID="news-settings-back" onPress={() => store.closeSettings()}>
-          {store.t("news.toolbar.back")}
+    <View class="h-full overflow-hidden" testID="news-settings">
+      <View class="h-[52px] shrink-0 flex-row items-center gap-3.5 bg-muted px-6">
+        <Button
+          size="sm"
+          variant="ghost"
+          testID="news-settings-back"
+          onPress={() => store.closeSettings()}
+          class="-ml-1 px-1"
+        >
+          <View class="flex-row items-center gap-1">
+            <ChevronLeftGlyph />
+            <Text class="text-sm font-medium">{store.t("news.toolbar.back")}</Text>
+          </View>
         </Button>
-        <Text role="header" class="text-base font-semibold text-foreground">
+        <Text role="header" class="font-semibold text-foreground" style={{ fontSize: 15 }}>
           {store.t("news.settings.title")}
         </Text>
         <View class="flex-1" />
@@ -230,21 +277,51 @@ export function SettingsPane(props: { store: NewsStore }) {
         </If>
       </View>
 
-      <Tabs
-        value={store.settingsTab()}
-        items={tabItems()}
-        onChange={(tab: SettingsTab) => store.setSettingsTab(tab)}
-        accessibilityLabel={store.t("news.settings.title")}
-      />
+      <View
+        class={
+          store.isDesktop()
+            ? "flex-row flex-1 overflow-hidden"
+            : "flex-col flex-1 overflow-hidden"
+        }
+      >
+        <If when={store.isDesktop()}>
+          <Scroll
+            class="w-[168px] shrink-0"
+            contentClass="flex-col gap-0.5 bg-muted px-3 py-4"
+            role="tablist"
+            accessibilityLabel={store.t("news.settings.title")}
+            testID="news-settings-tabs"
+          >
+            <Each of={tabItems()} key={(item) => item.value}>
+              {(item) => tabButton(item(), true)}
+            </Each>
+          </Scroll>
+        </If>
 
+        <If when={!store.isDesktop()}>
+          <View
+            class="shrink-0 flex-row flex-wrap gap-4 bg-muted px-3"
+            role="tablist"
+            accessibilityLabel={store.t("news.settings.title")}
+            testID="news-settings-tabs"
+          >
+            <Each of={tabItems()} key={(item) => item.value}>
+              {(item) => tabButton(item(), false)}
+            </Each>
+          </View>
+        </If>
+
+        <Scroll
+          class="flex-1"
+          contentClass={store.isDesktop() ? "px-6 pt-5 pb-12" : "px-3 pt-3 pb-9"}
+        >
+          <View class="mx-auto w-full max-w-[760px] gap-3">
       <If when={store.settingsError() !== null}>
         <Notice tone="danger" testID="news-settings-error">
           {store.settingsError() ?? ""}
         </Notice>
       </If>
 
-      <Scroll class="flex-1">
-        <View class="gap-3 p-1">
       <If when={store.settingsTab() === "sources"}>
         <View class="gap-3" testID="news-settings-pane-sources">
           <View class="flex-row flex-wrap items-center gap-2">
@@ -267,7 +344,7 @@ export function SettingsPane(props: { store: NewsStore }) {
           <View class="gap-2">
             <Each of={store.sources()} key={(source) => source.id}>
               {(source) => (
-                <Card testID={`news-source-${source().id}`} class="gap-2 p-3">
+                <Card testID={`news-source-${source().id}`} class="gap-2 p-4">
                   <View class="flex-row flex-wrap items-center gap-1.5">
                     <Text class="text-sm font-medium text-foreground">{source().name}</Text>
                     <Text class="text-xs text-muted-foreground">
@@ -322,7 +399,7 @@ export function SettingsPane(props: { store: NewsStore }) {
                   <View class="flex-row flex-wrap gap-1.5">
                     <Button
                       size="sm"
-                      variant="secondary"
+                      variant="link"
                       testID={`news-source-retry-${source().id}`}
                       onPress={() => void store.retrySource(source().id)}
                     >
@@ -330,7 +407,7 @@ export function SettingsPane(props: { store: NewsStore }) {
                     </Button>
                     <Button
                       size="sm"
-                      variant="secondary"
+                      variant="link"
                       testID={`news-source-edit-${source().id}`}
                       onPress={() => openEditSource(source().id)}
                     >
@@ -338,7 +415,7 @@ export function SettingsPane(props: { store: NewsStore }) {
                     </Button>
                     <Button
                       size="sm"
-                      variant="ghost"
+                      variant="link"
                       testID={`news-source-toggle-${source().id}`}
                       onPress={() => void toggleSource(source().id)}
                     >
@@ -348,7 +425,8 @@ export function SettingsPane(props: { store: NewsStore }) {
                     </Button>
                     <Button
                       size="sm"
-                      variant="danger"
+                      variant="link"
+                      class="text-danger-ink"
                       testID={`news-source-delete-${source().id}`}
                       onPress={() => requestDeleteSource(source().id)}
                     >
@@ -379,7 +457,7 @@ export function SettingsPane(props: { store: NewsStore }) {
             <View class="gap-2" testID="news-credential-list">
               <Each of={store.credentials()} key={(credential) => credential.id}>
                 {(credential) => (
-                  <Card testID={`news-credential-${credential().id}`} class="flex-row flex-wrap items-center gap-2 p-3">
+                  <Card testID={`news-credential-${credential().id}`} class="flex-row flex-wrap items-center gap-2 p-4">
                     <Text class="text-sm text-foreground">{credential().label}</Text>
                     <Text class="text-xs text-muted-foreground">
                       {store.t(`news.settings.sources.kind.${credential().kind}`)}
@@ -429,7 +507,7 @@ export function SettingsPane(props: { store: NewsStore }) {
           <View class="gap-2" testID="news-circle-list">
             <Each of={store.circles()} key={(circle) => circle.id}>
               {(circle) => (
-                <Card testID={`news-circle-row-${circle().id}`} class="flex-row flex-wrap items-center gap-2 p-3">
+                <Card testID={`news-circle-row-${circle().id}`} class="flex-row flex-wrap items-center gap-2 p-4">
                   <Text class="text-sm font-medium text-foreground">{circle().name}</Text>
                   <Text class="text-xs text-muted-foreground">
                     {store.t("news.settings.circles.sources", { count: circle().sourceCount })}
@@ -769,8 +847,9 @@ export function SettingsPane(props: { store: NewsStore }) {
         </View>
       </If>
 
-        </View>
-      </Scroll>
+          </View>
+        </Scroll>
+      </View>
 
       <If when={sourceDraft() !== null}>
         <SourceFormModal

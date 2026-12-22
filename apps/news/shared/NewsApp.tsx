@@ -15,7 +15,8 @@ import { SettingsPane } from "./components/SettingsPane";
 import { createNewsStore } from "./store";
 import { createSwipeTracker } from "./swipe";
 import type { AppView } from "./types";
-import { Button, Notice } from "./ui";
+import { IconButton, Notice } from "./ui";
+import { RefreshGlyph, SettingsGlyph } from "./ui/glyph";
 
 const APP_VIEWS: Array<{ value: AppView; labelKey: string; testID: string }> = [
   { value: "today", labelKey: "news.view.today", testID: "news-view-today" },
@@ -65,6 +66,39 @@ export function NewsApp() {
     if (next >= 0 && next < views.length) void store.setView(views[next]!);
   }
 
+  const viewTabs = (height: number, fill: boolean) => (
+    <View
+      class={`flex-row items-stretch ${fill ? "flex-1" : "gap-[18px]"}`}
+      role="tablist"
+      accessibilityLabel="news"
+    >
+      <Each of={APP_VIEWS} key={(item) => item.value}>
+        {(item) => (
+          <View
+            testID={item().testID}
+            role="tab"
+            accessibilityLabel={store.t(item().labelKey)}
+            accessibilityState={{ selected: store.view() === item().value }}
+            onPress={() => void store.setView(item().value)}
+            class={`relative items-center justify-center ${fill ? "flex-1" : "px-0.5"}`}
+            style={{ height }}
+          >
+            <Text
+              class={`text-sm font-medium ${
+                store.view() === item().value ? "text-foreground" : "text-muted-foreground"
+              }`}
+            >
+              {store.t(item().labelKey)}
+            </Text>
+            <If when={store.view() === item().value}>
+              <View class="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-info" />
+            </If>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+
   return (
     <View
       class="relative flex-1 overflow-hidden bg-background text-foreground"
@@ -74,44 +108,43 @@ export function NewsApp() {
       onTouchEnd={onTouchEnd}
     >
       <If when={headerVisible()}>
-        <View class="flex-row flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
-          <View class="flex-row flex-wrap gap-1" role="tablist" accessibilityLabel="news">
-            <Each of={APP_VIEWS} key={(item) => item.value}>
-              {(item) => (
-                <Button
-                  size="sm"
-                  variant={store.view() === item().value ? "primary" : "ghost"}
-                  selected={store.view() === item().value}
-                  testID={item().testID}
-                  accessibilityLabel={store.t(item().labelKey)}
-                  onPress={() => void store.setView(item().value)}
-                >
-                  {store.t(item().labelKey)}
-                </Button>
-              )}
-            </Each>
-          </View>
-          <View class="flex-1" />
-          <Button
-            size="sm"
-            variant="secondary"
-            testID="news-refresh"
-            busy={busyRefreshing()}
-            disabled={busyRefreshing()}
-            accessibilityLabel={store.t("news.toolbar.refresh")}
-            onPress={() => void (isHot() ? store.refreshHot() : store.refresh())}
-          >
-            {busyRefreshing() ? store.t("news.toolbar.refreshing") : store.t("news.toolbar.refresh")}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            testID="news-open-settings"
-            accessibilityLabel={store.t("news.toolbar.settings")}
-            onPress={() => void store.openSettings()}
-          >
-            {store.t("news.toolbar.settings")}
-          </Button>
+        <View
+          class={`shrink-0 flex-row items-center bg-muted ${
+            store.isDesktop() ? "h-[52px] px-6" : "h-[44px] px-3"
+          }`}
+        >
+          <If when={store.isDesktop()}>
+            <View class="w-[72px]" />
+            <View class="flex-1 items-center">{viewTabs(52, false)}</View>
+            <View class="w-[72px] flex-row items-center justify-end gap-0.5">
+              <IconButton
+                testID="news-refresh"
+                disabled={busyRefreshing()}
+                accessibilityLabel={store.t("news.toolbar.refresh")}
+                onPress={() => void (isHot() ? store.refreshHot() : store.refresh())}
+              >
+                <RefreshGlyph />
+              </IconButton>
+              <IconButton
+                testID="news-open-settings"
+                accessibilityLabel={store.t("news.toolbar.settings")}
+                onPress={() => void store.openSettings()}
+              >
+                <SettingsGlyph />
+              </IconButton>
+            </View>
+          </If>
+          <If when={!store.isDesktop()}>
+            {viewTabs(44, true)}
+            <View class="flex-1" />
+            <IconButton
+              testID="news-open-settings"
+              accessibilityLabel={store.t("news.toolbar.settings")}
+              onPress={() => void store.openSettings()}
+            >
+              <SettingsGlyph />
+            </IconButton>
+          </If>
         </View>
       </If>
 
@@ -133,7 +166,12 @@ export function NewsApp() {
       </If>
 
       <If when={store.page() !== "settings" && store.detailEntry() !== null}>
-        <View class="absolute inset-0 z-10 bg-background" testID="news-detail-overlay">
+        <View
+          class={`absolute inset-x-0 bottom-0 z-10 bg-background ${
+            store.isDesktop() ? "top-[52px]" : "top-[44px]"
+          }`}
+          testID="news-detail-overlay"
+        >
           <DetailPane store={store} />
         </View>
       </If>
@@ -143,7 +181,7 @@ export function NewsApp() {
           testID="news-crawling-overlay"
           class="absolute inset-0 z-20 items-center justify-center bg-background/80 p-6"
         >
-          <View class="gap-1 rounded-(--radius) border border-border bg-card px-5 py-4 shadow-lg">
+          <View class="gap-1 rounded-(--radius-card) bg-card px-5 py-4 shadow-lg">
             <Text class="text-sm font-medium text-foreground">{store.t("news.crawling.title")}</Text>
             <Text class="text-xs text-muted-foreground">{store.t("news.crawling.hint")}</Text>
           </View>
@@ -151,10 +189,7 @@ export function NewsApp() {
       </If>
 
       <If when={store.toast().length > 0}>
-        <View
-          testID="news-toast"
-          class="absolute bottom-4 left-4 right-4 items-center"
-        >
+        <View testID="news-toast" class="absolute bottom-5 left-4 right-4 items-center">
           <Notice tone="info" class="px-4 py-2 shadow-lg">
             {store.toast()}
           </Notice>

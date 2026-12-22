@@ -105,7 +105,7 @@
 | `shared/store.ts`                                              | signal store：信息流 / 详情 / 阅读 / 热榜 / 设置数据 / 事件与返回键编排（全部经 `HostBridge`）                                                                          |
 | `shared/NewsApp.tsx` + `shared/components/`                    | 主界面（FeedPane / HotPane / DetailPane / SettingsPane / forms）                                                                                                       |
 | `shared/{types,format,errors,validation,lifecycle,scroll,swipe}.ts` | 纯逻辑：类型、展示格式化、错误分类（含 NSH 错误信封）、表单校验、失活守卫、滚动曲线与手势轴判定                                                                      |
-| `shared/{ui.tsx,i18n/}`                                        | 自有 UI 层（Button / TextField / SelectField / NumberField / Switch / Tabs / Modal / ConfirmDialog / Notice / EmptyState）与合并后的双端文案表                          |
+| `shared/{ui/,i18n/}`                                           | 自有 UI 层（`ui/index.ts` 出口；Button / TextField / SelectField / NumberField / Switch / Tabs / Modal / ConfirmDialog / Notice / EmptyState）与合并后的双端文案表         |
 | `desktop/App.tsx` / `mobile/App.tsx` + `nsh.json` / `theme.json` | NSH 入口、宿主能力声明与语义 token；构建脚本 `scripts/build.js`（`nsh build` + cargo wasm32-wasip3 共享 crate）                                                       |
 
 ### 关键约定
@@ -171,17 +171,17 @@
 
 ## 开发与构建
 
-> 包管理器一律 pnpm；`test:run` 而非 `test`（后者是 watch，不退出）。桌面产物默认写本仓 `.build/plugins/<appId>/`，写平台宿主 resources 需显式 `--out`。
+> 工具链为 `just` + Biome（Rust 原生，零 npm 依赖）；`nsh test` 为无头一次性执行，不用 watch。桌面产物默认写本仓 `.build/plugins/<appId>/`，写平台宿主 resources 需显式 `--out`。
 
 ### 桌面（`apps/news/desktop/`）
 
 | 命令 | 说明 |
 | --- | --- |
 | `nsh check` | 类型检查（生成 `.nsh/types`） |
-| `nsh test` | 无头测试：纯逻辑 8 项 + 界面 8 项 |
-| `pnpm run dev` / `pnpm run build` | `scripts/build.js`（`nsh build` → cargo wasm32-wasip3 共享 crate → `.build/plugins/com.wasmnest.news/`）；`dev` 为 watch |
-| `pnpm run dev:host` | 起真实桌面宿主（产物写 `.dev-host/plugins`） |
-| `pnpm run build:frontend` / `build:rust` | 分段构建 |
+| `nsh test` | 无头测试：纯逻辑 8 项 + 界面 11 项 |
+| `node scripts/build.js --watch` / `node scripts/build.js` | `scripts/build.js`（`nsh build` → cargo wasm32-wasip3 共享 crate → `.build/plugins/com.wasmnest.news/`）；`dev` 为 watch |
+| `node scripts/dev-host.js` | 起真实桌面宿主（产物写 `.dev-host/plugins`） |
+| `node scripts/build.js --frontend-only` / `--rust-only` | 分段构建 |
 | `cargo test --offline --manifest-path ../rust/core/Cargo.toml` | 共享核 native 单测 |
 | `cargo test --offline --manifest-path ../rust/plugin/Cargo.toml` | 插件层 native 单测（29 项） |
 
@@ -191,11 +191,11 @@
 | --- | --- |
 | `nsh check` | 类型检查 |
 | `nsh test` | 无头测试：纯逻辑 8 项 + 移动界面 3 项 |
-| `pnpm run build` / `pnpm run dev` | 自有 `scripts/build.js`（替换已删除的平台 `plugin-build.js`） |
+| `node scripts/build.js` / `node scripts/build.js --watch` | 自有 `scripts/build.js`（替换已删除的平台 `plugin-build.js`） |
 
 ### 端到端
 
-旧 Tauri WDIO E2E（`e2e/specs/news.spec.ts` 等）随 Tauri 退役不可复用；当前验证为 `nsh check` / `nsh test` / `pnpm run build` + Rust native 单测。真实宿主窗口目验与移动真机验收按平台前置（Android 嵌套 `AppView`）记录缺口，见 `DESIGN.md`。
+旧 Tauri WDIO E2E（`e2e/specs/news.spec.ts` 等）随 Tauri 退役不可复用；当前验证为 `nsh check` / `nsh test` / `node scripts/build.js` + Rust native 单测。真实宿主窗口目验与移动真机验收按平台前置（Android 嵌套 `AppView`）记录缺口，见 `DESIGN.md`。
 
 ## 测试
 

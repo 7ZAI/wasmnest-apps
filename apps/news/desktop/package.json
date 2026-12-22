@@ -10,7 +10,7 @@
     "build": "node scripts/build.js",
     "dev": "node scripts/build.js --watch",
     "test:run": "nsh test",
-    "test": "nsh test",
+    "check": "nsh check",
     "dev:host": "node scripts/dev-host.js"
   }
 }
