@@ -218,7 +218,11 @@ export function ToastOverlay(props: { store: FileTransferStore }) {
   const activeToast = () => store.toast();
   return (
     <If when={activeToast() !== null}>
-      <View testID="ft-toast" class="absolute bottom-28 left-4 right-4 z-40 items-center">
+      <View
+        testID="ft-toast"
+        class="absolute bottom-28 left-4 right-4 z-40 items-center"
+        style={{ pointerEvents: "none" }}
+      >
         <Notice
           tone={
             activeToast()?.tone === "error"
@@ -241,7 +245,11 @@ export function TransferToastsOverlay(props: { store: FileTransferStore }) {
   const transferToasts = () => store.transferToasts();
   return (
     <If when={transferToasts().length > 0}>
-      <View testID="ft-transfer-toasts" class="absolute bottom-16 left-4 right-4 z-30 gap-2">
+      <View
+        testID="ft-transfer-toasts"
+        class="absolute bottom-16 left-4 right-4 z-30 gap-2"
+        style={{ pointerEvents: "box-none" }}
+      >
         <Each of={transferToasts()} key={(toast) => String(toast.id)}>
           {(toast) => (
             <View class="flex-row items-center gap-2 rounded-(--radius) border border-border bg-card px-3 py-2 shadow-lg">

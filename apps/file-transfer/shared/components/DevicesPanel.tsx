@@ -186,6 +186,23 @@ function DeviceRowView(props: { store: FileTransferStore; row: DeviceRow }) {
   );
 }
 
+function ScanRadar() {
+  return (
+    <View
+      testID="ft-scan-radar"
+      class="relative h-40 w-40 items-center justify-center"
+      accessibilityElementsHidden
+    >
+      <View class="absolute h-40 w-40 rounded-full border border-border" />
+      <View class="absolute h-28 w-28 rounded-full border border-border" />
+      <View class="absolute h-16 w-16 rounded-full border border-border" />
+      <View class="absolute h-40 w-40 rounded-full border-2 border-primary opacity-40 animate-pulse" />
+      <View class="absolute top-4 h-2 w-2 rounded-full bg-primary" />
+      <View class="h-2 w-2 rounded-full bg-primary" />
+    </View>
+  );
+}
+
 export function DevicesPanel(props: { store: FileTransferStore; compact?: boolean }) {
   const store = props.store;
   const scanning = () => store.scanBusy();
@@ -236,9 +253,9 @@ export function DevicesPanel(props: { store: FileTransferStore; compact?: boolea
         </Button>
       </View>
       <If when={scanning()}>
-        <View class="items-center gap-2 py-2" testID="ft-scan-radar">
-          <View class="h-10 w-10 rounded-full border-2 border-primary animate-pulse" />
-          <Text class="text-xs text-muted-foreground">{store.t("transfer.v2.devices.scanningTitle")}</Text>
+        <View class="items-center gap-2 py-3">
+          <ScanRadar />
+          <Text class="text-sm font-medium text-foreground">{store.t("transfer.v2.devices.scanningTitle")}</Text>
           <Text class="text-xs text-muted-foreground">{store.t("transfer.v2.devices.scanningHint")}</Text>
         </View>
       </If>

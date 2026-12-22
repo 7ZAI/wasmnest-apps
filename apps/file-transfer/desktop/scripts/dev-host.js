@@ -4,24 +4,24 @@
  *
  * ## 运行面：宿主构建产物（唯一路径，不依赖平台仓源码）
  *
- * 宿主由平台仓 `pnpm run host:pack`（`wasmnest-desktop/scripts/package-host.mjs`）打成
+ * 宿主由平台仓 NSH 桌面工程打包（`cd wasmnest-desktop && nsh package --target linux`）产物确定
  * **可运行产物目录**（debug profile 二进制 + 已嵌入的宿主前端 dist + `host-version.json`）。
  * 本脚本把本 app 的产物写进 `--plugins-dir`，再用 `WASMNEST_PLUGINS_DIR` 把该目录递给
  * 宿主二进制——宿主读它装载本 app，其 PluginDevWatcher 监听同一目录，故：
  *
  *   改代码 → build.js --watch 重建 → 宿主 emit plugin:dev-reload → 前端热重载（不重启宿主）
  *
- * 宿主产物缺失时 **fail-visible**：打印「先执行平台仓 `pnpm run host:pack`」并退出。
+ * 宿主产物缺失时 **fail-visible**：打印「先执行平台仓 `nsh package --target linux`」并退出。
  * 不设平台仓 `dev-run.js`（旧源码 dev 流程）回退分支——只维护一条路径，避免双轨。
  *
  * ## 用法
  *
  * ```bash
  * cd apps/file-transfer/desktop
- * pnpm run dev:host                                     # 用默认宿主产物目录（若已打包）
- * pnpm run dev:host -- --host <平台仓>/wasmnest-desktop/dist/host-desktop
- * pnpm run dev:host -- --plugins-dir .dev-host/plugins   # 自定义 app 产物目录
- * pnpm run dev:host -- --skip-build                      # 产物已最新，只起宿主 + watch
+ * node scripts/dev-host.js                                     # 用默认宿主产物目录（若已打包）
+ * node scripts/dev-host.js --host <平台仓>/wasmnest-desktop/dist/host-desktop
+ * node scripts/dev-host.js --plugins-dir .dev-host/plugins   # 自定义 app 产物目录
+ * node scripts/dev-host.js --skip-build                      # 产物已最新，只起宿主 + watch
  * ```
  *
  * 宿主窗口起来后进入本 app：侧栏「文件传输」（宿主路由 `/transfer`，见宿主
@@ -67,7 +67,7 @@ const skipBuild = argv.includes('--skip-build')
 for (const removed of ['--dev-run', '--solo']) {
   if (argv.includes(removed)) {
     console.error(`[dev-host] ✗ ${removed} 已移除：dev-host 只走宿主构建产物一条路径。`)
-    console.error('[dev-host]   需要真宿主请先打包：cd <平台仓>/wasmnest-desktop && pnpm run host:pack')
+    console.error('[dev-host]   需要真宿主请先打包：cd <平台仓>/wasmnest-desktop && nsh package --target linux')
     process.exit(1)
   }
 }
@@ -187,7 +187,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 
 /**
  * 期望的宿主版本事实（D15）：
- * - `sdkVersion` = 本 app 工程里**实际装着**的桌面 SDK 版本（wasm / 前端产物就是按它生成的）；
+ * - `sdkVersion` = `host-runtime.lock.json` 记录的桌面 SDK 版本（wasm / 前端产物按它生成）；
  * - `witVersion` / `mountContract` = 应用仓 `host-runtime.lock.json`（缺 lock 即退出，
  *   不猜默认值——猜出来的版本号会让真正的错位静默通过）。
  */
@@ -200,24 +200,8 @@ function hostExpectations() {
     process.exit(1)
   }
   return {
-    sdkVersion: installedSdkVersion() || lock.sdkVersion,
+    sdkVersion: lock.sdkVersion,
     witVersion: lock.witVersion,
     mountContract: lock.mountContract,
-  }
-}
-
-/** 本 app 依赖里实际安装的桌面 SDK 版本（未装依赖 = 拿不到，退回 lock 的期望值） */
-function installedSdkVersion() {
-  try {
-    const pkg = join(
-      APP_ROOT,
-      'node_modules',
-      '@binblink',
-      'wasmnest-plugin-sdk-desktop',
-      'package.json',
-    )
-    return JSON.parse(readFileSync(pkg, 'utf-8')).version
-  } catch {
-    return null
   }
 }

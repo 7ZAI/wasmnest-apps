@@ -1,71 +1,118 @@
-/** Remote shared-folder browser shared by desktop and mobile. */
-import { List, Text, View } from "nsh";
+/** Remote shared-folder browser (desktop table / mobile list), shared by both surfaces. */
+import { Scroll, Text, View } from "nsh";
 import type { FileTransferStore } from "../store";
 import { formatBytes, formatModified } from "../format";
-import { Button, CheckGlyph, ChevronGlyph, EmptyState, Hint, Notice, Tag } from "../ui";
+import { FileTypeIcon } from "./FileTypeIcon";
+import { Button, CheckGlyph, EmptyState, Hint, Notice, Tag } from "../ui";
 
-function DirGlyph() {
-  return (
-    <View class="h-4 w-5 items-end justify-center rounded-sm border border-muted-foreground" accessibilityElementsHidden>
-      <View class="mb-2 h-0.5 w-2 bg-muted-foreground" />
-    </View>
-  );
-}
-
-function FileGlyph() {
-  return (
-    <View class="h-4 w-3.5 items-center justify-center rounded-sm border border-muted-foreground" accessibilityElementsHidden>
-      <View class="h-0.5 w-2 bg-muted-foreground" />
-    </View>
-  );
-}
-
-function EntryRow(props: { store: FileTransferStore; name: string; size: number; mtime: number; isDir: boolean }) {
+function EntryRow(props: {
+  store: FileTransferStore;
+  name: string;
+  size: number;
+  mtime: number;
+  isDir: boolean;
+}) {
   const store = props.store;
   const selected = () => store.fsSelectedNames().includes(props.name);
+  const rowClass = () =>
+    `flex-row items-center border-b border-border ${selected() ? "bg-accent" : "bg-card"}`;
   return (
     <View
       testID={`ft-entry-${props.name}`}
-      role={props.isDir ? "button" : undefined}
-      accessibilityLabel={props.name}
+      class={rowClass()}
       onPress={props.isDir ? () => void store.cd(props.name) : undefined}
-      class={`flex-row items-center gap-2 rounded-(--radius) border px-2 py-2 ${
-        selected() ? "border-border-strong bg-accent" : "border-border bg-card"
-      }`}
     >
-      <If when={!props.isDir}>
-        <Button
-          size="sm"
-          variant={selected() ? "primary" : "secondary"}
-          accessibilityLabel={props.name}
-          testID={`ft-select-${props.name}`}
-          onPress={() => store.toggleSelect(props.name)}
-          class="h-7 w-7 p-0"
+      <View class="w-8 items-center py-2">
+        <If when={!props.isDir}>
+          <View
+            testID={`ft-select-${props.name}`}
+            role="checkbox"
+            accessibilityLabel={props.name}
+            accessibilityState={{ checked: selected() }}
+            onPress={() => store.toggleSelect(props.name)}
+            class={`h-4 w-4 items-center justify-center rounded-[4px] border ${
+              selected() ? "border-primary bg-primary" : "border-input bg-background"
+            }`}
+          >
+            <If when={selected()}>
+              <CheckGlyph />
+            </If>
+          </View>
+        </If>
+      </View>
+      <View class="min-w-0 flex-1 flex-row items-center gap-2 py-2 pr-2">
+        <FileTypeIcon name={props.name} isDir={props.isDir} testID={`ft-file-icon-${props.name}`} />
+        <Text
+          style={{ numberOfLines: 1 }}
+          class={`min-w-0 flex-1 text-sm ${props.isDir ? "font-medium text-foreground" : "text-foreground"}`}
         >
-          <If when={selected()}>
-            <CheckGlyph />
-          </If>
-        </Button>
-      </If>
-      <If when={props.isDir}>
-        <DirGlyph />
-      </If>
-      <If when={!props.isDir}>
-        <FileGlyph />
-      </If>
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-sm text-foreground">{props.name}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {props.isDir
-            ? store.t("transfer.table.dir")
-            : `${formatBytes(props.size, store.t)} · ${formatModified(props.mtime)}`}
+          {props.name}
         </Text>
       </View>
-      <If when={props.isDir}>
-        <ChevronGlyph direction="right" />
-      </If>
+      <View class="w-[90px] py-2">
+        <Text style={{ numberOfLines: 1 }} class="text-xs text-muted-foreground">
+          {props.isDir ? "—" : formatBytes(props.size, store.t)}
+        </Text>
+      </View>
+      <View class="w-[130px] py-2 pr-2">
+        <Text style={{ numberOfLines: 1 }} class="text-xs text-muted-foreground">
+          {formatModified(props.mtime)}
+        </Text>
+      </View>
     </View>
   );
+}
+
+function TableHeader(props: { store: FileTransferStore }) {
+  const store = props.store;
+  const fileNames = () => store.fsEntries().filter((entry) => !entry.isDir).map((entry) => entry.name);
+  const allSelected = () => {
+    const files = fileNames();
+    return files.length > 0 && files.every((name) => store.fsSelectedNames().includes(name));
+  };
+  const someSelected = () => {
+    const files = fileNames();
+    const picked = files.filter((name) => store.fsSelectedNames().includes(name)).length;
+    return picked > 0 && !allSelected();
+  };
+  return (
+    <View class="flex-row items-center border-b border-border-strong bg-muted/40">
+      <View class="w-8 items-center py-2">
+        <If when={fileNames().length > 0}>
+          <View
+            testID="ft-toggle-all"
+            role="checkbox"
+            accessibilityLabel={store.t("transfer.table.selectAll")}
+            accessibilityState={{ checked: allSelected() ? true : someSelected() ? "mixed" : false }}
+            onPress={() => store.toggleAll()}
+            class={`h-4 w-4 items-center justify-center rounded-[4px] border ${
+              allSelected() || someSelected() ? "border-primary bg-primary" : "border-input bg-background"
+            }`}
+          >
+            <If when={allSelected()}>
+              <CheckGlyph />
+            </If>
+            <If when={someSelected()}>
+              <View class="h-0.5 w-2 rounded-full bg-primary-foreground" />
+            </If>
+          </View>
+        </If>
+      </View>
+      <Text class="min-w-0 flex-1 px-2 py-2 text-xs font-medium text-muted-foreground">
+        {store.t("transfer.table.name")}
+      </Text>
+      <Text class="w-[90px] py-2 text-xs font-medium text-muted-foreground">
+        {store.t("transfer.table.size")}
+      </Text>
+      <Text class="w-[130px] py-2 pr-2 text-xs font-medium text-muted-foreground">
+        {store.t("transfer.table.modified")}
+      </Text>
+    </View>
+  );
+}
+
+function EmptyFolderIcon() {
+  return <FileTypeIcon name="folder" isDir />;
 }
 
 export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyChecks?: boolean }) {
@@ -74,12 +121,15 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
   const peerOnline = () => store.peer().online;
   const noDownloadDir = () => props.desktopEmptyChecks === true && store.settings().downloadDir === "";
   const isRootLevel = () => store.fsCurrentRoot() === null;
+  const showBrowse = () => hasRoots() && peerOnline() && !noDownloadDir();
 
   return (
     <View class="flex-1 min-h-0 gap-2" testID="ft-browse-panel">
       <If when={!hasRoots()}>
         <EmptyState
           testID="ft-empty-no-roots"
+          class="flex-1"
+          icon={<EmptyFolderIcon />}
           title={store.t("transfer.empty.noRoots")}
           hint={store.t("transfer.empty.noRootsHint")}
         >
@@ -91,6 +141,8 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
       <If when={hasRoots() && !peerOnline()}>
         <EmptyState
           testID="ft-empty-no-peer"
+          class="flex-1"
+          icon={<EmptyFolderIcon />}
           title={
             store.peer().id
               ? store.t("transfer.peer.notSharing")
@@ -110,6 +162,8 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
       <If when={hasRoots() && peerOnline() && noDownloadDir()}>
         <EmptyState
           testID="ft-empty-no-download-dir"
+          class="flex-1"
+          icon={<EmptyFolderIcon />}
           title={store.t("transfer.empty.noDownloadDir")}
           hint={store.t("transfer.empty.noDownloadDirHint")}
         >
@@ -118,15 +172,15 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
           </Button>
         </EmptyState>
       </If>
-      <If when={hasRoots() && peerOnline() && !noDownloadDir()}>
-        <View class="flex-row flex-wrap items-center gap-1">
+      <If when={showBrowse()}>
+        <View class="flex-row flex-wrap items-center gap-1" testID="ft-crumbbar">
           <Each of={store.fsBreadcrumb()} key={(crumb, index) => `${index}-${crumb.path}`}>
             {(crumb, index) => (
               <View class="flex-row items-center gap-1">
                 <Button
                   size="sm"
-                  variant={index() === store.fsBreadcrumb().length - 1 ? "secondary" : "ghost"}
-                  selected={index() === store.fsBreadcrumb().length - 1}
+                  variant="ghost"
+                  class="px-1.5"
                   testID={`ft-crumb-${index()}`}
                   onPress={() => void store.fsGoTo(index())}
                 >
@@ -143,22 +197,12 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
             size="sm"
             variant="secondary"
             testID="ft-browse-refresh"
+            busy={store.fsLoading()}
             disabled={store.fsLoading()}
             onPress={() => void store.refreshFs()}
           >
             {store.t("transfer.topbar.refresh")}
           </Button>
-          <If when={!isRootLevel() && store.fsEntries().length > 0}>
-            <Button size="sm" variant="secondary" testID="ft-toggle-all" onPress={() => store.toggleAll()}>
-              {store
-                .fsEntries()
-                .filter((entry) => !entry.isDir)
-                .every((entry) => store.fsSelectedNames().includes(entry.name)) &&
-              store.fsEntries().some((entry) => !entry.isDir)
-                ? store.t("transfer.table.clearSelection")
-                : store.t("transfer.table.selectAll")}
-            </Button>
-          </If>
         </View>
         <If when={store.fsNotice() !== null}>
           <Notice tone="warning" testID="ft-storage-notice">
@@ -178,43 +222,45 @@ export function BrowsePanel(props: { store: FileTransferStore; desktopEmptyCheck
                 size: formatBytes(store.fsSelectedTotalSize(), store.t),
               })}
             </Tag>
-            <Button size="sm" variant="ghost" onPress={() => store.clearSelection()}>
+            <Button size="sm" variant="ghost" testID="ft-clear-selection" onPress={() => store.clearSelection()}>
               {store.t("transfer.table.clearSelection")}
             </Button>
           </View>
         </If>
-        <If when={store.fsLoading()}>
-          <Hint testID="ft-browse-loading">{store.t("transfer.table.loading")}</Hint>
-        </If>
-        <List
-          testID="ft-browse-list"
-          class="flex-1 min-h-0"
-          each={store.fsEntries()}
-          keyExtractor={(entry) => entry.name}
-          estimatedItemSize={56}
-          contentClass="gap-1.5 py-1"
-          empty={
-            <EmptyState
-              testID="ft-browse-empty"
-              title={
-                isRootLevel()
-                  ? store.t("transfer.peer.noSharedRoots")
-                  : store.t("transfer.table.empty")
-              }
-              hint={store.t("transfer.empty.emptyDirHint")}
-            />
-          }
-        >
-          {(entry) => (
-            <EntryRow
-              store={store}
-              name={entry().name}
-              size={entry().size}
-              mtime={entry().mtime}
-              isDir={entry().isDir}
-            />
-          )}
-        </List>
+        <View class="flex-1 min-h-0 overflow-hidden rounded-(--radius-card) border border-border bg-card">
+          <TableHeader store={store} />
+          <Scroll testID="ft-browse-list" class="flex-1 min-h-0">
+            <If when={store.fsLoading()}>
+              <View class="px-3 py-3">
+                <Hint testID="ft-browse-loading">{store.t("transfer.table.loading")}</Hint>
+              </View>
+            </If>
+            <If when={!store.fsLoading() && store.fsEntries().length === 0}>
+              <View class="px-3 py-6">
+                <EmptyState
+                  testID="ft-browse-empty"
+                  title={
+                    isRootLevel()
+                      ? store.t("transfer.peer.noSharedRoots")
+                      : store.t("transfer.table.empty")
+                  }
+                  hint={store.t("transfer.empty.emptyDirHint")}
+                />
+              </View>
+            </If>
+            <Each of={store.fsEntries()} key={(entry) => entry.name}>
+              {(entry) => (
+                <EntryRow
+                  store={store}
+                  name={entry().name}
+                  size={entry().size}
+                  mtime={entry().mtime}
+                  isDir={entry().isDir}
+                />
+              )}
+            </Each>
+          </Scroll>
+        </View>
       </If>
     </View>
   );

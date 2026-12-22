@@ -5,7 +5,15 @@ import type { HistoryEntry, ReceivingTask, Task, TaskStateName } from "../types"
 import { isTerminalState } from "../types";
 import { historyReason, reasonText } from "../taskReason";
 import { displayName, formatBytes, formatClock, formatEta, formatSpeed, progressPercent } from "../format";
-import { Button, Card, EmptyState, Hint, ProgressBar, Segmented, Tag } from "../ui";
+import { Button, Card, DirectionGlyph, EmptyState, Hint, ProgressBar, Segmented, Tag } from "../ui";
+
+function DirectionChip(props: { direction: "upload" | "download" }) {
+  return (
+    <View class="h-7 w-7 items-center justify-center rounded-full bg-accent">
+      <DirectionGlyph direction={props.direction === "upload" ? "up" : "down"} color="foreground" />
+    </View>
+  );
+}
 
 const STATE_KEYS: Record<TaskStateName, string> = {
   transferring: "transfer.task.state.transferring",
@@ -57,6 +65,7 @@ function TaskRow(props: { store: FileTransferStore; task: Task }) {
   return (
     <Card testID={`ft-task-${task.id}`} class="gap-2">
       <View class="flex-row flex-wrap items-center gap-2">
+        <DirectionChip direction={task.direction} />
         <Text class="flex-1 min-w-0 text-sm font-medium text-foreground">
           {task.remotePath || displayName(task.remotePath)}
         </Text>
@@ -127,6 +136,7 @@ function ReceivingRow(props: { store: FileTransferStore; task: ReceivingTask }) 
   return (
     <Card testID={`ft-receiving-${task.sessionId}`} class="gap-2">
       <View class="flex-row flex-wrap items-center gap-2">
+        <DirectionChip direction="download" />
         <Text class="flex-1 min-w-0 text-sm font-medium text-foreground">
           {task.remotePath || displayName(task.remotePath)}
         </Text>
@@ -188,6 +198,7 @@ function HistoryRow(props: { store: FileTransferStore; entry: HistoryEntry }) {
   return (
     <Card testID={`ft-history-${entry.id}`} class="gap-1.5">
       <View class="flex-row flex-wrap items-center gap-2">
+        <DirectionChip direction={entry.direction} />
         <Text class="flex-1 min-w-0 text-sm font-medium text-foreground">
           {displayName(entry.fileName)}
         </Text>

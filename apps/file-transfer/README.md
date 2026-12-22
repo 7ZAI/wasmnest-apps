@@ -30,19 +30,19 @@
 | `shared/mappers.ts` | wire → 视图模型归一化（任务 / 批 / 接收 / 历史 / 设置 / 设备 / 可信） |
 | `shared/taskReason.ts` `shared/format.ts` `shared/errors.ts` | 原因、字节 / 时间格式化、错误信封与分类 |
 | `shared/pairingLink.ts` `shared/qr.ts` | 设备 / 穿透分享载荷解析与生成、纯 TS 二维码矩阵 |
-| `shared/FileTransferApp.tsx` `shared/components/*` `shared/ui.tsx` | 双端界面、自有 UI 层与弹窗 / 设置 / 队列 / 目录 / 设备组件 |
+| `shared/FileTransferApp.tsx` `shared/components/*` `shared/ui/` | 双端界面、自有 UI 层与弹窗 / 设置 / 队列 / 目录 / 设备组件 |
 | `rust/core` `rust/plugin` | 双端共享业务核与 wasm 命令面（保持既有行为，未改契约） |
 
 ## 开发与验证
 
 ```sh
-cd apps/file-transfer/desktop && nsh check && nsh test && pnpm run build
-cd apps/file-transfer/mobile  && nsh check && nsh test && pnpm run build
+cd apps/file-transfer/desktop && nsh check && nsh test && node scripts/build.js
+cd apps/file-transfer/mobile  && nsh check && nsh test && node scripts/build.js
 cargo test --offline --manifest-path apps/file-transfer/rust/core/Cargo.toml
 cargo test --offline --manifest-path apps/file-transfer/rust/plugin/Cargo.toml
 ```
 
-已跑结果：桌面 `nsh check` 通过、`nsh test` **10 passed**、`pnpm run build` 通过；移动 `nsh check` 通过、`nsh test` **9 passed**、`pnpm run build` 通过；两处 wasm hash 一致；Rust core **105 passed**、plugin **140 passed**。
+已跑结果：桌面 `nsh check` 通过、`nsh test` **10 passed**、`node scripts/build.js` 通过；移动 `nsh check` 通过、`nsh test` **9 passed**、`node scripts/build.js` 通过；两处 wasm hash 一致；Rust core **105 passed**、plugin **140 passed**。
 
 ## 已知缺口
 

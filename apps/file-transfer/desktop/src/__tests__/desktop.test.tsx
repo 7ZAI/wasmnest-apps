@@ -178,6 +178,13 @@ test("desktop renders remote files, pulls selection, uploads and toggles setting
   await app.press("id:ft-entry-Shared");
   await app.waitFor("id:ft-entry-report.txt");
 
+  // table header columns + file type icon are rendered
+  expect(app.texts()).toContain("名称");
+  expect(app.texts()).toContain("大小");
+  expect(app.texts()).toContain("修改时间");
+  expect(app.shows("id:ft-file-icon-report.txt")).toBe(true);
+  expect(app.shows("id:ft-toggle-all")).toBe(true);
+
   await app.press("id:ft-select-report.txt");
   await app.waitUntil(() => app.shows("id:ft-download"));
   await app.press("id:ft-download");
@@ -292,4 +299,31 @@ test("desktop batch/consent dialogs, clipboard copy, relay hint and back consump
   await app.waitUntil(() => backend.state.backResults.some((r) => r.id === 12 && r.consumed === true));
   await app.host.send("backRequest", { requestId: 13 });
   await app.waitUntil(() => backend.state.backResults.some((r) => r.id === 13 && r.consumed === false));
+});
+test("desktop table layout, file icons and queue tabs at 1280 width", async () => {
+  const backend = makeBackend();
+  const app = await open("../../App.tsx", {
+    host: { params, handlers: backend.handlers },
+    width: 1280,
+    height: 800,
+    platform: "linux",
+  });
+  await app.waitFor("id:ft-desktop");
+  await connectDevice(app, NODE_A, "Laptop");
+  await app.waitFor("id:ft-entry-Shared");
+  await app.press("id:ft-entry-Shared");
+  await app.waitFor("id:ft-entry-report.txt");
+
+  expect(app.shows("id:ft-file-icon-report.txt")).toBe(true);
+  expect(app.shows("id:ft-toggle-all")).toBe(true);
+  expect(app.texts()).toContain("名称");
+
+  await app.press("id:ft-queue");
+  await app.waitFor("id:ft-queue-panel");
+  await app.press("id:ft-queue-tab-history");
+  await app.waitFor("id:ft-queue-empty-history");
+  await app.press("id:ft-queue-tab-receiving");
+  await app.waitFor("id:ft-queue-empty-receiving");
+  await app.press("id:ft-queue-tab-all");
+  await app.waitFor("id:ft-queue-empty-tasks");
 });

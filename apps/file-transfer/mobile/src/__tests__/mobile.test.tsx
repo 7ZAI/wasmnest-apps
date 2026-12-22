@@ -116,6 +116,8 @@ test("mobile tabs, in-app settings route/back, scan-unavailable notice and pull 
   const backend = makeBackend();
   const app = await openMobile(backend);
   expect(app.texts()).toContain("探索连接");
+  expect(app.shows("id:mobile-ft-nav")).toBe(true);
+  expect(app.shows("id:mobile-ft-settings")).toBe(true);
 
   await app.press("id:ft-tab-browse");
   await app.waitFor("id:mobile-ft-browse");
@@ -147,8 +149,11 @@ test("mobile tabs, in-app settings route/back, scan-unavailable notice and pull 
   await app.waitFor("id:ft-entry-Shared");
   await app.press("id:ft-entry-Shared");
   await app.waitFor("id:ft-entry-note.txt");
+  expect(app.texts()).toContain("名称");
+  expect(app.shows("id:ft-file-icon-note.txt")).toBe(true);
   await app.press("id:ft-select-note.txt");
   await app.waitFor("id:mobile-ft-download");
+  expect(app.shows("id:mobile-ft-clear-selection")).toBe(true);
   await app.press("id:mobile-ft-download");
   await app.waitUntil(() => app.shows("id:mobile-ft-transfers"));
   expect(
@@ -203,6 +208,7 @@ test("mobile: peer connected / disconnected transitions show in-app toasts", asy
 test("mobile: first visit auto-scans and swipe switches tabs", async () => {
   const backend = makeBackend();
   const app = await openMobile(backend);
+  await app.waitFor("id:ft-scan-radar");
   await app.waitUntil(() =>
     backend.state.commands.some((call) => call.command === "file-transfer.refresh-devices"),
   );
