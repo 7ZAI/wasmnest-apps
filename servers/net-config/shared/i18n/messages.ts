@@ -62,6 +62,8 @@ export type MessageSchema = {
   'relay.deploy.copyFailed': string
   'relay.deploy.download': string
   'relay.deploy.downloadFailed': string
+  'relay.deploy.downloaded': string
+  'relay.deploy.downloadCancelled': string
   'relay.deploy.invalidAdvertise': string
   'relay.deploy.invalidPort': string
   'relay.deploy.invalidTag': string

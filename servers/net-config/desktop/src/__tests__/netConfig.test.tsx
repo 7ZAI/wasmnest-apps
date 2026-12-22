@@ -57,6 +57,7 @@ interface HostState {
   probe: Record<string, unknown> | Error | null;
   policySetError: Error | null;
   policyPruneError: Error | null;
+  saveFile: { saved: boolean; path?: string } | Error;
 }
 
 function makeHost(overrides: Partial<HostState> = {}) {
@@ -75,6 +76,7 @@ function makeHost(overrides: Partial<HostState> = {}) {
     probe: null,
     policySetError: null,
     policyPruneError: null,
+    saveFile: { saved: true, path: "/tmp/docker-compose.yml" },
     ...overrides,
   };
   const backResults: unknown[] = [];
@@ -88,6 +90,10 @@ function makeHost(overrides: Partial<HostState> = {}) {
     "host.plugin_list_loaded": () => {
       if (state.hostsError) throw state.hostsError;
       return state.hosts;
+    },
+    "host.save_file": () => {
+      if (state.saveFile instanceof Error) throw state.saveFile;
+      return state.saveFile;
     },
     "app.invoke": (data: any) => {
       const command = data?.command;
@@ -222,7 +228,7 @@ test("load failure is visible, not shown as empty, and retry recovers", async ()
 
   state.relayError = null;
   state.relay = stored();
-  await app.press("id:net-config-load-retry");
+  await app.press("id:net-config-refresh");
   await app.waitFor("id:net-config-state-configured");
 });
 
@@ -259,7 +265,7 @@ test("deploy section generates text, switches modes and reports invalid input", 
   expect(app.shows("id:net-config-deploy-output")).toBe(false);
 });
 
-test("copy uses the native clipboard and download reports unsupported explicitly", async () => {
+test("copy uses the native clipboard and download saves compose through host.save_file", async () => {
   const { host } = makeHost();
   const app = await open("../../App.tsx", { host, width: 1100, height: 900, platform: "linux" });
   await app.waitFor("id:net-config-state-empty");
@@ -270,8 +276,38 @@ test("copy uses the native clipboard and download reports unsupported explicitly
   expect(app.clipboard() ?? "").toContain("relay.example.com");
 
   await app.press("id:net-config-deploy-download");
+  await app.waitFor("id:net-config-deploy-downloaded");
+  const saveCall = app.host.calls().find((call: any) => call.name === "host.save_file") as any;
+  expect(saveCall).toBeTruthy();
+  expect(saveCall.data.defaultName).toBe("docker-compose.yml");
+  expect(saveCall.data.title).toBe("下载 compose");
+  expect(saveCall.data.filters).toEqual(["*.yml"]);
+  expect(saveCall.data.content).toContain("relay.example.com");
+  expect(app.shows("id:net-config-deploy-download-failed")).toBe(false);
+});
+
+test("compose download reports cancel and failure without claiming success", async () => {
+  const { state, host } = makeHost({ saveFile: { saved: false } });
+  const app = await open("../../App.tsx", { host, width: 1100, height: 900, platform: "linux" });
+  await app.waitFor("id:net-config-state-empty");
+  await app.type("id:net-config-deploy-advertise", "relay.example.com");
+  await app.waitFor("id:net-config-deploy-output");
+
+  await app.press("id:net-config-deploy-download");
+  await app.waitFor("id:net-config-deploy-download-cancelled");
+  expect(app.shows("id:net-config-deploy-downloaded")).toBe(false);
+  expect(app.shows("id:net-config-deploy-download-failed")).toBe(false);
+
+  state.saveFile = new Error("disk full");
+  await app.press("id:net-config-deploy-download");
   await app.waitFor("id:net-config-deploy-download-failed");
   expect(app.texts().some((text) => text.includes("当前环境不支持下载"))).toBe(true);
+  expect(app.shows("id:net-config-deploy-downloaded")).toBe(false);
+
+  state.saveFile = { saved: true, path: "/tmp/x/docker-compose.yml" };
+  await app.press("id:net-config-deploy-download");
+  await app.waitFor("id:net-config-deploy-downloaded");
+  expect(app.shows("id:net-config-deploy-download-failed")).toBe(false);
 });
 
 test("import rejects invalid text and saves valid JSON via the center command", async () => {
@@ -605,4 +641,45 @@ test("mobile shows the scan entry as unavailable and imports pasted share links"
   const saved = invokeCalls(app, "net-config.relay.save")[0].data.args.config;
   expect(saved).toMatchObject({ peerId: PEER_ID, peerIdSha256: FINGERPRINT, source: "text" });
   await app.waitFor("id:net-config-import-ok");
+});
+
+test("overview stacks at 390pt and the two-column layout falls back to one column", async () => {
+  const { host } = makeHost({ relay: stored() });
+  const app = await open("../../App.tsx", { host, width: 1100, height: 900, platform: "linux" });
+  await app.waitFor("id:net-config-overview-probe");
+
+  const relayBox = app.layout("id:net-config-overview-relay")!;
+  const wanBox = app.layout("id:net-config-overview-wan")!;
+  const probeBox = app.layout("id:net-config-overview-probe")!;
+  expect(wanBox.y).toBe(relayBox.y);
+  expect(probeBox.y).toBe(relayBox.y);
+  expect(wanBox.x).toBeGreaterThan(relayBox.x);
+
+  const current = app.layout("id:net-config-current-card")!;
+  const deploy = app.layout("id:net-config-deploy")!;
+  expect(deploy.x).toBeGreaterThan(current.x + 100);
+  expect(deploy.y).toBe(current.y);
+
+  await app.setViewport(390, 844);
+  await app.waitUntil(() => {
+    const a = app.layout("id:net-config-overview-relay");
+    const b = app.layout("id:net-config-overview-wan");
+    const c = app.layout("id:net-config-overview-probe");
+    return !!a && !!b && !!c && b.y > a.y + 1 && c.y > b.y + 1;
+  });
+  const stackedCard = app.layout("id:net-config-current-card")!;
+  const stackedDeploy = app.layout("id:net-config-deploy")!;
+  expect(stackedDeploy.y).toBeGreaterThan(stackedCard.y + stackedCard.height - 1);
+  expect(stackedCard.x).toBeGreaterThanOrEqual(16);
+  expect(stackedCard.x + stackedCard.width).toBeLessThanOrEqual(390);
+});
+
+test("disclosure headers collapse and reopen their card body", async () => {
+  const { host } = makeHost();
+  const app = await open("../../App.tsx", { host, width: 1100, height: 900, platform: "linux" });
+  await app.waitFor("id:net-config-deploy-advertise");
+  await app.press("id:net-config-deploy-toggle");
+  await app.waitUntil(() => !app.shows("id:net-config-deploy-advertise"));
+  await app.press("id:net-config-deploy-toggle");
+  await app.waitFor("id:net-config-deploy-advertise");
 });

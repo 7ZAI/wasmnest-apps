@@ -1,3 +1,4 @@
+import { sha256Hex } from "./sha256";
 /**
  * 中继地址导入载荷——`wasmnest-relay print-addrs` 的消费方契约
  *
@@ -146,12 +147,13 @@ export function decodeEd25519PeerId(peerId: string): Uint8Array | null {
   return proto.subarray(4)
 }
 
-/** sha256 十六进制（WebCrypto；缺失时返回 null，由调用方显性失败） */
-async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
-  const subtle = globalThis.crypto?.subtle
-  if (!subtle) return null
-  const digest = await subtle.digest('SHA-256', bytes as unknown as BufferSource)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+/** sha256 十六进制（纯 TS 实现，见 `./sha256`；宿主无 WebCrypto / crypto 模块）。 */
+function fingerprintOf(bytes: Uint8Array): string | null {
+  try {
+    return sha256Hex(bytes)
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -162,7 +164,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
 export async function resolvePeerIdentity(peerId: string): Promise<RelayPeerIdentity | null> {
   const publicKey = decodeEd25519PeerId(peerId)
   if (!publicKey) return null
-  const fingerprint = await sha256Hex(publicKey)
+  const fingerprint = fingerprintOf(publicKey)
   if (!fingerprint) return null
   return { publicKey, fingerprint }
 }

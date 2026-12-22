@@ -58,6 +58,8 @@ const en: MessageSchema = {
   'relay.deploy.copyFailed': 'Copy failed: select the generated text manually',
   'relay.deploy.download': 'Download compose',
   'relay.deploy.downloadFailed': 'Download is unavailable here: copy the text and save it manually',
+  'relay.deploy.downloaded': 'docker-compose.yml saved',
+  'relay.deploy.downloadCancelled': 'Save cancelled',
   'relay.deploy.invalidAdvertise':
     'Invalid public host / IP: only domain names or IP literals, without paths or spaces',
   'relay.deploy.invalidPort': 'Invalid port: must be an integer between 1 and 65535',

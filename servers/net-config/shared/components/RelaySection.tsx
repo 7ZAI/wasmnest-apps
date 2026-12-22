@@ -6,10 +6,12 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorNotice,
+  MetaGrid,
   MetaItem,
   MonoText,
   SectionHeader,
-  Tag,
+  StatePill,
+  StatusText,
 } from "../ui";
 
 function accessLabel(store: NetConfigStore): string {
@@ -61,19 +63,19 @@ export function RelaySection(props: {
         aside={
           <View class="flex-row flex-wrap items-center gap-2">
             <If when={!!store.config()}>
-              <Tag tone="ok" testID="net-config-state-configured">
+              <StatePill testID="net-config-state-configured">
                 {t("relay.state.configured", { count: store.config()?.relayAddrs.length ?? 0 })}
-              </Tag>
+              </StatePill>
             </If>
             <If when={store.relayLoaded() && !store.config() && !store.relayError()}>
-              <Tag tone="muted" testID="net-config-state-empty">
+              <StatePill tone="muted" testID="net-config-state-empty">
                 {t("relay.state.empty")}
-              </Tag>
+              </StatePill>
             </If>
             <If when={store.relayCleared()}>
-              <Tag tone="ok" testID="net-config-relay-cleared">
+              <StatusText testID="net-config-relay-cleared">
                 {t("relay.import.cleared")}
-              </Tag>
+              </StatusText>
             </If>
           </View>
         }
@@ -84,11 +86,6 @@ export function RelaySection(props: {
           testID="net-config-load-error"
           message={t("relay.import.loadFailed")}
           detail={store.relayError()}
-          retryLabel={t("refresh")}
-          retryTestID="net-config-load-retry"
-          onRetry={() => {
-            void store.loadRelay();
-          }}
         />
       </If>
 
@@ -102,49 +99,52 @@ export function RelaySection(props: {
 
       <If when={!!store.config()}>
         <View testID="net-config-current" class="gap-3">
-          <View class="flex-row flex-wrap gap-3">
+          <MetaGrid>
             <MetaItem label={t("relay.current.peerId")} mono testID="net-config-current-peer-id">
               {store.config()?.peerId ?? ""}
             </MetaItem>
+            <View class="gap-0.5">
+              <Text class="text-xs text-muted-foreground">{t("relay.current.fingerprint")}</Text>
+              <Text
+                testID="net-config-current-fingerprint"
+                class="font-mono text-xs text-(--text-secondary)"
+              >
+                {store.config()?.peerIdSha256 ?? ""}
+              </Text>
+              <Text testID="net-config-current-verified" class="text-xs text-primary">
+                {t("relay.current.verified")}
+              </Text>
+            </View>
             <MetaItem label={t("relay.current.access")} testID="net-config-current-access">
               {accessLabel(store)}
             </MetaItem>
             <MetaItem label={t("relay.current.quota")} testID="net-config-current-quota">
               {quotaLabel(store)}
             </MetaItem>
-            <MetaItem label={t("relay.current.source")} testID="net-config-current-source">
-              {sourceLabel(store)}
-            </MetaItem>
             <If when={!!store.config()?.relayVersion}>
               <MetaItem label={t("relay.current.version")} mono>
                 {store.config()?.relayVersion ?? ""}
               </MetaItem>
             </If>
-            <MetaItem label={t("relay.current.importedAt")} mono testID="net-config-current-imported-at">
+            <MetaItem
+              label={t("relay.current.importedAt")}
+              mono
+              testID="net-config-current-imported-at"
+            >
               {store.config()?.importedAt ?? ""}
             </MetaItem>
-          </View>
-
-          <View class="gap-1">
-            <Text class="text-xs text-muted-foreground">{t("relay.current.fingerprint")}</Text>
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="font-mono text-xs text-foreground" testID="net-config-current-fingerprint">
-                {store.config()?.peerIdSha256 ?? ""}
-              </Text>
-              <Tag tone="ok" testID="net-config-current-verified">
-                {t("relay.current.verified")}
-              </Tag>
+            <MetaItem label={t("relay.current.source")} testID="net-config-current-source">
+              {sourceLabel(store)}
+            </MetaItem>
+            <View class="gap-0.5" style={{ gridColumn: "1 / -1" }}>
+              <Text class="text-xs text-muted-foreground">{t("relay.current.addrs")}</Text>
+              <View testID="net-config-current-addrs" class="gap-0.5">
+                <Each of={store.config()?.relayAddrs ?? []} key={(addr) => addr}>
+                  {(addr) => <MonoText>{addr()}</MonoText>}
+                </Each>
+              </View>
             </View>
-          </View>
-
-          <View class="gap-1">
-            <Text class="text-xs text-muted-foreground">{t("relay.current.addrs")}</Text>
-            <View testID="net-config-current-addrs" class="gap-1">
-              <Each of={store.config()?.relayAddrs ?? []} key={(addr) => addr}>
-                {(addr) => <MonoText>{addr()}</MonoText>}
-              </Each>
-            </View>
-          </View>
+          </MetaGrid>
 
           <View class="flex-row">
             <Button

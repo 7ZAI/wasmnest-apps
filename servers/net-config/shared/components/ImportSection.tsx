@@ -1,6 +1,6 @@
 import { platform, signal, Text, View } from "nsh";
 import type { NetConfigStore } from "../store";
-import { Button, Card, ErrorNotice, Hint, SectionHeader, Tag, TextField } from "../ui";
+import { Button, Card, Disclosure, ErrorNotice, StatusText, TextField } from "../ui";
 
 export function ImportSection(props: { store: NetConfigStore }) {
   const store = props.store;
@@ -16,59 +16,58 @@ export function ImportSection(props: { store: NetConfigStore }) {
 
   return (
     <Card testID="net-config-import">
-      <SectionHeader title={t("relay.import.title")} />
+      <Disclosure title={t("relay.import.title")} testID="net-config-import-toggle">
+        <TextField
+          value={text()}
+          onChange={(value) => text.set(value)}
+          placeholder={t("relay.import.placeholder")}
+          multiline
+          mono
+          accessibilityLabel={t("relay.import.title")}
+          testID="net-config-import-input"
+        />
 
-      <TextField
-        value={text()}
-        onChange={(value) => text.set(value)}
-        placeholder={t("relay.import.placeholder")}
-        multiline
-        accessibilityLabel={t("relay.import.title")}
-        testID="net-config-import-input"
-      />
-      <Hint>{t("relay.import.placeholder")}</Hint>
-
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          size="sm"
-          testID="net-config-import-submit"
-          disabled={store.relayBusy() || !text().trim()}
-          busy={store.relayBusy()}
-          onPress={() => void submit()}
-        >
-          {t("relay.import.submit")}
-        </Button>
-        <If when={!platform.desktop}>
+        <View class="flex-row flex-wrap items-center gap-2.5">
           <Button
             size="sm"
-            variant="secondary"
-            testID="net-config-scan"
-            onPress={() => scanUnavailable.set(true)}
+            testID="net-config-import-submit"
+            disabled={store.relayBusy() || !text().trim()}
+            busy={store.relayBusy()}
+            onPress={() => void submit()}
           >
-            {t("scan.open")}
+            {t("relay.import.submit")}
           </Button>
-        </If>
-        <If when={store.importOk()}>
-          <Tag tone="ok" testID="net-config-import-ok">
-            {t("relay.import.success")}
-          </Tag>
-        </If>
-      </View>
+          <If when={!platform.desktop}>
+            <Button
+              size="sm"
+              variant="secondary"
+              testID="net-config-scan"
+              onPress={() => scanUnavailable.set(true)}
+            >
+              {t("scan.open")}
+            </Button>
+          </If>
+          <If when={store.importOk()}>
+            <StatusText testID="net-config-import-ok">
+              {t("relay.import.success")}
+            </StatusText>
+          </If>
+        </View>
 
-      <If when={scanUnavailable()}>
-        <Text class="text-xs text-warning-ink" testID="net-config-scan-unavailable">
-          {t("scan.unavailable")}
-        </Text>
-      </If>
+        <If when={scanUnavailable()}>
+          <Text class="text-xs text-warning-ink" testID="net-config-scan-unavailable">
+            {t("scan.unavailable")}
+          </Text>
+        </If>
 
-      <If when={!!store.importError()}>
-        <ErrorNotice
-          testID="net-config-import-error"
-          message={t(store.importError()?.key ?? "")}
-          detail={store.importError()?.detail ?? null}
-        />
-      </If>
+        <If when={!!store.importError()}>
+          <ErrorNotice
+            testID="net-config-import-error"
+            message={t(store.importError()?.key ?? "")}
+            detail={store.importError()?.detail ?? null}
+          />
+        </If>
+      </Disclosure>
     </Card>
   );
 }

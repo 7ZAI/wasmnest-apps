@@ -9,6 +9,7 @@ import {
   Hint,
   MonoText,
   SectionHeader,
+  StatusText,
   Switch,
   Tag,
 } from "../ui";
@@ -52,7 +53,7 @@ export function WanPolicySection(props: {
       <If when={!!store.wanHostsError()}>
         <View class="gap-1" testID="net-config-wan-hosts-unavailable">
           <Text class="text-xs text-warning-ink">{t("wan.hostsUnavailable")}</Text>
-          <MonoText>{store.wanHostsError() ?? ""}</MonoText>
+          <MonoText class="text-warning-ink">{store.wanHostsError() ?? ""}</MonoText>
         </View>
       </If>
 
@@ -66,27 +67,28 @@ export function WanPolicySection(props: {
             {(row) => (
               <View
                 testID={`net-config-wan-row-${row().pluginId}`}
-                class="flex-row flex-wrap items-center justify-between gap-3 rounded-(--radius) border border-border bg-background px-3 py-2"
+                class="flex-row flex-wrap items-center justify-between gap-4 rounded-(--radius-button) bg-(--bg-hover) px-3.5 py-3"
               >
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Text
                     testID={`net-config-wan-name-${row().pluginId}`}
-                    class="text-sm font-medium text-foreground"
+                    class="text-sm font-semibold text-foreground"
                   >
                     {row().name}
                   </Text>
-                  <MonoText>{row().pluginId}</MonoText>
+                  <MonoText class="text-muted-foreground">{row().pluginId}</MonoText>
                 </View>
-                <View class="flex-row flex-wrap items-center gap-2">
+                <View class="flex-row flex-wrap items-center gap-3">
                   <Tag
                     testID={`net-config-wan-state-${row().pluginId}`}
+                    dot
                     tone={effectiveAllowWan(row().entry) ? "ok" : "muted"}
                   >
                     {effectiveAllowWan(row().entry) ? t("wan.state.allowed") : t("wan.state.blocked")}
                   </Tag>
                   <Text
                     testID={`net-config-wan-updated-${row().pluginId}`}
-                    class="text-xs text-muted-foreground"
+                    class="text-xs tabular-nums text-muted-foreground"
                   >
                     {row().entry.updatedAt || "—"}
                   </Text>
@@ -109,10 +111,12 @@ export function WanPolicySection(props: {
       <If when={store.wanOrphanRows().length > 0}>
         <View
           testID="net-config-wan-orphans"
-          class="gap-2 rounded-(--radius) border border-border bg-background p-3"
+          class="gap-2 rounded-(--radius-button) border border-dashed border-(--border-strong) bg-card px-3.5 py-3"
         >
           <View class="flex-row flex-wrap items-center gap-2">
-            <Text class="text-sm font-medium text-foreground">{t("wan.orphanTitle")}</Text>
+            <Text class="text-xs font-semibold text-(--text-secondary)">
+              {t("wan.orphanTitle")}
+            </Text>
             <Tag>{String(store.wanOrphanRows().length)}</Tag>
           </View>
           <Hint>{t("wan.orphanHint", { count: store.wanOrphanRows().length })}</Hint>
@@ -120,10 +124,12 @@ export function WanPolicySection(props: {
             {(row) => (
               <View
                 testID={`net-config-wan-orphan-row-${row().pluginId}`}
-                class="flex-row flex-wrap items-center justify-between gap-2"
+                class="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
               >
-                <MonoText>{row().pluginId}</MonoText>
-                <Text class="text-xs text-muted-foreground">{row().entry.updatedAt || "—"}</Text>
+                <MonoText class="text-muted-foreground">{row().pluginId}</MonoText>
+                <Text class="text-xs tabular-nums text-muted-foreground">
+                  {row().entry.updatedAt || "—"}
+                </Text>
               </View>
             )}
           </Each>
@@ -142,9 +148,9 @@ export function WanPolicySection(props: {
       </If>
 
       <If when={store.wanClearedCount() > 0}>
-        <Tag tone="ok" testID="net-config-wan-orphans-cleared">
+        <StatusText testID="net-config-wan-orphans-cleared">
           {t("wan.orphanCleared", { count: store.wanClearedCount() })}
-        </Tag>
+        </StatusText>
       </If>
 
       <ConfirmDialog

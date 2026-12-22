@@ -11,10 +11,10 @@
  * 用法：
  * ```bash
  * cd servers/net-config/desktop
- * pnpm run dev:host
- * pnpm run dev:host -- --host <平台仓>/wasmnest-desktop/dist/host-desktop
- * pnpm run dev:host -- --plugins-dir .dev-host/plugins
- * pnpm run dev:host -- --skip-build
+ * node scripts/dev-host.js
+ * node scripts/dev-host.js --host <平台仓>/wasmnest-desktop/dist/host-desktop
+ * node scripts/dev-host.js --plugins-dir .dev-host/plugins
+ * node scripts/dev-host.js --skip-build
  * ```
  *
  * 宿主窗口起来后进入本 app：平台仓 `useShellApps.ts` 的 SURFACE_ROUTES 已登记
@@ -51,7 +51,7 @@ const skipBuild = argv.includes('--skip-build')
 for (const removed of ['--dev-run', '--solo']) {
   if (argv.includes(removed)) {
     console.error(`[dev-host] ✗ ${removed} 已移除：dev-host 只走宿主构建产物一条路径。`)
-    console.error('[dev-host]   需要真宿主请先打包：cd <平台仓>/wasmnest-desktop && pnpm run host:pack')
+    console.error('[dev-host]   需要真宿主请先打包：cd <平台仓>/wasmnest-desktop && nsh package --target linux')
     process.exit(1)
   }
 }
@@ -177,24 +177,8 @@ function hostExpectations() {
     process.exit(1)
   }
   return {
-    sdkVersion: installedSdkVersion() || lock.sdkVersion,
+    sdkVersion: lock.sdkVersion,
     witVersion: lock.witVersion,
     mountContract: lock.mountContract,
-  }
-}
-
-/** 本 app 依赖里实际安装的桌面 SDK 版本（未装依赖 = 拿不到，退回 lock 的期望值） */
-function installedSdkVersion() {
-  try {
-    const pkg = join(
-      APP_ROOT,
-      'node_modules',
-      '@binblink',
-      'wasmnest-plugin-sdk-desktop',
-      'package.json',
-    )
-    return JSON.parse(readFileSync(pkg, 'utf-8')).version
-  } catch {
-    return null
   }
 }

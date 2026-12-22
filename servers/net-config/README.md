@@ -41,7 +41,7 @@
 | `shared/logic.ts` | 命令名、探测错误拆解、WAN 分桶、落盘形态转换等纯逻辑 |
 | `shared/relay/` | `relayImport.ts`（导入校验）、`relayDeploy.ts`（部署文本）、`relayShare.ts`（`wasmnest://relay-config/` 分享解析） |
 | `shared/i18n/` | zh-CN / en 文案（含移动分享 / 扫码键）与轻量翻译器 |
-| `shared/ui.tsx` | 应用自有 styled 组件层（Button / TextField / Switch / ConfirmDialog / Card / Tag / ErrorNotice…） |
+| `shared/ui/` | 应用自有 styled 组件层（Button / TextField / Switch / ConfirmDialog / Card / Tag / ErrorNotice…） |
 | `shared/components/` | Overview、RelaySection、DeploySection、ImportSection、ProbeSection、WanPolicySection |
 | `desktop/` / `mobile/` | 端入口（`App.tsx`）、`nsh.json`、`theme.json`、`plugin.json`、构建脚本、无头测试；Rust crate 在 `desktop/rust/`（移动构建脚本复用同一 crate） |
 | `DESIGN.md` | 设计系统与动效清单 |
@@ -54,8 +54,8 @@ cd servers/net-config/desktop && nsh check && nsh test
 cd servers/net-config/mobile && nsh check && nsh test
 
 # 构建插件产物（bundle.js + plugin.json + icon.svg + wasm，默认写 .build/plugins/com.wasmnest.net-config/）
-cd servers/net-config/desktop && pnpm run build
-cd servers/net-config/mobile && pnpm run build
+cd servers/net-config/desktop && node scripts/build.js
+cd servers/net-config/mobile && node scripts/build.js
 
 # Rust native 单测（共享 crate）
 cargo test --offline --manifest-path servers/net-config/desktop/rust/Cargo.toml
@@ -66,11 +66,11 @@ node scripts/run-apps.mjs test:run --only=servers/net-config
 
 NSH 界面构建只需要 `nsh` CLI；Rust 后端使用 pinned nightly 工具链（`wasm32-wasip3`）与已发布
 `wasmnest-plugin-api =0.0.5`。界面通过 `shared/nsh-sdk` 经闭合 `host.call` 契约访问
-`app.invoke` / `host.plugin_list_loaded` / `app.backResult` / `route`。
+`app.invoke` / `host.plugin_list_loaded` / `host.save_file` / `app.backResult` / `route`。
 
 ## 与旧 WebView/Vue 版本的差异与已知缺口
 
 - 界面由 Vue + Vite 改为 NSH TSX `bundle.js`，移除 `entry.ts` / `appContext.ts` / Vue 组件 / preview / Vite / Vitest 配置与依赖。
-- 桌面复制部署文本走 NSH 原生 `Clipboard`（`nsh.json` 声明 `capabilities.clipboard`）；「下载 compose」：宿主闭合白名单没有保存文件能力（H5 未落地），按钮保留并**显性报失败**，不显示下载成功假象。
+- 桌面复制部署文本走 NSH 原生 `Clipboard`（`nsh.json` 声明 `capabilities.clipboard`）；「下载 compose」恢复为宿主原生保存对话框 `host.save_file`（双端 `nsh.json` 的 `capabilities.host` 已声明），成功 / 取消 / 失败三态显性呈现，不显示下载成功假象。
 - 移动扫码导入：NSH 宿主没有相机 / 二维码能力（H4 未落地），扫码入口显式提示「暂不支持扫码导入」；保留文本导入，并把粘贴的 `wasmnest://relay-config/...` 分享链接直接解析导入。
-- 视觉截图 / 真宿主窗口验收尚未在本机完成（仅完成 `nsh check` / `nsh test` / 构建验证），见 DESIGN.md 验证记录。
+- 真实宿主窗口已目验（明 / 暗 × 1440×900 / 1280×800 / 390×844；截图与索引见 `.scratch/2026-12-21-ui-parity/shots/net-config/`）；Tauri 宿主窗口实跑待 G1；移动真机未验（H7）。见 DESIGN.md 验证记录。

@@ -11,7 +11,8 @@
       "app.invoke",
       "app.backResult",
       "route",
-      "host.plugin_list_loaded"
+      "host.plugin_list_loaded",
+      "host.save_file"
     ],
     "clipboard": true
   }

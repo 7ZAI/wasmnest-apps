@@ -57,6 +57,8 @@ const zhCN: MessageSchema = {
   'relay.deploy.copyFailed': '复制失败：请手动选择生成的文本',
   'relay.deploy.download': '下载 compose',
   'relay.deploy.downloadFailed': '当前环境不支持下载：请复制文本自行保存',
+  'relay.deploy.downloaded': 'docker-compose.yml 已保存',
+  'relay.deploy.downloadCancelled': '已取消保存',
   'relay.deploy.invalidAdvertise': '对外域名 / IP 不合法：只接受域名或 IP 字面量，不含路径与空格',
   'relay.deploy.invalidPort': '端口不合法：必须是 1–65535 的整数',
   'relay.deploy.invalidTag': '镜像版本不合法：只接受 Docker 标签字符（字母 / 数字 / _ . -）',
