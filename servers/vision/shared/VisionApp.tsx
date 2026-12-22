@@ -1,4 +1,4 @@
-import { cleanup, platform, Scroll, Text, View, windowSize } from 'nsh'
+import { cleanup, platform, Scroll, Text, View } from 'nsh'
 import { createHostBridge } from '../../../shared/nsh-sdk/index'
 import { LocalCard } from './components/LocalCard'
 import { ModeCard } from './components/ModeCard'
@@ -7,9 +7,9 @@ import { RemoteCard } from './components/RemoteCard'
 import { TestCard } from './components/TestCard'
 import { errorKeyOf } from './errors'
 import { normalizeLocale } from './i18n'
-import { formErrorKey } from './labels'
+import { formErrorKey, readinessLabelKey, readinessTone } from './labels'
 import { createVisionStore } from './store'
-import { Button, Card, Hint, Notice, SectionHeader } from './ui'
+import { Button, Card, Hint, Notice, SectionHeader, Tag } from './ui'
 
 function isMobilePlatform(value: string): boolean {
   return value === 'android' || value === 'ios' || value === 'mobile'
@@ -21,7 +21,6 @@ export function VisionApp() {
   const mobile = !platform.desktop || isMobilePlatform(bridge.params.platform)
   const store = createVisionStore(bridge, { mobile })
   const t = store.t
-  const wide = () => platform.desktop && windowSize().width >= 900
 
   bridge.onLocaleChange((value) => store.locale.set(normalizeLocale(value)))
   bridge.onThemeChange((theme) => store.theme.set(theme))
@@ -39,32 +38,67 @@ export function VisionApp() {
     const key = formErrorKey(store.formError())
     return key ? t(key) : null
   }
+  const readiness = () => store.remoteReadiness()
+  const actions = () => (
+    <View class="flex-row flex-wrap items-center gap-2">
+      <Button
+        variant="primary"
+        testID="vision-save"
+        disabled={store.saving()}
+        busy={store.saving()}
+        onPress={() => {
+          void store.save()
+        }}
+      >
+        {store.saving() ? t('saving') : t('save')}
+      </Button>
+      <Button
+        testID="vision-probe"
+        disabled={store.probing()}
+        busy={store.probing()}
+        onPress={() => {
+          void store.probe()
+        }}
+      >
+        {store.probing() ? t('probing') : t('probe')}
+      </Button>
+    </View>
+  )
 
   return (
     <View class="flex-1 bg-background" testID="vision-page">
-      <Scroll
-        class="flex-1"
-        contentClass={`items-center ${wide() ? 'gap-5 p-6' : 'gap-4 p-3'}`}
-      >
-        <View class={`w-full gap-4 ${wide() ? 'max-w-5xl' : ''}`}>
+      <Scroll class="flex-1" contentClass="items-center">
+        <View class="w-full max-w-[1180px] gap-4 px-[22px] pt-[22px] pb-10">
           <View class="flex-row items-start justify-between gap-3">
-            <View class="flex-1 gap-1">
-              <Text role="header" class="text-xl font-semibold text-foreground">
+            <View class="min-w-0 flex-1 gap-1">
+              <Text
+                role="header"
+                testID="vision-title"
+                class={`${mobile ? 'text-lg' : 'text-xl'} font-semibold text-foreground`}
+              >
                 {t('title')}
               </Text>
-              <Text class="text-sm text-muted-foreground">{t('subtitle')}</Text>
+              <Text class="text-xs leading-relaxed text-muted-foreground">{t('subtitle')}</Text>
             </View>
-            <Button
-              size="sm"
-              testID="vision-refresh"
-              disabled={store.loading()}
-              busy={store.loading()}
-              onPress={() => {
-                void store.load()
-              }}
-            >
-              {t('refresh')}
-            </Button>
+            <If when={mobile}>
+              <Tag
+                testID="vision-header-readiness"
+                tone={readinessTone(readiness())}
+                label={t(readinessLabelKey(readiness()))}
+              />
+            </If>
+            <If when={!mobile}>
+              <Button
+                testID="vision-refresh"
+                disabled={store.loading()}
+                busy={store.loading()}
+                onPress={() => {
+                  void store.load()
+                }}
+              >
+                {t('refresh')}
+              </Button>
+            </If>
           </View>
 
           <If when={!!store.error()}>
@@ -76,14 +110,12 @@ export function VisionApp() {
             />
           </If>
           <If when={!store.error() && store.saved()}>
-            <Notice tone="success" testID="vision-saved" title={t('saved')} />
+            <Hint tone="success" testID="vision-saved">
+              {t('saved')}
+            </Hint>
           </If>
           <If when={!!formErrorText()}>
-            <Notice
-              tone="error"
-              testID="vision-form-error"
-              title={formErrorText() ?? ''}
-            />
+            <Notice tone="error" testID="vision-form-error" title={formErrorText() ?? ''} />
           </If>
           <If when={mobile && !!store.cryptoInitError()}>
             <Notice
@@ -105,47 +137,25 @@ export function VisionApp() {
               />
             </Card>
           </If>
+          <If when={mobile}>
+            <RemoteCard store={store} mobile actions={actions()} />
+          </If>
 
           <If when={!mobile}>
             <ModeCard store={store} />
           </If>
-
           <If when={!mobile}>
-            <View class={wide() ? 'flex-row items-start gap-4' : 'gap-4'}>
-              <LocalCard store={store} />
-              <RemoteCard store={store} />
-            </View>
+            <LocalCard store={store} />
           </If>
-          <If when={mobile}>
+          <If when={!mobile}>
             <RemoteCard store={store} />
           </If>
-
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              testID="vision-save"
-              disabled={store.saving()}
-              busy={store.saving()}
-              onPress={() => {
-                void store.save()
-              }}
-            >
-              {store.saving() ? t('saving') : t('save')}
-            </Button>
-            <Button
-              testID="vision-probe"
-              disabled={store.probing()}
-              busy={store.probing()}
-              onPress={() => {
-                void store.probe()
-              }}
-            >
-              {store.probing() ? t('probing') : t('probe')}
-            </Button>
-          </View>
+          <If when={!mobile}>
+            {actions()}
+          </If>
 
           <TestCard store={store} />
-          <RecordsCard store={store} />
+          <RecordsCard store={store} mobile={mobile} />
         </View>
       </Scroll>
     </View>

@@ -1,7 +1,7 @@
 import { MODE_OPTIONS } from '../form'
 import type { Mode } from '../types'
 import type { VisionStore } from '../store'
-import { Card, SectionHeader, Segmented } from '../ui'
+import { Card, ChoiceGroup, SectionHeader } from '../ui'
 
 export function ModeCard(props: { store: VisionStore }) {
   const store = props.store
@@ -15,7 +15,7 @@ export function ModeCard(props: { store: VisionStore }) {
   return (
     <Card testID="vision-mode-card">
       <SectionHeader title={t('mode')} hint={t('modeHint')} />
-      <Segmented
+      <ChoiceGroup
         ariaLabel={t('mode')}
         value={store.form().mode}
         items={items()}

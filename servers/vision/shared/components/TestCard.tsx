@@ -1,4 +1,4 @@
-import { Text, View } from 'nsh'
+import { Image, Text, View } from 'nsh'
 import { formatBytes } from '../format'
 import { providerLabel } from '../labels'
 import type { VisionStore } from '../store'
@@ -9,26 +9,31 @@ export function TestCard(props: { store: VisionStore }) {
   const t = store.t
   const image = () => store.image()
   const result = () => store.result()
+  const imageLabel = () =>
+    t('imageSelected', {
+      mime: image()?.mime ?? '',
+      size: formatBytes(image()?.bytes ?? 0),
+    })
   return (
     <Card testID="vision-test-card">
       <SectionHeader title={t('testTitle')} hint={t('testHint')} />
 
-      <View class="gap-2 rounded-(--radius) border border-dashed border-border bg-background p-3">
+      <View class="gap-2 rounded-(--radius-card) border border-dashed border-(--border-strong) bg-background p-3.5">
         <If
           when={!!image()}
           else={<Hint testID="vision-no-image">{t('noImage')}</Hint>}
         >
-          <Hint testID="vision-image-info">
-            {t('imageSelected', {
-              mime: image()?.mime ?? '',
-              size: formatBytes(image()?.bytes ?? 0),
-            })}
-          </Hint>
+          <Image
+            testID="vision-image-preview"
+            src={image()?.dataUrl}
+            accessibilityLabel={imageLabel()}
+            style={{ maxWidth: '100%', maxHeight: 260, objectFit: 'contain' }}
+            class="rounded-(--radius-button) border border-border"
+          />
         </If>
         <View class="flex-row flex-wrap items-center gap-2">
           <Button
             testID="vision-pick-image"
-            size="sm"
             disabled={store.picking()}
             busy={store.picking()}
             onPress={() => {
@@ -44,8 +49,6 @@ export function TestCard(props: { store: VisionStore }) {
           <If when={!!image()}>
             <Button
               testID="vision-clear-image"
-              size="sm"
-              variant="ghost"
               onPress={() => store.clearImage()}
             >
               {t('clearImage')}
@@ -53,6 +56,9 @@ export function TestCard(props: { store: VisionStore }) {
           </If>
         </View>
         <Hint>{t('imageHint')}</Hint>
+        <If when={!!image()}>
+          <Hint testID="vision-image-info">{imageLabel()}</Hint>
+        </If>
       </View>
 
       <Field
@@ -79,8 +85,8 @@ export function TestCard(props: { store: VisionStore }) {
         </Button>
       </View>
 
-      <View class="gap-2 border-t border-border pt-3">
-        <Text role="header" class="text-sm font-semibold text-foreground">
+      <View class="gap-1.5">
+        <Text role="header" class="text-[13px] font-semibold text-foreground">
           {t('result')}
         </Text>
         <If
@@ -96,12 +102,11 @@ export function TestCard(props: { store: VisionStore }) {
               size: formatBytes(result()?.imageBytes ?? 0),
             })}
           </Hint>
-          <Text
-            testID="vision-result"
-            class="text-sm leading-relaxed text-foreground"
-          >
-            {result()?.text ?? ''}
-          </Text>
+          <View class="min-h-[54px] w-full rounded-(--radius-button) border border-dashed border-(--border-strong) bg-background px-3 py-2.5">
+            <Text testID="vision-result" class="text-[13px] leading-relaxed text-foreground">
+              {result()?.text ?? ''}
+            </Text>
+          </View>
         </If>
       </View>
     </Card>

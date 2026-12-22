@@ -38,10 +38,6 @@ export function readinessTone(readiness: string): TagTone {
   switch (readiness) {
     case 'ready':
       return 'ok'
-    case 'missing-credentials':
-    case 'credential-unreadable':
-    case 'not-configured':
-      return 'warn'
     default:
       return 'muted'
   }

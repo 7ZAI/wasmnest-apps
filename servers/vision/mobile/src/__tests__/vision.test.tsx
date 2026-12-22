@@ -108,11 +108,25 @@ test("mobile initializes the credential key, then loads settings, probe and reco
   const { app, state, storage } = await openMobile();
   await app.waitFor("id:vision-remote-card");
   await app.waitFor("id:vision-readiness");
+  await app.waitFor("id:vision-header-readiness");
+  await app.waitFor("id:vision-probe-endpoint");
+  expect(app.shows("id:vision-refresh")).toBe(false);
   expect(app.texts()).toContain("图像识别服务");
   expect(app.texts()).toContain("移动端不支持本地识别");
   expect(app.texts()).toContain("就绪");
   expect(app.shows("id:vision-local-card")).toBe(false);
   expect(app.shows("id:vision-mode-card")).toBe(false);
+
+  const provider = app.layout("id:vision-provider-trigger")!;
+  const maxTokens = app.layout("id:vision-max-tokens")!;
+  expect(maxTokens.y).toBeGreaterThan(provider.y);
+  expect(maxTokens.x).toBe(provider.x);
+  const remoteCard = app.layout("id:vision-remote-card")!;
+  const saveButton = app.layout("id:vision-save")!;
+  expect(saveButton.y).toBeGreaterThan(provider.y);
+  expect(saveButton.y).toBeLessThan(remoteCard.y + remoteCard.height);
+  await app.waitFor("id:vision-record-vj-1");
+  await app.waitFor("id:vision-record-status-vj-1");
 
   const init = state.calls.find((call) => call.command === "vision.crypto-init");
   expect(init).toBeDefined();

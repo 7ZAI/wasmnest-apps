@@ -74,7 +74,7 @@
 | `shared/store.ts`                                      | signal store：设置 / 探测 / 识别 / 记录 / 图片选择与凭据初始化 |
 | `shared/form.ts` / `errors.ts` / `credentialKey.ts`    | 设置表单与补丁校验、错误分类与宿主信封可读化、凭据密钥持久化   |
 | `shared/components/` / `shared/labels.ts` / `shared/format.ts` | 分区卡片、展示映射与格式化                              |
-| `shared/i18n/` / `shared/ui.tsx`                       | 双端文案与轻量翻译器；应用自有 styled 组件层                  |
+| `shared/i18n/` / `shared/ui/`                       | 双端文案与轻量翻译器；应用自有 styled 组件层                  |
 | `desktop/` / `mobile/`                                 | NSH 入口 `App.tsx`、`nsh.json`、`theme.json`、`plugin.json`、构建脚本与无头测试 |
 
 ### 关键约定
@@ -110,7 +110,7 @@
 - **共享核**：50 个（设置 / 路由 / 图片 / 选图校验 / 请求 / 供应商请求与响应 / 错误 / 记录）。
 - **桌面插件**：20 个（任务表 / 设置 / 命令 / 选图拒绝路径 / 远端链路约束）。
 - **移动插件**：21 个（设置 / 凭据 / 探测 / 本地拒绝 / 识别 / 记录 / 选图拒绝路径）。
-- **NSH 界面**：桌面 27 项（纯逻辑 20 + 无头界面 7）、移动 27 项（纯逻辑 20 + 无头界面 7）；`nsh check`、`nsh test` 与 `pnpm run build` 均通过。
+- **NSH 界面**：桌面 30 项（纯逻辑 20 + 无头界面 10）、移动 27 项（纯逻辑 20 + 无头界面 7）；`nsh check`、`nsh test` 与 `nsh build` 通过（桌面产物以等价步骤更新 `.build/plugins/com.wasmnest.vision`）。
 - **选图**：新增后端命令 `vision.pick-image`（`platform_pick_files` + `fs_stat` / `fs_read`，校验 MIME 与 8 MiB 上限，返回 `{ mime, dataBase64, bytes }` 或稳定错误码）；`plugin.json` 增补 `fs:pick` / `fs:read` 权限与命令声明。已知平台限制：发布版 SDK 0.0.5 的 `HostFs::fs_read` 只返回 UTF-8 文本，二进制图片在真实宿主会落到 `image-read-failed`；宿主未装配选择器（当前 NSH host-real `platform_picker: None`）时返回 `pick-unavailable`——界面都显性提示，不伪造图片。
 - **桌面页面命令错误语义**：NSH `host.call` 信封不携带技术明细，桌面页面命令把业务失败包装为 `{ ok: false, error: { kind, message } }` 成功回执以保留稳定错误分类；互调 API 仍返回 `Err` 串，成功回执形状不变。
 - **真实宿主目验**：真实供应商凭据与本地 Ollama 属外网 / 本机依赖，按服务页人工步骤验证。
@@ -135,7 +135,8 @@
 - 识别调用带 `{ timeout: 120000 }`（桌面 `recognize-submit` / 移动 `recognize-remote`），避免超过 `host.call` 默认 30 秒被截断；桌面结果仍走 `recognize-result` 两段式。
 - 移动端凭据密钥持久化从 WebView `localStorage` 改为经 `app.storage.get/set`（`nsh.json` 声明 `app.storage.get/set`）保存 32 字节 hex 密钥，启动时调用 `vision.crypto-init`；存储不可用时退化为会话密钥并显性提示。
 - 选图：前后端走 `vision.pick-image`，`plugin.json` 增补 `fs:pick` / `fs:read` 权限；`pick-unavailable` / `image-invalid` / `image-too-large` / `image-read-failed` 均有对应文案；native 单测覆盖拒绝路径。
-- 已知缺口：真实宿主窗口截图 / 明暗视觉核对未在本机执行（仅无头验证）；真实宿主选择器未装配（`platform_picker: None`）且 SDK 0.0.5 `fs_read` 仅支持 UTF-8 文本，真实选图需平台侧补齐二进制读取 / 选择器能力；移动真机验收受 Android 嵌套 `AppView` 平台前置阻塞。
+- 2026-12-22 UI 对齐：按 Tauri `VisionView.vue` 逐屏重排（单选卡模式、复选行、卡内双列字段、记录表容器折叠、移动端就绪徽标与卡内操作区），真实宿主 1440/1280/390 明暗截图与对照见 `.scratch/2026-12-21-ui-parity/shots/vision/INDEX.md` 与 `DESIGN.md`。
+- 已知缺口：真实宿主选择器未装配（`platform_picker: None`）且 SDK 0.0.5 `fs_read` 仅支持 UTF-8 文本，真实选图需平台侧补齐二进制读取 / 选择器能力；移动真机验收受 Android 嵌套 `AppView`（H7）平台前置阻塞；Tauri 宿主窗口实跑待 G1。
 
 ## 相关文档
 

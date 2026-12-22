@@ -1,12 +1,13 @@
+import { View } from 'nsh'
 import type { VisionStore } from '../store'
-import { Card, Field, SectionHeader, Switch, Tag } from '../ui'
+import { Card, CheckboxRow, Field, SectionHeader, Tag } from '../ui'
 
 export function LocalCard(props: { store: VisionStore }) {
   const store = props.store
   const t = store.t
   const localReady = () => store.localProbe()?.available === true
   return (
-    <Card testID="vision-local-card" class="flex-1">
+    <Card testID="vision-local-card">
       <SectionHeader
         title={t('local')}
         hint={t('localHint')}
@@ -18,29 +19,38 @@ export function LocalCard(props: { store: VisionStore }) {
           />
         }
       />
-      <Switch
+      <CheckboxRow
         testID="vision-local-enabled"
         checked={store.form().localEnabled}
         onChange={(checked) => store.updateForm({ localEnabled: checked })}
       >
         {t('enabled')}
-      </Switch>
-      <Field
-        label={t('localEndpoint')}
-        value={store.form().localEndpoint}
-        onChange={(value) => store.updateForm({ localEndpoint: value })}
-        placeholder="http://127.0.0.1:11434/api/chat"
-        hint={t('localEndpointHint')}
-        testID="vision-local-endpoint"
-      />
-      <Field
-        label={t('localModel')}
-        value={store.form().localModel}
-        onChange={(value) => store.updateForm({ localModel: value })}
-        placeholder="qwen2.5vl:7b"
-        hint={t('localModelHint')}
-        testID="vision-local-model"
-      />
+      </CheckboxRow>
+      <View
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+          gap: 12,
+          alignItems: 'start',
+        }}
+      >
+        <Field
+          label={t('localEndpoint')}
+          value={store.form().localEndpoint}
+          onChange={(value) => store.updateForm({ localEndpoint: value })}
+          placeholder="http://127.0.0.1:11434/api/chat"
+          hint={t('localEndpointHint')}
+          testID="vision-local-endpoint"
+        />
+        <Field
+          label={t('localModel')}
+          value={store.form().localModel}
+          onChange={(value) => store.updateForm({ localModel: value })}
+          placeholder="qwen2.5vl:7b"
+          hint={t('localModelHint')}
+          testID="vision-local-model"
+        />
+      </View>
       <Field
         label={t('localKey')}
         value={store.form().localApiKey}
@@ -51,13 +61,14 @@ export function LocalCard(props: { store: VisionStore }) {
         testID="vision-local-key"
       />
       <If when={store.hasLocalKey()}>
-        <Switch
+        <CheckboxRow
+          muted
           testID="vision-clear-local-key"
           checked={store.form().clearLocalKey}
           onChange={(checked) => store.updateForm({ clearLocalKey: checked })}
         >
           {t('localKeyClear')}
-        </Switch>
+        </CheckboxRow>
       </If>
     </Card>
   )

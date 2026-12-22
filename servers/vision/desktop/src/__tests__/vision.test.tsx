@@ -22,6 +22,7 @@ function makeHost(overrides: Record<string, unknown> = {}) {
     result: jobResult() as any,
     failEnvelope: false as boolean,
     settingsGet: null as any,
+    probeFail: false as boolean,
   };
   const handlers: Record<string, unknown> = {
     route: () => undefined,
@@ -64,6 +65,9 @@ function makeHost(overrides: Record<string, unknown> = {}) {
           return next;
         }
         case "vision.channels-probe":
+          if (state.probeFail) {
+            return { ok: false, error: { kind: "network", message: "probe failed" } };
+          }
           return state.probeView;
         case "vision.records-list":
           return state.records;
@@ -105,7 +109,10 @@ test("renders settings, probe and records through app.invoke", async () => {
   expect(app.texts()).toContain("未启用");
   await app.waitFor("id:vision-record-vj-1");
   expect(app.texts().some((text) => text.includes("qwen-vl-max-latest"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("3 字符数"))).toBe(true);
+  expect(app.texts()).toContain("字符数");
+  expect(app.texts()).toContain("3");
+  expect(app.texts()).toContain("120 ms");
+  await app.waitFor("id:vision-records-header");
 
   const commands = state.calls.map((call) => call.command);
   expect(commands).toContain("vision.settings-get");
@@ -256,4 +263,91 @@ test("clearing a stored key sends an empty apiKey", async () => {
   );
   const save = harness.state.calls.find((call) => call.command === "vision.settings-set");
   expect(save?.args.apiKey).toBe("");
+});
+
+test("wide and narrow widths follow the Tauri card and field layout", async () => {
+  const wide = await openDesktop();
+  await wide.app.waitFor("id:vision-local-card");
+  const auto = wide.app.layout("id:vision-mode-auto")!;
+  const localOnly = wide.app.layout("id:vision-mode-local-only")!;
+  const remoteOnly = wide.app.layout("id:vision-mode-remote-only")!;
+  expect(localOnly.y).toBe(auto.y);
+  expect(remoteOnly.y).toBe(auto.y);
+  expect(localOnly.x).toBeGreaterThan(auto.x);
+  expect(remoteOnly.x).toBeGreaterThan(localOnly.x);
+
+  const localCard = wide.app.layout("id:vision-local-card")!;
+  const remoteCard = wide.app.layout("id:vision-remote-card")!;
+  expect(remoteCard.y).toBeGreaterThan(localCard.y);
+  expect(remoteCard.x).toBe(localCard.x);
+
+  const localEndpoint = wide.app.layout("id:vision-local-endpoint")!;
+  const localModel = wide.app.layout("id:vision-local-model")!;
+  expect(localModel.y).toBe(localEndpoint.y);
+  expect(localModel.x).toBeGreaterThan(localEndpoint.x);
+
+  const provider = wide.app.layout("id:vision-provider-trigger")!;
+  const maxTokens = wide.app.layout("id:vision-max-tokens")!;
+  expect(maxTokens.y).toBe(provider.y);
+  expect(maxTokens.x).toBeGreaterThan(provider.x);
+
+  const endpoint = wide.app.layout("id:vision-endpoint")!;
+  const model = wide.app.layout("id:vision-model")!;
+  expect(model.y).toBe(endpoint.y);
+  expect(model.x).toBeGreaterThan(endpoint.x);
+
+  await wide.app.waitFor("id:vision-records-header");
+  await wide.app.press("id:vision-mode-remote-only");
+  await wide.app.press("id:vision-save");
+  await wide.app.waitUntil(() =>
+    wide.state.calls.some((call) => call.command === "vision.settings-set"),
+  );
+  const save = wide.state.calls.find((call) => call.command === "vision.settings-set");
+  expect(save?.args.mode).toBe("remote-only");
+
+  const harness = makeHost();
+  const narrow = await open("../../App.tsx", {
+    host: harness.host,
+    width: 390,
+    height: 844,
+    platform: "linux",
+  });
+  await narrow.waitFor("id:vision-local-card");
+  const singleAuto = narrow.layout("id:vision-mode-auto")!;
+  const singleLocal = narrow.layout("id:vision-mode-local-only")!;
+  expect(singleLocal.y).toBeGreaterThan(singleAuto.y);
+  expect(singleLocal.x).toBe(singleAuto.x);
+  const singleEndpoint = narrow.layout("id:vision-local-endpoint")!;
+  const singleModel = narrow.layout("id:vision-local-model")!;
+  expect(singleModel.y).toBeGreaterThan(singleEndpoint.y);
+  expect(singleModel.x).toBe(singleEndpoint.x);
+  await narrow.waitFor("id:vision-record-vj-1");
+  expect(narrow.shows("id:vision-records-header")).toBe(false);
+  expect(narrow.texts()).toContain("时间");
+});
+
+test("probe failure is classified and keeps the loaded records", async () => {
+  const harness = makeHost();
+  const app = await open("../../App.tsx", {
+    host: harness.host,
+    width: 1100,
+    height: 900,
+    platform: "linux",
+  });
+  await app.waitFor("id:vision-remote-card");
+  harness.state.probeFail = true;
+  await app.press("id:vision-probe");
+  await app.waitFor("id:vision-error");
+  expect(app.texts().some((text) => text.includes("网络请求失败"))).toBe(true);
+  expect(app.shows("id:vision-record-vj-1")).toBe(true);
+});
+
+test("picked image shows a preview and clearing removes it", async () => {
+  const { app } = await openDesktop();
+  await app.waitFor("id:vision-test-card");
+  await app.press("id:vision-pick-image");
+  await app.waitFor("id:vision-image-preview");
+  await app.press("id:vision-clear-image");
+  await app.waitFor("id:vision-no-image");
+  expect(app.shows("id:vision-image-preview")).toBe(false);
 });
