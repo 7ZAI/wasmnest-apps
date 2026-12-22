@@ -1,6 +1,5 @@
 import { Text, View } from "nsh";
 import type { LanbitouStore } from "../store";
-import { Hint } from "../ui";
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -16,10 +15,16 @@ export function StatusBar(props: { store: LanbitouStore }) {
   const updatedAt = () => (store.archiveView() ? null : (store.activeNote()?.updatedAt ?? null));
   const errorText = () =>
     store.archiveView() === null && store.saveStatus() === "error" ? store.t("saveFailed") : "";
+  const lastModifiedText = () => {
+    const timestamp = updatedAt();
+    return timestamp
+      ? store.t("lastModified", { time: formatTimestamp(timestamp) })
+      : store.t("never");
+  };
 
   return (
     <View
-      class="min-h-7 shrink-0 flex-row flex-wrap items-center gap-3 border-t border-border bg-card px-3 py-1 text-xs text-muted-foreground"
+      class="h-7 shrink-0 flex-row items-center gap-3 overflow-hidden border-t border-border bg-card px-3 text-xs text-muted-foreground"
       testID="status-bar"
     >
       <Text testID="word-count" class="text-xs text-muted-foreground">
@@ -30,24 +35,22 @@ export function StatusBar(props: { store: LanbitouStore }) {
       </Text>
       <View class="flex-1" />
       <If when={store.toast().length > 0}>
-        <Text testID="status-toast" class="text-xs text-primary">
+        <Text testID="status-toast" class="truncate text-xs text-primary">
           {store.toast()}
         </Text>
       </If>
       <If when={errorText().length > 0}>
-        <Text testID="status-error" class="text-xs text-danger-ink">
+        <Text testID="status-error" class="truncate text-xs text-danger-ink">
           {errorText()}
         </Text>
       </If>
-      <Text testID="last-modified" class="text-xs text-muted-foreground">
-        {updatedAt()
-          ? store.t("lastModified", { time: formatTimestamp(updatedAt()!) })
-          : store.t("never")}
+      <Text testID="last-modified" class="shrink-0 text-xs text-muted-foreground">
+        {lastModifiedText()}
       </Text>
       <If when={store.listError()}>
-        <Hint tone="danger" testID="list-error">
+        <Text testID="list-error" class="truncate text-xs text-danger-ink">
           {store.listError()}
-        </Hint>
+        </Text>
       </If>
     </View>
   );

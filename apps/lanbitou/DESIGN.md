@@ -10,9 +10,9 @@
 - **凭据 / 内容不回显日志**：剪贴板与笔记正文只在界面内使用；控制台只记失败原因。
 - **主题**：`theme.json` 复用统一暖色语义 token（浅 / 深）；设置里的主题模式（system / light / dark）经 `setColorScheme` 生效。
 
-## `ui` 层（`shared/ui.tsx`）
+## `ui` 层（`shared/ui/`）
 
-`Button`（primary / secondary / ghost / danger，selected / busy / disabled）、`TextField`、`SelectField`（`nsh/base` Select + 自绘 trigger）、`NumberField`（`nsh/base` NumberInput + 自绘加减 glyph）、`SliderField`（`nsh/base` Slider）、`Switch`、`ConfirmDialog`（`nsh/base` Dialog）、`Hint`、`FieldLabel`、`EmptyState`。页面只组合这些组件与 `nsh/base` 的 `Editor` / `TextView`。
+`Button`（primary / secondary / ghost / danger，selected / busy / disabled，可带 tooltip）、`TextField`、`SelectField`（`nsh/base` Select + 自绘 trigger）、`NumberField`（`nsh/base` NumberInput + 自绘加减 glyph）、`SliderField`（`nsh/base` Slider）、`Switch`、`Checkbox`（自绘方形勾选行，设置的时间分隔符开关用）、`ConfirmDialog` / `Dialog`（`nsh/base` Dialog）、`Hint`、`FieldLabel`、`EmptyState`、`glyph`（菜单 / 加号 / 垃圾桶 / 保存 / 粘贴 / 复制 / 时钟 / 归档 / 设置 / 关闭 / 铅笔 / 勾，用 View 线条自绘）。页面只组合这些组件与 `nsh/base` 的 `Editor` / `TextView`。
 
 ## Editor 能力差异与取舍
 
@@ -30,15 +30,16 @@
 | --- | --- | --- | --- |
 | 按钮 hover / press | `hover:` wash、`active:scale-95`、`transition-colors` | 150ms ease-out | `motion-reduce:transition-none` / 不缩放 |
 | 侧栏标签 / 视图模式切换（selected） | `variant="primary"` + `selected` 样式切换 | 150ms ease-out | 即时 |
-| 笔记 / 归档行 hover / 选中 | `hover:bg-muted` / `bg-accent`、`transition-colors` | 150ms ease-out | `motion-reduce:transition-none` |
-| 开关（时间分隔符） | `Switch` track / thumb transition | 150ms ease-out | `motion-reduce:transition-none` |
+| 笔记 / 归档行 hover / 选中 | `hover:bg-muted` / `bg-accent` + 左侧 3px 选中条、`transition-colors` | 150ms ease-out | `motion-reduce:transition-none` |
+| 设置弹窗复选行 | `Checkbox` 勾选底色切换 | 150ms ease-out | 即时 |
 | 选择框 / Dialog / 保存状态 / toast | NSH 原生 Dialog 动画 + 条件渲染 | 原生 | 原生 |
 | 主题切换 | `setColorScheme` + 宿主 `theme` token | 原生 | 原生 |
 
 ## 验证记录
 
 - `nsh check`：通过。
-- `nsh test`：22 项通过（纯逻辑 15 + 无头界面 7：首屏取数与临时记事打开 / 选择·新建·搜索 / 重命名与删除确认 / 立即保存·分隔符·视图模式持久化 / 设置变更与语言切换 / 剪贴板失败与粘贴 / 归档·只读归档·返回键消费）。
-- `pnpm run build`：通过，产物含 `bundle.js`、`plugin.json`、`icon.svg`、`wasmnest_plugin_lanbitou.wasm`，`wasmHash` 已注入。
+- `nsh test`：25 项通过（纯逻辑 15 + 无头界面 10：首屏取数与临时记事打开 / 选择·新建·搜索 / 重命名与删除确认 / 立即保存·分隔符·视图模式持久化 / 设置变更与语言切换 / 剪贴板失败与粘贴 / 归档·只读归档·返回键消费 / 键盘 mod+\、mod+f / 重命名 Esc 与失焦提交 / 窄窗自动收起与工具栏恢复）。
+- `node scripts/build.js`：通过，产物含 `bundle.js`、`plugin.json`、`icon.svg`、`wasmnest_plugin_lanbitou.wasm`，`wasmHash` 已注入。
 - `cargo test --offline --manifest-path apps/lanbitou/desktop/rust/Cargo.toml`：34 项通过。
-- **未执行**：真实宿主窗口截图与明暗两套视觉核对（仅无头验证）。旧 Tauri DOM 验证路径已退役。
+- **真实宿主截图与逐屏对照（2026-12-21）**：Tauri 基线（Vite 构建 + mock 挂载预览）与 NSH 真实宿主（Xvfb + `.build/plugins` 产物）各取 1440×900 / 1280×800 / 900×700 明暗与设置弹窗；截图与索引见 `.scratch/2026-12-21-ui-parity/shots/lanbitou/INDEX.md`。结论：侧栏（分段 / 新建 / 搜索 / 行选中高亮条 / 空态）、工具栏（图标组 / 分隔线 / 状态 / 分段 / 设置）、分屏编辑预览、设置弹窗（居中 448px / 横向数字步进 / 复选行）与 Tauri 对齐；预览正文与标题字号已按 Tauri 版式收紧。
+- **保留差异**：NSH `Editor` / `TextView` 自带 Markdown 语法着色（Tauri CodeMirror / marked 无代码高亮）；编辑器选区 / 查找等能力差异见上节。宿主窗口 chrome 不随应用主题（暗色截图中顶栏保持浅色），属宿主边界。

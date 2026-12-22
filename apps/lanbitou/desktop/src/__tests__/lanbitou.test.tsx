@@ -206,14 +206,14 @@ function makeBackend() {
   };
 }
 
-async function openApp(backend: ReturnType<typeof makeBackend>) {
+async function openApp(backend: ReturnType<typeof makeBackend>, width = 1200, height = 800) {
   const app = await open("../../App.tsx", {
     host: { params, handlers: backend.handlers },
-    width: 1200,
-    height: 800,
+    width,
+    height,
     platform: "linux",
   });
-  await app.waitFor("id:note-item-scratch");
+  await app.waitFor("id:note-editor");
   return app;
 }
 
@@ -273,7 +273,7 @@ test("renames a note inline and deletes only after confirmation", async () => {
   await app.waitFor("id:note-title-input-a");
   await app.clear("id:note-title-input-a");
   await app.type("id:note-title-input-a", "会议记录");
-  await app.press("id:note-rename-confirm-a");
+  await app.submit("id:note-title-input-a");
   await app.waitUntil(() =>
     backend.calls(app, "lanbitou.rename-note").some((args: any) => args?.title === "会议记录"),
   );
@@ -358,7 +358,7 @@ test("settings dialog changes auto save mode and language, then saves", async ()
   expect(saved.autoSaveMode).toBe("onBlur");
   expect(saved.language).toBe("en");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
-  await app.waitFor("text:Settings");
+  expect(app.shows("id:open-settings")).toBe(true);
 });
 
 test("clipboard failures and paste paths stay visible", async () => {
@@ -460,4 +460,17 @@ test("rename: Escape cancels and blur commits a non-empty title", async () => {
   await app.waitUntil(() =>
     backend.calls(app, "lanbitou.rename-note").some((args: any) => args?.title === "失焦保存"),
   );
+});
+test("narrow window auto-collapses the sidebar and the toolbar toggles it back", async () => {
+  const backend = makeBackend();
+  const app = await openApp(backend, 800, 700);
+
+  expect(app.shows("id:sidebar")).toBe(false);
+  expect(app.shows("id:toolbar")).toBe(true);
+
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:sidebar");
+
+  await app.press("id:toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:sidebar"));
 });

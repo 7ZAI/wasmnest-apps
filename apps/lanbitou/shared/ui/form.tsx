@@ -1,86 +1,11 @@
-/**
- * Lanbitou 自有 UI 层：只组合 nsh/base 语义组件，展示只用语义 token。
- */
-import type { JSX } from "nsh";
-import { Text, View } from "nsh";
-import {
-  Button as BaseButton,
-  Dialog,
-  Input as BaseInput,
-  NumberInput,
-  Select,
-  Slider,
-  Switch as BaseSwitch,
-} from "nsh/base";
-
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-
-const buttonVariant: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  secondary: "border border-border bg-card text-foreground hover:bg-muted",
-  ghost: "bg-transparent text-foreground hover:bg-muted",
-  danger: "border border-destructive/40 bg-transparent text-danger-ink hover:bg-danger-light",
-};
-
-export function Button(props: {
-  children?: JSX.Element | string;
-  onPress?: () => void;
-  variant?: ButtonVariant;
-  size?: "sm" | "md";
-  disabled?: boolean;
-  busy?: boolean;
-  selected?: boolean;
-  accessibilityLabel?: string;
-  testID?: string;
-  class?: string;
-}) {
-  const size =
-    props.size === "sm"
-      ? "min-h-7 rounded-(--radius) px-2.5 py-1"
-      : "min-h-9 rounded-(--radius) px-3.5 py-1.5";
-  const content =
-    typeof props.children === "string" ? (
-      <Text class="text-sm font-medium">{props.children}</Text>
-    ) : (
-      props.children
-    );
-  return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      disabled={props.disabled}
-      busy={props.busy}
-      selected={props.selected}
-      onPress={props.onPress}
-      class={`flex-row items-center justify-center gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${size} ${
-        props.disabled ? "opacity-40" : "active:scale-95"
-      } ${props.selected ? "border-border-strong bg-accent text-accent-foreground" : ""} ${props.class ?? ""}`}
-    >
-      {content}
-    </BaseButton>
-  );
-}
+import type { JSX } from "nsh"
+import { Text, View } from "nsh"
+import { Input as BaseInput, NumberInput, Select, Slider, Switch as BaseSwitch } from "nsh/base"
+import { CheckGlyph, PlusGlyph, MinusGlyph } from "./glyph"
+import { Hint } from "./surface"
 
 export function FieldLabel(props: { children?: JSX.Element | string }) {
-  return <Text class="text-xs text-muted-foreground">{props.children}</Text>;
-}
-
-export function Hint(props: {
-  children?: JSX.Element | string;
-  tone?: "default" | "warning" | "danger";
-  testID?: string;
-}) {
-  const tone =
-    props.tone === "warning"
-      ? "text-warning-ink"
-      : props.tone === "danger"
-        ? "text-danger-ink"
-        : "text-muted-foreground";
-  return (
-    <Text testID={props.testID} class={`text-xs leading-5 ${tone}`}>
-      {props.children}
-    </Text>
-  );
+  return <Text class="text-xs text-foreground">{props.children}</Text>;
 }
 
 export function TextField(props: {
@@ -105,7 +30,7 @@ export function TextField(props: {
     <View class={`gap-1 ${props.class ?? ""}`}>
       {props.label ? <FieldLabel>{props.label}</FieldLabel> : null}
       <View
-        class={`rounded-(--radius) border border-input bg-background px-2 py-1 focus-within:border-ring ${
+        class={`rounded-(--radius-input) border border-input bg-background px-2 py-1 focus-within:border-ring ${
           props.disabled ? "opacity-50" : ""
         }`}
       >
@@ -159,7 +84,7 @@ export function SelectField(props: {
         trigger={
           <View
             testID={props.testID ? `${props.testID}-trigger` : undefined}
-            class="flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-background px-3 py-2"
+            class="flex-row items-center justify-between gap-2 rounded-(--radius-input) border border-input bg-background px-3 py-2"
           >
             <Text class="text-sm text-foreground">{current()}</Text>
             <View
@@ -169,26 +94,9 @@ export function SelectField(props: {
             />
           </View>
         }
-        popupClass="w-56 rounded-(--radius) border border-border bg-card p-1"
-        itemClass="rounded-(--radius) px-3 py-2 text-sm text-foreground hover:bg-secondary focus:bg-secondary selected:bg-secondary"
+        popupClass="w-56 rounded-(--radius-input) border border-border bg-card p-1"
+        itemClass="rounded-(--radius-tag) px-3 py-2 text-sm text-foreground hover:bg-secondary focus:bg-secondary selected:bg-secondary"
       />
-    </View>
-  );
-}
-
-function PlusGlyph() {
-  return (
-    <View class="relative h-3 w-3 items-center justify-center" accessibilityElementsHidden>
-      <View class="absolute h-0.5 w-3 rounded-full bg-muted-foreground" />
-      <View class="absolute h-3 w-0.5 rounded-full bg-muted-foreground" />
-    </View>
-  );
-}
-
-function MinusGlyph() {
-  return (
-    <View class="h-3 w-3 items-center justify-center" accessibilityElementsHidden>
-      <View class="h-0.5 w-3 rounded-full bg-muted-foreground" />
     </View>
   );
 }
@@ -214,7 +122,7 @@ export function NumberField(props: {
       onChange={(event) => {
         if (typeof event.value === "number") props.onChange(event.value);
       }}
-      class="rounded-(--radius) border border-input bg-background text-sm text-foreground focus-within:border-ring"
+      class="flex-row items-stretch rounded-(--radius-input) border border-input bg-background text-sm text-foreground focus-within:border-ring"
       inputClass="flex-1 px-2 py-1 text-sm text-foreground"
       decrementButtonClass="px-2 py-1 hover:bg-muted"
       incrementButtonClass="px-2 py-1 hover:bg-muted"
@@ -277,69 +185,44 @@ export function Switch(props: {
   );
 }
 
-export function EmptyState(props: { title: string; hint?: string; testID?: string }) {
+/** 复选行：与 Tauri 版自绘 checkbox 同形（方形勾选 + 标签），非开关。 */
+export function Checkbox(props: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children?: JSX.Element | string;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+}) {
+  function toggle(): void {
+    if (!props.disabled) props.onChange(!props.checked);
+  }
   return (
     <View
       testID={props.testID}
-      class="items-center gap-1 rounded-(--radius) border border-dashed border-border bg-background p-4"
-    >
-      <Text class="text-sm font-medium text-foreground">{props.title}</Text>
-      {props.hint ? (
-        <Text class="text-center text-xs text-muted-foreground">{props.hint}</Text>
-      ) : null}
-    </View>
-  );
-}
+      role="checkbox"
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={{ checked: props.checked, disabled: props.disabled }}
+      focusable={!props.disabled}
+      onPress={toggle}
+      onKeyDown={(event) => {
+        if (event.key === " " || event.key === "Enter") {
 
-/** 确认对话框（原生 Dialog：焦点陷阱、Escape、遮罩） */
-export function ConfirmDialog(props: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  body: string;
-  cancelLabel: string;
-  confirmLabel: string;
-  busy?: boolean;
-  onConfirm: () => void;
-  testID: string;
-  dialogTestID: string;
-  cancelTestID: string;
-  confirmTestID: string;
-}) {
-  return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(event) => {
-        if (!event.open) props.onClose();
+          toggle();
+        }
       }}
-      role="alertdialog"
-      accessibilityLabel={props.title}
-      accessibilityDescription={props.body}
-      testID={props.testID}
-      backdropTestID={`${props.testID}-backdrop`}
-      backdropClass="bg-foreground/30"
-      class="w-full max-w-sm gap-3 rounded-(--radius) border border-border bg-card p-5 shadow-lg"
+      class={`flex-row items-center gap-2 rounded-(--radius) px-1 py-1.5 focus-visible:ring-2 focus-visible:ring-ring ${
+        props.disabled ? "opacity-40" : ""
+      }`}
     >
-      <View testID={props.dialogTestID} class="gap-3">
-        <Text role="header" class="text-base font-semibold text-foreground">
-          {props.title}
-        </Text>
-        <Text class="text-sm text-muted-foreground">{props.body}</Text>
-        <View class="flex-row justify-end gap-2">
-          <Button variant="secondary" size="sm" testID={props.cancelTestID} onPress={props.onClose}>
-            {props.cancelLabel}
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            testID={props.confirmTestID}
-            disabled={props.busy}
-            onPress={props.onConfirm}
-          >
-            {props.confirmLabel}
-          </Button>
-        </View>
+      <View
+        class={`h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${
+          props.checked ? "border-primary bg-primary" : "border-border-strong bg-background"
+        }`}
+      >
+        {props.checked ? <CheckGlyph color="primary-foreground" /> : null}
       </View>
-    </Dialog>
+      {props.children ? <Text class="text-sm text-foreground">{props.children}</Text> : null}
+    </View>
   );
 }

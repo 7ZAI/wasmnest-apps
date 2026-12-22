@@ -7,8 +7,6 @@
  * 窄窗自动收起改为根布局 `onLayout` 按宽度切换。
  */
 import { cleanup, keymap, Scroll, Text, View } from "nsh";
-import { Editor, TextView } from "nsh/base";
-import type { EditorRef } from "nsh/base";
 import type { InputRef } from "nsh";
 import { createHostBridge } from "../../../shared/nsh-sdk/index";
 import { ArchiveList } from "./components/ArchiveList";
@@ -18,7 +16,20 @@ import { StatusBar } from "./components/StatusBar";
 import { Toolbar } from "./components/Toolbar";
 import { createLanbitouStore, type LanbitouStore } from "./store";
 import { SCRATCH_NOTE_ID } from "./types";
-import { Button, ConfirmDialog, EmptyState, TextField } from "./ui";
+import { Button, CodeEditor, ConfirmDialog, MarkdownText, TextField, type EditorRef } from "./ui";
+import { CloseGlyph } from "./ui/glyph";
+
+/** 预览排版对齐 Tauri：正文 12px / 20px 行高，标题按 1.5em / 1.3em / 1.1em 递进。 */
+const PREVIEW_STYLES = {
+  root: { fontSize: 12, lineHeight: 20 },
+  heading1: { fontSize: 18, lineHeight: 27 },
+  heading2: { fontSize: 15.6, lineHeight: 24 },
+  heading3: { fontSize: 13.2, lineHeight: 21 },
+  heading4: { fontSize: 12, lineHeight: 20 },
+  paragraph: { fontSize: 12, lineHeight: 20 },
+  listItem: { fontSize: 12, lineHeight: 20 },
+  codeBlockCode: { fontSize: 12, lineHeight: 18 },
+};
 
 function noteTitle(store: LanbitouStore, note: ReturnType<LanbitouStore["activeNote"]>): string {
   if (!note) return "";
@@ -37,8 +48,8 @@ function NotePane(props: { store: LanbitouStore; editorRef: (node: EditorRef) =>
           }`}
           testID="note-editor"
         >
-          <Editor
-            ref={props.editorRef}
+          <CodeEditor
+            editorRef={props.editorRef}
             class="flex-1"
             value={store.editorContent()}
             language="markdown"
@@ -57,7 +68,7 @@ function NotePane(props: { store: LanbitouStore; editorRef: (node: EditorRef) =>
       <If when={store.viewMode() !== "edit"}>
         <Scroll class="flex-1" testID="markdown-preview">
           <View class="p-4" testID="preview-pane">
-            <TextView markdown={store.previewContent()} selectable />
+            <MarkdownText markdown={store.previewContent()} styles={PREVIEW_STYLES} selectable />
           </View>
         </Scroll>
       </If>
@@ -77,8 +88,8 @@ function ArchivePane(props: { store: LanbitouStore; editorRef: (node: EditorRef)
           }`}
           testID="archive-editor"
         >
-          <Editor
-            ref={props.editorRef}
+          <CodeEditor
+            editorRef={props.editorRef}
             class="flex-1"
             value={content()}
             language="markdown"
@@ -94,7 +105,7 @@ function ArchivePane(props: { store: LanbitouStore; editorRef: (node: EditorRef)
       <If when={store.viewMode() !== "edit"}>
         <Scroll class="flex-1" testID="archive-preview">
           <View class="p-4">
-            <TextView markdown={content()} selectable />
+            <MarkdownText markdown={content()} styles={PREVIEW_STYLES} selectable />
           </View>
         </Scroll>
       </If>
@@ -105,9 +116,15 @@ function ArchivePane(props: { store: LanbitouStore; editorRef: (node: EditorRef)
 function EmptyPane(props: { store: LanbitouStore }) {
   const store = props.store;
   return (
-    <View class="flex-1 items-center justify-center gap-3 p-6" testID="empty-state">
-      <EmptyState title={store.t("noNotes")} hint={store.t("noNotesHint")} />
-      <Button variant="primary" testID="empty-create-note" onPress={() => void store.handleCreate()}>
+    <View class="flex-1 flex-col items-center justify-center" testID="empty-state">
+      <Text class="mb-1 text-sm text-muted-foreground">{store.t("noNotes")}</Text>
+      <Text class="text-xs text-muted-foreground">{store.t("noNotesHint")}</Text>
+      <Button
+        variant="primary"
+        class="mt-4"
+        testID="empty-create-note"
+        onPress={() => void store.handleCreate()}
+      >
         {store.t("newNote")}
       </Button>
     </View>
@@ -176,10 +193,10 @@ export function LanbitouApp() {
       onLayout={({ bounds }) => onRootLayout(bounds.size.width)}
     >
       <If when={store.showSidebar()}>
-        <View class="w-64 shrink-0 flex-col border-r border-border bg-card" testID="sidebar">
+        <View class="w-64 shrink-0 flex-col border-r border-border bg-sidebar" testID="sidebar">
           <View class="flex-row gap-1 border-b border-border p-2" testID="sidebar-tabs">
             <Button
-              class="flex-1"
+              class="flex-1 rounded-(--radius-tag)"
               size="sm"
               variant={store.sidebarTab() === "notes" ? "primary" : "ghost"}
               selected={store.sidebarTab() === "notes"}
@@ -190,7 +207,7 @@ export function LanbitouApp() {
               {store.t("tabNotes")}
             </Button>
             <Button
-              class="flex-1"
+              class="flex-1 rounded-(--radius-tag)"
               size="sm"
               variant={store.sidebarTab() === "archives" ? "primary" : "ghost"}
               selected={store.sidebarTab() === "archives"}
@@ -211,9 +228,8 @@ export function LanbitouApp() {
               >
                 {store.t("newNote")}
               </Button>
-              <View class="flex-row items-center gap-1">
+              <View class="relative">
                 <TextField
-                  class="flex-1"
                   value={store.searchInput()}
                   onChange={store.setSearchInput}
                   placeholder={store.t("searchPlaceholder")}
@@ -222,15 +238,19 @@ export function LanbitouApp() {
                   testID="search-input"
                 />
                 <If when={store.searchInput().length > 0}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    testID="search-clear"
-                    accessibilityLabel={store.t("clearSearch")}
-                    onPress={() => store.clearSearch()}
-                  >
-                    {store.t("clearSearch")}
-                  </Button>
+                  <View class="absolute" style={{ right: 2, top: 4 }}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="h-6 w-6 p-0"
+                      tooltip={store.t("clearSearch")}
+                      testID="search-clear"
+                      accessibilityLabel={store.t("clearSearch")}
+                      onPress={() => store.clearSearch()}
+                    >
+                      <CloseGlyph />
+                    </Button>
+                  </View>
                 </If>
               </View>
             </View>
@@ -255,13 +275,14 @@ export function LanbitouApp() {
             <Text class="truncate text-sm font-medium text-foreground">
               {store.archiveView()?.archive.title ?? ""}
             </Text>
-            <Text class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <Text class="rounded-(--radius-tag) bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">
               {store.t("archiveReadOnly")}
             </Text>
             <View class="flex-1" />
             <Button
               size="sm"
               variant="ghost"
+              class="h-6 px-2"
               testID="archive-close"
               onPress={() => store.closeArchive()}
             >

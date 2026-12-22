@@ -6,7 +6,7 @@
  * `LanbitouApp` 接线进来。
  */
 import { computed, setColorScheme, signal, type Accessor, type Signal } from "nsh";
-import type { EditorRef } from "nsh/base";
+import type { EditorRef } from "./ui";
 import {
   describeHostError,
   type HostBridge,

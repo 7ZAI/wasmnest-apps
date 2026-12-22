@@ -10,6 +10,7 @@ const zhCN: MessageSchema = {
   deleteConfirmTitle: '删除笔记',
   deleteConfirmBody: '确定删除「{title}」？此操作不可撤销。',
   cancel: '取消',
+  close: '关闭',
   save: '保存',
 
   searchPlaceholder: '搜索标题或内容…',

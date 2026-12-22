@@ -4,11 +4,13 @@ import { isUntitled, relativeTime, type RelativeTime } from "../notes";
 import type { LanbitouStore } from "../store";
 import { SCRATCH_NOTE_ID, type Note } from "../types";
 import { Button, TextField } from "../ui";
+import { PencilGlyph, TrashGlyph } from "../ui/glyph";
 
 export function NoteList(props: { store: LanbitouStore }) {
   const store = props.store;
   const editingId = signal<string | null>(null);
   const editingTitle = signal("");
+  const hoveredId = signal<string | null>(null);
   const itemRefs: Record<string, ViewRef> = {};
   let unbindEscape: (() => void) | null = null;
 
@@ -87,8 +89,8 @@ export function NoteList(props: { store: LanbitouStore }) {
       keyExtractor={(note) => note.id}
       estimatedItemSize={64}
       empty={
-        <View class="p-6" testID="note-list-empty">
-          <Text class="text-sm text-muted-foreground">
+        <View class="px-4 py-8" testID="note-list-empty">
+          <Text class="text-center text-sm text-muted-foreground">
             {store.query().trim() ? store.t("noSearchResults") : store.t("noNotes")}
           </Text>
         </View>
@@ -96,10 +98,21 @@ export function NoteList(props: { store: LanbitouStore }) {
     >
       {(note) => (
         <View
-          class={`gap-1 border-b border-border px-3 py-2.5 transition-colors duration-150 ease-out motion-reduce:transition-none ${
+          class={`relative gap-1 border-b border-border px-3 py-2.5 transition-colors duration-150 ease-out motion-reduce:transition-none ${
             note().id === store.activeNoteId() ? "bg-accent" : "hover:bg-muted"
           }`}
+          onMouseEnter={() => hoveredId.set(note().id)}
+          onMouseLeave={() => {
+            if (hoveredId() === note().id) hoveredId.set(null);
+          }}
         >
+          <If when={note().id === store.activeNoteId()}>
+            <View
+              class="w-[3px] bg-primary"
+              style={{ position: "absolute", left: 0, top: 0, bottom: 0 }}
+              accessibilityElementsHidden
+            />
+          </If>
           <If
             when={editingId() === note().id}
             else={
@@ -120,28 +133,38 @@ export function NoteList(props: { store: LanbitouStore }) {
                     }
                   }}
                 >
-                  <Text class="text-sm font-medium text-foreground">{displayTitle(note())}</Text>
-                  <Text class="text-xs text-muted-foreground">{subtitle(note())}</Text>
+                  <Text class="truncate text-sm font-medium text-foreground">
+                    {displayTitle(note())}
+                  </Text>
+                  <Text class="mt-1 text-xs text-muted-foreground">{subtitle(note())}</Text>
                 </View>
                 <If when={note().id !== SCRATCH_NOTE_ID}>
-                  <View class="flex-row gap-0.5">
+                  <View
+                    class={`shrink-0 flex-row gap-0.5 transition-opacity duration-150 ease-out motion-reduce:transition-none ${
+                      hoveredId() === note().id ? "opacity-100" : "opacity-0"
+                    }`}
+                  >
                     <Button
                       size="sm"
                       variant="ghost"
+                      class="h-6 w-6 p-0"
+                      tooltip={store.t("renameNote")}
                       testID={`note-rename-${note().id}`}
                       accessibilityLabel={store.t("renameNote")}
                       onPress={() => startRename(note())}
                     >
-                      {store.t("renameNote")}
+                      <PencilGlyph />
                     </Button>
                     <Button
                       size="sm"
-                      variant="danger"
+                      variant="ghost"
+                      class="h-6 w-6 p-0"
+                      tooltip={store.t("deleteNote")}
                       testID={`note-delete-${note().id}`}
                       accessibilityLabel={store.t("deleteNote")}
                       onPress={() => store.requestDelete(note().id)}
                     >
-                      {store.t("deleteNote")}
+                      <TrashGlyph color="danger-ink" />
                     </Button>
                   </View>
                 </If>
@@ -163,22 +186,6 @@ export function NoteList(props: { store: LanbitouStore }) {
                 testID={`note-title-input-${note().id}`}
                 accessibilityLabel={store.t("renameNote")}
               />
-              <Button
-                size="sm"
-                variant="primary"
-                testID={`note-rename-confirm-${note().id}`}
-                onPress={() => commitRename(note().id)}
-              >
-                {store.t("save")}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                testID={`note-rename-cancel-${note().id}`}
-                onPress={cancelRename}
-              >
-                {store.t("cancel")}
-              </Button>
             </View>
           </If>
         </View>

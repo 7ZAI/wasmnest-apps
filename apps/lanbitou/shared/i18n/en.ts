@@ -10,6 +10,7 @@ const en: MessageSchema = {
   deleteConfirmTitle: 'Delete Note',
   deleteConfirmBody: 'Delete "{title}"? This cannot be undone.',
   cancel: 'Cancel',
+  close: 'Close',
   save: 'Save',
 
   searchPlaceholder: 'Search title or content…',

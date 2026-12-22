@@ -1,5 +1,4 @@
 import { signal, Scroll, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
 import type { LanbitouStore } from "../store";
 import {
   DIVIDER_INTERVALS,
@@ -15,7 +14,8 @@ import {
   type ThemeMode,
   type TimeDividerSettings,
 } from "../types";
-import { Button, NumberField, SelectField, SliderField, Switch, TextField } from "../ui";
+import { Button, Checkbox, Dialog, NumberField, SelectField, SliderField, TextField } from "../ui";
+import { CloseGlyph } from "../ui/glyph";
 
 function cloneSettings(settings: NoteSettings): NoteSettings {
   return { ...settings, timeDivider: { ...settings.timeDivider } };
@@ -74,151 +74,160 @@ export function SettingsDialog(props: { store: LanbitouStore }) {
       testID="settings-dialog"
       backdropTestID="settings-dialog-backdrop"
       backdropClass="bg-foreground/30"
-      class="w-full max-w-md gap-0 rounded-(--radius) border border-border bg-card shadow-lg"
+      class="m-auto max-h-[80vh] w-full max-w-md gap-0 rounded-(--radius-card) border border-border bg-card shadow-lg"
     >
       <View class="gap-0">
-      <View class="flex-row items-center justify-between border-b border-border p-4">
-        <Text role="header" class="text-base font-semibold text-foreground">
-          {store.t("settings")}
-        </Text>
-        <Button
-          size="sm"
-          variant="ghost"
-          testID="settings-close"
-          accessibilityLabel={store.t("cancel")}
-          onPress={() => store.closeSettings()}
-        >
-          {store.t("cancel")}
-        </Button>
-      </View>
+        <View class="flex-row items-center justify-between border-b border-border p-4">
+          <Text role="header" class="text-sm font-semibold text-foreground">
+            {store.t("settings")}
+          </Text>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 w-7 p-0"
+            tooltip={store.t("close")}
+            testID="settings-close"
+            accessibilityLabel={store.t("close")}
+            onPress={() => store.closeSettings()}
+          >
+            <CloseGlyph />
+          </Button>
+        </View>
 
-      <Scroll style={{ maxHeight: 420 }}>
-        <View class="gap-5 p-4">
-          <View class="gap-3">
-            <Text class="text-sm font-medium text-muted-foreground">
-              {store.t("settingsSectionEditor")}
-            </Text>
+        <Scroll style={{ maxHeight: 420 }}>
+          <View class="gap-5 p-4">
+            <View class="gap-3">
+              <Text class="text-xs font-medium text-muted-foreground">
+                {store.t("settingsSectionEditor")}
+              </Text>
 
-            <SelectField
-              label={store.t("autoSaveMode")}
-              value={draft().autoSaveMode}
-              options={autoSaveOptions()}
-              onChange={(value) => patch({ autoSaveMode: value as AutoSaveMode })}
-              testID="setting-auto-save-mode"
-            />
+              <SelectField
+                label={store.t("autoSaveMode")}
+                value={draft().autoSaveMode}
+                options={autoSaveOptions()}
+                onChange={(value) => patch({ autoSaveMode: value as AutoSaveMode })}
+                testID="setting-auto-save-mode"
+              />
 
-            <If when={draft().autoSaveMode === "realtime"}>
+              <If when={draft().autoSaveMode === "realtime"}>
+                <View class="gap-1">
+                  <Text class="text-xs text-foreground">{store.t("autoSaveDebounce")}</Text>
+                  <NumberField
+                    value={draft().autoSaveDebounce}
+                    min={MIN_AUTO_SAVE_DEBOUNCE}
+                    max={MAX_AUTO_SAVE_DEBOUNCE}
+                    step={100}
+                    accessibilityLabel={store.t("autoSaveDebounce")}
+                    onChange={(value) => patch({ autoSaveDebounce: value })}
+                    testID="setting-auto-save-debounce"
+                  />
+                </View>
+              </If>
+
               <View class="gap-1">
-                <Text class="text-xs text-muted-foreground">{store.t("autoSaveDebounce")}</Text>
-                <NumberField
-                  value={draft().autoSaveDebounce}
-                  min={MIN_AUTO_SAVE_DEBOUNCE}
-                  max={MAX_AUTO_SAVE_DEBOUNCE}
-                  step={100}
-                  accessibilityLabel={store.t("autoSaveDebounce")}
-                  onChange={(value) => patch({ autoSaveDebounce: value })}
-                  testID="setting-auto-save-debounce"
+                <Text class="text-xs text-foreground">
+                  {`${store.t("fontSize")} · ${draft().fontSize}px`}
+                </Text>
+                <SliderField
+                  value={draft().fontSize}
+                  min={MIN_FONT_SIZE}
+                  max={MAX_FONT_SIZE}
+                  step={1}
+                  accessibilityLabel={store.t("fontSize")}
+                  onChange={(value) => patch({ fontSize: value })}
+                  testID="setting-font-size"
                 />
               </View>
-            </If>
 
-            <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">
-                {`${store.t("fontSize")} · ${draft().fontSize}px`}
-              </Text>
-              <SliderField
-                value={draft().fontSize}
-                min={MIN_FONT_SIZE}
-                max={MAX_FONT_SIZE}
-                step={1}
-                accessibilityLabel={store.t("fontSize")}
-                onChange={(value) => patch({ fontSize: value })}
-                testID="setting-font-size"
+              <SelectField
+                label={store.t("fontFamily")}
+                value={draft().fontFamily}
+                options={fontOptions()}
+                onChange={(value) => patch({ fontFamily: value as FontFamily })}
+                testID="setting-font-family"
+              />
+
+              <SelectField
+                label={store.t("theme")}
+                value={draft().theme}
+                options={themeOptions()}
+                onChange={(value) => patch({ theme: value as ThemeMode })}
+                testID="setting-theme"
+              />
+
+              <SelectField
+                label={store.t("language")}
+                value={draft().language}
+                options={languageOptions()}
+                onChange={(value) => {
+                  patch({ language: value as Locale });
+                  store.applyLocale(value as Locale);
+                }}
+                testID="setting-language"
               />
             </View>
 
-            <SelectField
-              label={store.t("fontFamily")}
-              value={draft().fontFamily}
-              options={fontOptions()}
-              onChange={(value) => patch({ fontFamily: value as FontFamily })}
-              testID="setting-font-family"
-            />
+            <View class="gap-3 border-t border-border pt-4">
+              <Text class="text-xs font-medium text-muted-foreground">
+                {store.t("timeDividerSettings")}
+              </Text>
 
-            <SelectField
-              label={store.t("theme")}
-              value={draft().theme}
-              options={themeOptions()}
-              onChange={(value) => patch({ theme: value as ThemeMode })}
-              testID="setting-theme"
-            />
+              <Checkbox
+                checked={draft().timeDivider.enabled}
+                accessibilityLabel={store.t("timeDividerEnabled")}
+                onChange={(checked: boolean) => patchDivider({ enabled: checked })}
+                testID="setting-divider-enabled"
+              >
+                {store.t("timeDividerEnabled")}
+              </Checkbox>
 
-            <SelectField
-              label={store.t("language")}
-              value={draft().language}
-              options={languageOptions()}
-              onChange={(value) => {
-                patch({ language: value as Locale });
-                store.applyLocale(value as Locale);
-              }}
-              testID="setting-language"
-            />
+              <TextField
+                label={store.t("timeDividerFormat")}
+                hint={store.t("timeDividerFormatHint")}
+                value={draft().timeDivider.format}
+                onChange={(value) => patchDivider({ format: value })}
+                testID="setting-divider-format"
+              />
+
+              <SelectField
+                label={store.t("timeDividerPosition")}
+                value={draft().timeDivider.position}
+                options={positionOptions()}
+                onChange={(value) => patchDivider({ position: value as DividerPosition })}
+                testID="setting-divider-position"
+              />
+
+              <SelectField
+                label={store.t("timeDividerInterval")}
+                value={String(draft().timeDivider.triggerInterval)}
+                options={intervalOptions()}
+                onChange={(value) => patchDivider({ triggerInterval: Number(value) })}
+                testID="setting-divider-interval"
+              />
+            </View>
           </View>
+        </Scroll>
 
-          <View class="gap-3 border-t border-border pt-4">
-            <Text class="text-sm font-medium text-muted-foreground">
-              {store.t("timeDividerSettings")}
-            </Text>
-
-            <Switch
-              checked={draft().timeDivider.enabled}
-              accessibilityLabel={store.t("timeDividerEnabled")}
-              onChange={(checked) => patchDivider({ enabled: checked })}
-              testID="setting-divider-enabled"
-            >
-              {store.t("timeDividerEnabled")}
-            </Switch>
-
-            <TextField
-              label={store.t("timeDividerFormat")}
-              hint={store.t("timeDividerFormatHint")}
-              value={draft().timeDivider.format}
-              onChange={(value) => patchDivider({ format: value })}
-              testID="setting-divider-format"
-            />
-
-            <SelectField
-              label={store.t("timeDividerPosition")}
-              value={draft().timeDivider.position}
-              options={positionOptions()}
-              onChange={(value) => patchDivider({ position: value as DividerPosition })}
-              testID="setting-divider-position"
-            />
-
-            <SelectField
-              label={store.t("timeDividerInterval")}
-              value={String(draft().timeDivider.triggerInterval)}
-              options={intervalOptions()}
-              onChange={(value) => patchDivider({ triggerInterval: Number(value) })}
-              testID="setting-divider-interval"
-            />
-          </View>
+        <View class="flex-row justify-end gap-2 border-t border-border p-4">
+          <Button
+            size="sm"
+            variant="secondary"
+            class="h-8"
+            testID="settings-cancel"
+            onPress={() => store.closeSettings()}
+          >
+            {store.t("cancel")}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            class="h-8"
+            testID="settings-save"
+            onPress={() => void store.saveNextSettings(draft())}
+          >
+            {store.t("save")}
+          </Button>
         </View>
-      </Scroll>
-
-      <View class="flex-row justify-end gap-2 border-t border-border p-4">
-        <Button size="sm" variant="secondary" testID="settings-cancel" onPress={() => store.closeSettings()}>
-          {store.t("cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          testID="settings-save"
-          onPress={() => void store.saveNextSettings(draft())}
-        >
-          {store.t("save")}
-        </Button>
-      </View>
       </View>
     </Dialog>
   );

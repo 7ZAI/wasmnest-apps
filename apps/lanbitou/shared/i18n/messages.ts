@@ -9,6 +9,7 @@ export interface MessageSchema {
   deleteConfirmTitle: string
   deleteConfirmBody: string
   cancel: string
+  close: string
   save: string
 
   searchPlaceholder: string

@@ -1,7 +1,19 @@
+import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import type { LanbitouStore } from "../store";
 import type { SaveStatus, ViewMode } from "../types";
 import { Button } from "../ui";
+import {
+  ArchiveGlyph,
+  ClockGlyph,
+  CopyGlyph,
+  MenuGlyph,
+  PasteGlyph,
+  PlusGlyph,
+  SaveGlyph,
+  SettingsGlyph,
+  TrashGlyph,
+} from "../ui/glyph";
 
 const MODES: Array<{ value: ViewMode; label: string }> = [
   { value: "edit", label: "editMode" },
@@ -17,117 +29,134 @@ const STATUS_KEYS: Record<SaveStatus, string> = {
   error: "saveStatusError",
 };
 
+/** 工具栏图标按钮：32px 命中区、命中区与 Tauri 版 `--action-button-size` 一致。 */
+function ToolbarButton(props: {
+  children?: JSX.Element;
+  label: string;
+  testID: string;
+  disabled?: boolean;
+  busy?: boolean;
+  onPress: () => void;
+  class?: string;
+}) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      class={`h-8 w-8 shrink-0 p-0 ${props.class ?? ""}`}
+      tooltip={props.label}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      disabled={props.disabled}
+      busy={props.busy}
+      onPress={props.onPress}
+    >
+      {props.children}
+    </Button>
+  );
+}
+
+function Separator() {
+  return <View class="mx-1 h-4 w-px shrink-0 bg-border" accessibilityElementsHidden />;
+}
+
 export function Toolbar(props: { store: LanbitouStore }) {
   const store = props.store;
   const archiveMode = () => store.archiveView() !== null;
   const hasActiveNote = () => store.activeNote() !== null && !archiveMode();
-  const statusTone = () =>
-    store.saveStatus() === "error"
-      ? "text-danger-ink"
-      : store.saveStatus() === "unsaved"
-        ? "text-muted-foreground"
-        : "text-muted-foreground";
+  const statusTone = () => (store.saveStatus() === "error" ? "text-danger-ink" : "text-muted-foreground");
 
   return (
     <View
-      class="min-h-11 shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1"
+      class="h-11 shrink-0 flex-row items-center gap-1 border-b border-border bg-card px-2"
       testID="toolbar"
     >
-      <Button
-        size="sm"
-        variant="ghost"
+      <ToolbarButton
         testID="toggle-sidebar"
-        accessibilityLabel={store.t("toggleSidebar")}
+        label={store.t("toggleSidebar")}
         onPress={() => store.showSidebar.set(!store.showSidebar())}
       >
-        {store.t("toggleSidebar")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <MenuGlyph />
+      </ToolbarButton>
+      <ToolbarButton
         testID="new-note"
-        accessibilityLabel={store.t("newNote")}
+        label={store.t("newNote")}
         onPress={() => void store.handleCreate()}
       >
-        {store.t("newNote")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <PlusGlyph />
+      </ToolbarButton>
+      <ToolbarButton
         testID="delete-note"
+        label={store.t("deleteNote")}
         disabled={!hasActiveNote()}
-        accessibilityLabel={store.t("deleteNote")}
         onPress={() => store.requestDeleteActive()}
       >
-        {store.t("deleteNote")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <TrashGlyph />
+      </ToolbarButton>
+      <ToolbarButton
         testID="save-note"
+        label={store.t("saveNow")}
         disabled={!hasActiveNote()}
-        accessibilityLabel={store.t("saveNow")}
         onPress={() => void store.saveActive()}
       >
-        {store.t("saveNow")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <SaveGlyph />
+      </ToolbarButton>
+
+      <Separator />
+
+      <ToolbarButton
         testID="paste-clipboard"
+        label={store.t("pasteFromClipboard")}
         disabled={!hasActiveNote()}
-        accessibilityLabel={store.t("pasteFromClipboard")}
         onPress={() => void store.pasteFromClipboard()}
       >
-        {store.t("pasteFromClipboard")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <PasteGlyph />
+      </ToolbarButton>
+      <ToolbarButton
         testID="copy-selection"
+        label={store.t("copySelection")}
         disabled={store.activeNote() === null && store.archiveView() === null}
-        accessibilityLabel={store.t("copySelection")}
         onPress={() => void store.copySelection()}
       >
-        {store.t("copySelection")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <CopyGlyph />
+      </ToolbarButton>
+      <ToolbarButton
         testID="insert-time-divider"
+        label={store.t("insertTimeDivider")}
         disabled={!hasActiveNote()}
-        accessibilityLabel={store.t("insertTimeDivider")}
         onPress={() => void store.insertDividerAtCursor()}
       >
-        {store.t("insertTimeDivider")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <ClockGlyph />
+      </ToolbarButton>
+
+      <Separator />
+
+      <ToolbarButton
         testID="archive-scratch"
+        label={store.t("archiveScratch")}
         disabled={!store.canArchive() || store.archiving()}
         busy={store.archiving()}
-        accessibilityLabel={store.t("archiveScratch")}
         onPress={() => store.requestArchive()}
       >
-        {store.t("archiveScratch")}
-      </Button>
+        <ArchiveGlyph />
+      </ToolbarButton>
 
       <View class="flex-1" />
 
       <If when={!archiveMode()}>
-        <Text testID="save-status" class={`text-xs ${statusTone()}`}>
+        <Text testID="save-status" class={`mr-2 text-xs ${statusTone()}`}>
           {store.t(STATUS_KEYS[store.saveStatus()])}
         </Text>
       </If>
 
-      <View class="flex-row gap-0.5 rounded-(--radius) border border-border bg-muted p-0.5">
+      <View class="flex-row gap-0.5 rounded-(--radius-button) bg-muted p-0.5">
         <Each of={MODES} key={(mode) => mode.value}>
           {(mode) => (
             <Button
               size="sm"
               variant={store.viewMode() === mode().value ? "primary" : "ghost"}
               selected={store.viewMode() === mode().value}
+              class="h-6 min-h-6 rounded-(--radius-tag) px-2 py-0"
               testID={`view-mode-${mode().value}`}
               accessibilityLabel={store.t(mode().label)}
               onPress={() => store.setViewMode(mode().value)}
@@ -138,15 +167,14 @@ export function Toolbar(props: { store: LanbitouStore }) {
         </Each>
       </View>
 
-      <Button
-        size="sm"
-        variant="ghost"
+      <ToolbarButton
         testID="open-settings"
-        accessibilityLabel={store.t("settings")}
+        label={store.t("settings")}
+        class="ml-1"
         onPress={() => store.openSettings()}
       >
-        {store.t("settings")}
-      </Button>
+        <SettingsGlyph />
+      </ToolbarButton>
     </View>
   );
 }

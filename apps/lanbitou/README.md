@@ -36,7 +36,7 @@
 | `shared/autoSave.ts`                   | 自动保存控制器（防抖、串行链、失败保留待保存内容）                   |
 | `shared/timeDivider.ts` / `notes.ts` / `settings.ts` / `archive.ts` | 纯逻辑                                                  |
 | `shared/i18n/`                         | zh-CN / en 全量文案与 `{param}` 插值                                 |
-| `shared/ui.tsx`                        | 自有 UI 层                                                           |
+| `shared/ui/`                        | 自有 UI 层                                                           |
 | `desktop/src/__tests__/`               | `nsh test`：纯逻辑 + 无头界面                                        |
 | `rust/`                                | Rust 后端（18 条命令，行为与数据格式不变）                           |
 
@@ -46,7 +46,7 @@
 cd apps/lanbitou/desktop
 nsh check
 nsh test
-pnpm run build
+node scripts/build.js
 cargo test --offline --manifest-path apps/lanbitou/desktop/rust/Cargo.toml
 ```
 
