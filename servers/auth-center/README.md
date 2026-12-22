@@ -15,7 +15,7 @@ Rust wasm 后端（`desktop/rust/`）继续提供 `auth-center.*` 命令面与�
 | `shared/store.ts` | 取数与动作（状态、宿主清单、密钥代次 / 轮换） |
 | `shared/consumers.ts` | 消费方声明与宿主运行态映射（兼容 NSH `PluginState` 与旧形状） |
 | `shared/i18n/` | zh-CN / en 文案与 `{param}` 翻译器 |
-| `shared/ui.tsx` | 应用自有 styled 控件层（Card / Button / Tag / StateTag / ErrorNotice…） |
+| `shared/ui/` | 应用自有 styled 控件层（Card / Button / Tag / StateTag / ErrorNotice…） |
 | `desktop/App.tsx`、`nsh.json`、`theme.json`、`plugin.json` | NSH 入口、清单与主题 |
 | `DESIGN.md` | 设计系统与动效清单 |
 
@@ -24,7 +24,7 @@ Rust wasm 后端（`desktop/rust/`）继续提供 `auth-center.*` 命令面与�
 ```sh
 cd servers/auth-center/desktop
 nsh check && nsh test
-pnpm run build   # 产出 .build/plugins/com.wasmnest.auth-center/{bundle.js,plugin.json,icon.svg,wasm}
+node scripts/build.js   # 产出 .build/plugins/com.wasmnest.auth-center/{bundle.js,plugin.json,icon.svg,wasm}
 cargo test --offline --manifest-path rust/Cargo.toml
 ```
 
@@ -32,4 +32,4 @@ cargo test --offline --manifest-path rust/Cargo.toml
 
 - 旧 `mountPreview` 预览面已随 NSH 宿主契约退役，不再提供多任务卡片自绘预览。
 - 接入应用清单仍为声明式登记（`shared/consumers.ts`）；宿主清单读不到时消费方显式显示「状态读不到」。
-- 真实宿主窗口视觉截图尚未在本机完成（仅无头行为测试）。
+- 真实宿主窗口已目验（明 / 暗 × 1440×900 / 1280×800 / 390×844；截图与索引见 `.scratch/2026-12-21-ui-parity/shots/auth-center/`，2026-12-21 逐屏对照 Tauri 基线）；Tauri 宿主窗口实跑待 G1 统一补证。
