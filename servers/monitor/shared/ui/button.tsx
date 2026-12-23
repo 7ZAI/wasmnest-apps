@@ -1,7 +1,6 @@
-import type { JSX } from "nsh";
-import { Text } from "nsh";
-import { Button as BaseButton } from "nsh/base";
-import { RefreshGlyph } from "./glyph";
+import type { JSX } from "nsh"
+import { ButtonCore } from "../../../../shared/ui/button"
+import { RefreshGlyph } from "./glyph"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "contrast";
 export type ButtonSize = "sm" | "md";
@@ -20,13 +19,10 @@ const sizeClass: Record<ButtonSize, string> = {
   md: "min-h-9 rounded-(--radius) px-3.5 py-1.5",
 };
 
-/**
- * App button: press feedback and keyboard focus live here, not at call sites.
- * Wraps `nsh/base` Button so role, focus, disabled and busy stay semantic.
- */
+/** App button: press feedback and keyboard focus live here, not at call sites. */
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
   disabled?: boolean;
@@ -49,17 +45,11 @@ export function Button(props: {
       ? "flex-col items-stretch justify-start"
       : props.layout === "row-between"
         ? "flex-row items-center justify-between"
-      : props.layout === "row-start"
-        ? "flex-row items-center justify-start"
-        : "flex-row items-center justify-center";
-  const content =
-    typeof props.children === "string" ? (
-      <Text class="text-sm font-medium">{props.children}</Text>
-    ) : (
-      props.children
-    );
+        : props.layout === "row-start"
+          ? "flex-row items-center justify-start"
+          : "flex-row items-center justify-center";
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
@@ -67,10 +57,11 @@ export function Button(props: {
       selected={props.selected}
       expanded={props.expanded}
       onPress={props.onPress}
-      class={`${layout} gap-1.5 ${props.variant === "ghost" ? "" : "border"} transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none motion-reduce:active:scale-100 ${variant} ${size} ${selected} ${disabled} ${props.class ?? ""}`}
+      leading={props.loadingGlyph ? <RefreshGlyph spinning={props.busy === true} /> : undefined}
+      baseClass={`${layout} gap-1.5 ${props.variant === "ghost" ? "" : "border"} transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none motion-reduce:active:scale-100 ${variant} ${size} ${selected} ${disabled}`}
+      class={props.class}
     >
-      {props.loadingGlyph ? <RefreshGlyph spinning={props.busy === true} /> : null}
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }

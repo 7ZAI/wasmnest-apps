@@ -1,15 +1,14 @@
 import type { JSX } from "nsh"
 import { Scroll, Text, View } from "nsh"
+import {
+  Card as CoreCard,
+  Hint as CoreHint,
+  Notice as CoreNotice,
+  Tag as CoreTag,
+} from "../../../../shared/ui/surface"
 
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string }) {
-  return (
-    <View
-      testID={props.testID}
-      class={`gap-2 rounded-(--radius) border border-border bg-card p-3 ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
-  );
+  return <CoreCard {...props} baseClass="gap-2 rounded-(--radius) border border-border bg-card p-3" />;
 }
 
 export function Section(props: { title?: string; hint?: string; children?: JSX.Element; testID?: string; class?: string }) {
@@ -32,17 +31,7 @@ export function Hint(props: {
   testID?: string;
   class?: string;
 }) {
-  const tone =
-    props.tone === "warning"
-      ? "text-warning-ink"
-      : props.tone === "danger"
-        ? "text-danger-ink"
-        : "text-muted-foreground";
-  return (
-    <Text testID={props.testID} class={`text-xs leading-5 ${tone} ${props.class ?? ""}`}>
-      {props.children}
-    </Text>
-  );
+  return <CoreHint {...props} />;
 }
 
 export function Notice(props: {
@@ -51,23 +40,7 @@ export function Notice(props: {
   testID?: string;
   class?: string;
 }) {
-  const tone =
-    props.tone === "danger"
-      ? "border-destructive/40 bg-danger-light text-danger-ink"
-      : props.tone === "warning"
-        ? "border-warning/40 bg-warning-light text-warning-ink"
-        : props.tone === "success"
-          ? "border-success/40 bg-success-light text-success-ink"
-          : "border-border bg-card text-muted-foreground";
-  return (
-    <View
-      testID={props.testID}
-      role={props.tone === "danger" || props.tone === "warning" ? "alert" : undefined}
-      class={`rounded-(--radius) border px-3 py-2 ${tone} ${props.class ?? ""}`}
-    >
-      <Text class="text-xs leading-5">{props.children}</Text>
-    </View>
-  );
+  return <CoreNotice {...props} />;
 }
 
 export function Tag(props: {
@@ -75,21 +48,7 @@ export function Tag(props: {
   children?: JSX.Element | string;
   testID?: string;
 }) {
-  const tone =
-    props.tone === "ok"
-      ? "bg-success-light text-success-ink"
-      : props.tone === "warn"
-        ? "bg-warning-light text-warning-ink"
-        : props.tone === "bad"
-          ? "bg-danger-light text-danger-ink"
-          : props.tone === "info"
-            ? "bg-info-light text-info-ink"
-            : "bg-muted text-muted-foreground";
-  return (
-    <View testID={props.testID} class={`rounded-full px-2 py-0.5 ${tone}`}>
-      <Text class="text-xs font-medium">{props.children}</Text>
-    </View>
-  );
+  return <CoreTag {...props} />;
 }
 
 export function EmptyState(props: {

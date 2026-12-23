@@ -1,6 +1,6 @@
 import type { JSX } from "nsh"
-import { reduceMotion, Text } from "nsh"
-import { Button as BaseButton } from "nsh/base"
+import { reduceMotion } from "nsh"
+import { ButtonCore } from "../../../../shared/ui/button"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-solid";
 
@@ -36,7 +36,7 @@ const buttonLayout: Record<ButtonLayout, string> = {
 
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
   layout?: ButtonLayout;
@@ -51,14 +51,8 @@ export function Button(props: {
   const variant = buttonVariant[props.variant ?? "secondary"];
   const size = buttonSize[props.size ?? "md"];
   const layout = buttonLayout[props.layout ?? "center"];
-  const content =
-    typeof props.children === "string" ? (
-      <Text class={buttonLabel[props.size ?? "md"]}>{props.children}</Text>
-    ) : (
-      props.children
-    );
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
@@ -66,11 +60,13 @@ export function Button(props: {
       selected={props.selected}
       expanded={props.expanded}
       onPress={props.onPress}
-      class={`${layout} gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${variant} ${size} ${
+      labelClass={buttonLabel[props.size ?? "md"]}
+      baseClass={`${layout} gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${variant} ${size} ${
         props.disabled || reduceMotion() ? "" : "active:scale-95"
-      } ${props.class ?? ""}`}
+      }`}
+      class={props.class}
     >
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }

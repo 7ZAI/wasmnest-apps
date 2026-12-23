@@ -1,13 +1,11 @@
 import type { JSX } from "nsh"
 import { Text, View } from "nsh"
 import { Input as BaseInput, NumberInput, Select, Slider, Switch as BaseSwitch, Toggle, ToggleGroup } from "nsh/base"
+import { FieldLabel, TextFieldCore } from "../../../../shared/ui/form"
 import { PlusGlyph, MinusGlyph, ChevronGlyph } from "./glyph"
 import { IconButton } from "./button"
-import { Hint } from "./surface"
 
-export function FieldLabel(props: { children?: JSX.Element | string }) {
-  return <Text class="text-xs text-muted-foreground">{props.children}</Text>;
-}
+export { FieldLabel };
 
 export function TextField(props: {
   label?: string;
@@ -26,35 +24,11 @@ export function TextField(props: {
   class?: string;
 }) {
   return (
-    <View class={`gap-1 ${props.class ?? ""}`}>
-      {props.label ? <FieldLabel>{props.label}</FieldLabel> : null}
-      <View class="flex-row items-center gap-2">
-        <View
-          class={`flex-1 min-h-11 justify-center rounded-(--radius) border border-input bg-background px-2 py-1 focus-within:border-ring ${
-            props.disabled ? "opacity-50" : ""
-          }`}
-        >
-          <BaseInput
-            testID={props.testID}
-            value={props.value}
-            placeholder={props.placeholder}
-            multiline={props.multiline}
-            masked={props.masked}
-            disabled={props.disabled}
-            autoFocus={props.autoFocus}
-            autoCapitalize="none"
-            autoCorrect={false}
-            submitBehavior={props.onSubmit ? "submit" : undefined}
-            accessibilityLabel={props.accessibilityLabel ?? props.label}
-            onChange={(event) => props.onChange(event.value)}
-            onSubmit={props.onSubmit ? () => props.onSubmit?.() : undefined}
-            class="w-full bg-transparent px-1 py-1 text-sm text-foreground"
-          />
-        </View>
-        {props.trailing ?? null}
-      </View>
-      {props.hint ? <Hint>{props.hint}</Hint> : null}
-    </View>
+    <TextFieldCore
+      {...props}
+      rowClass="flex-row items-center gap-2"
+      boxClass="flex-1 min-h-11 justify-center rounded-(--radius) border border-input bg-background px-2 py-1 focus-within:border-ring"
+    />
   );
 }
 

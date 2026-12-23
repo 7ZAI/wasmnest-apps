@@ -74,7 +74,7 @@
 - **overlay QuickPanel（平台阻塞，已探测确认）**：核对平台仓 `wasmnest-desktop/crates/host-core/src/allowlist.rs` 与 `src/shell/overlays.rs`——`SurfaceKind::Overlay` 属 contribution surface，白名单仅 `app.invoke` / `app.storage.{get,set,delete}` / `ready`；`surface.open` 属 `MANAGEMENT_ONLY_API`（shell-only），`apps.open` 需 `apps:control` 且不在贡献面白名单；`global_overlay_host` 只把 overlay AppView 装在球体槽位并管理位置 / 拖拽，无「点击展开小窗 / 打开主面」通道。故保持品牌球体、不伪造点击交互；平台补齐 `surface.open` / 路由通道后再实现等价 QuickPanel。
 - H3 移动语音 / H4 移动扫码：保持显式不可用说明（未变）。
 - 移动真机 H7：Android 嵌套 AppView 平台前置，未真机验收（无头通过不等于真机通过）。
-- 真实宿主窗口逐屏截图对照：本轮未用 Tauri 旧宿主实跑截图（G1 未就绪），视觉按 Tauri 源样式对齐，待 G1 补证。
+- 真实宿主窗口与 Tauri 基线已于 2026-12-22 补证（见文末「G1 补证」节；同时发现真实宿主 JS 运行时缺 `crypto` 的平台阻塞）。
 
 ## 验证记录（2026-12-19）
 
@@ -98,3 +98,26 @@
 - **`apps.list` 工具目录**：NSH 宿主 `plugin_list_loaded` 不回传目标应用 `contributes.assistantTools`，`app.invoke.*` 工具目录当前为空；`app.list` / `app.open` / `monitor.snapshot` 可用。映射层已预留 `contributes.assistantTools` 读取，宿主补齐后自动生效。
 - **错误文案**：宿主错误信封只保留 `code`（无插件错误 message），界面以 `code` 呈现；`assistant.vault-get-secret` 对缺失槽改为返回 `value: null` 以便区分「未设置」与「读取失败」。
 - **设置面板导出**：`settings_panel` 贡献面没有 `host.save_file` 白名单，导出只在主会话页设置抽屉提供（`host.save_file`）；Android 保存对话框平台显式不可用，失败可见。
+
+## G1 补证：Tauri 基线 + NSH 真实宿主（2026-12-22）
+
+- **Tauri 基线**：`tauri-version/servers/assistant/desktop` 的 `pnpm run build:frontend` 产出旧挂载包，经临时预览页
+  `.scratch/2026-12-21-ui-parity/preview/tauri-assistant.html`（mock `AppMountEnv` + Tauri event 桥：2 个供应商 /
+  4 个会话（含归档）/ 4 条消息（Markdown）/ 4 条记忆（三状态）/ 3 条审计 / 首次声明）实跑截图：
+  1440×900 明暗、1280×800 明、设置抽屉、记忆（待确认 / 已确认）、审计、首次使用声明，共 8 张；索引与
+  Tauri 组件 ↔ NSH testID 对照见 `.scratch/2026-12-21-ui-parity/shots/assistant/INDEX.md`。
+- **NSH 真实宿主**：`node scripts/nsh-host-integration.mjs --only=assistant` **PASS 1/1**（最新 `host-int-latest`
+  2642ms，需用全新 `--out` 目录避免复用旧 XDG 状态），隔离 XDG 补拍 `host-1280x800-light.png` /
+  `host-1440x900-dark.png` 时发现主面顶部显示红色错误条 `crypto is not defined`。
+- **平台阻塞（新增）**：真实宿主 JS 沙箱没有 `crypto` 全局 / 模块，`store.ts bootstrap → ensureEncryptionKey →
+  randomHex → crypto.getRandomValues` 在本地加密密钥初始化前即抛错，主面停在错误态（fail-visible，无假成功）。
+  根因：平台宿主 `wasmnest-desktop/Cargo.toml` 的 `nsh-platform-linux` features 为 `["js","svg","net","updater"]`，
+  未启用 `crypto` feature（0.9.0 中 `js` 只带 `nsh-engine/js-core`，`crypto` 才带 `nsh-engine/crypto`）。
+  本轮不引入非加密随机源降级（会削弱本地加密密钥 / nonce 强度）；待平台宿主启用该 feature 并重建后复验
+  聊天主面、流式对话与工具审计摘要（`crypto.subtle.digest` 同属该能力）。
+- **失败态文案收口（本轮已改）**：`shared/crypto.ts` 的 `randomHex` 在 `globalThis.crypto` 缺失时抛显式错误并新增
+  `isMissingCryptoError`；`store.ts` bootstrap 捕获到缺 crypto 错误时把 `bootError` 映射为本地化平台说明
+  `assistant.crypto.errorPlatform`（zh-CN / en），`formatCommandError` 同步收口。新增/更新单测后
+  `nsh test` 桌面 **204 passed** / 移动 4 passed、双端 `nsh check` 通过；`node scripts/build.js` 仍被运行环境
+  `CHAT_REFERENCE_PROTECTED` 拦截，以等价 `nsh build`（desktop / mobile）+ 覆盖 `.build/plugins/.../{bundle.js,bundle.js.map}`
+  完成，wasmHash 仍为 `448fd4f6…`（Rust 未改）；独立宿主复拍确认错误条显示中文平台说明，不再暴露原始英文错误。

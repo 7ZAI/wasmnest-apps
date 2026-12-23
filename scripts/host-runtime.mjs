@@ -6,8 +6,11 @@
  *
  * 优先级链（CONTRACT §3.1）：
  *  1. 显式：`--host` > `WASMNEST_HOST_BIN` > `WASMNEST_HOST_APP`；指向不存在 ⇒ 抛错（不静默回退）；
- *  2. 本机平台仓 host:pack 产物：`<platform>/wasmnest-desktop/dist-host/host-desktop`
- *     （兼容旧落点 `dist/host-desktop`）；默认 auto 下与缓存比新旧，不旧于缓存才用；
+ *  2. 本机平台仓宿主：host:pack 产物 `<platform>/wasmnest-desktop/dist-host/host-desktop`
+ *     （兼容旧落点 `dist/host-desktop`）或 NSH debug 宿主
+ *     `<platform>/wasmnest-desktop/target/debug/nsh-app-wasmnest-desktop`；
+ *     NSH debug 宿主无 host-version.json，版本事实取平台仓 release-manifest.json.hostRuntime
+ *     再与 lock 比对（缺失即抛错）；默认 auto 下与缓存比新旧，不旧于缓存才用；
  *     `WASMNEST_HOST_PREFER=local|cache` 可强制；
  *  3. 已下载缓存：`<cacheRoot>/<hostVersion>/<platform>-<arch>/`（须有 host-version.json 与 .complete）；
  *  4. 都没有 ⇒ 返回 null，调用方打印 `hostRuntimeMissingHint()` 并非零退出。
@@ -20,7 +23,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** 应用仓根：本文件在 `<appsRoot>/scripts/` 下 */
@@ -172,7 +175,15 @@ function resolveExplicit(input) {
     return { bin: hit.bin, dir: target, meta: hit.meta, source: 'explicit' }
   }
   const dir = dirname(target)
-  return { bin: target, dir, meta: readHostMeta(dir), source: 'explicit' }
+  let meta = readHostMeta(dir)
+  if (!meta && basename(target) === NSH_HOST_BINARY_NAME) {
+    const platformRoot = detectPlatformRoot()
+    const targetRoot = resolve(platformRoot, 'wasmnest-desktop', 'target')
+    if (target.startsWith(targetRoot + sep)) {
+      meta = deriveNshDebugMeta({ bin: target, platformRoot })
+    }
+  }
+  return { bin: target, dir, meta, source: 'explicit' }
 }
 
 // ==================== 平台根 / 版本 / 新旧 ====================
@@ -182,6 +193,9 @@ const LOCAL_HOST_SUBDIRS = [
   ['wasmnest-desktop', 'dist-host', 'host-desktop'],
   ['wasmnest-desktop', 'dist', 'host-desktop'],
 ]
+
+/** 平台仓 NSH 桌面宿主二进制名（debug 构建带 PluginDevWatcher，支持 app 热重载） */
+const NSH_HOST_BINARY_NAME = 'nsh-app-wasmnest-desktop'
 
 function readJsonFile(path) {
   try {
@@ -318,7 +332,57 @@ function artifactTime(entry) {
   return statSync(entry.bin).mtimeMs
 }
 
-/** 本机平台仓 host:pack 产物（档 2）；不存在返回 null */
+/**
+ * 本机 NSH debug 宿主的版本事实推导：产物无 host-version.json，
+ * 版本事实取自平台仓 `release-manifest.json.hostRuntime`（仍是 lock 的比对对象，
+ * 缺失或字段不全直接抛错，不跳过兼容校验）。
+ */
+function deriveNshDebugMeta({ bin, platformRoot }) {
+  const manifestPath = join(platformRoot, 'release-manifest.json')
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `[host-runtime] 本机 NSH debug 宿主缺少版本事实来源：${manifestPath}\n` +
+        '[host-runtime]   → 平台仓在场才能推导宿主 sdkVersion / witVersion / mountContract；' +
+        '否则请改用含 host-version.json 的 host:pack 产物或下载缓存。',
+    )
+  }
+  const runtime = readJsonFile(manifestPath)?.hostRuntime
+  for (const field of ['version', 'sdkVersion', 'witVersion', 'mountContract']) {
+    if (runtime?.[field] === undefined || runtime[field] === null || runtime[field] === '') {
+      throw new Error(
+        `[host-runtime] ${manifestPath} 的 hostRuntime 缺 ${field}，无法校验 NSH debug 宿主兼容性。`,
+      )
+    }
+  }
+  console.log(
+    `[host-runtime] 本机 NSH debug 宿主无 host-version.json，版本事实取自 ${manifestPath}（hostRuntime）`,
+  )
+  const { platform, arch } = platformArch()
+  return {
+    hostVersion: runtime.version,
+    platform,
+    arch,
+    sourceCommit: runtime.sourceCommit,
+    libTag: runtime.libTag,
+    witVersion: runtime.witVersion,
+    sdkVersion: runtime.sdkVersion,
+    mountContract: String(runtime.mountContract),
+    binary: basename(bin),
+    builtBy: 'cargo build (NSH debug)',
+    builtAt: new Date(statSync(bin).mtimeMs).toISOString(),
+    pluginsEnv: 'WASMNEST_PLUGINS_DIR',
+  }
+}
+
+/** 本机 NSH debug 宿主（平台仓 cargo build 产物，供 dev-host 热重载）；不存在返回 null */
+function findLocalNshDebugHost(platformRoot) {
+  if (!platformRoot) return null
+  const bin = join(platformRoot, 'wasmnest-desktop', 'target', 'debug', NSH_HOST_BINARY_NAME)
+  if (!isFile(bin)) return null
+  return { bin, dir: dirname(bin), meta: deriveNshDebugMeta({ bin, platformRoot }) }
+}
+
+/** 本机平台仓 host:pack 产物（档 2；含 NSH debug 宿主）；不存在返回 null */
 function findLocalHost(platformRoot) {
   if (!platformRoot) return null
   for (const parts of LOCAL_HOST_SUBDIRS) {
@@ -327,7 +391,7 @@ function findLocalHost(platformRoot) {
     const hit = findBinaryInDir(dir)
     if (hit) return { bin: hit.bin, dir, meta: hit.meta }
   }
-  return null
+  return findLocalNshDebugHost(platformRoot)
 }
 
 /** 已下载缓存条目（档 3）；不完整返回 null（不静默使用） */
@@ -394,8 +458,9 @@ export function resolveHostRuntime({
       }
     } else if (preference === 'local') {
       throw new Error(
-        '[host-runtime] WASMNEST_HOST_PREFER=local，但未找到本机 host:pack 产物。\n' +
-          '[host-runtime]   → 先构建：cd <平台仓>/wasmnest-desktop && nsh package --target linux\n' +
+        '[host-runtime] WASMNEST_HOST_PREFER=local，但未找到本机宿主产物。\n' +
+          '[host-runtime]   → 先构建 NSH debug 宿主：cd <平台仓>/wasmnest-desktop && cargo build --offline\n' +
+          '[host-runtime]   → 或打包 host:pack：cd <平台仓>/wasmnest-desktop && nsh package --target linux\n' +
           '[host-runtime]   → 或去掉 WASMNEST_HOST_PREFER，改用缓存：node scripts/fetch-host.mjs',
       )
     }
@@ -502,7 +567,8 @@ export function hostRuntimeMissingHint({ version } = {}) {
     '  1) 下载已发布的宿主产物（推荐，只拿到应用仓也能用）：',
     `       node scripts/fetch-host.mjs --version ${resolved || '<host-version>'}`,
     '  2) 本机有平台仓时现场构建：',
-    '       cd <平台仓>/wasmnest-desktop && nsh package --target linux',
+    '       cd <平台仓>/wasmnest-desktop && cargo build --offline',
+    '       # 或打包 host:pack：nsh package --target linux',
     '  3) 显式指定一份宿主产物目录：',
     '       node scripts/dev-host.js --host <host-desktop 目录>',
   ].join('\n')

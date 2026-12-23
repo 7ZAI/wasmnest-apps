@@ -1,6 +1,5 @@
 import type { JSX } from "nsh"
-import { Text } from "nsh"
-import { Button as BaseButton } from "nsh/base"
+import { ButtonCore } from "../../../../shared/ui/button"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -13,7 +12,7 @@ export const buttonVariant: Record<ButtonVariant, string> = {
 
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: ButtonVariant;
   size?: "sm" | "md";
   disabled?: boolean;
@@ -28,14 +27,8 @@ export function Button(props: {
     props.size === "sm"
       ? "min-h-7 rounded-(--radius-button) px-2.5 py-1"
       : "min-h-9 rounded-(--radius-button) px-3.5 py-1.5";
-  const content =
-    typeof props.children === "string" ? (
-      <Text class="text-sm font-medium">{props.children}</Text>
-    ) : (
-      props.children
-    );
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       tooltip={props.tooltip}
@@ -43,15 +36,16 @@ export function Button(props: {
       busy={props.busy}
       selected={props.selected}
       onPress={props.onPress}
-      class={`flex-row items-center justify-center gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${size} ${
+      baseClass={`flex-row items-center justify-center gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${size} ${
         props.disabled ? "opacity-40" : "active:scale-95"
       } ${
         props.selected && props.variant !== "primary"
           ? "border-border-strong bg-accent text-accent-foreground"
           : ""
-      } ${props.class ?? ""}`}
+      }`}
+      class={props.class}
     >
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }

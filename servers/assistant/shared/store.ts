@@ -8,7 +8,7 @@
 import { computed, signal, type Accessor, type Signal } from "nsh";
 import { describeHostError, parseHostError } from "../../../shared/nsh-sdk/index";
 import { ChatPreconditionError, NestChatSession } from "./chat/session";
-import { ensureEncryptionKey } from "./crypto";
+import { ensureEncryptionKey, isMissingCryptoError } from "./crypto";
 import { deriveMascotState, type MascotState } from "./ui/mascot-state";
 import { createTranslator, normalizeLocale, type AssistantLocale, type Translate } from "./i18n";
 import type { AssistantEnv } from "./env";
@@ -289,7 +289,11 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
       }
     } catch (error) {
       if (disposed) return;
-      bootError.set(hostErrorText(error));
+      bootError.set(
+        isMissingCryptoError(error)
+          ? t("assistant.crypto.errorPlatform")
+          : hostErrorText(error),
+      );
       booting.set(false);
       return;
     }

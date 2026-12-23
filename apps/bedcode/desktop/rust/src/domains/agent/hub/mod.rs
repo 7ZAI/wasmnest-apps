@@ -165,6 +165,9 @@ pub(crate) fn activate(h: &WasmHost) -> anyhow::Result<()> {
         None => h.log_warn("os.platform config unavailable; falling back to compile-time os"),
     }
 
+    // 上次会话中断留下的 detecting 残留先治愈，避免前端探测一直不落定
+    detect::clear_interrupted_detecting(h);
+
     // 授权拒绝不阻断激活：结果落 storage，前端横幅降级呈现
     request_auth(h, &home);
 

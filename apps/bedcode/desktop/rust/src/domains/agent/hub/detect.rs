@@ -165,6 +165,32 @@ fn write_state(h: &WasmHost, state: &Value) {
     }
 }
 
+/// 激活时清理上次会话中断留下的 `detecting` 残留：新激活没有在途探测进程，
+/// 持久化的 `detecting` 只会让前端一直等不到终态（实测 25s 超时死循环）。
+/// 只清理卡在 detecting 的项；其余已落定的探测结论保留。
+pub(crate) fn clear_interrupted_detecting(h: &WasmHost) {
+    let mut state = read_state(h);
+    let cli_detecting = state["clis"].as_object().is_some_and(|clis| {
+        clis.values()
+            .any(|info| info["status"] == json!("detecting"))
+    });
+    if state["envStatus"] != json!("detecting") && !cli_detecting {
+        return;
+    }
+    if state["envStatus"] == json!("detecting") {
+        state["envStatus"] = json!("idle");
+    }
+    if let Some(clis) = state["clis"].as_object_mut() {
+        for info in clis.values_mut() {
+            if info["status"] == json!("detecting") {
+                info["status"] = json!("idle");
+            }
+        }
+    }
+    write_state(h, &state);
+    h.log_info("detect: cleared interrupted detecting state");
+}
+
 /// 全量状态推送前端（guest 传事件全名，与前端订阅端一致）
 pub(crate) fn push_state(h: &WasmHost) {
     let mut state = read_state(h);
@@ -529,7 +555,11 @@ fn cli_script_windows(bin: &str) -> String {
 /// `uname` 等基础工具连带失效，整轮探测全部落「无结论」。
 pub(crate) fn path_bootstrap_unix() -> &'static str {
     concat!(
-        "__wasmnest_path=\"$(bash -ic 'printf \"%s\\n\" \"$PATH\"' 2>/dev/null)\"\n",
+        // 交互子 shell 必须脱离控制终端：宿主从终端启动时探测脚本处于后台进程组，
+        // bash -i 初始化作业控制会被 SIGTTIN/SIGTTOU 停住（整轮 20s 超时、全部
+        // 探测项落「无结论」）。setsid 让交互 shell 没有控制终端，只读取 rc 的
+        // PATH；平台没有 setsid 时退回直接调用（GUI 启动无终端时本就不会停住）。
+        "__wasmnest_path=\"$(if command -v setsid >/dev/null 2>&1; then setsid bash -ic 'printf \"%s\\n\" \"$PATH\"' 2>/dev/null; else bash -ic 'printf \"%s\\n\" \"$PATH\"' 2>/dev/null; fi)\"\n",
         "__wasmnest_path=\"${__wasmnest_path##*$'\\n'}\"\n",
         "if [ \"${__wasmnest_path#/}\" != \"$__wasmnest_path\" ] && [ \"${__wasmnest_path#* }\" = \"$__wasmnest_path\" ]; then\n",
         "  export PATH=\"$__wasmnest_path:$PATH\"\n",
@@ -1377,6 +1407,9 @@ mod tests {
         assert!(s.contains(":$PATH"), "必须前置而非替换: {s}");
         assert!(!s.contains("tail"), "不得依赖外部 tail: {s}");
         assert!(s.contains("bash -ic"));
+        // 后台进程组里的交互 shell 会被作业控制停住：必须有 setsid 脱离终端的分支
+        assert!(s.contains("command -v setsid"));
+        assert!(s.contains("setsid bash -ic"));
     }
 
     /// 采集脚本恒以 0 退出：未安装工具不得把「确认未安装」变成「探测失败」

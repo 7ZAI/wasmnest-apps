@@ -1,11 +1,11 @@
 import type { JSX } from "nsh"
 import { Text, View } from "nsh"
-import { Input as BaseInput, NumberInput, Select, Slider, Switch as BaseSwitch } from "nsh/base"
+import { NumberInput, Select, Slider, Switch as BaseSwitch } from "nsh/base"
+import { FieldLabel as CoreFieldLabel, TextFieldCore } from "../../../../shared/ui/form"
 import { CheckGlyph, PlusGlyph, MinusGlyph } from "./glyph"
-import { Hint } from "./surface"
 
 export function FieldLabel(props: { children?: JSX.Element | string }) {
-  return <Text class="text-xs text-foreground">{props.children}</Text>;
+  return <CoreFieldLabel {...props} class="text-foreground" />;
 }
 
 export function TextField(props: {
@@ -27,35 +27,11 @@ export function TextField(props: {
   onBlur?: () => void;
 }) {
   return (
-    <View class={`gap-1 ${props.class ?? ""}`}>
-      {props.label ? <FieldLabel>{props.label}</FieldLabel> : null}
-      <View
-        class={`rounded-(--radius-input) border border-input bg-background px-2 py-1 focus-within:border-ring ${
-          props.disabled ? "opacity-50" : ""
-        }`}
-      >
-        <BaseInput
-          testID={props.testID}
-          ref={props.inputRef}
-          value={props.value}
-          placeholder={props.placeholder}
-          multiline={props.multiline}
-          masked={props.masked}
-          disabled={props.disabled}
-          autoFocus={props.autoFocus}
-          autoCapitalize="none"
-          autoCorrect={false}
-          submitBehavior={props.onSubmit ? "submit" : undefined}
-          accessibilityLabel={props.accessibilityLabel ?? props.label}
-          onChange={(event) => props.onChange(event.value)}
-          onSubmit={props.onSubmit ? () => props.onSubmit?.() : undefined}
-          onKeyDown={props.onKeyDown}
-          onBlur={props.onBlur}
-          class="w-full bg-transparent px-1 py-1 text-sm text-foreground"
-        />
-      </View>
-      {props.hint ? <Hint>{props.hint}</Hint> : null}
-    </View>
+    <TextFieldCore
+      {...props}
+      boxClass="rounded-(--radius-input) border border-input bg-background px-2 py-1 focus-within:border-ring"
+      labelClass="text-foreground"
+    />
   );
 }
 

@@ -1,9 +1,7 @@
 import type { JSX } from "nsh"
-import { Text } from "nsh"
-import { Button as BaseButton } from "nsh/base"
+import { ButtonCore } from "../../../../shared/ui/button"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-
 export type ButtonSize = "sm" | "md" | "lg";
 
 export const buttonVariant: Record<ButtonVariant, string> = {
@@ -21,7 +19,7 @@ export const buttonSize: Record<ButtonSize, string> = {
 
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
   justify?: "center" | "start" | "between";
@@ -32,35 +30,26 @@ export function Button(props: {
   testID?: string;
   class?: string;
 }) {
-  const content =
-    typeof props.children === "string" ? (
-      <Text class="text-sm font-medium">{props.children}</Text>
-    ) : (
-      props.children
-    );
+  const justify =
+    props.justify === "start"
+      ? "justify-start"
+      : props.justify === "between"
+        ? "justify-between"
+        : "justify-center";
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
       busy={props.busy}
       selected={props.selected}
       onPress={props.onPress}
-      class={`flex-row items-center ${
-        props.justify === "start"
-          ? "justify-start"
-          : props.justify === "between"
-            ? "justify-between"
-            : "justify-center"
-      } gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
-        buttonVariant[props.variant ?? "secondary"]
-      } ${buttonSize[props.size ?? "md"]} ${
+      baseClass={`flex-row items-center ${justify} gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${buttonSize[props.size ?? "md"]} ${
         props.disabled ? "opacity-40" : "active:scale-95"
-      } ${
-        props.selected ? "border-border-strong bg-accent text-accent-foreground" : ""
-      } ${props.class ?? ""}`}
+      } ${props.selected ? "border-border-strong bg-accent text-accent-foreground" : ""}`}
+      class={props.class}
     >
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }

@@ -13,7 +13,11 @@ import { CRYPTO_INIT_COMMAND, type AssistantInvoke } from './types'
 /** 生成指定字节数的随机 hex（加密密钥 / nonce / 会话本地 id 用；唯一随机源） */
 export function randomHex(bytes: number): string {
   const arr = new Uint8Array(bytes)
-  crypto.getRandomValues(arr)
+  const webCrypto = globalThis.crypto
+  if (!webCrypto || typeof webCrypto.getRandomValues !== 'function') {
+    throw new Error('crypto.getRandomValues is unavailable')
+  }
+  webCrypto.getRandomValues(arr)
   let out = ''
   for (const b of arr) out += b.toString(16).padStart(2, '0')
   return out
@@ -23,6 +27,12 @@ export function randomHex(bytes: number): string {
 export const KEY_BYTES = 32
 /** AEAD nonce 长度（字节，与 Rust crypto::NONCE_LEN 一致） */
 export const NONCE_BYTES = 24
+
+/** 错误是否来自宿主运行时缺少 WebCrypto（crypto 全局 / getRandomValues / subtle）。 */
+export function isMissingCryptoError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return /crypto is not defined|crypto\.getRandomValues|crypto\.subtle/i.test(message)
+}
 
 /** 本地加密密钥初始化结果 */
 export interface CryptoOpResult {
@@ -51,8 +61,13 @@ export async function ensureEncryptionKey(invoke: AssistantInvoke): Promise<Cryp
  * `params.message` 优先原样展示，否则按宿主错误码给可读文案。
  */
 export function formatCommandError(error: unknown, t: (key: string) => string): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : null
+  if (message !== null) {
+    // 宿主运行时没有注入 WebCrypto 时，原样抛出 "crypto is not defined" 对用户不可读；
+    // 统一映射成平台能力缺失的显式说明（不降级到非加密随机源）。
+    if (isMissingCryptoError(error)) return t('assistant.crypto.errorPlatform')
+    return message
+  }
   if (error && typeof error === 'object') {
     const envelope = error as { code?: unknown; message?: unknown; params?: unknown }
     if (typeof envelope.message === 'string' && envelope.message) return envelope.message

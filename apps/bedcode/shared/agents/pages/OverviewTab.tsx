@@ -313,12 +313,18 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
             </Button>
           }
         />
-        <View class="flex-row flex-wrap gap-x-6 gap-y-1">
+        <View
+          testID="overview-env-rows"
+          class="grid gap-x-6 gap-y-1.5"
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}
+        >
           <Each of={envRows()} key={(row) => row.label}>
             {(row) => (
-              <View class="min-w-40 flex-1 flex-row items-center justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">{row().label}</Text>
-                <Text class="text-xs text-foreground">{row().value ?? store.t("hub.env.none")}</Text>
+              <View class="min-w-0 flex-row items-center gap-2">
+                <Text class="w-20 shrink-0 text-xs text-muted-foreground">{row().label}</Text>
+                <Text class="min-w-0 flex-1 truncate text-xs text-foreground">
+                  {row().value ?? store.t("hub.env.none")}
+                </Text>
               </View>
             )}
           </Each>
@@ -326,7 +332,9 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
 
         <If when={envUnavailable()}>
           <Notice tone="danger" testID="overview-env-unavailable">
-            {store.t("hub.env.detectFailed")}
+            {detection()?.envError
+              ? `${store.t("hub.env.detectFailed")} (${detection()?.envError})`
+              : store.t("hub.env.detectFailed")}
           </Notice>
         </If>
 
@@ -420,7 +428,7 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
         </Notice>
       </If>
 
-      <View class="flex-row flex-wrap gap-2" testID="overview-clis">
+      <View class="flex-row flex-wrap gap-3" testID="overview-clis">
         <Each of={agentsMeta.agents()} key={(agent) => agent.id}>
           {(agent) => (
             <AgentCard

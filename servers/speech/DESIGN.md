@@ -76,7 +76,20 @@
 
 遗留差异 / 平台阻塞：
 
-- 未执行 Tauri 实跑截图与真实宿主 `dev-host` 目验（G1 基线环境未在本会话就绪；本轮按 Tauri Vue 源码 + 样式文件逐项对照，明 / 暗与多档宽度视觉核对待 G1 补证）。
+- Tauri 基线实跑截图与 NSH 真实宿主已于 2026-12-22 补证（见下方「G1 补证」节）；移动真机仍为 H7。
 - H3：移动宿主无插件音频采集，页内测试录音显式不可用（不伪造）。
 - H4：移动相机扫码不可用，显式提示并保留粘贴分享链接导入路径（不伪造扫码）。
 - H7：移动真机验收受 Android 嵌套 `AppView` 平台前置阻塞，本轮仅完成 `nsh check` / `nsh test` / 构建，未冒充真机通过。
+
+## G1 补证：Tauri 基线 + NSH 真实宿主（2026-12-22）
+
+- **Tauri 基线**：`tauri-version/servers/speech/desktop` 的 `pnpm run build:frontend` 产出旧挂载包，经临时预览页
+  `.scratch/2026-12-21-ui-parity/preview/tauri-speech.html`（mock `speech.settings-get` / `channels-probe` /
+  `records-list` / `share-create` / `capture-start` / `capture-pull`）实跑截图：1440×900 明暗、1280×800 明、
+  滚动段（诊断 + 记录表格）、分享风险确认、分享二维码、诊断录音中、未启用空态，共 8 张；索引与 Tauri 组件 ↔
+  NSH testID 对照见 `.scratch/2026-12-21-ui-parity/shots/speech/INDEX.md`。
+- **NSH 真实宿主**：`node scripts/nsh-host-integration.mjs --only=speech` **PASS 1/1**（4005ms），并隔离 XDG 补拍
+  `host-1280x800-light.png` / `host-1440x900-dark.png`（隔离环境为默认未启用态，渲染正常）。
+- **平台依赖记录**：真实宿主 JS 运行时缺 `crypto`（未启用 nsh-platform-linux `crypto` feature，详见
+  `servers/assistant/DESIGN.md` 的 G1 补证）；本页保存凭据 / 分享票据生成会调用 `randomHex`，在真实宿主当前
+  版本会显性报 `crypto.getRandomValues is unavailable`（不伪造成功）；待平台开启 `crypto` feature 后复验该路径。

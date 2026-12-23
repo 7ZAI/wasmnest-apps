@@ -74,5 +74,17 @@
 - A3 系统通知：仍无宿主通知能力，接收以应用内批请求弹窗 + toast 呈现，未调用系统通知。
 - H4 移动扫码：宿主无相机/扫码，移动设置页显式标注不可用，仅保留文本粘贴导入。
 - 移动打开目录 / Android 全文件权限：`reveal-in-dir` 移动端显式 unsupported，界面给出失败提示。
-- 真实宿主窗口目验与 Android 真机（H7）：本环境无宿主二进制/真机，未做截图级核对，仅完成无头 `nsh test` 与构建；Tauri 实跑截图未采集。
+- 真实宿主窗口与 Tauri 基线已于 2026-12-22 补证（见下方「G1 补证」节）；Android 真机仍受 H7 平台前置阻塞。
 - 设备面板（桌面/移动）仍为共享卡片列表，未按 Tauri `PeerDevicesPanel` / `DevicesTab` 的「已连接/附近」分组再细分（属可选增强，视觉已一致）。
+
+## G1 补证：Tauri 基线 + NSH 真实宿主（2026-12-22）
+
+- **Tauri 基线**：`tauri-version/apps/file-transfer/desktop` 的 `pnpm run build:frontend` 产出旧挂载包，经临时预览页
+  `.scratch/2026-12-21-ui-parity/preview/tauri-file-transfer.html`（mock `AppMountEnv` + Tauri event 桥：
+  mDNS 2 台设备 / connection-changed / 任务、接收、历史 / 设置 / 可信对端 / my-device / 远端目录）实跑截图：
+  1440×900 明暗、1280×800 明、队列（全部 / 历史）、设置覆盖层、附近设备面板、首连确认弹窗、无共享根空态，共 9 张；
+  索引与 Tauri 源组件 ↔ NSH testID 对照见 `.scratch/2026-12-21-ui-parity/shots/file-transfer/INDEX.md`。
+- **NSH 真实宿主**：`node scripts/nsh-host-integration.mjs --only=file-transfer` **PASS 1/1**（10909ms；
+  `open → load-appview → render`，现场 `shots/file-transfer/host-int/`）；隔离 XDG 独立宿主补拍
+  `host-1280x800-light.png` / `host-1440x900-dark.png`（隔离环境无共享根，按空态渲染，不是回归）。
+- **结论**：Tauri 基线明暗与关键二级面已与 NSH 逐屏对照，无新增版式差异；A3 / H4 平台阻塞与移动真机 H7 保持显式记录。

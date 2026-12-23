@@ -7,7 +7,16 @@
 import { cleanup, safeArea, Scroll, signal, Text, View } from "nsh";
 import type { BedcodeStore } from "./store";
 import type { MenuItem } from "./types";
-import { Button, Card, ConfirmDialog, IconButton, RefreshGlyph, StatusDot, TextField } from "./ui";
+import {
+  Button,
+  Card,
+  ChevronGlyph,
+  ConfirmDialog,
+  IconButton,
+  RefreshGlyph,
+  StatusDot,
+  TextField,
+} from "./ui";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ServerPage } from "./pages/ServerPage";
 import { PairingPage } from "./pages/PairingPage";
@@ -61,29 +70,28 @@ const MOBILE_NAV: readonly { id: string; labelKey: string; icon: string }[] = [
 
 function NavGlyph(props: { path: string; class?: string }) {
   return (
-    <View class={`h-4 w-4 items-center justify-center ${props.class ?? ""}`} accessibilityElementsHidden>
+    <View class={`h-5 w-5 shrink-0 items-center justify-center ${props.class ?? ""}`} accessibilityElementsHidden>
       <SvgPath d={props.path} />
     </View>
   );
 }
 
-/** NSH 无内置 svg：以 1px 网格近似绘制导航图标会失真，改用文字图形不可取。
- * 这里用 View 组合的极简几何图形表达各菜单语义（不依赖字体/图标库）。 */
+/** NSH 无内置 svg：以 View 组合的极简几何图形表达各菜单语义（不依赖字体/图标库）。 */
 function SvgPath(props: { d: string }) {
   const kind = props.d;
   if (kind === AGENTS_ICON) {
     return (
-      <View class="h-3.5 w-3.5 items-center justify-center rounded-sm border border-muted-foreground">
-        <View class="h-1 w-1 rounded-full bg-muted-foreground" />
+      <View class="h-4 w-4 items-center justify-center rounded-sm border border-muted-foreground">
+        <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
       </View>
     );
   }
   if (kind === PROJECTS_ICON) {
-    return <View class="h-3 w-4 rounded-sm border border-muted-foreground" />;
+    return <View class="h-3.5 w-4 rounded-sm border border-muted-foreground" />;
   }
   if (kind === ORCHESTRATIONS_ICON) {
     return (
-      <View class="flex-row items-center gap-0.5">
+      <View class="shrink-0 flex-row items-center">
         <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
         <View class="h-0.5 w-2 bg-muted-foreground" />
         <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
@@ -92,7 +100,7 @@ function SvgPath(props: { d: string }) {
   }
   if (kind === TASKS_ICON) {
     return (
-      <View class="h-3.5 w-3 rounded-sm border border-muted-foreground items-center justify-center">
+      <View class="h-4 w-3.5 items-center justify-center rounded-sm border border-muted-foreground">
         <View class="h-0.5 w-2 bg-muted-foreground" />
       </View>
     );
@@ -103,38 +111,14 @@ function SvgPath(props: { d: string }) {
   if (kind === CONNECTION_ICON) {
     return (
       <View class="items-center gap-0.5">
-        <View class="h-1.5 w-4 rounded-sm border border-muted-foreground" />
+        <View class="h-2 w-4 rounded-sm border border-muted-foreground" />
         <View class="h-1 w-0.5 bg-muted-foreground" />
       </View>
     );
   }
   return (
-    <View class="h-3.5 w-3.5 items-center justify-center rounded-full border border-muted-foreground">
-      <View class="h-1 w-1 rounded-full bg-muted-foreground" />
-    </View>
-  );
-}
-
-function ServerStatusText(props: { store: BedcodeStore }) {
-  const store = props.store;
-  const label = () => {
-    const status = store.serverStatus();
-    if (status === "running") return store.t("sidebar.serviceRunning");
-    if (status === "starting") return store.t("sidebar.serviceStarting");
-    return store.t("sidebar.serviceStopped");
-  };
-  return (
-    <View class="flex-row items-center gap-2 px-1.5 h-8">
-      <StatusDot
-        tone={
-          store.serverStatus() === "running"
-            ? "ok"
-            : store.serverStatus() === "starting"
-              ? "warn"
-              : "idle"
-        }
-      />
-      <Text class="flex-1 min-w-0 truncate text-xs text-muted-foreground">{label()}</Text>
+    <View class="h-4 w-4 items-center justify-center rounded-full border border-muted-foreground">
+      <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
     </View>
   );
 }
@@ -150,52 +134,50 @@ function Sidebar(props: { store: BedcodeStore; collapsed: boolean; onToggle: () 
       class={`flex-col border-r border-border bg-secondary ${props.collapsed ? "w-14" : "w-56"}`}
     >
       <Scroll class="flex-1 px-3 py-4">
-        <View class="gap-0.5">
-          <If when={!props.collapsed}>
-            <Text class="px-2 mb-2 text-xs font-semibold text-muted-foreground">
-              {store.t("sidebar.navigation")}
-            </Text>
-          </If>
+        <View class="gap-1">
+          <View
+            class={`flex-row items-center gap-1 ${
+              props.collapsed ? "justify-center" : "justify-between px-3.5 mb-2"
+            }`}
+          >
+            <If when={!props.collapsed}>
+              <Text class="text-xs font-normal text-muted-foreground">
+                {store.t("sidebar.navigation")}
+              </Text>
+            </If>
+            <IconButton
+              size="sm"
+              accessibilityLabel={
+                props.collapsed ? store.t("sidebar.expand") : store.t("sidebar.collapse")
+              }
+              testID="sidebar-toggle"
+              onPress={props.onToggle}
+            >
+              {/* 收起态箭头指向右（展开），展开态箭头指向左（收起） */}
+              <ChevronGlyph direction={props.collapsed ? "right" : "left"} />
+            </IconButton>
+          </View>
           <Each of={items()} key={(item) => item.id}>
             {(item) => (
               <Button
                 variant="ghost"
-                size="sm"
+                size="md"
                 justify={props.collapsed ? "center" : "start"}
                 testID={`nav-${item().id}`}
                 accessibilityLabel={store.t(item().labelKey)}
                 selected={isActive(item().path)}
                 onPress={() => store.navigate(item().path)}
-                class="w-full"
+                class="w-full gap-2.5"
               >
                 <NavGlyph path={item().icon} />
                 <If when={!props.collapsed}>
-                  <Text class="text-sm">{store.t(item().labelKey)}</Text>
+                  <Text class="text-sm font-medium">{store.t(item().labelKey)}</Text>
                 </If>
               </Button>
             )}
           </Each>
         </View>
       </Scroll>
-      <View class="border-t border-border p-2 gap-1">
-        <If when={!props.collapsed}>
-          <ServerStatusText store={store} />
-        </If>
-        <IconButton
-          size="sm"
-          accessibilityLabel={
-            props.collapsed ? store.t("sidebar.expand") : store.t("sidebar.collapse")
-          }
-          testID="sidebar-toggle"
-          onPress={props.onToggle}
-        >
-          <View
-            class={`h-2 w-2 border-t-2 border-r-2 border-muted-foreground ${
-              props.collapsed ? "rotate-225" : "rotate-45"
-            }`}
-          />
-        </IconButton>
-      </View>
     </View>
   );
 }

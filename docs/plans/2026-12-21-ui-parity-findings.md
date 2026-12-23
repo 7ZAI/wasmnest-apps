@@ -89,3 +89,49 @@
   `process` 缺失时页面按设计显示「未提供」文案，不伪造数字（截图 `host-1280-light-s12` 可见）。
 - **真实宿主暗色种子同 net-config**：`plugin_storage` 插入 `('__system__', 'host.settings.v1', '{"appearance":"dark"}')`；
   隔离 XDG 下打开服务面用 `xdotool` 经「服务管理」第 3 张卡（`[237,532]`，1280×800）进入，再 resize 到目标尺寸。
+
+## 8. G1 收尾（file-transfer / assistant / speech / bedcode，2026-12-22）
+
+- **预览页法复用**：四个端点的 Tauri 旧挂载包用 `pnpm run build:frontend` 产出（与先前 8 个端点同链），
+  预览页 `.scratch/2026-12-21-ui-parity/preview/tauri-<slug>.html` 由通用脚本
+  `capture-tauri-preview.mjs --html <file> --out shots/<slug> --name <n> --theme <light|dark> --screen <s> --viewport <WxH>`
+  驱动（本地 5185 静态服务 + Chromium headless shell CDP 截图；新增 `.css` MIME，供 bedcode 挂宿主 `tauri-host.css`）。
+  - `file-transfer`：preview 内置最小 Tauri event/invoke 桥（`plugin:event|listen` / `unlisten` +
+    `__tauriEmit`），mock mDNS 2 台设备 / connection-changed / 任务 / 接收 / 历史 / 设置 / 可信对端 / 目录。
+  - `assistant`：mock providers / conversations / messages / memory / audit / settings-get；`ChatView` 的
+    `listen` 走同一 Tauri event 桥。
+  - `speech`：mock `speech.settings-get` / `channels-probe` / `records-list` / `share-create` / `capture-start` / `capture-pull`。
+  - `bedcode`：mock 全部命令面关键回执（agent 注册表 / 探测 / 安装域 / 引导域 / 使用状态与统计 / 项目与运行 /
+    设置 TTL / 配对与历史 / 隧道 / 编排列表）；页面额外链接
+    `preview/tauri-host.css`（拷自 Tauri 宿主 `wasmnest-desktop/src/style.css`，浏览器直接加载会忽略
+    `@import "tailwindcss"` / `@config`，但 `.wb-toolbar` / `.wb-btn-*` / 色板 token 生效——注意静态服务必须返回
+    `text/css`，否则严格 MIME 检查会拒绝整张样式表）。
+- **NSH 真实宿主**：四端点 `node scripts/nsh-host-integration.mjs --only=<slug>` 全 PASS 1/1；另用
+  `.scratch/2026-12-21-ui-parity/run-host-shot.mjs --slug <slug> --width 1440 --height 900 --theme dark`
+  （隔离 XDG、复用真实宿主授权库、深色 seed 同 §5/§7，打开流程复用 host-int 的 home-search / services-card 坐标，
+  打开后 `xdotool windowsize` 到目标尺寸）补拍 1280 明 / 1440 暗。`host-int` 自带 1280×800 明色首屏截图。
+- 四端点的 `shots/<slug>/INDEX.md` 已写（Tauri 源组件 ↔ NSH testID、"未截 Tauri 移动端（H7）"说明齐全）。
+
+## 9. 平台阻塞发现：真实宿主 JS 运行时缺 `crypto`（2026-12-22）
+
+- **现象**：真实 NSH 宿主打开 `assistant` 主面，消息区顶部显示红色错误条 `crypto is not defined`；页面可渲染但
+  `ChatView.bootstrap → ensureEncryptionKey → randomHex → crypto.getRandomValues` 立即抛错，加密密钥初始化失败
+  （截图 `shots/assistant/host-1280x800-light.png` / `host-1440x900-dark.png`）。日志无崩溃，只是 JS 未定义全局。
+- **根因（平台侧，非应用代码回归）**：NSH 0.9.0 的 `nsh-platform-linux` 把 JS 运行时拆成两个 feature：
+  `js = ["nsh-engine/js-core"]`（不含标准 crypto）与 `crypto = ["js", "nsh-engine/crypto"]`（才带 `nsh-js/crypto`
+  与 lazily 安装的 `crypto` 全局）。平台宿 `wasmnest-desktop/Cargo.toml` 的 features 为
+  `["js", "svg", "net", "updater"]`，未启用 `crypto`；而 `nsh` 生成的 `globals.d.ts` 默认声明 `crypto`，
+  因此 `nsh check` / `nsh test` 无头引擎不暴露该差异（无头引擎两者都有）。
+- **影响面**：assistant 本地加密 key / nonce、流式 `newStreamId`（`types.ts`）、工具审计摘要
+  （`tools/runtime.ts` 的 `crypto.subtle.digest`）；speech / vision 的凭据加密 nonce（`randomHex`）。
+  `file-transfer` / `bedcode` / 其余已对齐端点当前页面初始化不依赖 WebCrypto。
+- **处置**：应用侧不引入非加密随机源（会削弱本地加密密钥 / nonce 强度），保持 fail-visible 并登记
+  `docs/plans/2026-12-21-nsh-ui-parity-with-tauri.md` §8 平台阻塞；平台侧修复方向为在宿主 Cargo features 增加
+  `crypto`（Linux / Windows 两端），重建宿主后复验 assistant 主面、流式对话、工具确认与审计摘要，以及 speech
+  保存凭据 / 分享票据生成。应用侧已把 assistant 缺 crypto 的失败态文案收口为本地化说明
+  （`assistant.crypto.errorPlatform`；`shared/crypto.ts` 的 `randomHex` / `isMissingCryptoError`、`store.ts`
+  bootstrap 映射、`formatCommandError` 同步，`nsh test` 204 / 4、双端 `nsh check` 通过，等价 `nsh build` 重建
+  bundle 且 wasmHash `448fd4f6…` 不变；真实宿主复拍确认错误条为中文平台说明）。
+- **另记**：`nsh-host-integration` 重跑同一 `--out` 目录会复用其中旧 XDG 用户态（已复现 open 时序失败）；
+  复验请使用全新 `--out` 目录（`host-int-check` / `host-int-latest` 即为此）。多次运行间若残留宿主进程占用
+  8766 / 48100 端口，也会导致新宿主启动链失败，需先确认无残留进程。

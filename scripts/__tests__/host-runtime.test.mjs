@@ -8,7 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   assertHostCompatible,
   hostRuntimeMissingHint,
@@ -586,4 +586,88 @@ test('hostRuntimeMissingHint：含下载 / 本机构建 / 显式指定三条可�
 test('hostRuntimeMissingHint：未给 version 时用 lock / env 解析，缺失则留占位符', (t) => {
   withEnv(t, { WASMNEST_HOST_VERSION: '4.5.6' })
   assert.match(hostRuntimeMissingHint(), /fetch-host\.mjs --version 4\.5\.6/)
+})
+
+// ==================== 本机 NSH debug 宿主（档 2） ====================
+
+/** 造平台仓的 NSH debug 宿主二进制与 release-manifest.json.hostRuntime */
+function makeNshDebugHost(platformRoot, runtimeOverrides = {}, { withManifest = true } = {}) {
+  const bin = join(platformRoot, 'wasmnest-desktop', 'target', 'debug', 'nsh-app-wasmnest-desktop')
+  mkdirSync(dirname(bin), { recursive: true })
+  writeFileSync(bin, '#!/bin/sh\n', { mode: 0o755 })
+  if (withManifest) {
+    writeFileSync(
+      join(platformRoot, 'release-manifest.json'),
+      JSON.stringify({
+        hostRuntime: {
+          version: '0.0.4',
+          sdkVersion: '0.0.4',
+          witVersion: '0.1.0',
+          mountContract: '1',
+          ...runtimeOverrides,
+        },
+      }),
+    )
+  }
+  return bin
+}
+
+test('auto：无 host:pack 产物时识别本机 NSH debug 宿主，版本事实取自平台 manifest', (t) => {
+  const root = tempRoot(t)
+  withEnv(t, { WASMNEST_HOST_PREFER: undefined, WASMNEST_HOST_BIN: undefined, WASMNEST_HOST_APP: undefined })
+  const platformRoot = join(root, 'platform')
+  const bin = makeNshDebugHost(platformRoot)
+  const got = resolveHostRuntime({
+    appsRoot: join(root, 'apps'),
+    platformRoot,
+    cacheRoot: join(root, 'cache'),
+  })
+  assert.equal(got.source, 'local')
+  assert.equal(got.bin, bin)
+  assert.equal(got.meta.sdkVersion, '0.0.4')
+  assert.equal(got.meta.witVersion, '0.1.0')
+  assert.equal(got.meta.mountContract, '1')
+  assert.doesNotThrow(() =>
+    assertHostCompatible(got.meta, { sdkVersion: '0.0.4', witVersion: '0.1.0', mountContract: '1' }),
+  )
+})
+
+test('本机 NSH debug 宿主与 lock 版本不一致 ⇒ assertHostCompatible fail-visible', (t) => {
+  const root = tempRoot(t)
+  const platformRoot = join(root, 'platform')
+  makeNshDebugHost(platformRoot, { sdkVersion: '9.9.9' })
+  const got = resolveHostRuntime({
+    appsRoot: join(root, 'apps'),
+    platformRoot,
+    cacheRoot: join(root, 'cache'),
+  })
+  assert.throws(
+    () => assertHostCompatible(got.meta, { sdkVersion: '0.0.4', witVersion: '0.1.0', mountContract: '1' }),
+    /\[host-runtime\].*sdkVersion 不匹配/,
+  )
+})
+
+test('显式 --host 指向平台仓 NSH debug 宿主二进制 ⇒ 推导版本事实', (t) => {
+  const root = tempRoot(t)
+  const platformRoot = join(root, 'platform')
+  const bin = makeNshDebugHost(platformRoot)
+  withEnv(t, { WASMNEST_PLATFORM_ROOT: platformRoot })
+  const got = resolveHostRuntime({ explicit: bin, cacheRoot: join(root, 'cache') })
+  assert.equal(got.source, 'explicit')
+  assert.equal(got.meta.sdkVersion, '0.0.4')
+})
+
+test('本机 NSH debug 宿主缺平台 manifest ⇒ fail-visible（不跳过兼容校验）', (t) => {
+  const root = tempRoot(t)
+  const platformRoot = join(root, 'platform')
+  makeNshDebugHost(platformRoot, {}, { withManifest: false })
+  assert.throws(
+    () =>
+      resolveHostRuntime({
+        appsRoot: join(root, 'apps'),
+        platformRoot,
+        cacheRoot: join(root, 'cache'),
+      }),
+    /\[host-runtime\].*缺少版本事实来源/,
+  )
 })

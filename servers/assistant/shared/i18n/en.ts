@@ -15,6 +15,7 @@ const en = {
 
   // ==================== Local encryption ====================
   'assistant.crypto.errorRuntime': 'Failed to prepare local encryption. Reopen Nest and try again.',
+  'assistant.crypto.errorPlatform': 'This host does not provide the crypto capability required for local encryption; update the host and try again.',
   'assistant.crypto.errorNotRunning': 'The Nest plugin is not running. Reopen Nest and try again.',
   'assistant.crypto.errorUnknown': 'Operation failed',
 

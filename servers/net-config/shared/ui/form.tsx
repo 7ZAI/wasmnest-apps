@@ -1,10 +1,9 @@
 import type { JSX } from "nsh"
-import { Text, View } from "nsh"
-import { Input as BaseInput, Switch as BaseSwitch } from "nsh/base"
+import { Text } from "nsh"
+import { Switch as BaseSwitch } from "nsh/base"
+import { FieldLabel, TextFieldCore } from "../../../../shared/ui/form"
 
-export function FieldLabel(props: { children?: JSX.Element | string; class?: string }) {
-  return <Text class={`text-xs text-muted-foreground ${props.class ?? ""}`}>{props.children}</Text>;
-}
+export { FieldLabel };
 
 export function TextField(props: {
   label?: string;
@@ -19,24 +18,13 @@ export function TextField(props: {
   class?: string;
 }) {
   return (
-    <View class={`gap-1 ${props.class ?? ""}`}>
-      {props.label ? <FieldLabel>{props.label}</FieldLabel> : null}
-      <View class="rounded-(--radius-button) border border-border bg-card px-2.5 py-1.5 focus-within:border-primary">
-        <BaseInput
-          testID={props.testID}
-          value={props.value}
-          placeholder={props.placeholder}
-          multiline={props.multiline}
-          autoCapitalize={props.autoCapitalize ?? "none"}
-          autoCorrect={false}
-          accessibilityLabel={props.accessibilityLabel ?? props.label}
-          onChange={(event) => props.onChange(event.value)}
-          class={`w-full bg-transparent px-0.5 py-0.5 text-xs text-foreground ${
-            props.multiline ? "min-h-24" : ""
-          } ${props.mono ? "font-mono" : ""}`}
-        />
-      </View>
-    </View>
+    <TextFieldCore
+      {...props}
+      boxClass="rounded-(--radius-button) border border-border bg-card px-2.5 py-1.5 focus-within:border-primary"
+      inputClass={`px-0.5 py-0.5 text-xs ${props.multiline ? "min-h-24" : ""} ${
+        props.mono ? "font-mono" : ""
+      }`}
+    />
   );
 }
 

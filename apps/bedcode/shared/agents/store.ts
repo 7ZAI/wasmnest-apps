@@ -158,9 +158,9 @@ export function createAgentsStore({ bridge, commands, t }: AgentsStoreOptions) {
     detectSettleTimer = later(() => {
       detectSettleTimer = null;
       if (!detecting()) return;
-      console.warn("[BedCode] detect did not settle within timeout, forcing refresh");
+      console.warn("[BedCode] detect did not settle within timeout, retrying detect");
       detecting.set(false);
-      void refreshDetection();
+      void detect();
     }, DETECT_SETTLE_TIMEOUT_MS);
   }
 

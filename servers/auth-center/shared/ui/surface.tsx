@@ -8,6 +8,11 @@
  */
 import type { JSX } from "nsh"
 import { Text, View } from "nsh"
+import {
+  Card as CoreCard,
+  SectionHeader as CoreSectionHeader,
+  Tag as CoreTag,
+} from "../../../../shared/ui/surface"
 import { Button } from "./button"
 
 export type Tone = "ok" | "warn" | "bad" | "muted" | "info";
@@ -33,12 +38,10 @@ export const toneDot: Record<Tone, string> = {
 /** 卡片：无边框 card 底 + 卡片圆角（10px）+ 18/20/20 内边距。 */
 export function Card(props: { children?: JSX.Element; testID?: string; class?: string }) {
   return (
-    <View
-      testID={props.testID}
-      class={`gap-3.5 rounded-(--radius-card) bg-card px-5 pt-[18px] pb-5 ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
+    <CoreCard
+      {...props}
+      baseClass="gap-3.5 rounded-(--radius-card) bg-card px-5 pt-[18px] pb-5"
+    />
   );
 }
 
@@ -48,14 +51,7 @@ export function SectionHeader(props: {
   aside?: JSX.Element;
   testID?: string;
 }) {
-  return (
-    <View testID={props.testID} class="flex-row flex-wrap items-center justify-between gap-3">
-      <Text role="header" class="text-base font-semibold text-foreground">
-        {props.title}
-      </Text>
-      {props.aside ?? null}
-    </View>
-  );
+  return <CoreSectionHeader {...props} rowClass="flex-row flex-wrap items-center justify-between gap-3" />;
 }
 
 /** 标签：bg-card 底 + 语义文字色 + tag 圆角（6px），不拉伸占满整行。 */
@@ -66,12 +62,12 @@ export function Tag(props: {
   class?: string;
 }) {
   return (
-    <View
-      testID={props.testID}
-      class={`self-start rounded-(--radius-tag) bg-card px-2 py-0.5 ${toneText[props.tone ?? "muted"]} ${props.class ?? ""}`}
-    >
-      <Text class="text-xs">{props.children}</Text>
-    </View>
+    <CoreTag
+      {...props}
+      baseClass="self-start rounded-(--radius-tag) bg-card px-2 py-0.5"
+      toneClass={toneText}
+      labelClass="text-xs"
+    />
   );
 }
 

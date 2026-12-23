@@ -1,8 +1,8 @@
 /**
  * BedCode 自有 UI 层：只组合 `nsh/base` 语义组件，展示只用语义 token。
  *
- * 与 ai-chatbox / news 的 `shared/ui/` 同构（各 app 自持，不建跨应用 UI 框架）；
- * 本目录按 bedcode 需要补了工作台常用的 Tabs / ListRow / StatusDot / ProgressBar。
+ * Button / Card / Hint / Tag / Notice 等基础组件复用仓级 `shared/ui/`，外观仍由本端 theme.json 决定；
+ * 本目录保留 bedcode 专属的 glyph / form / editor / terminal 与工作台扩展。
  */
 
 export { Button, IconButton } from "./button"

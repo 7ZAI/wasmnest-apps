@@ -1,6 +1,5 @@
 import type { JSX } from "nsh"
-import { Text } from "nsh"
-import { Button as BaseButton } from "nsh/base"
+import { ButtonCore } from "../../../../shared/ui/button"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link";
 
@@ -14,7 +13,7 @@ export const buttonVariant: Record<ButtonVariant, string> = {
 
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: ButtonVariant;
   size?: "sm" | "md";
   disabled?: boolean;
@@ -30,31 +29,26 @@ export function Button(props: {
     : props.size === "sm"
       ? "min-h-7 rounded-(--radius) px-2.5 py-1"
       : "min-h-9 rounded-(--radius) px-3.5 py-1.5";
-  const content =
-    typeof props.children === "string" ? (
-      <Text class="text-sm font-medium">{props.children}</Text>
-    ) : (
-      props.children
-    );
   const selected = props.selected
     ? isLink
       ? "border-info text-info"
       : "border-border-strong bg-accent text-accent-foreground"
     : "";
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
       busy={props.busy}
       selected={props.selected}
       onPress={props.onPress}
-      class={`flex-row items-center justify-center gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${size} ${
+      baseClass={`flex-row items-center justify-center gap-1.5 transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${buttonVariant[props.variant ?? "secondary"]} ${size} ${
         props.disabled ? "opacity-40" : "active:scale-95"
-      } ${selected} ${props.class ?? ""}`}
+      } ${selected}`}
+      class={props.class}
     >
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }
 
@@ -68,16 +62,17 @@ export function IconButton(props: {
   class?: string;
 }) {
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-8 w-8 shrink-0 flex-row items-center justify-center rounded-(--radius) bg-transparent text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
+      baseClass={`h-8 w-8 shrink-0 flex-row items-center justify-center rounded-(--radius) bg-transparent text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
         props.disabled ? "opacity-40" : "active:scale-95"
-      } ${props.class ?? ""}`}
+      }`}
+      class={props.class}
     >
       {props.children}
-    </BaseButton>
+    </ButtonCore>
   );
 }

@@ -390,3 +390,17 @@ PresetTasksTab,PresetTaskCard,ScheduledJobsTab,TaskHistoryTab,AutoTaskPanelHost}
 - **安装 / Skills / 供应商 / 日志细版式**：功能与信息层级对齐，Tauri 的表格列宽 / sticky 表头 / 行内展开等像素级细节待 G1 截图后精修。
 - **G2 图表库**：未引入 `nsh-o11y`（G2 未通过），统计图均用 NSH `Plot` / `Canvas` / 语义 token 自绘近似 Tauri echarts 观感。
 - Tauri 宿主窗口实跑与明暗截图待 G1；移动端不提供 Agent Hub（深链显示「仅桌面端」）。
+
+## 12. G1 补证：Tauri 基线 + NSH 真实宿主（2026-12-22）
+
+- **Tauri 基线**：`tauri-version/apps/bedcode/desktop` 的 `pnpm run build:frontend` 产出旧挂载包，经临时预览页
+  `.scratch/2026-12-21-ui-parity/preview/tauri-bedcode.html`（宿主样式 `tauri-host.css` + mock `AppMountEnv` /
+  Tauri event 桥 / 宿主面命令：agent 注册表与探测、安装 / 引导 / 使用统计、项目与运行、设置 TTL、链路加密能力、
+  设备与历史、隧道快照、编排列表）实跑截图：1440×900 明暗（Agent Hub 概览）、1280×800 明、使用统计、会话日志、
+  项目列表明暗、设置页明暗、编排列表、设备配对（配对分页 / 设备列表分页），共 12 张；索引与 Tauri 组件 ↔
+  NSH testID 对照见 `.scratch/2026-12-21-ui-parity/shots/bedcode/INDEX.md`。
+- **NSH 真实宿主**：`node scripts/nsh-host-integration.mjs --only=bedcode` **PASS 1/1**（87638ms，首次激活 8.8MB
+  wasm；`open → load-appview → render`），并隔离 XDG 补拍 `host-1280x800-light.png` / `host-1440x900-dark.png`
+  （真实宿主概览探测到本机已装 CLI，明暗均正常渲染）。
+- **剩余**：G2 大库（nsh-flow / nsh-o11y / Nacre / nsh-icon 等）未引入，路径探测仍待认领；A2 / A3 / H3 / H4 / H7
+  平台阻塞见 §9；Tauri 移动端未截。

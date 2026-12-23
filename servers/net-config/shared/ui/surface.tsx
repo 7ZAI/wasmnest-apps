@@ -1,15 +1,18 @@
 import type { JSX } from "nsh"
 import { Text, View } from "nsh"
+import {
+  Card as CoreCard,
+  Hint as CoreHint,
+  SectionHeader as CoreSectionHeader,
+} from "../../../../shared/ui/surface"
 import { Button } from "./button"
 
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string }) {
   return (
-    <View
-      testID={props.testID}
-      class={`gap-3 rounded-(--radius-card) border border-border bg-card px-[22px] pt-5 pb-[22px] transition-colors duration-150 ease-out hover:border-(--border-strong) motion-reduce:transition-none ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
+    <CoreCard
+      {...props}
+      baseClass="gap-3 rounded-(--radius-card) border border-border bg-card px-[22px] pt-5 pb-[22px] transition-colors duration-150 ease-out hover:border-(--border-strong) motion-reduce:transition-none"
+    />
   );
 }
 
@@ -19,12 +22,10 @@ export function SectionHeader(props: {
   testID?: string;
 }) {
   return (
-    <View testID={props.testID} class="flex-row flex-wrap items-center justify-between gap-3">
-      <Text role="header" class="text-base font-semibold text-foreground">
-        {props.title}
-      </Text>
-      {props.aside ?? null}
-    </View>
+    <CoreSectionHeader
+      {...props}
+      rowClass="flex-row flex-wrap items-center justify-between gap-3"
+    />
   );
 }
 
@@ -156,16 +157,15 @@ export function Hint(props: {
   tone?: "default" | "warning" | "danger";
   testID?: string;
 }) {
-  const tone =
-    props.tone === "warning"
-      ? "text-warning-ink"
-      : props.tone === "danger"
-        ? "text-danger-ink"
-        : "text-(--text-secondary)";
   return (
-    <Text testID={props.testID} class={`text-xs leading-5 ${tone}`}>
-      {props.children}
-    </Text>
+    <CoreHint
+      {...props}
+      toneClass={{
+        default: "text-(--text-secondary)",
+        warning: "text-warning-ink",
+        danger: "text-danger-ink",
+      }}
+    />
   );
 }
 

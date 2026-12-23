@@ -1,15 +1,12 @@
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
+import {
+  Card as CoreCard,
+  SectionHeader as CoreSectionHeader,
+} from "../../../../shared/ui/surface";
 
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string }) {
-  return (
-    <View
-      testID={props.testID}
-      class={`gap-3 rounded-(--radius-card) bg-card p-4 ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
-  );
+  return <CoreCard {...props} baseClass="gap-3 rounded-(--radius-card) bg-card p-4" />;
 }
 
 export function Section(props: { children?: JSX.Element; class?: string; testID?: string }) {
@@ -23,18 +20,11 @@ export function Section(props: { children?: JSX.Element; class?: string; testID?
 /** Top-level section title (Tauri `.mn-section-title`: 30px / 600 / -0.03em). */
 export function SectionHeader(props: { title: string; aside?: JSX.Element; testID?: string }) {
   return (
-    <View
-      class="flex-row flex-wrap items-end justify-between gap-6"
-      testID={props.testID}
-    >
-      <Text
-        role="header"
-        class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] text-foreground"
-      >
-        {props.title}
-      </Text>
-      {props.aside ?? null}
-    </View>
+    <CoreSectionHeader
+      {...props}
+      rowClass="flex-row flex-wrap items-end justify-between gap-6"
+      titleClass="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] text-foreground"
+    />
   );
 }
 

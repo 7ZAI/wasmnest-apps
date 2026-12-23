@@ -1,16 +1,16 @@
 import type { JSX } from "nsh"
-import { Text, View } from "nsh"
+import { View } from "nsh"
+import {
+  Card as CoreCard,
+  EmptyState as CoreEmptyState,
+  Hint as CoreHint,
+  Notice as CoreNotice,
+  Tag as CoreTag,
+} from "../../../../shared/ui/surface"
 
 /** 块面卡片：Tauri news 的分组卡片是无边框 `bg-card`（12px 圆角、16/18 内边距）。 */
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string }) {
-  return (
-    <View
-      testID={props.testID}
-      class={`gap-3 rounded-(--radius-card) bg-card p-4 ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
-  );
+  return <CoreCard {...props} baseClass="gap-3 rounded-(--radius-card) bg-card p-4" />;
 }
 
 export function Hint(props: {
@@ -18,17 +18,7 @@ export function Hint(props: {
   tone?: "default" | "warning" | "danger";
   testID?: string;
 }) {
-  const tone =
-    props.tone === "warning"
-      ? "text-warning-ink"
-      : props.tone === "danger"
-        ? "text-danger-ink"
-        : "text-muted-foreground";
-  return (
-    <Text testID={props.testID} class={`text-xs leading-5 ${tone}`}>
-      {props.children}
-    </Text>
-  );
+  return <CoreHint {...props} />;
 }
 
 export function Tag(props: {
@@ -36,21 +26,7 @@ export function Tag(props: {
   children?: JSX.Element | string;
   testID?: string;
 }) {
-  const tone =
-    props.tone === "ok"
-      ? "bg-success-light text-success-ink"
-      : props.tone === "warn"
-        ? "bg-warning-light text-warning-ink"
-        : props.tone === "bad"
-          ? "bg-danger-light text-danger-ink"
-          : props.tone === "info"
-            ? "bg-info-light text-info-ink"
-            : "bg-muted text-muted-foreground";
-  return (
-    <View testID={props.testID} class={`rounded-(--radius-tag) px-2 py-0.5 ${tone}`}>
-      <Text class="text-xs font-medium">{props.children}</Text>
-    </View>
-  );
+  return <CoreTag {...props} baseClass="rounded-(--radius-tag) px-2 py-0.5" />;
 }
 
 /** 错误 / 提示条：Tauri news 用无边框色块（危险提示 `danger-light` + `danger-ink`）。 */
@@ -60,18 +36,17 @@ export function Notice(props: {
   testID?: string;
   class?: string;
 }) {
-  const tone =
-    props.tone === "danger"
-      ? "bg-danger-light text-danger-ink"
-      : props.tone === "warning"
-        ? "bg-warning-light text-warning-ink"
-        : props.tone === "success"
-          ? "bg-success-light text-success-ink"
-          : "bg-muted text-muted-foreground";
   return (
-    <View testID={props.testID} class={`rounded-(--radius-card) px-3.5 py-3 ${tone} ${props.class ?? ""}`}>
-      <Text class="text-xs leading-5">{props.children}</Text>
-    </View>
+    <CoreNotice
+      {...props}
+      baseClass="rounded-(--radius-card) px-3.5 py-3"
+      toneClass={{
+        info: "bg-muted text-muted-foreground",
+        warning: "bg-warning-light text-warning-ink",
+        danger: "bg-danger-light text-danger-ink",
+        success: "bg-success-light text-success-ink",
+      }}
+    />
   );
 }
 
@@ -84,11 +59,12 @@ export function EmptyState(props: {
   class?: string;
 }) {
   return (
-    <View testID={props.testID} class={`gap-1.5 ${props.class ?? ""}`}>
-      <Text class="text-lg font-semibold text-foreground">{props.title}</Text>
-      {props.hint ? <Text class="text-sm leading-6 text-muted-foreground">{props.hint}</Text> : null}
-      {props.children ?? null}
-    </View>
+    <CoreEmptyState
+      {...props}
+      baseClass="gap-1.5"
+      titleClass="text-lg font-semibold text-foreground"
+      hintClass="text-sm leading-6 text-muted-foreground"
+    />
   );
 }
 

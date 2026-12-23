@@ -7,12 +7,11 @@
  * `:focus-visible { outline: 2px solid var(--color-primary) }` 对齐。
  */
 import type { JSX } from "nsh"
-import { Text } from "nsh"
-import { Button as BaseButton } from "nsh/base"
+import { ButtonCore } from "../../../../shared/ui/button"
 
 export function Button(props: {
   children?: JSX.Element | string;
-  onPress?: () => void;
+  onPress?: (event?: import("nsh").PressEvent) => void;
   variant?: "primary" | "secondary" | "ghost" | "link";
   size?: "sm" | "md" | "link";
   disabled?: boolean;
@@ -42,17 +41,17 @@ export function Button(props: {
         : "text-xs font-medium";
   const motion =
     props.size === "link" ? "" : "transition-colors duration-150 ease-out active:scale-95 motion-reduce:transition-none";
-  const content =
-    typeof props.children === "string" ? <Text class={label}>{props.children}</Text> : props.children;
   return (
-    <BaseButton
+    <ButtonCore
       testID={props.testID}
       disabled={props.disabled}
       busy={props.busy}
       onPress={props.onPress}
-      class={`flex-row items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background ${variant} ${size} ${motion} ${props.class ?? ""}`}
+      labelClass={label}
+      baseClass={`flex-row items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background ${variant} ${size} ${motion}`}
+      class={props.class}
     >
-      {content}
-    </BaseButton>
+      {props.children}
+    </ButtonCore>
   );
 }

@@ -15,6 +15,7 @@ const zhCN = {
 
   // ==================== 本地加密 ====================
   'assistant.crypto.errorRuntime': '本地加密初始化失败，请重新打开 Nest 后重试。',
+  'assistant.crypto.errorPlatform': '当前宿主未提供本地加密所需的 crypto 能力，暂时无法初始化本地加密；请升级宿主后重试。',
   'assistant.crypto.errorNotRunning': 'Nest 插件未运行，请重新进入后再试。',
   'assistant.crypto.errorUnknown': '操作失败',
 

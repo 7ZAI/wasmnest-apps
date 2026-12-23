@@ -1,7 +1,7 @@
 # NSH 界面逐屏对齐 Tauri 基线计划（按应用 / 服务）
 
 > 日期：2026-12-21
-> 计划状态：**待认领（并行执行计划）**；本文件 §1 看板就是并行认领表，开工前先更新。
+> 计划状态：**12 端点源码级已对齐（`vision` 按用户指示跳过）；G1 完成，G2 大库探针待认领**；§1 看板为并行认领表。
 > 目标：让 `apps/` 6 个应用与 `servers/` 6 个服务在 NSH 下的**每个界面**都与 Tauri 时期（`tauri-version` 分支）逐屏一致；可借助 [nsh.dev 社区生态目录](https://nsh.dev/zh-CN/directory/) 的组件（如自适应卡片、数据表、图表、图标、移动系统控件）补齐交互与排版骨架。
 > 范围：12 个 app / service、所有桌面与移动端点；只做界面 / 交互 / 组件层对齐与验收，不改业务后端语义。
 > 非目标：不恢复已随 NSH 宿主契约退役的 `mountPreview` 多任务预览；不重写命令面；不把 Tauri / Vue / DOM 运行面带回来。
@@ -61,21 +61,21 @@
 | 2 | 应用 | `lanbitou` | 桌面 | 否（已对齐 · 2026-12-21） | ☑ 已对齐 | `apps/lanbitou/desktop/src/{App.vue,components/*}` | 已对齐：工具栏图标化 / 侧栏选中高亮条 / 设置弹窗居中与横向步进 / 预览排版（验收见 `apps/lanbitou/DESIGN.md`） | 批次 1；G1 |
 | 3 | 应用 | `ai-chatbox` | 桌面 + 移动 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `apps/ai-chatbox/{desktop,mobile}/src/components/*` | 已对齐：外壳 / 会话列表 / 消息流 / 输入区 / 设置页 / 模板 / 表单；代码主题为平台阻塞（见 DESIGN.md） | 批次 2；G1/G2 |
 | 4 | 应用 | `news` | 桌面 + 移动 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `apps/news/{desktop,mobile}/src/components/*` | 卡片流 / 热榜 / 详情 / 设置版式与移动手势细节；原文快照受 A8 阻塞 | 批次 2；G1 |
-| 5 | 应用 | `file-transfer` | 桌面 + 移动 | 否（源码级已对齐 · 2026-12-22；G1 截图待补） | ☑ 已对齐 | `apps/file-transfer/{desktop,mobile}/src/components/*` | 桌面侧栏 / 表格 / 弹窗与移动底栏 / 摘要条 / 任务卡 / 雷达动画；A3 通知、H4 扫码为平台阻塞 | 批次 3；G1/G2 |
-| 6 | 应用 | `bedcode` | 桌面 + 移动 | 否（B1–B8 源码级完成 · 2026-12-22；G1 截图待补） | ☑ 已对齐 | `apps/bedcode/{desktop,mobile}/src/**`（views / components / agents） | 项目工作台、编排、终端设置、移动端专有交互缺口最大；见 §4.6 | 批次 4；G1/G2/G3 |
-| 7 | 服务 | `assistant` | 桌面 + 移动 | 否（源码级已对齐 · 2026-12-22；G1 截图待补） | ☑ 已对齐 | `servers/assistant/{desktop/src,shared/components,mobile/src}/**` | 全局浮层 QuickPanel（宿主无通道）、聊天 / 输入 / 设置 / 记忆 / 审计版式、移动 surface | 批次 3；G1/G2 |
+| 5 | 应用 | `file-transfer` | 桌面 + 移动 | 否（已对齐 · 2026-12-22；G1 截图与真实宿主补证见 DESIGN.md） | ☑ 已对齐 | `apps/file-transfer/{desktop,mobile}/src/components/*` | 桌面侧栏 / 表格 / 弹窗与移动底栏 / 摘要条 / 任务卡 / 雷达动画；A3 通知、H4 扫码为平台阻塞 | 批次 3；G1/G2 |
+| 6 | 应用 | `bedcode` | 桌面 + 移动 | 否（B1–B8 已对齐 · 2026-12-22；G1 补证见 DESIGN.md §12） | ☑ 已对齐 | `apps/bedcode/{desktop,mobile}/src/**`（views / components / agents） | 项目工作台、编排、终端设置、移动端专有交互缺口最大；见 §4.6 | 批次 4；G1/G2/G3 |
+| 7 | 服务 | `assistant` | 桌面 + 移动 | 否（已对齐 · 2026-12-22；G1 补证见 DESIGN.md；真实宿主 `crypto` 平台阻塞见 §8） | ☑ 已对齐 | `servers/assistant/{desktop/src,shared/components,mobile/src}/**` | 全局浮层 QuickPanel（宿主无通道）、聊天 / 输入 / 设置 / 记忆 / 审计版式、移动 surface | 批次 3；G1/G2 |
 | 8 | 服务 | `auth-center` | 桌面 | 否（已对齐 · 2026-12-21） | ☑ 已对齐 | `servers/auth-center/desktop/src/components/*` | 四张卡片版式与自适应、消费方 / 密钥卡细节 | 批次 1；G1/G2 |
 | 9 | 服务 | `monitor` | 桌面 + 移动 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `servers/monitor/{desktop,mobile}/src/components/*` | 已对齐：WASMNEST 顶栏 + 墨色 Hero（44–62px headline / 信号图 / 5 项 vitals）、4 卡总览 / 宿主进程、0.78/1.22 台账 + 详情（≤1024 单列）、bg-muted 宿主维度、预警白卡 + 默认收起设置；旧自定义监控面板宿主无装载契约（验收见 `servers/monitor/DESIGN.md`） | 批次 2；G1/G2 |
 | 10 | 服务 | `net-config` | 桌面 + 移动 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `servers/net-config/{desktop,mobile}/src/components/*` | 「下载 compose」已用 `host.save_file` 恢复；卡片与扫码缺口 | 批次 1；G1 |
-| 11 | 服务 | `speech` | 桌面 + 移动 | 否（源码级已对齐 · 2026-12-22；G1 截图待补） | ☑ 已对齐 | `servers/speech/{desktop/src/views,mobile/src/components}/**` | 桌面诊断录音 / 分享二维码 / 记录版式、移动面；H3 录音、H4 扫码阻塞 | 批次 2；G1 |
+| 11 | 服务 | `speech` | 桌面 + 移动 | 否（已对齐 · 2026-12-22；G1 补证见 DESIGN.md；真实宿主 `crypto` 平台阻塞见 §8） | ☑ 已对齐 | `servers/speech/{desktop/src/views,mobile/src/components}/**` | 桌面诊断录音 / 分享二维码 / 记录版式、移动面；H3 录音、H4 扫码阻塞 | 批次 2；G1 |
 | 12 | 服务 | `vision` | 桌面 + 移动 | 否（已跳过 · 2026-12-22 用户指示跳过，保持现状） | ☐ 待认领 | `servers/vision/{desktop/src/views,mobile/src/components}/**` | 双列 / 单列配置卡片自适应、测试 / 记录版式；选图受 SDK 文本读取限制 | 批次 2；G1/G2 |
 
 共享前置（不计入 12 行，同样需要认领并更新状态）：
 
 | 编号 | 事项 | 当前是否正在实施 | 状态 | 产出 | 依赖 |
 | --- | --- | --- | --- | --- | --- |
-| G1 | Tauri 基线环境 + 逐屏截图归档 | 否（待认领） | ☐ 待认领 | §2 的截图目录与 `INDEX.md` | Tauri 两棵 worktree |
-| G2 | 社区组件接入探针（NSH 0.9 兼容版本） | 否（待认领） | ☐ 待认领 | §3.2 的 findings + 规范口径更新 | G1 可并行 |
+| G1 | Tauri 基线环境 + 逐屏截图归档 | 否（已对齐 · 2026-12-22；预览页法 + NSH 真实宿主补证） | ☑ 已对齐 | §2 的截图目录与 `INDEX.md`（12 端点齐全；未起 Tauri 宿主窗口 / Tauri 移动端未截记 H7） | Tauri 两棵 worktree |
+| G2 | 社区组件接入探针（NSH 0.9 兼容版本） | 是（当前会话 · 2026-12-22 · `.scratch/2026-12-22-g2/**` 临时探针目录 · 主工作树） | ◐ 正在实施 | §3.2 的 findings + 规范口径更新 | G1 可并行 |
 | G3 | 自适应卡片 / 栅格统一规范 + 参考实现 | 否（已对齐 · 2026-12-21） | ☑ 已对齐 | 参考 `Card` / `CardGrid` 代码与验收样例 | G2 |
 
 ---
@@ -300,7 +300,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 当前是否正在实施 | 否（待认领） |
+| 当前是否正在实施 | 否（已对齐 · 2026-12-22；验收见 `apps/file-transfer/DESIGN.md`，截图索引 `.scratch/2026-12-21-ui-parity/shots/file-transfer/INDEX.md`） |
 | 认领路径 | `apps/file-transfer/**` |
 | Tauri 基线 | 桌面：`AppRoot.vue` + `components/{FileTransferView,BatchRequestDialog,ConfirmDialog,ConsentDialog,FileTypeIcon,MyDeviceSection,PeerDevicesPanel,RelayConfigSection,RemoteFileTable,SettingsPanel,TaskPanel,TrustedPeersSection}.vue`；移动：`components/{FileTransferView,AppHeader,BottomNav,BrowseTab,DevicesTab,TransfersTab,EmptyState,FileTypeIcon,MyDeviceSection,RelayConfigSection,ScanPanel,ScanRadar,SettingsPage,SettingsSection,SummaryBar,TaskCard,TrustedPeersSection}.vue`；验证模板 `file-transfer.md`（F-01～F-15） |
 | NSH 现状 | `shared/FileTransferApp.tsx`（DesktopSurface / MobileSurface）、`components/{DevicesPanel,BrowsePanel,TaskQueuePanel,SettingsPanel,Dialogs}.tsx`、`shared/{store,deviceState,mappers,qr,pairingLink,taskReason,format}.ts`、`shared/ui/**` |
@@ -334,7 +334,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 当前是否正在实施 | 否（待认领；B1–B8 可分别认领） |
+| 当前是否正在实施 | 否（B1–B8 源码级完成 · 2026-12-22；G1 补证见 `apps/bedcode/DESIGN.md` §12，截图索引 `.scratch/2026-12-21-ui-parity/shots/bedcode/INDEX.md`） |
 | 认领边界 | 子域目录见下表；`shared/AppShell.tsx`、`shared/store.ts`、`shared/ui/**`、`shared/i18n/**` 只能由 B1 owner 统一改，其它子域通过 B1 提交需求 |
 | Tauri 基线 | `apps/bedcode/desktop/src/{App.vue,components/**,views/**,agents/components/**}`、`mobile/src/{app,host,projects,terminal,task,fileExplorer,settings,agents}/**`；验证模板 `bedcode.md` + `agent-hub.md`；旧路由 `desktop/src/router/index.ts` |
 | NSH 现状 | `shared/{AppShell.tsx,store.ts,ui/**,pages/**,agents/**,orchestration/**,projects/**,terminal/**,tasks/**,pairing/**,platform/**,i18n/**}`；`desktop/App.tsx`、`mobile/App.tsx` |
@@ -344,14 +344,14 @@
 
 | 子域 | 当前是否正在实施 | 状态 | 认领范围（主要路径） | Tauri 对照 | 初始差距摘要 | 组件候选 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B1 外壳 / 设置 / 服务器诊断 / 基础 UI | 否（待认领） | ☐ 待认领 | `shared/AppShell.tsx`、`shared/store.ts`、`shared/layout/**`（如需）、`shared/pages/{SettingsPage,ServerPage}.tsx`、`shared/ui/**`、`shared/i18n/**` | `AppLayout.vue`、`Sidebar.vue`、`views/SettingsView.vue`、`views/ServerView.vue`、`components/{AppearanceSettingsSection,PairingSettingsSection,RelayMovedSection,LinkCryptoSettingsSection,VoiceSettingsSection,SessionSettingsSection,AppUpdateSettingsSection,PluginModal,PluginIcon,Button,Input,TextInput,Modal,Tooltip,LoadingOverlay,BackToTop,ListPager}.vue`、`views/NotFoundView.vue` | 7 组设置已在；需逐屏对齐侧栏 / 折叠 / 服务状态 / 设置卡片与 6 档外观色板可选 / 诊断页 / NotFound；统一基础组件与图标 | shadcn-nsh v0.20.x Card/Button/Tabs、nsh-icon |
-| B2 设备配对 / 连接历史 | 否（待认领） | ☐ 待认领 | `shared/pages/{PairingPage,ConnectionHistoryPage,MobileConnectionPage}.tsx`、`shared/pairing/**`、`shared/qr.ts` | `components/{DeviceCenterView,ConnectionHistoryView,PairingSettingsSection}.vue`、移动 `host/components/{DevicesSection,PairingInput,ScanPanel,BiometricAuthDialog,BottomSheet,LoadingDialog}.vue`、`host/SlotCard.vue` | 配对码 / 状态 / 取消 / 历史已有，QR 矩阵已接入；需逐项对齐旧 DeviceCenterView 的 LAN/WAN tab、复制链接、倒计时 / 过期、隧道 / 加密状态、错误态；移动手动配对 / 生物识别 / 扫码降级（H4）| shadcn-nsh Card、nsh-system-controls、nsh-biometrics（G2 核） |
-| B3 Agent 管理六分区 | 否（待认领） | ☐ 待认领 | `shared/agents/**`、`shared/pages/ServerPage.tsx` 中相关联动 | `agents/components/{AgentHubView,OverviewTab,InstallTab,SkillsTab,ProvidersTab,StatsTab,SessionLogsTab,SessionTranscript,CliCard,AgentIcon,CliIcon,BackupDialog,RestoreDialog,LaunchSessionDialog,ResumeSessionDialog,NodeBootstrapDialog,NodeRemoveDialog,UninstallConfirmDialog,SkillEditor,SkillPreview,ProviderApply,StatsBars,StatsDonut,StatsHeatmap,StatsTrend}.vue` | 六分区、备份 / 还原、启动 / 恢复会话、技能编辑 / 预览等主流程已有；逐屏对齐卡片、表格、弹窗布局；统计图表（趋势 / 排行 / 环形 / 热力）对齐 Tauri echarts 观感（Plot/Canvas/社区图表） | nsh-o11y 0.3.0、Nacre StatCard/QueryTable、shadcn-nsh Card、nsh-ui-sdk |
-| B4 编排（Orchestration） | 否（待认领） | ☐ 待认领 | `shared/orchestration/**` | `views/orchestration/{OrchestrationListView,OrchestrationDetailView}.vue`、`components/orchestration/{PlanEditor,WorkflowGraph,NodeCard,ExecutionPipeline,GateInbox,GateCard,EvidencePanel,CheckpointPanel,BudgetBar,AgentPoolArea,OrchestrationTimeline,ExplainPanel,AgentParticipants,AgentBadge,StatusBadge}.vue` | NSH 现有基础列表 / 详情 + `orchestration-unmigrated` 占位卡；缺列表筛选 / 创建、详情计划编辑、工作流图、执行管线、门控收件箱、证据、检查点、预算、Agent 池、时间线、解释面板等完整页面 | **nsh-flow 0.1.x**（WorkflowGraph）、nsh-ui-sdk、shadcn-nsh Card |
-| B5 项目工作台（文件 / Git / 运行） | 否（待认领） | ☐ 待认领 | `shared/projects/**` | `views/projects/{ProjectListView,ProjectForm,ProjectWorkbenchView}.vue`、`components/projects/{ProjectFilesWorkspace,ProjectFileTabBar,ProjectFileTabPane,ProjectFilePane,ProjectFileContent,ProjectFileViewer,ProjectFileTree,ProjectFileTreeNode,ProjectFileFindBar,ProjectFileOutline,ProjectFileDefinition,ProjectFileDiffDialog,ProjectFileMarkdownPreview,CodeSettingsPanel,FileTypeIcon,ProjectGitGraph,RunAgentSelects,RunTileControls,StructuredRunPanel}.vue` | 现有列表 / 新建 / 重命名 / 移除、工作台运行启停、文件树懒加载、单文件只读 Editor、Markdown 预览、Git 提交列表 + `workbench-unmigrated` 占位卡；缺多标签 / 双栏、文件 Diff 弹窗、查找 / 大纲 / 跳定义 / 折叠、文件监听、代码查看设置、Git Graph、Run tiles / Agent 选择 / 结构化运行面板 | Nacre QueryTable/CommandPalette/Tabs、nsh-ui-sdk tree/table、nsh-icon、shadcn-nsh Card |
-| B6 终端窗口 | 否（待认领） | ☐ 待认领 | `shared/terminal/**` | `views/terminal/TerminalWindowView.vue`、`components/terminal/{TerminalPreview,TerminalSettingsPanel,VoiceInputButton}.vue`、`components/TaskQueueModal.vue` | 现有终端输出轮询 / 输入 / resize / 字号 / 复制 / 任务入口 / UTF-8 边界；缺终端设置面板（主题 / 字体 / 行距等可用项）、任务队列弹窗、会话标题 / 响铃、快捷输入、重连倒计时、全屏 / 分屏布局；越界能力（主题 / web-links / 连字）需登记平台缺口并评估 NSH 0.10 的 `nsh-ghostty` | nsh-icon、nsh-system-controls（移动）；终端引擎升级不在本轮 |
-| B7 任务与移动端专有交互 | 否（待认领） | ☐ 待认领 | `shared/tasks/**`、`shared/mobile/**`（新建，如需）、`mobile/App.tsx` | 桌面：`components/TaskHistoryView.vue`、`components/TaskQueueModal.vue`；移动：`app/AppRoot.vue`、`app/components/{AppHeader,NavBar}.vue`、`projects/**`、`terminal/{TerminalView.vue,components/*}`（TerminalHeader / TerminalInputBar / QuickBar / CompletionPanel / ShortcutsPanel / TerminalOnboardingTour / TerminalSettingsModal / TaskPickerModal / TaskEditDialog / MarkdownSheetModal / ConfirmDialog / SegmentedTabs / Stepper / ToolIcon）、`task/components/{AutoTaskPanelHost,AutoTaskToolboxView,PresetTasksTab,ScheduledJobsTab,TaskHistoryTab,PresetTaskCard}.vue`、`fileExplorer/components/**`、`host/components/**`、`settings/SettingsPage.vue` | 桌面 TasksPage 已有队列 / 历史 / 定时任务基础；移动目前复用桌面共享页（四页签 AppShell），缺旧移动专有的快捷输入栏 / 补全 / 快捷键配置 / 引导 / 会话恢复横幅 / 文件浏览器侧栏与查看弹窗 / 预设任务工具箱 / 自动任务面板 / 底部 sheet 等 | Nacre TouchSheet/SwipeRow/CommandPalette、nsh-system-controls、nsh-biometrics、shadcn-nsh Card |
-| B8 平台阻塞项收口 | 否（待认领） | ☐ 待认领 | 文档与显式提示文案（不改功能） | — | 独立终端窗口（A2 多窗口未接）、系统通知（A3）、桌面语音 `audio:capture`（需宿主装配验证）、移动语音（H3）、移动扫码（H4）、Android 真机（H7） | — |
+| B1 外壳 / 设置 / 服务器诊断 / 基础 UI | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/AppShell.tsx`、`shared/store.ts`、`shared/layout/**`（如需）、`shared/pages/{SettingsPage,ServerPage}.tsx`、`shared/ui/**`、`shared/i18n/**` | `AppLayout.vue`、`Sidebar.vue`、`views/SettingsView.vue`、`views/ServerView.vue`、`components/{AppearanceSettingsSection,PairingSettingsSection,RelayMovedSection,LinkCryptoSettingsSection,VoiceSettingsSection,SessionSettingsSection,AppUpdateSettingsSection,PluginModal,PluginIcon,Button,Input,TextInput,Modal,Tooltip,LoadingOverlay,BackToTop,ListPager}.vue`、`views/NotFoundView.vue` | 切片 1/2 落地；外壳 / 设置 / 诊断页已逐屏对齐；G1 基线见 `apps/bedcode/DESIGN.md` §12 | shadcn-nsh v0.20.x Card/Button/Tabs、nsh-icon |
+| B2 设备配对 / 连接历史 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/pages/{PairingPage,ConnectionHistoryPage,MobileConnectionPage}.tsx`、`shared/pairing/**`、`shared/qr.ts` | `components/{DeviceCenterView,ConnectionHistoryView,PairingSettingsSection}.vue`、移动 `host/components/{DevicesSection,PairingInput,ScanPanel,BiometricAuthDialog,BottomSheet,LoadingDialog}.vue`、`host/SlotCard.vue` | 已对齐（DESIGN §10；扫码 H4 显式降级） | shadcn-nsh Card、nsh-system-controls、nsh-biometrics（G2 核） |
+| B3 Agent 管理六分区 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/agents/**`、`shared/pages/ServerPage.tsx` 中相关联动 | `agents/components/{AgentHubView,OverviewTab,InstallTab,SkillsTab,ProvidersTab,StatsTab,SessionLogsTab,SessionTranscript,CliCard,AgentIcon,CliIcon,BackupDialog,RestoreDialog,LaunchSessionDialog,ResumeSessionDialog,NodeBootstrapDialog,NodeRemoveDialog,UninstallConfirmDialog,SkillEditor,SkillPreview,ProviderApply,StatsBars,StatsDonut,StatsHeatmap,StatsTrend}.vue` | 已对齐（DESIGN §11；趋势堆叠 / 细版式差异已记录） | nsh-o11y 0.3.0、Nacre StatCard/QueryTable、shadcn-nsh Card、nsh-ui-sdk |
+| B4 编排（Orchestration） | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/orchestration/**` | `views/orchestration/{OrchestrationListView,OrchestrationDetailView}.vue`、`components/orchestration/{PlanEditor,WorkflowGraph,NodeCard,ExecutionPipeline,GateInbox,GateCard,EvidencePanel,CheckpointPanel,BudgetBar,AgentPoolArea,OrchestrationTimeline,ExplainPanel,AgentParticipants,AgentBadge,StatusBadge}.vue` | 已对齐（DESIGN §5；自绘工作流图，G2 nsh-flow 未引入） | **nsh-flow 0.1.x**（WorkflowGraph）、nsh-ui-sdk、shadcn-nsh Card |
+| B5 项目工作台（文件 / Git / 运行） | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/projects/**` | `views/projects/{ProjectListView,ProjectForm,ProjectWorkbenchView}.vue`、`components/projects/{ProjectFilesWorkspace,ProjectFileTabBar,ProjectFileTabPane,ProjectFilePane,ProjectFileContent,ProjectFileViewer,ProjectFileTree,ProjectFileTreeNode,ProjectFileFindBar,ProjectFileOutline,ProjectFileDefinition,ProjectFileDiffDialog,ProjectFileMarkdownPreview,CodeSettingsPanel,FileTypeIcon,ProjectGitGraph,RunAgentSelects,RunTileControls,StructuredRunPanel}.vue` | 已对齐（DESIGN §6；代码主题固定色板已显式记录） | Nacre QueryTable/CommandPalette/Tabs、nsh-ui-sdk tree/table、nsh-icon、shadcn-nsh Card |
+| B6 终端窗口 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/terminal/**` | `views/terminal/TerminalWindowView.vue`、`components/terminal/{TerminalPreview,TerminalSettingsPanel,VoiceInputButton}.vue`、`components/TaskQueueModal.vue` | 已对齐（DESIGN §7；A2 / 终端外观平台约束显式说明） | nsh-icon、nsh-system-controls（移动）；终端引擎升级不在本轮 |
+| B7 任务与移动端专有交互 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | `shared/tasks/**`、`shared/mobile/**`（新建，如需）、`mobile/App.tsx` | 桌面：`components/TaskHistoryView.vue`、`components/TaskQueueModal.vue`；移动：`app/AppRoot.vue`、`app/components/{AppHeader,NavBar}.vue`、`projects/**`、`terminal/{TerminalView.vue,components/*}`（TerminalHeader / TerminalInputBar / QuickBar / CompletionPanel / ShortcutsPanel / TerminalOnboardingTour / TerminalSettingsModal / TaskPickerModal / TaskEditDialog / MarkdownSheetModal / ConfirmDialog / SegmentedTabs / Stepper / ToolIcon）、`task/components/{AutoTaskPanelHost,AutoTaskToolboxView,PresetTasksTab,ScheduledJobsTab,TaskHistoryTab,PresetTaskCard}.vue`、`fileExplorer/components/**`、`host/components/**`、`settings/SettingsPage.vue` | 已对齐（DESIGN §8；移动真机 H7 / 文件命令等显式记录） | Nacre TouchSheet/SwipeRow/CommandPalette、nsh-system-controls、nsh-biometrics、shadcn-nsh Card |
+| B8 平台阻塞项收口 | 否（已对齐 · 2026-12-22） | ☑ 已对齐 | 文档与显式提示文案（不改功能） | — | 已收口到 `apps/bedcode/DESIGN.md` §9（A2/A3/H3/H4/H7 等逐条显式说明） | — |
 
 **实施任务（按子域 owner 并行）**
 
@@ -371,7 +371,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 当前是否正在实施 | 否（待认领） |
+| 当前是否正在实施 | 否（源码级已对齐 · 2026-12-22；验收见 `servers/assistant/DESIGN.md`，截图索引 `.scratch/2026-12-21-ui-parity/shots/assistant/INDEX.md`；真实宿主 `crypto` 平台阻塞见 §8） |
 | 认领路径 | `servers/assistant/**` |
 | Tauri 基线 | `servers/assistant/shared/components/{AssistantOverlay,AssistantSettingsPanel,AuditView,ChatView,Composer,FirstRunNotice,FloatBall,MarkdownBlock,MemoryView,MessageList,NestMascot,ProviderSettings,QuickPanel,ToolCards}.vue`、`desktop/src/components/ProviderSharePanel.vue`、`mobile/src/components/{AssistantSurface,AssistantMobileOverlay,ProviderImportPanel,ScanPanel}.vue`；验证模板 `assistant.md` |
 | NSH 现状 | `shared/AssistantApp.tsx`、`components/{ChatScreen,MessageList,Composer,ToolCards,ProviderSettings,ProviderSharePanel,ProviderImportPanel,MemoryView,AuditView,SettingsPanel,OverlayBall}.tsx`、`shared/ui/{button,form,markdown,mascot,overlay,surface}.tsx`、`shared/store.ts` |
@@ -505,7 +505,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 当前是否正在实施 | 否（待认领） |
+| 当前是否正在实施 | 否（源码级已对齐 · 2026-12-22；验收见 `servers/speech/DESIGN.md`，截图索引 `.scratch/2026-12-21-ui-parity/shots/speech/INDEX.md`） |
 | 认领路径 | `servers/speech/**` |
 | Tauri 基线 | 桌面：`desktop/src/views/SpeechView.vue`；移动：`mobile/src/components/{SpeechSurface,ScanPanel}.vue`（无独立 verification 模板，按源码 + §2 截图） |
 | NSH 现状 | `shared/SpeechApp.tsx`（约 1018 行，共享桌面 / 移动）、`shared/{store,logic,form,validation,qr,speechShare}.ts`、`shared/ui/**` |
@@ -569,8 +569,8 @@
 
 | 编号 | 任务 | 当前是否正在实施 | 认领建议 | 具体工作 | 退出标准 |
 | --- | --- | --- | --- | --- | --- |
-| G1 | Tauri 基线截图归档 | 否（待认领） | 协调者 / 环境可用者 | 按 §2 准备 Tauri 两棵 worktree 的依赖与宿主；逐 app 截图并写 `INDEX.md`（Tauri 源组件 ↔ 截图 ↔ NSH 页面 / testID） | 12 个端点的首屏与主要二级面截图齐全（明 / 暗；能跑的移动视口）；未截图项写明原因 |
-| G2 | 社区组件接入探针与规范口径 | 否（待认领） | 单一 owner（与 G1 并行） | 按 §3.2 在临时 app / 单 app worktree 验证：`shadcn-nsh@v0.20.x` copy-in（Card/Button/Tabs）；`nsh add nsh-flow@0.1.x`、`nsh add nsh-o11y@0.3.0`、`nsh add github:aningdev/shadcn-nsh --tag v0.20.0`、`nsh add github:brookqin/nsh-thinking-orbs@0.7.0` 中的候选；Nacre / nsh-ui-sdk / nsh-icon / nsh-system-controls 依需验证；记录 `nsh check` / `nsh test` / `node scripts/build.js` / `just lint` / 打包结果 | findings 文档（可另建 `docs/plans/2026-12-21-ui-parity-findings.md`）；获准的库 + 精确版本 + 使用范围；`AGENTS.md` / `docs/FRONTEND.md` 依赖口径更新（若采用 nshm） |
+| G1 | Tauri 基线截图归档 | 否（已对齐 · 2026-12-22） | 协调者 / 环境可用者 | 按 §2 准备 Tauri 两棵 worktree 的依赖与宿主；逐 app 截图并写 `INDEX.md`（Tauri 源组件 ↔ 截图 ↔ NSH 页面 / testID） | 12 个端点齐全（预览页法；Tauri 宿主窗口未起、Tauri 移动端未截记 H7）；各端点 `INDEX.md` 已写 |
+| G2 | 社区组件接入探针与规范口径 | 是（当前会话 · 2026-12-22 · `.scratch/2026-12-22-g2/**` 临时探针目录 · 主工作树） | 单一 owner（与 G1 并行） | 按 §3.2 在临时 app / 单 app worktree 验证：`shadcn-nsh@v0.20.x` copy-in（Card/Button/Tabs）；`nsh add nsh-flow@0.1.x`、`nsh add nsh-o11y@0.3.0`、`nsh add github:aningdev/shadcn-nsh --tag v0.20.0`、`nsh add github:brookqin/nsh-thinking-orbs@0.7.0` 中的候选；Nacre / nsh-ui-sdk / nsh-icon / nsh-system-controls 依需验证；记录 `nsh check` / `nsh test` / `node scripts/build.js` / `just lint` / 打包结果 | findings 文档（可另建 `docs/plans/2026-12-21-ui-parity-findings.md`）；获准的库 + 精确版本 + 使用范围；`AGENTS.md` / `docs/FRONTEND.md` 依赖口径更新（若采用 nshm） |
 | G3 | 自适应卡片 / 栅格参考实现 | 否（已对齐 · 2026-12-21） | 已由 `latency-bench` owner 兼（原建议：`latency-bench` 或 `auth-center`） | 在 `shared/ui/` 落地 `Card` 系列 + `CardGrid`（token 绑定、宽度断点、长文本、底部操作区），配 1 个页面示例与无头宽度测试 | 三档宽度（1440 / 1280 / 移动 390）明暗截图无溢出；`nsh test` 覆盖换行；其它 app 可按同一 API 拷贝引用 |
 
 补充全局约束（所有 owner 遵守）：
@@ -616,6 +616,7 @@
 | 平台通道 | assistant `overlay` 只有球体槽位，无「展开小窗 / 打开主面」通道；贡献面白名单只有 `app.invoke` / storage | assistant | 先探测；不可用则登记阻塞，不做假点击 | 待探测 |
 | 平台能力 | `TextView` 代码高亮固定 token 色板（无法按 `codeTheme` 切换） | ai-chatbox（旧 6 档主题）；lanbitou / bedcode 代码块 | 评估 `nsh-gpu-lexer`（G2）；不可行则显式记录差异并提交平台诉求 | 待探针 |
 | 平台能力 | `Editor` / `Terminal` 固定色板、字体 / 字间距 / web-links 限制；`Terminal.write` 仅 string | lanbitou、bedcode | 已收敛可用选项（不提供假选项）；`nsh-ghostty` 需 NSH 0.10，记为升级后候选 | 已知约束 |
+| 平台能力 | 宿主 JS 运行时未启用 `nsh-platform-linux` 0.9.0 的 `crypto` feature（宿主 Cargo features 仅 `js`/`svg`/`net`/`updater`）→ 真实宿主无 `crypto` 全局 / 模块（`getRandomValues` / `subtle` 不可用） | assistant（加密初始化 / 流式 streamId / 工具审计摘要）、speech / vision（凭据 nonce） | 不引入弱随机源降级；assistant 主面显示本地化平台说明（`assistant.crypto.errorPlatform`），待平台启用 `crypto` feature 重建后复验 | 平台阻塞（2026-12-22 真实宿主发现） |
 | SDK 限制 | `HostFs::fs_read` 只返回 UTF-8 文本；桌面 picker 未装配时 `pick-unavailable` | vision | 界面显性提示；G2 环境确认宿主装配情况；平台修复后恢复 | 平台阻塞 |
 | 宿主能力 | net-config compose 下载 | net-config | **不是平台阻塞**：`HostBridge.saveFile` / `host.save_file` 已可用（news / assistant 在用），本轮直接修 | 可应用侧修复 |
 
@@ -651,3 +652,4 @@
 | 2026-12-22 | 完成 `speech` | 桌面 / 移动逐屏对齐：1180 内容列、卡片式供应商/语种单选、诊断录音电平条与定稿区分、分享二维码风险确认 + 60s 销毁、记录表格；移动就绪状态卡 + 粘贴导入 + 48px 分段与 ≥44pt 触控；`theme.json` 补 `radius-card/button`；`nsh test` 桌面 30 / 移动 28 项、双端 `nsh check` / `node scripts/build.js`（wasmHash `7534639b…` / `2d0b3f69…`）、biome 0 error 通过；H3/H4/H7 显式保留，Tauri 截图待 G1 |
 | 2026-12-22 | `bedcode` B4–B7 实施 | **B4 编排**：列表三分区 / 筛选 / 创建 / 行卡，详情摘要 / 预算 / 门控收件箱 / 检查点 / 参与者 / 计划 JSON 编辑 / 自绘工作流图 / 执行流水线 / 时间线 / 证据；**B5 项目工作台**：列表排序筛选 / 新建改名移除，工作台多标签文件区 + 文件树懒加载 / 查找 / 大纲 / 跳定义 / Diff / Git 提交图 / Run tiles / 结构化诊断 / 代码查看设置；**B6 终端**：标题栏 / 状态栏 / 工具栏 / 设置面板（主题与背景图显式不可用）/ 任务队列弹窗 / A2 独立窗口显式禁用；**B7 移动**：终端 QuickBar / `/` 补全 / 快捷键 / 首次引导 / 底部 sheet / 任务选择，移动任务四分区 + 预设工具箱 + 定时任务 + 历史、文件浏览与查看命令缺失显式不可用；`nsh test` 桌面 143 / 移动 114 项、双端 `nsh check` / `node scripts/build.js`（wasmHash `0d3bdea8…` / `7a3f125a…`）、biome 0 error 通过；剩余 B2 配对 QR、B3 Agent 视觉细节、B8 文档收口与 G1 截图 |
 | 2026-12-22 | 完成 `bedcode` B2/B3 + B8 收口 | **B2**：桌面设备中心改顶层「设备配对 / 设备列表」分页（网络信息条 / 配对码倒计时 / NSH Canvas 二维码可关闭 / 隧道卡 / 设备与历史行卡），移动配对保留手输码 + 生物识别说明、扫码 H4 显式降级、连接历史 BottomSheet / LoadingDialog；**B3**：统计分区按 Tauri 重排（KPI 六卡 / 指标选择 / 趋势 Plot / 节奏热力 / CLI 占比环 / 项目与模型排行 / 适配器降级 / 清空），概览 CLI 卡片栅格化，备份 / 还原 / 卸载 / Node 移除弹窗版式对齐；**B8**：`apps/bedcode/DESIGN.md` §9 平台阻塞项总表（A2/A3/H3/H4/H7 / 移动文件命令 / 预设写面 / 终端外观）；`nsh test` 桌面 153 / 移动 118 项、双端 `nsh check` / `node scripts/build.js`（wasmHash `0d3bdea8…` / `7a3f125a…`）、biome 0 error 通过；剩余：G1 Tauri 实跑截图与移动真机验收 |
+| 2026-12-22 | G1 补证（4 端点 Tauri 基线 + NSH 真实宿主） | 为 `file-transfer` / `assistant` / `speech` / `bedcode` 补 Tauri 旧挂载包预览截图（`tauri-version` 工作树 `pnpm run build:frontend` → `.scratch/.../preview/tauri-<slug>.{html,js}` + `capture-tauri-preview.mjs`，mock `AppMountEnv` / Tauri event 桥；bedcode 另挂宿主 `tauri-host.css`）：共 37 张（明暗 / 1280 / 队列 / 设置 / 弹窗 / 记忆 / 审计 / 分享二维码 / 录音 / 统计 / 日志 / 项目 / 编排 / 配对等）；四端点各写 `shots/<slug>/INDEX.md` 与 `DESIGN.md` G1 补证节。NSH 真实宿主：`nsh-host-integration --only=<slug>` 四端点 **PASS 1/1**（assistant 2642ms / file-transfer 10909ms / speech 4005ms / bedcode 87638ms），隔离 XDG 独立宿主补拍 1280×800 明 / 1440×900 暗各 8 张。**真实宿主发现平台阻塞**：宿主 JS 沙箱无 `crypto` 全局 / 模块（平台宿 `nsh-platform-linux` features 未启用 `crypto`），assistant 主面显示 `crypto is not defined`，speech/vision 凭据 nonce 同受影响；不引入弱随机源，登记 §8 平台阻塞并记录根因与复验路径。另将 assistant 缺 crypto 的失败态文案收口为本地化平台说明（`shared/crypto.ts` + `store.ts` + i18n，`nsh test` 桌面 204 / 移动 4 项通过，`nsh check` 双端通过，等价 `nsh build` 重建双端 bundle + wasmHash `448fd4f6…` 不变，真实宿主复拍确认）。G1 看板转 ☑（12 端点 `INDEX.md` 齐全；Tauri 宿主窗口未起 / Tauri 移动端未截记 H7）；G2 大库探针仍待认领 |

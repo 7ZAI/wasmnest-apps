@@ -178,7 +178,7 @@ export function AgentsPage(props: { store: BedcodeStore }) {
   }
 
   return (
-    <View testID="bedcode-agents" class="gap-3">
+    <View testID="bedcode-agents" class="gap-3 p-5">
       <If when={agentsMeta.catalogDegraded()}>
         <Notice tone="warning" testID="agent-catalog-degraded">
           {store.t("hub.agents.degraded")}

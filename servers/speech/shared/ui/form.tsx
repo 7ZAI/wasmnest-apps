@@ -1,11 +1,9 @@
 import type { JSX } from "nsh"
 import { Text, View } from "nsh"
-import { Button as BaseButton, Input as BaseInput, Switch as BaseSwitch } from "nsh/base"
-import { Hint } from "./surface"
+import { Button as BaseButton, Switch as BaseSwitch } from "nsh/base"
+import { FieldLabel, TextFieldCore } from "../../../../shared/ui/form"
 
-export function FieldLabel(props: { children?: JSX.Element | string }) {
-  return <Text class="text-xs text-muted-foreground">{props.children}</Text>;
-}
+export { FieldLabel };
 
 export function TextField(props: {
   label?: string;
@@ -21,31 +19,13 @@ export function TextField(props: {
   accessibilityLabel?: string;
   class?: string;
 }) {
-  const boxClass = props.touch ? "min-h-[46px]" : "";
+  const heightClass = props.touch ? "min-h-[46px]" : "";
   return (
-    <View class={`gap-1 ${props.class ?? ""}`}>
-      {props.label ? <FieldLabel>{props.label}</FieldLabel> : null}
-      <View
-        class={`rounded-(--radius-button) border border-input bg-background px-2 py-1 focus-within:border-ring ${
-          props.disabled ? "opacity-50" : ""
-        } ${boxClass}`}
-      >
-        <BaseInput
-          testID={props.testID}
-          value={props.value}
-          placeholder={props.placeholder}
-          multiline={props.multiline}
-          masked={props.masked}
-          disabled={props.disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          accessibilityLabel={props.accessibilityLabel ?? props.label}
-          onChange={(event) => props.onChange(event.value)}
-          class={`w-full bg-transparent px-1 py-1 text-sm text-foreground ${boxClass}`}
-        />
-      </View>
-      {props.hint ? <Hint>{props.hint}</Hint> : null}
-    </View>
+    <TextFieldCore
+      {...props}
+      boxClass={`rounded-(--radius-button) border border-input bg-background px-2 py-1 focus-within:border-ring ${heightClass}`}
+      inputClass={heightClass}
+    />
   );
 }
 

@@ -4,6 +4,8 @@
     "App.tsx",
     "../shared/**/*.ts",
     "../shared/**/*.tsx",
-    "../../../shared/nsh-sdk/**/*.ts"
+    "../../../shared/nsh-sdk/**/*.ts",
+    "../../../shared/ui/**/*.ts",
+    "../../../shared/ui/**/*.tsx"
   ]
 }

@@ -7,15 +7,17 @@
  */
 import type { JSX } from 'nsh'
 import { Text, View } from 'nsh'
+import {
+  Card as CoreCard,
+  EmptyState as CoreEmptyState,
+} from '../../../../shared/ui/surface'
 
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string }) {
   return (
-    <View
-      testID={props.testID}
-      class={`w-full gap-2 rounded-(--radius-card) border border-border bg-card px-[18px] py-4 ${props.class ?? ''}`}
-    >
-      {props.children}
-    </View>
+    <CoreCard
+      {...props}
+      baseClass="w-full gap-2 rounded-(--radius-card) border border-border bg-card px-[18px] py-4"
+    />
   )
 }
 
@@ -112,15 +114,11 @@ export function Notice(props: {
 
 export function EmptyState(props: { title: string; hint?: string; testID?: string }) {
   return (
-    <View
-      testID={props.testID}
-      class="items-center gap-1.5 rounded-(--radius-button) border border-dashed border-border bg-background p-5"
-    >
-      <Text class="text-sm font-medium text-foreground">{props.title}</Text>
-      {props.hint ? (
-        <Text class="max-w-md text-center text-xs text-muted-foreground">{props.hint}</Text>
-      ) : null}
-    </View>
+    <CoreEmptyState
+      {...props}
+      baseClass="items-center gap-1.5 rounded-(--radius-button) border border-dashed border-border bg-background p-5"
+      hintClass="max-w-md text-center text-xs text-muted-foreground"
+    />
   )
 }
 
