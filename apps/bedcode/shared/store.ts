@@ -8,7 +8,7 @@
  * 所有宿主访问经 `HostBridge`：命令走 `appInvoke`，设置走 `app.storage.*`，
  * 事件走 `onPluginEvent`，导航回报走 `reportRoute`。
  */
-import { computed, signal, type Accessor, type Signal } from "nsh";
+import { computed, setTheme, signal, type Accessor, type Signal } from "nsh";
 import {
   createHostBridge,
   type AppUpdateCheck,
@@ -22,6 +22,7 @@ import { createCommandAdapter, type CommandAdapter } from "./platform/commands";
 import { createAgentsStore, type AgentsStore } from "./agents/store";
 import { createProjectsStore, type ProjectsStore } from "./projects/store";
 import { createTasksStore, type TasksStore } from "./tasks/store";
+import { paletteTheme } from "./theme/palettes";
 import {
   DEFAULT_PALETTE,
   isMobilePlatform,
@@ -36,6 +37,9 @@ import {
 /** 路由表：静态页 + 两类动态段 */
 export type RouteName =
   | "agents"
+  | "skill-preview"
+  | "skill-editor"
+  | "session-log-detail"
   | "projects"
   | "project-workbench"
   | "orchestrations"
@@ -56,6 +60,8 @@ export interface RouteState {
 
 const STATIC_ROUTES: Record<string, RouteName> = {
   "/agents": "agents",
+  "/agents/skills": "agents",
+  "/agents/logs": "agents",
   "/projects": "projects",
   "/orchestrations": "orchestrations",
   "/tasks": "tasks",
@@ -74,6 +80,18 @@ export function parseRoute(raw: string): RouteState {
   }
   const staticName = STATIC_ROUTES[normalized];
   if (staticName) return { name: staticName, path: normalized, params: {} };
+  const skillMatch = /^\/agents\/skills\/(preview|edit)\/([^/]+)$/.exec(normalized);
+  if (skillMatch) {
+    return {
+      name: skillMatch[1] === "edit" ? "skill-editor" : "skill-preview",
+      path: normalized,
+      params: { id: decodeURIComponent(skillMatch[2]!) },
+    };
+  }
+  const logMatch = /^\/agents\/logs\/(\d+)$/.exec(normalized);
+  if (logMatch) {
+    return { name: "session-log-detail", path: normalized, params: { id: logMatch[1]! } };
+  }
   const projectMatch = /^\/projects\/([^/]+)$/.exec(normalized);
   if (projectMatch) {
     return {
@@ -286,13 +304,26 @@ export function createBedcodeStore(bridge: HostBridge = createHostBridge()): Bed
     paletteLoaded.set(true);
     try {
       const saved = await bridge.storageGet<string>(STORAGE_PALETTE);
-      palette.set(isAppPalette(saved) ? saved : DEFAULT_PALETTE);
+      const next = isAppPalette(saved) ? saved : DEFAULT_PALETTE;
+      setTheme(paletteTheme(next));
+      palette.set(next);
     } catch (e) {
       console.warn("[BedCode] palette load failed, using default:", e);
+      try {
+        setTheme(null);
+      } catch (themeError) {
+        console.warn("[BedCode] palette theme restore failed:", themeError);
+      }
     }
   }
 
   async function setPalette(value: AppPalette): Promise<void> {
+    try {
+      setTheme(paletteTheme(value));
+    } catch (e) {
+      console.error("[BedCode] palette theme apply failed:", e);
+      throw e;
+    }
     palette.set(value);
     try {
       await bridge.storageSet(STORAGE_PALETTE, value);

@@ -31,7 +31,7 @@ export function ButtonCore(props: {
   selected?: boolean;
   accessibilityLabel?: string;
   testID?: string;
-  tooltip?: string;
+  tooltip?: JSX.Element;
   expanded?: boolean | null;
   leading?: JSX.Element;
   baseClass?: string;

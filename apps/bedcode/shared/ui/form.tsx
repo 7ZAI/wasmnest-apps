@@ -12,6 +12,7 @@ export function TextField(props: {
   value: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
+  onBlur?: () => void;
   placeholder?: string;
   multiline?: boolean;
   masked?: boolean;
@@ -101,12 +102,18 @@ export function NumberField(props: {
       onChange={(event) => {
         if (typeof event.value === "number") props.onChange(event.value);
       }}
-      class={`rounded-(--radius) border border-input bg-background text-sm text-foreground focus-within:border-ring ${
+      class={`flex-row items-stretch overflow-hidden rounded-(--radius) border border-input bg-background text-sm text-foreground focus-within:border-ring ${
         props.touch ? "min-h-11" : ""
       } ${props.class ?? ""}`}
-      inputClass={`flex-1 px-2 py-1 text-sm text-foreground ${props.touch ? "min-h-11" : ""}`}
-      decrementButtonClass={`px-2 py-1 hover:bg-muted ${props.touch ? "min-h-11 min-w-11" : ""}`}
-      incrementButtonClass={`px-2 py-1 hover:bg-muted ${props.touch ? "min-h-11 min-w-11" : ""}`}
+      inputClass={`min-w-0 flex-1 px-2 py-1 text-center text-sm text-foreground ${
+        props.touch ? "min-h-11" : ""
+      }`}
+      decrementButtonClass={`flex-row shrink-0 items-center justify-center px-2 py-1 hover:bg-muted ${
+        props.touch ? "min-h-11 min-w-11" : ""
+      }`}
+      incrementButtonClass={`flex-row shrink-0 items-center justify-center px-2 py-1 hover:bg-muted ${
+        props.touch ? "min-h-11 min-w-11" : ""
+      }`}
       decrementButton={<MinusGlyph />}
       incrementButton={<PlusGlyph />}
     />
@@ -215,9 +222,9 @@ export function Switch(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       onChange={(event) => props.onChange(event.checked)}
-      trackClass="h-5 w-9 items-center rounded-full border transition-colors duration-150 ease-out checked:border-primary checked:bg-primary disabled:opacity-40 motion-reduce:transition-none"
-      thumbClass="h-4 w-4 rounded-full border border-border bg-background shadow-sm transition-transform duration-150 ease-out checked:translate-x-4 motion-reduce:transition-none"
-      class="flex-row items-center gap-2 rounded-(--radius) px-1 py-1.5 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+      trackClass="h-5 w-9 flex-row items-center rounded-full border border-border-strong bg-muted px-0.5 transition-colors duration-150 ease-out checked:border-primary checked:bg-primary disabled:opacity-40 motion-reduce:transition-none"
+      thumbClass="h-3.5 w-3.5 rounded-full border border-border-strong bg-card shadow-sm transition-transform duration-150 ease-out checked:border-primary-foreground checked:bg-primary-foreground checked:translate-x-4 motion-reduce:transition-none"
+      class="flex-row items-center gap-2 rounded-(--radius) focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
     >
       {props.children ? <Text class="text-sm text-foreground">{props.children}</Text> : null}
     </BaseSwitch>

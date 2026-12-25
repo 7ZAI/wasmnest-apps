@@ -66,6 +66,20 @@ export function RefreshGlyph(props: { class?: string }) {
   );
 }
 
+/** 侧边栏折叠 / 展开：窗口外框 + 左侧栏分隔 */
+export function SidebarGlyph(props: { class?: string }) {
+  return (
+    <View
+      class={`h-3.5 w-4 flex-row overflow-hidden rounded-sm border border-muted-foreground ${props.class ?? ""}`}
+      accessibilityElementsHidden
+    >
+      <View class="w-1.5 bg-muted-foreground/55" />
+      <View class="w-px bg-muted-foreground/70" />
+      <View class="flex-1" />
+    </View>
+  );
+}
+
 export function FolderGlyph(props: { open?: boolean; class?: string }) {
   return (
     <View class={`h-3.5 w-4 flex-col ${props.class ?? ""}`} accessibilityElementsHidden>
@@ -118,11 +132,28 @@ export function GitBranchGlyph(props: { class?: string }) {
   );
 }
 
+/** 设置：齿轮（四向交叉齿条 + 齿轮主体 + 中心轴孔） */
 export function SettingsGlyph(props: { class?: string }) {
   return (
-    <View class={`relative h-3.5 w-3.5 items-center justify-center ${props.class ?? ""}`} accessibilityElementsHidden>
-      <View class="h-3.5 w-3.5 rounded-full border border-muted-foreground" />
-      <View class="absolute h-1 w-1 rounded-full bg-muted-foreground" />
+    <View class={`relative h-4 w-4 ${props.class ?? ""}`} accessibilityElementsHidden>
+      <View class="absolute inset-0 items-center justify-center">
+        <View class="h-4 w-1 rounded-sm bg-muted-foreground" />
+      </View>
+      <View class="absolute inset-0 items-center justify-center" style={{ rotate: 45 }}>
+        <View class="h-4 w-1 rounded-sm bg-muted-foreground" />
+      </View>
+      <View class="absolute inset-0 items-center justify-center" style={{ rotate: 90 }}>
+        <View class="h-4 w-1 rounded-sm bg-muted-foreground" />
+      </View>
+      <View class="absolute inset-0 items-center justify-center" style={{ rotate: 135 }}>
+        <View class="h-4 w-1 rounded-sm bg-muted-foreground" />
+      </View>
+      <View class="absolute inset-0 items-center justify-center">
+        <View class="h-2.5 w-2.5 rounded-full bg-muted-foreground" />
+      </View>
+      <View class="absolute inset-0 items-center justify-center">
+        <View class="h-1 w-1 rounded-full bg-card" />
+      </View>
     </View>
   );
 }

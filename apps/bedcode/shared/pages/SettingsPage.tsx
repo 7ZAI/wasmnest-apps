@@ -1,34 +1,31 @@
 /**
- * 设置页：应用业务设置七组。
+ * 设置页：应用业务设置分组。
  *
  * 归属与旧版一致：宿主平台设置（深浅色 / 语言 / 系统 / 日志 / 授权 / 关于）由
  * 宿主壳持有；本页承载应用业务设置：
- * 外观 / 配对 / 中转服务器 / 链路加密 / 语音输入 / 会话默认值 / 应用更新。
+ * 外观 / 配对设置 / 链路加密 / 语音输入 / 会话默认值 / 应用更新。
  *
  * 设置值写入宿主 KV 或插件命令；写入失败必须可见（toast + 分组内提示），
  * 移动端没有对应宿主能力的分组显性说明，不渲染假开关。
  */
 import { appInfo, Scroll, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import type { BedcodeStore } from "../store";
-import type { AppPalette } from "../types";
-import { Button, Card, Notice, SectionHeader, SelectField, Switch, TextField } from "../ui";
+import { APP_PALETTES, type AppPalette } from "../types";
+import { PALETTE_META } from "../theme/palettes";
+import {
+  Button,
+  Card,
+  Notice,
+  NumberField,
+  Segmented,
+  SettingsGlyph,
+  SwatchButton,
+  Switch,
+  Tag,
+  TextField,
+} from "../ui";
 
-const PALETTE_OPTIONS: readonly AppPalette[] = [
-  "warm",
-  "cool",
-  "forest",
-  "ocean",
-  "sunset",
-  "violet",
-];
-const PALETTE_KEYS: Record<string, string> = {
-  warm: "appearance.paletteWarm",
-  cool: "appearance.paletteCool",
-  forest: "appearance.paletteForest",
-  ocean: "appearance.paletteOcean",
-  sunset: "appearance.paletteSunset",
-  violet: "appearance.paletteViolet",
-};
 const TTL_MIN = 60;
 const TTL_MAX = 3600;
 const FORM_DEFAULTS_KEY = "session.formDefaults";
@@ -40,12 +37,72 @@ interface FormDefaults {
   wslDistro?: string;
   workingDir?: string;
   command?: string;
-  port?: number;
 }
 
 function clampTtl(raw: number): number {
   if (!Number.isFinite(raw)) return TTL_MIN;
   return Math.min(TTL_MAX, Math.max(TTL_MIN, Math.round(raw)));
+}
+
+function SettingsSection(props: { title: string; testID?: string; children?: JSX.Element }) {
+  return (
+    <View class="gap-2" testID={props.testID}>
+      <Text class="px-0.5 text-xs font-medium text-muted-foreground">{props.title}</Text>
+      <Card baseClass="gap-0 rounded-(--radius) border border-border bg-card p-0">
+        {props.children}
+      </Card>
+    </View>
+  );
+}
+
+function SettingRow(props: { children?: JSX.Element; first?: boolean; class?: string }) {
+  return (
+    <View
+      class={`flex-row items-center justify-between gap-4 px-4 py-3.5 ${
+        props.first ? "" : "border-t border-border"
+      } ${props.class ?? ""}`}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+function PaletteOption(props: {
+  store: BedcodeStore;
+  value: AppPalette;
+  onSelect: (value: AppPalette) => void;
+}) {
+  const meta = PALETTE_META[props.value];
+  const label = () => props.store.t(meta.labelKey);
+  const selected = () => props.store.palette() === props.value;
+  return (
+    <SwatchButton
+      selected={selected()}
+      accessibilityLabel={label()}
+      testID={`settings-palette-${props.value}`}
+      onPress={() => props.onSelect(props.value)}
+      class="w-[84px]"
+    >
+      <View class="flex-row gap-1">
+        <View
+          testID={`settings-palette-${props.value}-swatch-page`}
+          class="h-4 w-4 rounded-sm border border-border"
+          style={{ backgroundColor: meta.swatches.page }}
+        />
+        <View
+          testID={`settings-palette-${props.value}-swatch-card`}
+          class="h-4 w-4 rounded-sm border border-border"
+          style={{ backgroundColor: meta.swatches.card }}
+        />
+        <View
+          testID={`settings-palette-${props.value}-swatch-primary`}
+          class="h-4 w-4 rounded-sm border border-border"
+          style={{ backgroundColor: meta.swatches.primary }}
+        />
+      </View>
+      <Text class="mt-1.5 text-center text-xs text-muted-foreground">{label()}</Text>
+    </SwatchButton>
+  );
 }
 
 function AppearanceSection(props: { store: BedcodeStore }) {
@@ -63,39 +120,38 @@ function AppearanceSection(props: { store: BedcodeStore }) {
     }
   }
   return (
-    <Card testID="settings-section-appearance">
-      <SectionHeader title={store.t("appearance.settings.title")} />
-      <View class="flex-row flex-wrap gap-1.5" testID="settings-palette-options">
-        <Each of={[...PALETTE_OPTIONS]} key={(value) => value}>
-          {(value) => (
-            <Button
-              size="sm"
-              variant={store.palette() === value() ? "primary" : "secondary"}
-              selected={store.palette() === value()}
-              testID={`settings-palette-${value()}`}
-              onPress={() => void select(value())}
-            >
-              {store.t(PALETTE_KEYS[value()] ?? "appearance.palette")}
-            </Button>
-          )}
-        </Each>
-      </View>
+    <SettingsSection title={store.t("appearance.settings.title")} testID="settings-section-appearance">
+      <SettingRow first class="items-start gap-6">
+        <Text class="shrink-0 pt-0.5 text-sm text-foreground">
+          {store.t("appearance.palette")}
+        </Text>
+        <View
+          class="flex-row flex-wrap items-start justify-end gap-2"
+          testID="settings-palette-options"
+        >
+          <Each of={[...APP_PALETTES]} key={(value) => value}>
+            {(value) => (
+              <PaletteOption store={store} value={value()} onSelect={(next) => void select(next)} />
+            )}
+          </Each>
+        </View>
+      </SettingRow>
       <If when={saveError() !== null}>
-        <Notice tone="danger" testID="settings-palette-error">
-          {saveError() ?? ""}
-        </Notice>
+        <View class="border-t border-border px-4 py-3">
+          <Notice tone="danger" testID="settings-palette-error">
+            {saveError() ?? ""}
+          </Notice>
+        </View>
       </If>
-    </Card>
+    </SettingsSection>
   );
 }
 
 function PairingSettingsSection(props: { store: BedcodeStore }) {
   const store = props.store;
   const supported = store.commands.supports("session.settings.ttl.get");
-  const qrTtl = signal("60");
-  const codeTtl = signal("60");
-  const error = signal<string | null>(null);
-  const saved = signal<string | null>(null);
+  const qrTtl = signal(300);
+  const codeTtl = signal(60);
 
   if (supported) {
     queueMicrotask(async () => {
@@ -104,152 +160,101 @@ function PairingSettingsSection(props: { store: BedcodeStore }) {
           "session.settings.ttl.get",
           {},
         );
-        if (typeof raw?.qrTokenTtl === "number") qrTtl.set(String(raw.qrTokenTtl));
-        if (typeof raw?.pairingCodeTtl === "number") codeTtl.set(String(raw.pairingCodeTtl));
+        if (typeof raw?.qrTokenTtl === "number") qrTtl.set(raw.qrTokenTtl);
+        if (typeof raw?.pairingCodeTtl === "number") codeTtl.set(raw.pairingCodeTtl);
       } catch (e) {
         console.error("[BedCode] pairing ttl load failed", e);
-        error.set(store.t("pairing.settings.saveFailed"));
+        store.showToast(store.t("pairing.settings.saveFailed"), "error");
       }
     });
   }
 
-  async function save(key: "qrTokenTtl" | "pairingCodeTtl", value: string): Promise<void> {
+  async function save(key: "qrTokenTtl" | "pairingCodeTtl", value: number): Promise<void> {
     if (!supported) return;
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed) || parsed < TTL_MIN || parsed > TTL_MAX) {
-      error.set(store.t("pairing.settings.invalidRange", { min: TTL_MIN, max: TTL_MAX }));
-      return;
-    }
-    error.set(null);
-    saved.set(null);
+    const clamped = clampTtl(value);
+    if (key === "qrTokenTtl") qrTtl.set(clamped);
+    else codeTtl.set(clamped);
     try {
-      await store.commands.invoke("session.settings.ttl.set", { key, value: clampTtl(parsed) });
-      saved.set(store.t("pairing.settings.saved"));
+      await store.commands.invoke("session.settings.ttl.set", { key, value: clamped });
+      store.showToast(store.t("pairing.settings.saved"), "success");
     } catch (e) {
       console.error("[BedCode] pairing ttl save failed", e);
-      error.set(store.t("pairing.settings.saveFailed"));
       store.showToast(store.t("pairing.settings.saveFailed"), "error");
     }
   }
 
-  return (
-    <Card testID="settings-section-pairing">
-      <SectionHeader title={store.t("pairing.settings.title")} />
-      <If when={!supported}>
-        <Notice testID="settings-pairing-unavailable">{store.t("app.mobileFeatureUnavailable")}</Notice>
-      </If>
-      <If when={supported}>
-        <View class="flex-row flex-wrap gap-2">
-          <TextField
-            label={store.t("pairing.settings.qrValidity")}
-            value={qrTtl()}
-            onChange={qrTtl.set}
-            onSubmit={() => void save("qrTokenTtl", qrTtl())}
-            testID="settings-qr-ttl"
-            class="w-40"
-          />
-          <TextField
-            label={store.t("pairing.settings.pairingCodeTtl")}
-            value={codeTtl()}
-            onChange={codeTtl.set}
-            onSubmit={() => void save("pairingCodeTtl", codeTtl())}
-            testID="settings-pairing-ttl"
-            class="w-40"
-          />
-          <View class="items-end justify-end">
-            <Button
-              size="sm"
-              variant="primary"
-              testID="settings-pairing-save"
-              onPress={() => {
-                void save("qrTokenTtl", qrTtl());
-                void save("pairingCodeTtl", codeTtl());
-              }}
-            >
-              {store.t("pairing.settings.save")}
-            </Button>
-          </View>
-        </View>
-        <If when={error() !== null}>
-          <Notice tone="danger" testID="settings-pairing-error">{error() ?? ""}</Notice>
-        </If>
-        <If when={saved() !== null}>
-          <Notice tone="success" testID="settings-pairing-saved">{saved() ?? ""}</Notice>
-        </If>
-      </If>
-    </Card>
-  );
-}
-
-function RelaySection(props: { store: BedcodeStore }) {
-  const store = props.store;
-  const supported = store.commands.supports("session.relay.config");
-  const detail = signal<string | null>(null);
-  const error = signal<string | null>(null);
-  if (supported) {
-    queueMicrotask(async () => {
-      try {
-        const raw = await store.commands.invoke<{
-          addresses?: unknown[];
-          source?: string;
-        }>("session.relay.config", {});
-        const count = Array.isArray(raw?.addresses) ? raw.addresses.length : 0;
-        detail.set(
-          count > 0
-            ? store.t("relay.moved.configured", {
-                count,
-                source: store.t("relay.moved.sourceCenter"),
-              })
-            : store.t("relay.moved.empty"),
-        );
-      } catch (e) {
-        console.error("[BedCode] relay config failed", e);
-        error.set(store.t("relay.moved.loadFailed", { message: String(e) }));
-      }
-    });
+  function onTtlChange(key: "qrTokenTtl" | "pairingCodeTtl", value: number): void {
+    if (key === "qrTokenTtl") qrTtl.set(value);
+    else codeTtl.set(value);
+    if (value >= TTL_MIN && value <= TTL_MAX) void save(key, value);
   }
+
   return (
-    <Card testID="settings-section-relay">
-      <SectionHeader title={store.t("relay.title")} hint={store.t("relay.moved.desc")} />
+    <SettingsSection title={store.t("pairing.settings.title")} testID="settings-section-pairing">
       <If when={!supported}>
-        <Notice testID="settings-relay-unavailable">{store.t("app.mobileFeatureUnavailable")}</Notice>
+        <View class="px-4 py-3.5">
+          <Notice testID="settings-pairing-unavailable">
+            {store.t("app.mobileFeatureUnavailable")}
+          </Notice>
+        </View>
       </If>
       <If when={supported}>
-        <If when={detail() !== null}>
-          <Text class="text-sm text-foreground" testID="settings-relay-detail">
-            {detail() ?? ""}
+        <SettingRow first>
+          <Text class="text-sm text-foreground">{store.t("pairing.settings.qrValidity")}</Text>
+          <NumberField
+            value={qrTtl()}
+            min={TTL_MIN}
+            max={TTL_MAX}
+            onChange={(value) => onTtlChange("qrTokenTtl", value)}
+            accessibilityLabel={store.t("pairing.settings.qrValidity")}
+            testID="settings-qr-ttl"
+            class="w-[132px]"
+          />
+        </SettingRow>
+        <SettingRow>
+          <Text class="text-sm text-foreground">
+            {store.t("pairing.settings.pairingCodeTtl")}
           </Text>
-        </If>
-        <If when={error() !== null}>
-          <Notice tone="warning" testID="settings-relay-error">{error() ?? ""}</Notice>
-        </If>
-        <Text class="text-xs text-muted-foreground">{store.t("relay.moved.openUnavailable")}</Text>
+          <NumberField
+            value={codeTtl()}
+            min={TTL_MIN}
+            max={TTL_MAX}
+            onChange={(value) => onTtlChange("pairingCodeTtl", value)}
+            accessibilityLabel={store.t("pairing.settings.pairingCodeTtl")}
+            testID="settings-pairing-ttl"
+            class="w-[132px]"
+          />
+        </SettingRow>
       </If>
-    </Card>
+    </SettingsSection>
   );
 }
 
 function LinkCryptoSettingsSection(props: { store: BedcodeStore }) {
   const store = props.store;
   const policy = () => store.linkCrypto();
+  const forced = () => policy()?.mode === "required";
+  const policyLabel = () =>
+    forced()
+      ? store.t("linkCrypto.forced")
+      : policy()?.mode === "preferred"
+        ? store.t("linkCrypto.currentPreferred")
+        : store.t("linkCrypto.currentOff");
   return (
-    <Card testID="settings-section-link-crypto">
-      <SectionHeader title={store.t("linkCrypto.title")} hint={store.t("linkCrypto.policyDesc")} />
-      <If when={store.linkCryptoError() !== ""}>
-        <Notice tone="warning">{store.linkCryptoError()}</Notice>
-      </If>
-      <View class="flex-row items-center justify-between gap-2">
+    <SettingsSection title={store.t("linkCrypto.title")} testID="settings-section-link-crypto">
+      <SettingRow first>
         <Text class="text-sm text-foreground">{store.t("linkCrypto.policy")}</Text>
-        <Text class="text-sm text-muted-foreground">
-          {policy()?.mode === "required"
-            ? store.t("linkCrypto.forced")
-            : policy()?.mode === "preferred"
-              ? store.t("linkCrypto.currentPreferred")
-              : store.t("linkCrypto.currentOff")}
-        </Text>
-      </View>
-      <If when={policy() !== null && policy()?.mode !== "required"}>
-        <View class="flex-row justify-end">
+        <Tag tone={forced() ? "ok" : "warn"} testID="link-crypto-policy">
+          {policyLabel()}
+        </Tag>
+      </SettingRow>
+      <If when={store.linkCryptoError() !== ""}>
+        <View class="border-t border-border px-4 py-3">
+          <Notice tone="warning">{store.linkCryptoError()}</Notice>
+        </View>
+      </If>
+      <If when={policy() !== null && !forced()}>
+        <View class="flex-row justify-end border-t border-border px-4 py-3">
           <Button
             variant="primary"
             size="sm"
@@ -265,7 +270,7 @@ function LinkCryptoSettingsSection(props: { store: BedcodeStore }) {
           </Button>
         </View>
       </If>
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -309,16 +314,8 @@ function VoiceSettingsSection(props: { store: BedcodeStore }) {
   }
 
   return (
-    <Card testID="settings-section-voice">
-      <SectionHeader
-        title={store.t("voice.settings.title")}
-        hint={
-          serviceReady() === false
-            ? store.t("voice.settings.notRegisteredHint")
-            : store.t("voice.settings.hint")
-        }
-      />
-      <View class="flex-row items-center justify-between gap-2">
+    <SettingsSection title={store.t("voice.settings.title")} testID="settings-section-voice">
+      <SettingRow first>
         <Text class="text-sm text-foreground">{store.t("voice.settings.enable")}</Text>
         <Switch
           checked={enabled() && serviceReady() !== false}
@@ -329,12 +326,9 @@ function VoiceSettingsSection(props: { store: BedcodeStore }) {
           }}
           testID="settings-voice-toggle"
         />
-      </View>
-      <View class="flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-sm text-foreground">{store.t("voice.settings.autoInsert")}</Text>
-          <Text class="text-xs text-muted-foreground">{store.t("voice.settings.autoInsertHint")}</Text>
-        </View>
+      </SettingRow>
+      <SettingRow>
+        <Text class="text-sm text-foreground">{store.t("voice.settings.autoInsert")}</Text>
         <Switch
           checked={autoInsert()}
           onChange={(value) => {
@@ -343,109 +337,134 @@ function VoiceSettingsSection(props: { store: BedcodeStore }) {
           }}
           testID="settings-voice-auto-insert"
         />
-      </View>
+      </SettingRow>
       <If when={error() !== null}>
-        <Notice tone="danger" testID="settings-voice-error">{error() ?? ""}</Notice>
+        <View class="border-t border-border px-4 py-3">
+          <Notice tone="danger" testID="settings-voice-error">
+            {error() ?? ""}
+          </Notice>
+        </View>
       </If>
-    </Card>
+    </SettingsSection>
   );
 }
 
 function SessionSettingsSection(props: { store: BedcodeStore }) {
   const store = props.store;
   const supported = store.commands.supports("session.get");
+  const platform = () => (store.bridge.params.platform || "linux").toLowerCase();
+  const availableEnvs = (): string[] => {
+    if (platform() === "windows") return ["windows", "wsl2"];
+    return ["linux"];
+  };
   const environment = signal("linux");
   const command = signal("");
-  const port = signal("8765");
+  const savedCommand = signal("");
   const error = signal<string | null>(null);
-  const saved = signal<string | null>(null);
 
   if (supported) {
     queueMicrotask(async () => {
       try {
         const raw = (await store.bridge.storageGet<FormDefaults>(FORM_DEFAULTS_KEY)) ?? {};
-        environment.set(raw.environment === "wsl2" ? "wsl2" : "linux");
-        command.set(raw.command ?? "");
-        if (typeof raw.port === "number") port.set(String(raw.port));
+        const envs = availableEnvs();
+        const stored = raw.environment && envs.includes(raw.environment) ? raw.environment : envs[0];
+        environment.set(stored ?? "linux");
+        const saved = raw.command ?? "";
+        command.set(saved);
+        savedCommand.set(saved);
       } catch (e) {
         console.warn("[BedCode] session settings load failed", e);
       }
     });
   }
 
-  async function save(): Promise<void> {
-    if (!supported) return;
-    const parsedPort = Number(port());
-    if (!Number.isInteger(parsedPort) || parsedPort <= 0 || parsedPort > 65535) {
-      error.set(store.t("session.settings.portInvalid"));
-      return;
-    }
+  async function persist(patch: Partial<FormDefaults>): Promise<boolean> {
+    if (!supported) return false;
     error.set(null);
-    saved.set(null);
     try {
       const current = (await store.bridge.storageGet<FormDefaults>(FORM_DEFAULTS_KEY)) ?? {};
-      await store.bridge.storageSet(FORM_DEFAULTS_KEY, {
-        ...current,
-        environment: environment(),
-        command: command().trim(),
-        port: parsedPort,
-      });
-      saved.set(store.t("session.settings.saved"));
+      await store.bridge.storageSet(FORM_DEFAULTS_KEY, { ...current, ...patch });
+      store.showToast(store.t("session.settings.saved"), "success");
+      return true;
     } catch (e) {
       console.error("[BedCode] session settings save failed", e);
       error.set(store.t("session.settings.saveFailed"));
       store.showToast(store.t("session.settings.saveFailed"), "error");
+      return false;
     }
   }
 
+  function envOptions(): Array<{ value: string; label: string }> {
+    return availableEnvs().map((value) => ({
+      value,
+      label:
+        value === "windows"
+          ? store.t("session.form.windowsNative")
+          : value === "wsl2"
+            ? "WSL2"
+            : store.t("session.form.linuxNative"),
+    }));
+  }
+
+  function selectEnvironment(value: string): void {
+    if (value === environment()) return;
+    environment.set(value);
+    void persist({ environment: value });
+  }
+
+  function commitCommand(): void {
+    const next = command().trim();
+    if (next === savedCommand()) return;
+    void persist({ command: next }).then((ok) => {
+      if (ok) savedCommand.set(next);
+    });
+  }
+
   return (
-    <Card testID="settings-section-session">
-      <SectionHeader title={store.t("session.settings.title")} />
+    <SettingsSection title={store.t("session.settings.title")} testID="settings-section-session">
       <If when={!supported}>
-        <Notice testID="settings-session-unavailable">{store.t("app.mobileFeatureUnavailable")}</Notice>
+        <View class="px-4 py-3.5">
+          <Notice testID="settings-session-unavailable">
+            {store.t("app.mobileFeatureUnavailable")}
+          </Notice>
+        </View>
       </If>
       <If when={supported}>
-        <View class="flex-row flex-wrap items-end gap-2">
-          <SelectField
-            label={store.t("session.settings.defaultEnvironment")}
+        <SettingRow first>
+          <Text class="text-sm text-foreground">
+            {store.t("session.settings.defaultEnvironment")}
+          </Text>
+          <Segmented
             value={environment()}
-            options={[
-              { value: "linux", label: store.t("session.form.linuxNative") },
-              { value: "wsl2", label: "WSL2" },
-            ]}
-            onChange={(value) => environment.set(value)}
-            size="sm"
+            items={envOptions()}
+            onChange={selectEnvironment}
+            accessibilityLabel={store.t("session.settings.defaultEnvironment")}
+            touch={store.isMobile}
             testID="settings-session-environment"
-            class="w-40"
           />
+        </SettingRow>
+        <SettingRow>
+          <Text class="text-sm text-foreground">{store.t("session.settings.defaultCommand")}</Text>
           <TextField
-            label={store.t("session.settings.defaultCommand")}
             value={command()}
             onChange={command.set}
+            onSubmit={commitCommand}
+            onBlur={commitCommand}
+            placeholder="claude"
+            accessibilityLabel={store.t("session.settings.defaultCommand")}
             testID="settings-session-command"
-            class="min-w-48 flex-1"
+            class="w-56"
           />
-          <TextField
-            label={store.t("session.settings.defaultPort")}
-            value={port()}
-            onChange={port.set}
-            testID="settings-session-port"
-            class="w-32"
-          />
-        </View>
-        <View class="flex-row justify-end">
-          <Button size="sm" variant="primary" testID="settings-session-save" onPress={() => void save()}>
-            {store.t("session.settings.save")}
-          </Button>
-        </View>
-        <If when={error() !== null}>
-          <Notice tone="danger" testID="settings-session-error">{error() ?? ""}</Notice>
-        </If>
-        <If when={saved() !== null}>
-          <Notice tone="success" testID="settings-session-saved">{saved() ?? ""}</Notice>
-        </If>
+        </SettingRow>
       </If>
-    </Card>
+      <If when={error() !== null}>
+        <View class="border-t border-border px-4 py-3">
+          <Notice tone="danger" testID="settings-session-error">
+            {error() ?? ""}
+          </Notice>
+        </View>
+      </If>
+    </SettingsSection>
   );
 }
 
@@ -466,31 +485,27 @@ function UpdateSection(props: { store: BedcodeStore }) {
         return "";
     }
   };
+  const statusTone = () => {
+    switch (store.updateStatus()) {
+      case "available":
+        return "text-info-ink";
+      case "error":
+        return "text-danger-ink";
+      case "ok":
+        return "text-success-ink";
+      default:
+        return "text-muted-foreground";
+    }
+  };
   return (
-    <Card testID="settings-section-update">
-      <SectionHeader title={store.t("settings.appUpdate.title")} />
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm text-muted-foreground">
-          {store.t("settings.appUpdate.currentVersion")}
-        </Text>
-        <Text class="text-sm text-foreground" testID="settings-current-version">
-          {version()}
-        </Text>
-      </View>
-      <If when={statusText() !== ""}>
-        <Notice
-          tone={
-            store.updateStatus() === "available"
-              ? "info"
-              : store.updateStatus() === "error"
-                ? "warning"
-                : "success"
-          }
-        >
-          {statusText()}
-        </Notice>
-      </If>
-      <View class="flex-row justify-end">
+    <SettingsSection title={store.t("settings.appUpdate.title")} testID="settings-section-update">
+      <SettingRow first>
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm text-foreground">{store.t("settings.appUpdate.currentVersion")}</Text>
+          <Text class="text-sm text-muted-foreground" testID="settings-current-version">
+            {version()}
+          </Text>
+        </View>
         <Button
           size="sm"
           testID="settings-check-update"
@@ -499,8 +514,15 @@ function UpdateSection(props: { store: BedcodeStore }) {
         >
           {store.t("settings.appUpdate.check")}
         </Button>
-      </View>
-    </Card>
+      </SettingRow>
+      <If when={statusText() !== ""}>
+        <View class="border-t border-border px-4 py-3">
+          <Text class={`text-xs leading-5 ${statusTone()}`} testID="settings-update-status">
+            {statusText()}
+          </Text>
+        </View>
+      </If>
+    </SettingsSection>
   );
 }
 
@@ -508,20 +530,15 @@ export function SettingsPage(props: { store: BedcodeStore }) {
   const store = props.store;
   return (
     <Scroll class="flex-1">
-      <View testID="bedcode-settings" class="w-full gap-4 p-5">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text role="header" class="text-lg font-semibold text-foreground">
+      <View testID="bedcode-settings" class="mx-auto w-full max-w-3xl gap-6 p-5">
+        <View class="flex-row items-center gap-2">
+          <SettingsGlyph />
+          <Text role="header" class="text-base font-semibold text-foreground">
             {store.t("settings.title")}
           </Text>
-          <If when={!store.isMobile}>
-            <Button size="sm" testID="settings-open-server" onPress={() => store.navigate("/server")}>
-              {store.t("server.title")}
-            </Button>
-          </If>
         </View>
         <AppearanceSection store={store} />
         <PairingSettingsSection store={store} />
-        <RelaySection store={store} />
         <LinkCryptoSettingsSection store={store} />
         <VoiceSettingsSection store={store} />
         <SessionSettingsSection store={store} />

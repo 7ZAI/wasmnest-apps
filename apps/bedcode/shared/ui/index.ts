@@ -5,7 +5,7 @@
  * 本目录保留 bedcode 专属的 glyph / form / editor / terminal 与工作台扩展。
  */
 
-export { Button, IconButton } from "./button"
+export { Button, IconButton, SwatchButton } from "./button"
 export type { ButtonVariant, ButtonSize } from "./button"
 export {
   PlusGlyph,
@@ -14,6 +14,7 @@ export {
   ChevronGlyph,
   BackGlyph,
   RefreshGlyph,
+  SidebarGlyph,
   FolderGlyph,
   FileGlyph,
   FileTypeIcon,

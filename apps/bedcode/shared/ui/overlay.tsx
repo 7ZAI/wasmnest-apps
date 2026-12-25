@@ -1,7 +1,12 @@
 import type { JSX } from "nsh"
 import { Scroll, Text, View } from "nsh"
 import { Sheet } from "nsh/base"
-import { ConfirmDialogCore, ModalCore } from "../../../../shared/ui/overlay"
+import {
+  ConfirmDialogCore,
+  ModalCore,
+  confirmDialogDefaults,
+  modalCoreDefaults,
+} from "../../../../shared/ui/overlay"
 import { IconButton } from "./button"
 import { CloseGlyph } from "./glyph"
 
@@ -16,6 +21,7 @@ export function Modal(props: {
   return (
     <ModalCore
       {...props}
+      panelClass={`m-auto ${modalCoreDefaults.panelClass}`}
       closeButton={
         <IconButton
           size="sm"
@@ -85,5 +91,5 @@ export function ConfirmDialog(props: {
   onConfirm: () => void;
   testID: string;
 }) {
-  return <ConfirmDialogCore {...props} />;
+  return <ConfirmDialogCore {...props} panelClass={`m-auto ${confirmDialogDefaults.panelClass}`} />;
 }
