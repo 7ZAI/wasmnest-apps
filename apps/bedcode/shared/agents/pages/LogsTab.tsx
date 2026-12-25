@@ -1,202 +1,437 @@
 /**
- * Agent Hub 会话日志：按页会话列表、归一事件详情、日志来源管理与一键恢复。
+ * Agent Hub 会话日志一级页：日志来源（折叠区：内置 / 自定义目录、扫描计数、增删目录）
+ * + 多条件查询 + 按页会话列表；点击会话行进二级页查看对话记录与恢复会话。
  *
- * 列表按页替换（不是追加）；查询条件变化回第一页。详情只读，恢复动作走
- * 后端注册表生成的命令，不在前端拼接 CLI 参数。
+ * 列表按页替换（不是追加）；查询条件变化回第一页。
  */
 import { signal } from "nsh";
-import { Scroll, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import type { BedcodeStore } from "../../store";
-import { Button, Card, EmptyState, Hint, MarkdownText, Modal, Notice, SectionHeader, SelectField, Tag, TextField } from "../../ui";
+import {
+  Button,
+  Card,
+  ChevronGlyph,
+  EmptyState,
+  Notice,
+  SelectField,
+  Tag,
+  TextField,
+} from "../../ui";
 import { formatDuration, formatTime } from "../store";
-import type { NormalizedEventView, UsageSessionDetail, UsageSessionRow } from "../types";
+import type { UsageSource } from "../types";
 
-function roleLabel(role: NormalizedEventView["role"]): string {
-  switch (role) {
-    case "user":
-      return "user";
-    case "assistant":
-      return "assistant";
-    case "thinking":
-      return "thinking";
-    case "tool":
-      return "tool";
-    case "system":
-      return "system";
-    default:
-      return role;
-  }
+function sourceKind(source: UsageSource): "jsonl" | "sqlite" {
+  return source.kind === "sqlite" ? "sqlite" : "jsonl";
 }
 
-function renderEvent(event: NormalizedEventView): string {
-  const header = `**${roleLabel(event.role)}**${event.model ? ` · ${event.model}` : ""}`;
-  return `${header}\n\n${event.text}`;
+function suggestSourceName(path: string): string {
+  const base = path.split(/[\\/]/).filter(Boolean).pop() ?? "logs";
+  const cleaned = base
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 32);
+  return cleaned || "logs";
 }
+
+function abbreviatePath(path: string, home: string): string {
+  if (!path) return "—";
+  if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`;
+  return path;
+}
+
+function sourceErrorText(store: BedcodeStore, code: string | null | undefined): string {
+  if (!code) return "";
+  const match = code.match(/sources\.error\.([A-Za-z]+)/);
+  if (match && match[1]) return store.t(`hub.lg.sources.error.${match[1]}`);
+  return code;
+}
+
+const SCAN_ERROR_KEYS: Record<string, string> = {
+  "scan-timeout": "hub.lg.sources.scanTimeout",
+  "scan-output-unreadable": "hub.lg.sources.scanUnreadable",
+  "scan-interrupted": "hub.lg.sources.scanInterrupted",
+  "scan-failed": "hub.lg.sources.scanFailed",
+};
 
 export function LogsTab(props: { store: BedcodeStore }) {
   const store = props.store;
   const agentsMeta = store.agents;
-  const detail = signal<UsageSessionDetail | null>(null);
-  const detailError = signal<string | null>(null);
-  const addOpen = signal(false);
-  const addName = signal("");
-  const addPath = signal("");
-  const addError = signal<string | null>(null);
-  const resumeOpen = signal(false);
-  const resumeSession = signal<UsageSessionRow | null>(null);
-  const resumeCommand = signal("");
-  const resumeEnv = signal("linux");
-  const resumeDir = signal("");
-  const resumeError = signal<string | null>(null);
-  const resumeLoading = signal(false);
-  const resumeSubmitting = signal(false);
+  const sourcesOpen = signal(false);
+  const addingSource = signal(false);
+  const sourceName = signal("");
+  const sourcePath = signal("");
+  const sourceError = signal<string | null>(null);
+  const sourceBusy = signal(false);
+  const removingSource = signal<string | null>(null);
+  const addingPathFor = signal<string | null>(null);
+  const addPathValue = signal("");
+  const removingPath = signal<string | null>(null);
 
   const state = () => agentsMeta.usage();
   const sessions = () => agentsMeta.logSessionsRows();
   const sources = () => agentsMeta.usageSources();
-  const detailText = () => {
-    const current = detail();
-    if (!current) return "";
-    return current.events.map(renderEvent).join("\n\n---\n\n");
+  const syncing = () => state()?.status === "syncing" || agentsMeta.usageScanning();
+  const authRequired = () => state()?.status === "auth-required";
+  const scanError = () => {
+    const current = state();
+    if (!current || current.status !== "error" || !current.error) return "";
+    return store.t(SCAN_ERROR_KEYS[current.error] ?? "hub.lg.sources.scanFailed");
+  };
+  const scanCount = (source: UsageSource): string => {
+    const scan = source.scan;
+    if (!scan) return store.t("hub.lg.sources.noScan");
+    if (sourceKind(source) === "sqlite") {
+      return `${scan.parsed} ${store.t("hub.lg.sources.sessions")}`;
+    }
+    return `${scan.parsed + scan.skipped} ${store.t("hub.lg.sources.files")} · ${scan.sessions} ${store.t(
+      "hub.lg.sources.sessions",
+    )}`;
   };
 
-  async function openDetail(row: UsageSessionRow): Promise<void> {
-    detailError.set(null);
-    const id = row.id;
-    await agentsMeta.openSession(id);
-    if (!agentsMeta.openedSession()) {
-      detailError.set(store.t("hub.lg.detail.failed"));
+  const pathDuplicate = () => {
+    const path = sourcePath().trim();
+    if (!path) return false;
+    return sources().some((source) => source.paths.some((entry) => entry.path === path));
+  };
+
+  async function pickPathFor(target: "new" | "append"): Promise<void> {
+    if (sourceBusy()) return;
+    sourceError.set(null);
+    sourceBusy.set(true);
+    const picked = await agentsMeta.pickUsageSourceDir();
+    sourceBusy.set(false);
+    if (!picked.ok) {
+      sourceError.set(store.t("hub.lg.sources.pickFailed"));
       return;
     }
-    detail.set(agentsMeta.openedSession());
+    if (!picked.picked || !picked.path) return;
+    if (target === "new") {
+      sourcePath.set(picked.path);
+      if (!sourceName().trim()) sourceName.set(suggestSourceName(picked.path));
+    } else {
+      addPathValue.set(picked.path);
+    }
   }
 
-  async function pickSource(): Promise<void> {
-    addError.set(null);
-    const picked = await agentsMeta.pickUsageSourceDir();
-    if (!picked.ok) {
-      addError.set(store.t("hub.lg.sources.pickFailed"));
-      return;
+  function toggleAddSource(): void {
+    addingSource.set(!addingSource());
+    sourceError.set(null);
+    if (!addingSource()) {
+      sourceName.set("");
+      sourcePath.set("");
     }
-    if (picked.picked && picked.path) addPath.set(picked.path);
+  }
+
+  function cancelAddSource(): void {
+    addingSource.set(false);
+    sourceName.set("");
+    sourcePath.set("");
+    sourceError.set(null);
   }
 
   async function addSource(): Promise<void> {
-    const name = addName().trim();
-    const path = addPath().trim();
+    const name = sourceName().trim();
+    const path = sourcePath().trim();
     if (!name || !path) {
-      addError.set(store.t("hub.lg.sources.required"));
+      sourceError.set(store.t("hub.lg.sources.required"));
       return;
     }
-    addError.set(null);
-    const result = await agentsMeta.addUsageSource(name, path);
+    if (pathDuplicate()) {
+      sourceError.set(store.t("hub.lg.sources.pathDuplicate"));
+      return;
+    }
+    sourceBusy.set(true);
+    sourceError.set(null);
+    const exists = sources().some((source) => source.name === name);
+    const result = exists
+      ? await agentsMeta.addUsageSourcePath(name, path)
+      : await agentsMeta.addUsageSource(name, path);
+    sourceBusy.set(false);
     if (!result.ok) {
-      addError.set(result.error ?? store.t("hub.lg.sources.addFailed"));
+      sourceError.set(sourceErrorText(store, result.error) || store.t("hub.lg.sources.addFailed"));
       return;
     }
-    addOpen.set(false);
-    addName.set("");
-    addPath.set("");
+    cancelAddSource();
   }
 
   async function removeSource(name: string): Promise<void> {
+    removingSource.set(name);
+    sourceError.set(null);
     const result = await agentsMeta.removeUsageSource(name);
-    if (!result.ok) store.showToast(result.error ?? store.t("hub.lg.sources.removeFailed"), "error");
+    removingSource.set(null);
+    if (!result.ok) {
+      sourceError.set(sourceErrorText(store, result.error) || store.t("hub.lg.sources.removeFailed"));
+    }
   }
 
-  async function openResume(row: UsageSessionRow): Promise<void> {
-    resumeSession.set(row);
-    resumeCommand.set("");
-    resumeDir.set(row.project ?? "");
-    resumeError.set(null);
-    resumeLoading.set(true);
-    resumeOpen.set(true);
-    const defaults = await agentsMeta.loadSessionDefaults();
-    resumeEnv.set(defaults.environment);
-    const cliSessionId = (row.cli_session_id ?? "").trim();
-    if (!cliSessionId) {
-      resumeLoading.set(false);
-      resumeError.set(store.t("hub.lg.resume.unsupported"));
+  function toggleAddPath(sourceNameValue: string): void {
+    sourceError.set(null);
+    if (addingPathFor() === sourceNameValue) {
+      addingPathFor.set(null);
+      addPathValue.set("");
       return;
     }
-    const info = await agentsMeta.getResumeCommand(row.adapter, cliSessionId);
-    resumeLoading.set(false);
-    if (!info) {
-      resumeError.set(store.t("hub.lg.resume.unsupported"));
-      return;
-    }
-    resumeCommand.set(info.command);
+    addingPathFor.set(sourceNameValue);
+    addPathValue.set("");
   }
 
-  async function submitResume(): Promise<void> {
-    const row = resumeSession();
-    if (!row) return;
-    const dir = resumeDir().trim();
-    const command = resumeCommand().trim();
-    if (!dir || !command) {
-      resumeError.set(store.t("hub.lg.resume.required"));
+  async function submitAddPath(name: string): Promise<void> {
+    const path = addPathValue().trim();
+    if (!path) {
+      sourceError.set(store.t("hub.lg.sources.addPath"));
       return;
     }
-    resumeSubmitting.set(true);
-    resumeError.set(null);
-    try {
-      await agentsMeta.startSession({
-        environment: resumeEnv(),
-        workingDir: dir,
-        command,
-        name: row.adapter,
-      });
-      resumeOpen.set(false);
-      store.showToast(store.t("hub.lg.resume.started"), "success");
-      store.navigate("/projects");
-    } catch (e) {
-      console.error("[BedCode] resume session failed", e);
-      resumeError.set(store.t("hub.lg.resume.failed"));
-    } finally {
-      resumeSubmitting.set(false);
+    sourceBusy.set(true);
+    sourceError.set(null);
+    const result = await agentsMeta.addUsageSourcePath(name, path);
+    sourceBusy.set(false);
+    if (!result.ok) {
+      sourceError.set(sourceErrorText(store, result.error) || store.t("hub.lg.sources.addPathFailed"));
+      return;
+    }
+    addingPathFor.set(null);
+    addPathValue.set("");
+  }
+
+  async function removeSourcePath(name: string, path: string): Promise<void> {
+    const key = `${name}\u0000${path}`;
+    removingPath.set(key);
+    sourceError.set(null);
+    const result = await agentsMeta.removeUsageSourcePath(name, path);
+    removingPath.set(null);
+    if (!result.ok) {
+      sourceError.set(sourceErrorText(store, result.error) || store.t("hub.lg.sources.removePathFailed"));
     }
   }
 
   return (
     <View testID="panel-logs" class="gap-3">
-      <Card>
-        <SectionHeader
-          title={store.t("hub.lg.title")}
-          aside={
+      <View class="gap-2">
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            testID="logs-sources-toggle"
+            onPress={() => sourcesOpen.set(!sourcesOpen())}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <ChevronGlyph direction={sourcesOpen() ? "down" : "right"} />
+              <Text class="text-sm font-medium">{store.t("hub.lg.sources.title")}</Text>
+              <Tag tone="muted">{String(sources().length)}</Tag>
+            </View>
+          </Button>
+        </View>
+
+        <If when={sourcesOpen()}>
+          <Card testID="logs-sources-panel">
+            <Each of={sources()} key={(source) => source.name}>
+              {(source) => (
+                <View class="gap-1.5 border-b border-border pb-2 last:border-b-0">
+                  <View class="flex-row flex-wrap items-center gap-2">
+                    <Text class="text-sm font-medium text-foreground">{source().name}</Text>
+                    <Tag tone="muted">
+                      {source().builtin
+                        ? store.t("hub.lg.sources.builtin")
+                        : store.t("hub.lg.sources.custom")}
+                    </Tag>
+                    <Tag tone="muted">
+                      {store.t(`hub.lg.sources.kind.${sourceKind(source())}`)}
+                    </Tag>
+                    <Text class="text-xs tabular-nums text-muted-foreground">{scanCount(source())}</Text>
+                    <View class="flex-1" />
+                    <If when={!source().builtin}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        testID={`log-source-remove-${source().name}`}
+                        disabled={removingSource() === source().name}
+                        onPress={() => void removeSource(source().name)}
+                      >
+                        {store.t("hub.lg.sources.removeSource")}
+                      </Button>
+                    </If>
+                    <If when={sourceKind(source()) === "jsonl"}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        testID={`log-source-adddir-${source().name}`}
+                        onPress={() => toggleAddPath(source().name)}
+                      >
+                        {addingPathFor() === source().name
+                          ? store.t("hub.lg.sources.cancel")
+                          : store.t("hub.lg.sources.addDir")}
+                      </Button>
+                    </If>
+                  </View>
+                  <Each of={source().paths} key={(entry) => entry.path}>
+                    {(entry) => (
+                      <View class="flex-row flex-wrap items-center gap-2 pl-2">
+                        <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                        <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                          {abbreviatePath(entry().path, state()?.home ?? "")}
+                        </Text>
+                        <If when={!entry().removable}>
+                          <Text class="text-xs text-muted-foreground/80">
+                            {store.t("hub.lg.sources.builtinPath")}
+                          </Text>
+                        </If>
+                        <If when={entry().removable}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            testID={`log-source-path-remove-${source().name}`}
+                            disabled={removingPath() === `${source().name}\u0000${entry().path}`}
+                            onPress={() => void removeSourcePath(source().name, entry().path)}
+                          >
+                            {store.t("hub.lg.sources.removePath")}
+                          </Button>
+                        </If>
+                      </View>
+                    )}
+                  </Each>
+                  <If when={addingPathFor() === source().name}>
+                    <View class="flex-row flex-wrap items-end gap-2 pl-2">
+                      <TextField
+                        label={store.t("hub.lg.sources.path")}
+                        value={addPathValue()}
+                        onChange={(value) => addPathValue.set(value)}
+                        testID="log-source-addpath-input"
+                        class="min-w-56 flex-1"
+                      />
+                      <Button
+                        size="md"
+                        variant="ghost"
+                        testID="log-source-addpath-pick"
+                        disabled={sourceBusy()}
+                        onPress={() => void pickPathFor("append")}
+                      >
+                        {sourceBusy()
+                          ? store.t("hub.lg.sources.picking")
+                          : store.t("hub.lg.sources.pick")}
+                      </Button>
+                      <Button
+                        size="md"
+                        variant="primary"
+                        testID="log-source-addpath-confirm"
+                        busy={sourceBusy()}
+                        onPress={() => void submitAddPath(source().name)}
+                      >
+                        {store.t("hub.lg.sources.confirm")}
+                      </Button>
+                      <Button
+                        size="md"
+                        variant="ghost"
+                        onPress={() => toggleAddPath(source().name)}
+                      >
+                        {store.t("hub.lg.sources.cancel")}
+                      </Button>
+                    </View>
+                  </If>
+                </View>
+              )}
+            </Each>
+
             <View class="flex-row flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                variant="ghost"
+                variant="primary"
                 testID="logs-scan"
-                busy={agentsMeta.usageScanning()}
+                disabled={syncing() || authRequired()}
                 onPress={() => void agentsMeta.scanUsage()}
               >
-                {agentsMeta.usageScanning() ? store.t("hub.lg.scanning") : store.t("hub.lg.scan")}
+                {syncing() ? store.t("hub.st.scanning") : store.t("hub.lg.sources.scan")}
               </Button>
-              <Button size="sm" variant="ghost" testID="logs-sources-open" onPress={() => addOpen.set(true)}>
-                {store.t("hub.lg.sources.title")}
+              <Button
+                size="sm"
+                variant="ghost"
+                testID="logs-sources-add-toggle"
+                onPress={() => toggleAddSource()}
+              >
+                {store.t("hub.lg.sources.add")}
               </Button>
             </View>
-          }
-        />
-        <If when={state()?.status === "auth-required"}>
-          <Notice tone="warning">
+
+            <If when={addingSource()}>
+              <View class="gap-2 border-t border-border pt-2" testID="logs-sources-add">
+                <TextField
+                  label={store.t("hub.lg.sources.name")}
+                  value={sourceName()}
+                  onChange={(value) => sourceName.set(value)}
+                  testID="log-source-name"
+                />
+                <View class="flex-row flex-wrap items-end gap-2">
+                  <TextField
+                    label={store.t("hub.lg.sources.path")}
+                    value={sourcePath()}
+                    onChange={(value) => sourcePath.set(value)}
+                    testID="log-source-path"
+                    class="min-w-56 flex-1"
+                  />
+                  <Button
+                    size="md"
+                    variant="ghost"
+                    testID="log-source-pick"
+                    disabled={sourceBusy()}
+                    onPress={() => void pickPathFor("new")}
+                  >
+                    {sourceBusy()
+                      ? store.t("hub.lg.sources.picking")
+                      : store.t("hub.lg.sources.pick")}
+                  </Button>
+                </View>
+                <If when={pathDuplicate()}>
+                  <Text class="text-xs text-danger-ink" testID="log-source-duplicate">
+                    {store.t("hub.lg.sources.pathDuplicate")}
+                  </Text>
+                </If>
+                <View class="flex-row flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    testID="log-sources-add-run"
+                    busy={sourceBusy()}
+                    disabled={pathDuplicate()}
+                    onPress={() => void addSource()}
+                  >
+                    {store.t("hub.lg.sources.confirm")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onPress={() => cancelAddSource()}>
+                    {store.t("hub.lg.sources.cancel")}
+                  </Button>
+                </View>
+              </View>
+            </If>
+
+            <If when={!!sourceError()}>
+              <Notice tone="danger">{sourceError() ?? ""}</Notice>
+            </If>
+          </Card>
+        </If>
+      </View>
+
+      <If when={authRequired()}>
+        <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-(--radius) border border-warning/40 bg-warning-light px-3 py-2">
+          <Text class="min-w-0 flex-1 text-xs leading-5 text-warning-ink">
             {store.t("hub.lg.authRequired")}
-          </Notice>
+          </Text>
           <Button size="sm" testID="logs-auth" onPress={() => void agentsMeta.scanUsage()}>
             {store.t("hub.auth.action")}
           </Button>
-        </If>
-        <If when={!!state()?.error}>
-          <Notice tone="danger">{state()?.error ?? ""}</Notice>
-        </If>
+        </View>
+      </If>
+      <If when={!!scanError()}>
+        <Notice tone="danger" testID="logs-scan-error">{scanError()}</Notice>
+      </If>
+
+      <Card>
         <View class="flex-row flex-wrap items-end gap-2">
           <SelectField
             label={store.t("hub.lg.filter")}
             value={agentsMeta.listFilter()}
             options={[
               { value: "", label: store.t("hub.lg.filterAll") },
-              ...agentsMeta.agents().map((agent) => ({ value: agent.id, label: agent.displayName })),
+              ...sources().map((source) => ({ value: source.name, label: source.name })),
             ]}
             onChange={(value) => {
               agentsMeta.setListFilter(value);
@@ -221,7 +456,7 @@ export function LogsTab(props: { store: BedcodeStore }) {
       <Card>
         <If when={sessions().length === 0}>
           <EmptyState
-            title={store.t("hub.lg.empty")}
+            title={authRequired() ? store.t("hub.lg.authRequired") : store.t("hub.lg.empty")}
             hint={state()?.status === "idle" ? store.t("hub.lg.emptyHint") : undefined}
           />
         </If>
@@ -229,7 +464,10 @@ export function LogsTab(props: { store: BedcodeStore }) {
           {(row) => (
             <View
               testID={`log-row-${row().id}`}
-              class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border py-2 last:border-b-0"
+              role="button"
+              accessibilityLabel={store.t("hub.lg.row.open")}
+              onPress={() => store.navigate(`/agents/logs/${row().id}`)}
+              class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-2 hover:bg-muted last:border-b-0"
             >
               <View class="min-w-0 flex-1 gap-0.5">
                 <View class="flex-row flex-wrap items-center gap-2">
@@ -245,11 +483,13 @@ export function LogsTab(props: { store: BedcodeStore }) {
                 </Text>
               </View>
               <View class="flex-row flex-wrap items-center gap-2">
-                <Button size="sm" variant="ghost" testID={`log-open-${row().id}`} onPress={() => void openDetail(row())}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  testID={`log-open-${row().id}`}
+                  onPress={() => store.navigate(`/agents/logs/${row().id}`)}
+                >
                   {store.t("hub.lg.open")}
-                </Button>
-                <Button size="sm" variant="ghost" testID={`log-resume-${row().id}`} onPress={() => void openResume(row())}>
-                  {store.t("hub.lg.resume.action")}
                 </Button>
               </View>
             </View>
@@ -286,172 +526,7 @@ export function LogsTab(props: { store: BedcodeStore }) {
             </View>
           </View>
         </If>
-        <If when={!!detailError()}>
-          <Notice tone="danger">{detailError() ?? ""}</Notice>
-        </If>
       </Card>
-
-      <If when={!!detail()}>
-        <Modal
-          title={store.t("hub.lg.detail.title", { name: detail()?.session.title ?? "" })}
-          onClose={() => {
-            detail.set(null);
-            agentsMeta.closeSession();
-          }}
-          testID="log-detail"
-          footer={
-            <View class="flex-row gap-2">
-              <Button size="sm" variant="secondary" onPress={() => {
-                detail.set(null);
-                agentsMeta.closeSession();
-              }}>
-                {store.t("hub.boot.close")}
-              </Button>
-            </View>
-          }
-        >
-          <View class="gap-2">
-            <Hint>
-              {store.t("hub.lg.detail.meta", {
-                adapter: detail()?.session.adapter ?? "",
-                model: detail()?.session.model ?? "—",
-                tokens:
-                  (detail()?.session.tokens_in ?? 0) + (detail()?.session.tokens_out ?? 0),
-              })}
-            </Hint>
-            <If when={detail()?.eventsTruncated === true || detail()?.rawTruncated === true}>
-              <Notice tone="warning">{store.t("hub.lg.detail.truncatedSimple")}</Notice>
-            </If>
-            <Scroll class="max-h-96">
-              <MarkdownText markdown={detailText()} selectable class="text-sm" />
-            </Scroll>
-          </View>
-        </Modal>
-      </If>
-
-      <If when={addOpen()}>
-        <Modal
-          title={store.t("hub.lg.sources.title")}
-          onClose={() => addOpen.set(false)}
-          testID="log-sources"
-          footer={
-            <View class="flex-row gap-2">
-              <Button size="sm" variant="secondary" onPress={() => addOpen.set(false)}>
-                {store.t("hub.boot.close")}
-              </Button>
-              <Button size="sm" variant="primary" testID="log-sources-add-run" onPress={() => void addSource()}>
-                {store.t("hub.lg.sources.add")}
-              </Button>
-            </View>
-          }
-        >
-          <View class="gap-3">
-            <If when={!!addError()}>
-              <Notice tone="danger">{addError() ?? ""}</Notice>
-            </If>
-            <Each of={sources()} key={(source) => source.name}>
-              {(source) => (
-                <View class="gap-0.5 border-b border-border pb-1.5">
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="text-sm text-foreground">{source().name}</Text>
-                    <View class="flex-row items-center gap-2">
-                      <Tag tone="muted">
-                        {source().kind === "sqlite"
-                          ? store.t("hub.lg.sources.sqlite")
-                          : store.t("hub.lg.sources.jsonl")}
-                      </Tag>
-                      <If when={!source().builtin}>
-                        <Button size="sm" variant="ghost" onPress={() => void removeSource(source().name)}>
-                          {store.t("hub.lg.sources.remove")}
-                        </Button>
-                      </If>
-                    </View>
-                  </View>
-                  <Each of={source().paths} key={(path) => path.path}>
-                    {(path) => (
-                      <Text class="text-xs text-muted-foreground">{path().path}</Text>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-            <TextField
-              label={store.t("hub.lg.sources.name")}
-              value={addName()}
-              onChange={(value) => addName.set(value)}
-              testID="log-source-name"
-            />
-            <View class="flex-row flex-wrap items-end gap-2">
-              <TextField
-                label={store.t("hub.lg.sources.path")}
-                value={addPath()}
-                onChange={(value) => addPath.set(value)}
-                testID="log-source-path"
-                class="min-w-56 flex-1"
-              />
-              <Button size="sm" variant="ghost" testID="log-source-pick" onPress={() => void pickSource()}>
-                {store.t("hub.lg.sources.pick")}
-              </Button>
-            </View>
-          </View>
-        </Modal>
-      </If>
-
-      <If when={resumeOpen()}>
-        <Modal
-          title={store.t("hub.lg.resume.title", { name: resumeSession()?.title ?? "" })}
-          onClose={() => resumeOpen.set(false)}
-          testID="log-resume-dialog"
-          footer={
-            <View class="flex-row gap-2">
-              <Button size="sm" variant="secondary" onPress={() => resumeOpen.set(false)}>
-                {store.t("hub.pv.editor.cancel")}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                testID="log-resume-run"
-                busy={resumeSubmitting()}
-                disabled={resumeLoading()}
-                onPress={() => void submitResume()}
-              >
-                {store.t("hub.lg.resume.action")}
-              </Button>
-            </View>
-          }
-        >
-          <View class="gap-3">
-            <If when={!!resumeError()}>
-              <Notice tone="danger">{resumeError() ?? ""}</Notice>
-            </If>
-            <SelectField
-              label={store.t("hub.pv.editor.name")}
-              value={resumeEnv()}
-              options={[
-                { value: "linux", label: "Linux" },
-                { value: "wsl2", label: "WSL2" },
-                { value: "windows", label: "Windows" },
-              ]}
-              onChange={(value) => resumeEnv.set(value)}
-            />
-            <TextField
-              label={store.t("hub.lg.resume.dir")}
-              value={resumeDir()}
-              onChange={(value) => resumeDir.set(value)}
-              testID="log-resume-dir"
-            />
-            <TextField
-              label={store.t("hub.lg.resume.command")}
-              value={resumeCommand()}
-              onChange={(value) => resumeCommand.set(value)}
-              testID="log-resume-command"
-            />
-            <If when={resumeLoading()}>
-              <Hint>{store.t("hub.lg.resume.loading")}</Hint>
-            </If>
-          </View>
-        </Modal>
-      </If>
     </View>
   );
 }
