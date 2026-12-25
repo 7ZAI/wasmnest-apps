@@ -5,11 +5,13 @@
  * 不引导安装，避免把探测故障误读成未安装。
  */
 import { signal } from "nsh";
-import { View, Text } from "nsh";
+import { Image, View, Text } from "nsh";
 import type { BedcodeStore } from "../../store";
 import type { AgentDescriptor, CliDetectInfo, CliId } from "../types";
 import {
   agentAvatarClass,
+  agentBrandGlyph,
+  agentIconSrc,
   agentInitial,
 } from "../catalog";
 import { Button, Card, ConfirmDialog, EmptyState, Hint, Notice, SectionHeader, Tag } from "../../ui";
@@ -69,6 +71,24 @@ function AgentCard(props: {
 }) {
   const store = props.store;
   const info = () => props.info;
+  const iconSrc = () => agentIconSrc(props.id);
+  const tone = () => cliStatusTone(info());
+  const badgeClass = () =>
+    tone() === "ok"
+      ? "bg-success-light"
+      : tone() === "warn"
+        ? "bg-warning-light"
+        : tone() === "bad"
+          ? "bg-danger-light"
+          : "bg-muted";
+  const dotClass = () =>
+    tone() === "ok"
+      ? "bg-success"
+      : tone() === "warn"
+        ? "bg-warning"
+        : tone() === "bad"
+          ? "bg-destructive"
+          : "bg-muted-foreground";
   const canUninstall = () =>
     info()?.status === "ok" &&
     info()?.installed === true &&
@@ -77,30 +97,51 @@ function AgentCard(props: {
     !(info()?.method === "npm-global" && !props.nodeReady);
   const update = () => store.agents.install()?.updates?.[props.id] ?? null;
   return (
-    <Card testID={`agent-card-${props.id}`} class="min-w-[280px] flex-1 gap-2">
-      <View class="flex-row items-start gap-3">
-        <View
-          class={`h-9 w-9 shrink-0 items-center justify-center rounded-full ${agentAvatarClass(props.id)}`}
-        >
-          <Text class="text-sm font-semibold">{agentInitial(props.id, props.name)}</Text>
-        </View>
-        <View class="min-w-0 flex-1 gap-0.5">
-          <View class="flex-row items-center gap-2">
-            <Text class="text-sm font-semibold text-foreground">{props.name}</Text>
-            <Tag tone={cliStatusTone(info())}>{cliStatusLabel(store, info())}</Tag>
+    <Card testID={`agent-card-${props.id}`} class="min-h-[160px] flex-1 gap-2.5">
+      <View class="flex-row items-center justify-between gap-2">
+        <View class="min-w-0 flex-row items-center gap-2.5">
+          <View
+            class={`h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] ${
+              iconSrc() ? "" : agentAvatarClass(props.id)
+            }`}
+            style={
+              iconSrc()
+                ? { backgroundColor: agentBrandGlyph(props.id)?.chipBg ?? "transparent" }
+                : undefined
+            }
+          >
+            {iconSrc() ? (
+              <Image
+                testID={`agent-icon-${props.id}`}
+                src={iconSrc() ?? ""}
+                accessibilityLabel={props.name}
+                style={{ width: 20, height: 20 }}
+              />
+            ) : (
+              <Text class="text-sm font-semibold text-foreground">
+                {agentInitial(props.id, props.name)}
+              </Text>
+            )}
           </View>
-          <Text class="text-xs text-muted-foreground">
-            {info()?.version
-              ? `${store.t("hub.card.version")} ${info()?.version}`
-              : store.t("hub.card.versionUnknown")}
-            {info()?.method && info()?.method !== "unknown"
-              ? ` · ${store.t(`hub.card.method.${info()?.method}`)}`
-              : ""}
-          </Text>
-          <If when={(info()?.paths?.length ?? 0) > 0}>
-            <Text class="text-xs text-muted-foreground">{info()?.paths?.[0] ?? ""}</Text>
-          </If>
+          <Text class="truncate text-[15px] font-semibold text-foreground">{props.name}</Text>
         </View>
+        <View class={`h-6 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 ${badgeClass()}`}>
+          <View class={`h-[7px] w-[7px] shrink-0 rounded-full ${dotClass()}`} />
+          <Text class="text-xs text-foreground">{cliStatusLabel(store, info())}</Text>
+        </View>
+      </View>
+
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Text class="font-mono text-xs text-muted-foreground">
+          {info()?.version ?? store.t("hub.card.versionUnknown")}
+        </Text>
+        <If when={!!info()?.method && info()?.method !== "unknown"}>
+          <View class="h-[22px] items-center rounded-full bg-muted px-2">
+            <Text class="text-xs text-muted-foreground">
+              {store.t(`hub.card.method.${info()?.method ?? ""}`)}
+            </Text>
+          </View>
+        </If>
       </View>
 
       <If when={!!info()?.dual}>
@@ -119,7 +160,9 @@ function AgentCard(props: {
         </Hint>
       </If>
 
-      <View class="flex-row flex-wrap items-center gap-2">
+      <View class="flex-1" />
+
+      <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <If when={info()?.status === "ok"}>
           <Button size="sm" variant="primary" testID={`agent-launch-${props.id}`} onPress={props.onLaunch}>
             {store.t("hub.launch.open")}
@@ -136,28 +179,35 @@ function AgentCard(props: {
             {props.installing ? store.t("hub.inst.running") : store.t("hub.inst.install")}
           </Button>
         </If>
-        <If when={canUninstall()}>
-          <Button
-            size="sm"
-            variant="danger"
-            testID={`agent-uninstall-${props.id}`}
-            disabled={props.busy}
-            onPress={props.onUninstall}
-          >
-            {props.uninstalling ? store.t("hub.card.uninstallRunning") : store.t("hub.card.uninstall")}
-          </Button>
-        </If>
         <If when={info()?.status === "unavailable" || info()?.status === "idle"}>
           <Button size="sm" variant="secondary" testID={`agent-retry-${props.id}`} onPress={props.onRetry}>
             {store.t("hub.card.retry")}
           </Button>
+        </If>
+        <If when={canUninstall()}>
+          <View class="ml-auto">
+            <Button
+              size="sm"
+              variant="danger"
+              testID={`agent-uninstall-${props.id}`}
+              disabled={props.busy}
+              onPress={props.onUninstall}
+            >
+              {props.uninstalling ? store.t("hub.card.uninstallRunning") : store.t("hub.card.uninstall")}
+            </Button>
+          </View>
         </If>
       </View>
     </Card>
   );
 }
 
-export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent: AgentDescriptor) => void }) {
+export function OverviewTab(props: {
+  store: BedcodeStore;
+  onLaunchAgent?: (agent: AgentDescriptor) => void;
+  onBackup?: () => void;
+  onRestore?: () => void;
+}) {
   const store = props.store;
   const uninstallTarget = signal<CliId | null>(null);
   const uninstallError = signal<string | null>(null);
@@ -428,7 +478,11 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
         </Notice>
       </If>
 
-      <View class="flex-row flex-wrap gap-3" testID="overview-clis">
+      <View
+        class="grid gap-3"
+        style={{ gridTemplateColumns: store.isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))" }}
+        testID="overview-clis"
+      >
         <Each of={agentsMeta.agents()} key={(agent) => agent.id}>
           {(agent) => (
             <AgentCard
@@ -453,6 +507,17 @@ export function OverviewTab(props: { store: BedcodeStore; onLaunchAgent?: (agent
       <If when={agentsMeta.agents().length === 0}>
         <EmptyState title={store.t("hub.agents.degraded")} />
       </If>
+
+      <Card testID="overview-config-actions">
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" testID="hub-backup-open" onPress={props.onBackup}>
+            {store.t("hub.backup.action")}
+          </Button>
+          <Button size="sm" variant="secondary" testID="hub-restore-open" onPress={props.onRestore}>
+            {store.t("hub.restore.action")}
+          </Button>
+        </View>
+      </Card>
 
       <If when={uninstallTarget() !== null}>
         <ConfirmDialog
