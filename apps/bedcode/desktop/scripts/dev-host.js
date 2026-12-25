@@ -147,7 +147,7 @@ if (skipBuild) {
 // ==================== 2. 起宿主（插件目录经 env 递入） ====================
 
 console.log('\n[dev-host] 启动宿主（WASMNEST_PLUGINS_DIR 指向 app 产物目录）')
-console.log('[dev-host] 进入应用：宿主窗口 → 主屏「服务」区「AI 对话」（路由 /ai-chatbox）')
+console.log('[dev-host] 进入应用：宿主窗口 → 应用列表「BedCode」（com.wasmnest.bedcode）')
 console.log('[dev-host] Ctrl+C 结束（宿主与 watch 一并回收）')
 
 const childEnv = { ...process.env, WASMNEST_PLUGINS_DIR: PLUGINS_DIR }

@@ -78,7 +78,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 - `reportRoute(route)`：内部路由变化后自报，宿主据此恢复位置。
 - `backResult(requestId, consumed)`：返回键处理，`true` = 应用内已消费，`false` = 交平台兜底。
 - `onPluginEvent(topic, handler)`：订阅 `plugin.json.contributes.uiEvents` 声明的主题。
-- `onLocaleChange` / `onThemeChange` / `onActiveChange`：跟随宿主事实；`onActiveChange(false)` 时暂停轮询 / 计时器 / 高频订阅，cleanup 释放全部订阅与定时器。
+- `onLocaleChange` / `onThemeChange` / `onActiveChange`：跟随宿主事实（`theme` 事件同步宿主全局深浅色）；`onActiveChange(false)` 时暂停轮询 / 计时器 / 高频订阅，cleanup 释放全部订阅与定时器。
 
 `nsh.json` 的 `capabilities.host` 必须与 `plugin.json.permissions` 及调用点一一对应，不得多声明。
 
@@ -123,7 +123,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 
 - 相机扫码：NSH 宿主没有相机 / 扫码能力（H4）——扫码入口必须显式标注不可用，保留粘贴 / 文本导入路径，不得伪造可用。
 - 通知 / 音频采集 / 原生选择器等能力不可用时，界面给出明确原因与出路（fail-visible），禁止静默降级。
-- 主题跟随宿主深浅色与 locale；应用 token 自持，不从宿主主题预设继承业务色。
+- 应用风格主题独立：自有 `theme.json` 决定配色；宿主主题预设（default/glass/hyper）默认不影响应用（仅 `plugin.json` `ui.hostTheme: true` 应用接收宿主预设覆盖）。深浅色（明暗 / 跟随系统）与 locale 仍由宿主全局控制并同步。
 
 ---
 
@@ -196,7 +196,7 @@ Baseline 提示只作参考；Origin Trial 与 volatile 特性默认关闭，`re
 ## 8. 样式与主题
 
 - 展示只用 `theme.json` 的语义 token 与 `nsh/base` 语义组件；不写裸色值、任意圆角、第三方色板。
-- 应用不注入全局 CSS、不改文档根（`:root` / `html` / `body`）；主题跟随 `onThemeChange`，明暗两套核对。
+- 应用不注入全局 CSS、不改文档根（`:root` / `html` / `body`）；深浅色跟随宿主（`theme` 事件 / `setColorScheme`），明暗两套核对。
 - 动效只动 `transform` / `opacity`；尊重 `prefers-reduced-motion`；页面切换不做位移，禁止 `mode="out-in"` 式先出后进。
 - z 层级按宿主段位：应用弹层 40–43，面内局部 ≤ 39；不得写高于 43 的值。
 - 组件级样式随组件封装；跨端共享界面优先放 `shared/`，不新造跨应用 UI 框架。

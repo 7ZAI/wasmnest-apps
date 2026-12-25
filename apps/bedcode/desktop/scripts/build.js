@@ -274,8 +274,9 @@ function collectWatchFiles(dir, out = []) {
 }
 
 function watchSignature() {
+  const srcDir = resolve(ROOT, 'src')
   const files = [
-    ...collectWatchFiles(resolve(ROOT, 'src')),
+    ...(existsSync(srcDir) ? collectWatchFiles(srcDir) : []),
     ...collectWatchFiles(resolve(ROOT, '..', 'shared')),
     resolve(ROOT, 'App.tsx'),
     resolve(ROOT, 'nsh.json'),
