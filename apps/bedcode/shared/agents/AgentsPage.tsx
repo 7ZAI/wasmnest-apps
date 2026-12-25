@@ -5,8 +5,7 @@
  * 各分区不各自拉取数据：共享 `store.agents` 的单例子域，切换页签不重复请求、
  * 不丢事件订阅。
  */
-import { signal } from "nsh";
-import { Scroll, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import type { BedcodeStore } from "../store";
 import { Button, Card, Hint, Modal, Notice, SectionHeader, Tabs, TextField } from "../ui";
 import type { AgentDescriptor, HubTab } from "./types";
@@ -29,7 +28,13 @@ const TAB_KEYS: Array<{ id: HubTab; labelKey: string }> = [
 export function AgentsPage(props: { store: BedcodeStore }) {
   const store = props.store;
   const agentsMeta = store.agents;
-  const activeTab = signal<HubTab>("overview");
+  const activeTab = signal<HubTab>(
+    store.route().path === "/agents/skills"
+      ? "skills"
+      : store.route().path === "/agents/logs"
+        ? "logs"
+        : "overview",
+  );
 
   const backupOpen = signal(false);
   const backupDir = signal("");
@@ -178,6 +183,7 @@ export function AgentsPage(props: { store: BedcodeStore }) {
   }
 
   return (
+    <Scroll class="flex-1">
     <View testID="bedcode-agents" class="gap-3 p-5">
       <If when={agentsMeta.catalogDegraded()}>
         <Notice tone="warning" testID="agent-catalog-degraded">
@@ -185,30 +191,25 @@ export function AgentsPage(props: { store: BedcodeStore }) {
         </Notice>
       </If>
 
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <Tabs
-          value={activeTab()}
-          items={TAB_KEYS.map((tab) => ({
-            value: tab.id,
-            label: store.t(tab.labelKey),
-            testID: `hub-tab-${tab.id}`,
-          }))}
-          onChange={(value) => activeTab.set(value as HubTab)}
-          accessibilityLabel={store.t("hub.sidebar.title")}
-          testID="hub-tabs"
-        />
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" testID="hub-backup-open" onPress={() => void openBackup()}>
-            {store.t("hub.backup.action")}
-          </Button>
-          <Button size="sm" variant="ghost" testID="hub-restore-open" onPress={() => void openRestore()}>
-            {store.t("hub.restore.action")}
-          </Button>
-        </View>
-      </View>
+      <Tabs
+        value={activeTab()}
+        items={TAB_KEYS.map((tab) => ({
+          value: tab.id,
+          label: store.t(tab.labelKey),
+          testID: `hub-tab-${tab.id}`,
+        }))}
+        onChange={(value) => activeTab.set(value as HubTab)}
+        accessibilityLabel={store.t("hub.sidebar.title")}
+        testID="hub-tabs"
+      />
 
       <If when={activeTab() === "overview"}>
-        <OverviewTab store={store} onLaunchAgent={(agent) => void openLaunch(agent)} />
+        <OverviewTab
+          store={store}
+          onLaunchAgent={(agent) => void openLaunch(agent)}
+          onBackup={() => void openBackup()}
+          onRestore={() => void openRestore()}
+        />
       </If>
       <If when={activeTab() === "install"}>
         <InstallTab store={store} />
@@ -255,7 +256,7 @@ export function AgentsPage(props: { store: BedcodeStore }) {
                 testID="backup-dir"
                 class="min-w-56 flex-1"
               />
-              <Button size="sm" variant="ghost" testID="backup-pick" onPress={() => void pickBackupDir()}>
+              <Button size="md" variant="ghost" testID="backup-pick" onPress={() => void pickBackupDir()}>
                 {store.t("hub.backup.pick")}
               </Button>
             </View>
@@ -324,7 +325,7 @@ export function AgentsPage(props: { store: BedcodeStore }) {
                 testID="restore-archive"
                 class="min-w-56 flex-1"
               />
-              <Button size="sm" variant="ghost" testID="restore-pick" onPress={() => void pickRestore()}>
+              <Button size="md" variant="ghost" testID="restore-pick" onPress={() => void pickRestore()}>
                 {store.t("hub.restore.pick")}
               </Button>
             </View>
@@ -396,5 +397,6 @@ export function AgentsPage(props: { store: BedcodeStore }) {
         </Modal>
       </If>
     </View>
+    </Scroll>
   );
 }

@@ -10,10 +10,11 @@ import type { MenuItem } from "./types";
 import {
   Button,
   Card,
-  ChevronGlyph,
   ConfirmDialog,
   IconButton,
   RefreshGlyph,
+  SettingsGlyph,
+  SidebarGlyph,
   StatusDot,
   TextField,
 } from "./ui";
@@ -23,6 +24,9 @@ import { PairingPage } from "./pages/PairingPage";
 import { ConnectionHistoryPage } from "./pages/ConnectionHistoryPage";
 import { MobileConnectionPage } from "./pages/MobileConnectionPage";
 import { AgentsPage } from "./agents/AgentsPage";
+import { SkillPreviewPage } from "./agents/SkillPreviewPage";
+import { SkillEditorPage } from "./agents/SkillEditorPage";
+import { SessionLogDetailPage } from "./agents/SessionLogDetailPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
 import { ProjectWorkbenchPage } from "./projects/ProjectWorkbenchPage";
 import { TerminalPage } from "./terminal/TerminalPage";
@@ -68,9 +72,9 @@ const MOBILE_NAV: readonly { id: string; labelKey: string; icon: string }[] = [
   { id: "settings", labelKey: "app.nav.settings", icon: SETTINGS_ICON },
 ];
 
-function NavGlyph(props: { path: string; class?: string }) {
+function NavGlyph(props: { path: string; class?: string; testID?: string }) {
   return (
-    <View class={`h-5 w-5 shrink-0 items-center justify-center ${props.class ?? ""}`} accessibilityElementsHidden>
+    <View testID={props.testID} class={`h-5 w-5 shrink-0 items-center justify-center ${props.class ?? ""}`} accessibilityElementsHidden>
       <SvgPath d={props.path} />
     </View>
   );
@@ -116,6 +120,9 @@ function SvgPath(props: { d: string }) {
       </View>
     );
   }
+  if (kind === SETTINGS_ICON) {
+    return <SettingsGlyph />;
+  }
   return (
     <View class="h-4 w-4 items-center justify-center rounded-full border border-muted-foreground">
       <View class="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
@@ -133,7 +140,7 @@ function Sidebar(props: { store: BedcodeStore; collapsed: boolean; onToggle: () 
       testID="bedcode-sidebar"
       class={`flex-col border-r border-border bg-secondary ${props.collapsed ? "w-14" : "w-56"}`}
     >
-      <Scroll class="flex-1 px-3 py-4">
+      <Scroll class={`flex-1 ${props.collapsed ? "px-2" : "px-3"} py-4`}>
         <View class="gap-1">
           <View
             class={`flex-row items-center gap-1 ${
@@ -150,11 +157,13 @@ function Sidebar(props: { store: BedcodeStore; collapsed: boolean; onToggle: () 
               accessibilityLabel={
                 props.collapsed ? store.t("sidebar.expand") : store.t("sidebar.collapse")
               }
+              tooltip={
+                props.collapsed ? store.t("sidebar.expand") : store.t("sidebar.collapse")
+              }
               testID="sidebar-toggle"
               onPress={props.onToggle}
             >
-              {/* 收起态箭头指向右（展开），展开态箭头指向左（收起） */}
-              <ChevronGlyph direction={props.collapsed ? "right" : "left"} />
+              <SidebarGlyph />
             </IconButton>
           </View>
           <Each of={items()} key={(item) => item.id}>
@@ -162,14 +171,16 @@ function Sidebar(props: { store: BedcodeStore; collapsed: boolean; onToggle: () 
               <Button
                 variant="ghost"
                 size="md"
+                compact={props.collapsed}
                 justify={props.collapsed ? "center" : "start"}
                 testID={`nav-${item().id}`}
                 accessibilityLabel={store.t(item().labelKey)}
+                tooltip={props.collapsed ? store.t(item().labelKey) : undefined}
                 selected={isActive(item().path)}
                 onPress={() => store.navigate(item().path)}
-                class="w-full gap-2.5"
+                class={props.collapsed ? "w-full gap-0" : "w-full gap-2.5"}
               >
-                <NavGlyph path={item().icon} />
+                <NavGlyph testID={`nav-glyph-${item().id}`} path={item().icon} />
                 <If when={!props.collapsed}>
                   <Text class="text-sm font-medium">{store.t(item().labelKey)}</Text>
                 </If>
@@ -254,6 +265,27 @@ function RouteView(props: { store: BedcodeStore }) {
         </If>
         <If when={!store.isMobile}>
           <AgentsPage store={store} />
+        </If>
+      </If>
+      <If when={route().name === "skill-preview" || route().name === "skill-editor"}>
+        <If when={store.isMobile}>
+          <MobileUnavailablePage store={store} titleKey="hub.sidebar.title" />
+        </If>
+        <If when={!store.isMobile}>
+          <If when={route().name === "skill-preview"}>
+            <SkillPreviewPage store={store} skillDir={route().params.id ?? ""} />
+          </If>
+          <If when={route().name === "skill-editor"}>
+            <SkillEditorPage store={store} skillDir={route().params.id ?? ""} />
+          </If>
+        </If>
+      </If>
+      <If when={route().name === "session-log-detail"}>
+        <If when={store.isMobile}>
+          <MobileUnavailablePage store={store} titleKey="hub.sidebar.title" />
+        </If>
+        <If when={!store.isMobile}>
+          <SessionLogDetailPage store={store} sessionId={route().params.id ?? ""} />
         </If>
       </If>
       <If when={route().name === "projects"}>
@@ -365,6 +397,14 @@ export function AppShell(props: { store: BedcodeStore }) {
 
   const unregisterBack = store.registerBack(() => {
     const current = store.route();
+    if (current.name === "skill-preview" || current.name === "skill-editor") {
+      store.navigate("/agents/skills");
+      return true;
+    }
+    if (current.name === "session-log-detail") {
+      store.navigate("/agents/logs");
+      return true;
+    }
     if (current.name === "project-workbench") {
       store.navigate("/projects");
       return true;
