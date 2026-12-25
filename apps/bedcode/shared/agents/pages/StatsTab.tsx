@@ -1,25 +1,21 @@
 /**
  * Agent Hub 使用统计看板，对齐 Tauri 版式：
- * 同步水位 + 时间窗 + 数据清空 → KPI 六卡 → 指标选择 → 趋势主图
- * → 节奏热力图 + CLI 占比环 → 项目 / 模型排行 → 适配器降级。
+ * 同步水位 + 时间窗 + 立即扫描 → 授权 / 降级提示 → KPI 六卡 → 指标选择
+ * → 趋势主图（单指标 / 构成堆叠 / 数据表）→ 节奏热力图 + CLI 占比环
+ * → 项目 / 模型排行 → 数据清空。
  *
- * 空数据与失败给出明确空态，不渲染伪造曲线；图表全部用 NSH Plot / Canvas
- * 或语义 token 自绘近似 Tauri 的 echarts 观感，不引入第三方图表库。
+ * 空数据与失败给出明确空态，不渲染伪造曲线；图表用 NSH Plot / Canvas
+ * 或语义 token 自绘，不引入第三方图表库。
  */
-import { Canvas, signal, Text, View } from "nsh";
-import { Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
+import { Canvas, signal, Text, token, View } from "nsh";
+import { Area, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
 import type { BedcodeStore } from "../../store";
 import { Button, Card, ConfirmDialog, Notice, SectionHeader, Segmented, Tag } from "../../ui";
 import { formatDuration, formatTokens } from "../store";
-import type { HourCell, MeasureRow, StatsMetric } from "../types";
+import type { CliStatRow, DayStatRow, HourCell, MeasureRow, StatsMetric } from "../types";
 
-/** 时间窗（0 = 全部），默认与 store 的 statsDays 一致 */
-const WINDOWS = [
-  { value: "0", label: "all", testID: "stats-window-0" },
-  { value: "7", label: "7d", testID: "stats-window-7" },
-  { value: "30", label: "30d", testID: "stats-window-30" },
-  { value: "90", label: "90d", testID: "stats-window-90" },
-];
+/** 时间窗（0 = 全部），顺序对齐 Tauri 的分段：7d → 30d → 90d → 全部 */
+const WINDOWS = [7, 30, 90, 0] as const;
 
 /** 全局指标选择（趋势 / 环形 / 排行共用） */
 const METRICS: Array<{ value: StatsMetric; labelKey: string }> = [
@@ -29,40 +25,69 @@ const METRICS: Array<{ value: StatsMetric; labelKey: string }> = [
   { value: "tokens_out", labelKey: "hub.st.metric.tokens_out" },
   { value: "tokens_cache_read", labelKey: "hub.st.metric.tokens_cache_read" },
   { value: "tokens_cache_write", labelKey: "hub.st.metric.tokens_cache_write" },
+  { value: "tokens_reasoning", labelKey: "hub.st.metric.tokens_reasoning" },
   { value: "duration_ms", labelKey: "hub.st.metric.duration_ms" },
   { value: "cost_total", labelKey: "hub.st.metric.cost_total" },
 ];
 
-/** 环形图色槽（与 theme chart-1.. 对应的十六进制）；Canvas 无法直接读 CSS 变量 */
-const DONUT_PALETTE = ["#2563eb", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#0ea5e9"];
+/** 在册 CLI（顺序即身份色槽位顺序；未采集的按 0 参与占比与图例） */
+const CLI_IDS = ["claude", "codex", "opencode", "pi"] as const;
+type ChartToken = "chart-1" | "chart-2" | "chart-3" | "chart-4";
+const CLI_COLOR: Record<(typeof CLI_IDS)[number], ChartToken> = {
+  claude: "chart-1",
+  codex: "chart-2",
+  opencode: "chart-3",
+  pi: "chart-4",
+};
+
+/** 构成堆叠的固定语义序（自下而上） */
+const STACK_SERIES: Array<{ key: "tokens_in" | "tokens_out" | "tokens_cache_read" | "tokens_cache_write"; color: ChartToken }> = [
+  { key: "tokens_in", color: "chart-1" },
+  { key: "tokens_out", color: "chart-2" },
+  { key: "tokens_cache_read", color: "chart-3" },
+  { key: "tokens_cache_write", color: "chart-4" },
+];
+
+const BAR_LIMIT = 8;
 
 /** 热力图色阶（空格 → 顶格），用 primary 透明度近似单色顺序标度 */
-const HEAT_CLASS = ["bg-muted", "bg-primary/15", "bg-primary/35", "bg-primary/60", "bg-primary"];
+const HEAT_CLASS = ["bg-muted", "bg-chart-2/20", "bg-chart-2/40", "bg-chart-2/65", "bg-chart-2"];
+const HOUR_TICKS = new Set([0, 6, 12, 18, 23]);
+
+function nonNegative(value: number | null | undefined): number {
+  if (value == null || !Number.isFinite(value) || value < 0) return 0;
+  return value;
+}
+
+function totalTokens(row: Partial<MeasureRow> | null | undefined): number {
+  if (!row) return 0;
+  return (
+    nonNegative(row.tokens_in) +
+    nonNegative(row.tokens_out) +
+    nonNegative(row.tokens_cache_read) +
+    nonNegative(row.tokens_cache_write)
+  );
+}
 
 function metricValue(row: Partial<MeasureRow> | null | undefined, metric: StatsMetric): number {
   if (!row) return 0;
   switch (metric) {
     case "tokens":
-      return (
-        (row.tokens_in ?? 0) +
-        (row.tokens_out ?? 0) +
-        (row.tokens_cache_read ?? 0) +
-        (row.tokens_cache_write ?? 0)
-      );
+      return totalTokens(row);
     case "sessions":
-      return row.sessions ?? 0;
+      return nonNegative(row.sessions);
     case "tokens_in":
-      return row.tokens_in ?? 0;
+      return nonNegative(row.tokens_in);
     case "tokens_out":
-      return row.tokens_out ?? 0;
+      return nonNegative(row.tokens_out);
     case "tokens_cache_read":
-      return row.tokens_cache_read ?? 0;
+      return nonNegative(row.tokens_cache_read);
     case "tokens_cache_write":
-      return row.tokens_cache_write ?? 0;
+      return nonNegative(row.tokens_cache_write);
     case "tokens_reasoning":
-      return row.tokens_reasoning ?? 0;
+      return nonNegative(row.tokens_reasoning);
     case "duration_ms":
-      return row.duration_ms ?? 0;
+      return nonNegative(row.duration_ms);
     case "cost_total":
       return row.cost_total ?? 0;
     default:
@@ -70,19 +95,110 @@ function metricValue(row: Partial<MeasureRow> | null | undefined, metric: StatsM
   }
 }
 
+function formatCost(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `$${value.toFixed(2)}`;
+}
+
+function formatPercent(ratio: number | null | undefined): string {
+  if (ratio == null || !Number.isFinite(ratio)) return "—";
+  return `${Math.round(ratio * 100)}%`;
+}
+
 function fmtMetric(value: number, metric: StatsMetric): string {
-  if (metric === "cost_total") return `$${value.toFixed(2)}`;
+  if (metric === "cost_total") return formatCost(value);
   if (metric === "duration_ms") return formatDuration(value);
   if (metric === "sessions") return String(Math.round(value));
   return formatTokens(value);
+}
+
+function formatAxisTick(value: number): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  if (value === 0) return "0";
+  if (value !== Math.round(value)) return String(value).replace(/\.0(?=$)/, "");
+  return formatTokens(value).replace(/\.0(?=[kMGT]|$)/, "");
+}
+
+function axisLabel(value: number, metric: StatsMetric): string {
+  if (metric === "cost_total") return formatCost(value);
+  if (metric === "duration_ms") return formatDuration(value);
+  if (metric === "sessions") return String(Math.round(value));
+  return formatAxisTick(value);
+}
+
+/** 坐标轴整齐上界（档距吸附到 1 / 2 / 2.5 / 5 / 10 梯队），保证非负且留呼吸空间 */
+const NICE_MANTISSAS = [1, 2, 2.5, 5, 10];
+function axisTop(max: number, count = 3): number {
+  if (!Number.isFinite(max) || max <= 0) return 1;
+  const exp = Math.floor(Math.log10(max));
+  const base = 10 ** exp;
+  let niceTop = 10 * base;
+  for (const m of NICE_MANTISSAS) {
+    const cand = m * base;
+    if (cand >= max - 1e-9) {
+      niceTop = cand;
+      break;
+    }
+  }
+  const rough = niceTop / count;
+  const stepExp = Math.floor(Math.log10(rough));
+  const stepBase = 10 ** stepExp;
+  let step = 10 * stepBase;
+  for (const m of NICE_MANTISSAS) {
+    const cand = m * stepBase;
+    if (cand >= rough - 1e-9) {
+      step = cand;
+      break;
+    }
+  }
+  return step * count;
+}
+
+function cacheHitRate(row: Partial<MeasureRow> | null | undefined): number | null {
+  if (!row) return null;
+  const denom =
+    nonNegative(row.tokens_in) + nonNegative(row.tokens_cache_read) + nonNegative(row.tokens_cache_write);
+  if (denom <= 0) return null;
+  return nonNegative(row.tokens_cache_read) / denom;
+}
+
+function abbreviateProject(project: string | null | undefined, home: string): string {
+  if (!project) return "—";
+  if (home && (project === home || project.startsWith(`${home}/`))) {
+    return `~${project.slice(home.length)}`;
+  }
+  return project;
 }
 
 function fmtRange(ts: number | null): string {
   if (!ts) return "";
   const date = new Date(ts);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+function emptyCliRow(adapter: string): CliStatRow {
+  return {
+    adapter,
+    sessions: 0,
+    tokens_in: 0,
+    tokens_out: 0,
+    tokens_cache_read: 0,
+    tokens_cache_write: 0,
+    tokens_reasoning: 0,
+    duration_ms: 0,
+    cost_total: null,
+    last_at: null,
+  };
+}
+
+const SCAN_ERROR_KEYS: Record<string, string> = {
+  "scan-timeout": "hub.lg.sources.scanTimeout",
+  "scan-output-unreadable": "hub.lg.sources.scanUnreadable",
+  "scan-interrupted": "hub.lg.sources.scanInterrupted",
+  "scan-failed": "hub.lg.sources.scanFailed",
+};
 
 export function StatsTab(props: { store: BedcodeStore }) {
   const store = props.store;
@@ -90,24 +206,42 @@ export function StatsTab(props: { store: BedcodeStore }) {
   const clearOpen = signal(false);
   const clearError = signal<string | null>(null);
   const metric = signal<StatsMetric>("tokens");
+  const trendMode = signal<"total" | "stack">("total");
+  const tableMode = signal(false);
+  const hoverIndex = signal<number | null>(null);
 
   const stats = () => agentsMeta.usageStats();
+  const state = () => agentsMeta.usage();
   const total = () => stats()?.total ?? null;
   const hasData = () => (total()?.sessions ?? 0) > 0;
+  const days = () => agentsMeta.statsDays();
+  const syncing = () => state()?.status === "syncing" || agentsMeta.usageScanning();
+  const authRequired = () => state()?.status === "auth-required";
+  const emptyWindow = () => !!stats() && !hasData() && days() > 0;
 
-  const cacheHitRate = () => {
-    const t = total();
-    if (!t) return 0;
-    const denom = t.tokens_cache_read + t.tokens_cache_write + t.tokens_in;
-    return denom > 0 ? t.tokens_cache_read / denom : 0;
+  const parsedTotal = () =>
+    Object.values(state()?.adapters ?? {}).reduce((sum, adapter) => sum + (adapter?.parsed ?? 0), 0);
+
+  const degradedRows = () =>
+    Object.entries(state()?.adapters ?? {}).filter(([, adapter]) => !!adapter?.error);
+
+  const scanError = () => {
+    const current = state();
+    if (!current || current.status !== "error" || !current.error) return "";
+    return store.t(SCAN_ERROR_KEYS[current.error] ?? "hub.lg.sources.scanFailed");
   };
+
   const avgTokensPerSession = () => {
     const t = total();
-    return t && t.sessions > 0 ? metricValue(t, "tokens") / t.sessions : 0;
+    return t && t.sessions > 0 ? totalTokens(t) / t.sessions : 0;
   };
   const avgDurationPerSession = () => {
     const t = total();
     return t && t.sessions > 0 ? t.duration_ms / t.sessions : 0;
+  };
+  const avgCostPerSession = () => {
+    const t = total();
+    return t && t.sessions > 0 && t.cost_total != null ? t.cost_total / t.sessions : null;
   };
   const rangeText = () => {
     const t = total();
@@ -115,158 +249,481 @@ export function StatsTab(props: { store: BedcodeStore }) {
     return store.t("hub.st.kpi.range", { from: fmtRange(t.first_at), to: fmtRange(t.last_at) });
   };
 
-  const dayRows = () =>
-    (stats()?.byDay ?? []).map((row) => ({ day: row.day, value: metricValue(row, metric()) }));
-  const cliRows = () => (stats()?.byCli ?? []).slice().sort((a, b) => metricValue(b, metric()) - metricValue(a, metric()));
-  const projectRows = () =>
-    (stats()?.byProject ?? []).slice().sort((a, b) => metricValue(b, metric()) - metricValue(a, metric()));
-  const modelRows = () =>
-    (stats()?.byModel ?? []).slice().sort((a, b) => metricValue(b, metric()) - metricValue(a, metric()));
+  const cliRows = (): CliStatRow[] => {
+    const rows = stats()?.byCli ?? [];
+    return CLI_IDS.map((id) => rows.find((row) => row.adapter === id) ?? emptyCliRow(id));
+  };
+  const activeCliCount = () => cliRows().filter((row) => row.sessions > 0).length;
 
-  const activeCliCount = () => (stats()?.byCli ?? []).filter((c) => c.sessions > 0).length;
+  const dayRows = () => stats()?.byDay ?? [];
+  const trendPlotRows = () =>
+    dayRows().map((row) => ({ day: row.day, value: metricValue(row, metric()) }));
+
+  const trendValues = (): number[] => {
+    const rows = dayRows();
+    if (trendMode() === "stack") return rows.map((row) => totalTokens(row));
+    return rows.map((row) => metricValue(row, metric()));
+  };
+  const trendEmpty = () => {
+    const values = trendValues();
+    return values.length === 0 || values.every((value) => value === 0);
+  };
+  const trendMax = () => Math.max(0, ...trendValues());
+  const trendTop = () => axisTop(trendMax(), 3);
+
+  const stackRows = () => {
+    return dayRows().map((row) => {
+      const base: Record<string, number | string> = { day: row.day, total: totalTokens(row) };
+      let low = 0;
+      for (const series of STACK_SERIES) {
+        const value = row[series.key] ?? 0;
+        base[`${series.key}_low`] = low;
+        base[`${series.key}_high`] = low + value;
+        low += value;
+      }
+      return base;
+    });
+  };
+
+  const hoveredRow = (): DayStatRow | null => {
+    const index = hoverIndex();
+    if (index == null) return null;
+    return dayRows()[index] ?? null;
+  };
+  const hoveredValue = (): number => {
+    const index = hoverIndex();
+    if (index == null) return 0;
+    return trendValues()[index] ?? 0;
+  };
+
+  const donutSlices = () =>
+    cliRows().map((row) => ({
+      key: row.adapter,
+      label: row.adapter,
+      value: metricValue(row, metric()),
+      color: CLI_COLOR[row.adapter as (typeof CLI_IDS)[number]] ?? "chart-1",
+    }));
+
+  const cliTotal = () => donutSlices().reduce((sum, slice) => sum + slice.value, 0);
+
+  const projectRows = () =>
+    (stats()?.byProject ?? []).slice(0, BAR_LIMIT).map((row, index) => ({
+      key: `p-${index}-${row.project ?? "none"}`,
+      label: row.project ? abbreviateProject(row.project, state()?.home ?? "") : store.t("hub.st.noProject"),
+      sub: `${store.t("hub.st.metric.sessions")} ${row.sessions}`,
+      value: metricValue(row, metric()),
+      valueText: fmtMetric(metricValue(row, metric()), metric()),
+    }));
+  const projectRest = () => Math.max(0, (stats()?.byProject ?? []).length - BAR_LIMIT);
+
+  const modelRows = () =>
+    (stats()?.byModel ?? []).slice(0, BAR_LIMIT).map((row, index) => ({
+      key: `m-${index}-${row.model}`,
+      label: row.model,
+      sub: store.t("hub.st.modelMessages", { n: row.messages }),
+      value: metricValue(row, metric()),
+      valueText: fmtMetric(metricValue(row, metric()), metric()),
+    }));
+  const modelRest = () => Math.max(0, (stats()?.byModel ?? []).length - BAR_LIMIT);
 
   async function clearData(): Promise<void> {
     clearError.set(null);
     const result = await agentsMeta.clearUsageData();
     if (!result.ok) {
-      clearError.set(store.t("hub.stats.clearFailed"));
+      clearError.set(store.t("hub.st.clearDataFailed"));
       return;
     }
     clearOpen.set(false);
+    store.showToast(store.t("hub.st.clearDataDone"), "success");
   }
-
-  const donutSlices = () =>
-    cliRows()
-      .filter((row) => metricValue(row, metric()) > 0)
-      .map((row, index) => ({
-        key: row.adapter,
-        label: row.adapter,
-        value: metricValue(row, metric()),
-        color: DONUT_PALETTE[index % DONUT_PALETTE.length],
-      }));
 
   return (
     <View testID="panel-stats" class="gap-3">
-      <Card>
+      <View class="flex-row flex-wrap items-center gap-2" testID="stats-head">
+        <Tag tone={syncing() ? "muted" : "ok"} testID="stats-synced-tag">
+          {syncing()
+            ? store.t("hub.st.syncing")
+            : store.t("hub.st.syncedTag", { n: parsedTotal() })}
+        </Tag>
+        <Segmented
+          value={String(days())}
+          items={WINDOWS.map((window) => ({
+            value: String(window),
+            label: store.t(`hub.st.range.${window}`),
+            testID: `stats-window-${window}`,
+          }))}
+          onChange={(value) => void agentsMeta.setStatsDays(Number(value) as 0 | 7 | 30 | 90)}
+          accessibilityLabel={store.t("hub.st.range")}
+          testID="stats-windows"
+        />
+        <View class="flex-1" style={{ minWidth: 8 }} />
+        <Button
+          size="sm"
+          variant="ghost"
+          testID="stats-scan"
+          disabled={syncing() || authRequired()}
+          onPress={() => void agentsMeta.scanUsage()}
+        >
+          {syncing() ? store.t("hub.st.scanning") : store.t("hub.st.scanNow")}
+        </Button>
+      </View>
+
+      <If when={authRequired()}>
+        <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-(--radius) border border-warning/40 bg-warning-light px-3 py-2" testID="stats-auth-banner">
+          <Text class="min-w-0 flex-1 text-xs leading-5 text-warning-ink">
+            {store.t("hub.auth.banner")}
+          </Text>
+          <Button size="sm" variant="ghost" testID="stats-auth" onPress={() => void agentsMeta.scanUsage()}>
+            {store.t("hub.auth.action")}
+          </Button>
+        </View>
+      </If>
+
+      <If when={degradedRows().length > 0}>
+        <Notice tone="info" testID="usage-degraded">
+          {`${store.t("hub.st.degraded")}：${degradedRows()
+            .map(([adapter, stat]) => `${adapter} ${store.t(`hub.st.degraded.${stat.error ?? "query-failed"}`)}`)
+            .join("；")}`}
+        </Notice>
+      </If>
+
+      <If when={!!scanError()}>
+        <Notice tone="danger" testID="stats-scan-error">{scanError()}</Notice>
+      </If>
+
+      <If when={!!clearError()}>
+        <Notice tone="danger">{clearError() ?? ""}</Notice>
+      </If>
+
+      <If when={agentsMeta.statsLoading()}>
+        <Text class="text-xs text-muted-foreground">{store.t("hub.stats.loading")}</Text>
+      </If>
+
+      <If when={hasData()}>
+        <View class="flex-row flex-wrap gap-2" testID="stats-kpi-row">
+          <Metric
+            label={store.t("hub.st.kpi.sessions")}
+            value={String(total()?.sessions ?? 0)}
+            sub={store.t("hub.st.kpi.sessionsSub", {
+              days: total()?.active_days ?? 0,
+              avg: formatTokens(avgTokensPerSession()),
+            })}
+          />
+          <Metric
+            label={store.t("hub.st.kpi.tokens")}
+            value={formatTokens(totalTokens(total()))}
+            sub={store.t("hub.st.kpi.tokensSub", {
+              in: formatTokens(total()?.tokens_in ?? 0),
+              out: formatTokens(total()?.tokens_out ?? 0),
+            })}
+          />
+          <Metric
+            label={store.t("hub.st.kpi.cache")}
+            value={formatPercent(cacheHitRate(total()))}
+            sub={store.t("hub.st.kpi.cacheSub", {
+              r: formatTokens(total()?.tokens_cache_read ?? 0),
+              w: formatTokens(total()?.tokens_cache_write ?? 0),
+            })}
+          />
+          <Metric
+            label={store.t("hub.st.kpi.duration")}
+            value={formatDuration(total()?.duration_ms ?? 0)}
+            sub={store.t("hub.st.kpi.durationSub", { avg: formatDuration(avgDurationPerSession()) })}
+          />
+          <Metric
+            label={store.t("hub.st.kpi.cost")}
+            value={formatCost(total()?.cost_total)}
+            sub={
+              avgCostPerSession() == null
+                ? store.t("hub.st.kpi.costNone")
+                : store.t("hub.st.kpi.costSub", { avg: formatCost(avgCostPerSession()) })
+            }
+          />
+          <Metric
+            label={store.t("hub.st.kpi.coverage")}
+            value={store.t("hub.st.kpi.coverageVal", { clis: activeCliCount() })}
+            sub={store.t("hub.st.kpi.coverageSub", {
+              projects: total()?.projects ?? 0,
+              models: total()?.models ?? 0,
+            })}
+            foot={rangeText()}
+          />
+        </View>
+      </If>
+
+      <If when={emptyWindow()}>
+        <View
+          class="flex-row flex-wrap items-center justify-between gap-3 rounded-(--radius) border border-border bg-card p-4"
+          testID="stats-empty-window"
+        >
+          <Text class="min-w-0 flex-1 text-sm text-muted-foreground">
+            {store.t("hub.st.emptyWindow", { range: store.t(`hub.st.range.${days()}`) })}
+          </Text>
+          <Button
+            size="sm"
+            variant="ghost"
+            testID="stats-empty-window-all"
+            onPress={() => void agentsMeta.setStatsDays(0)}
+          >
+            {store.t("hub.st.range.0")}
+          </Button>
+        </View>
+      </If>
+
+      <If when={!hasData() && !emptyWindow()}>
+        <View class="items-center rounded-(--radius) border border-dashed border-border bg-background p-5" testID="stats-empty">
+          <Text class="text-center text-xs text-muted-foreground">{store.t("hub.st.empty")}</Text>
+        </View>
+      </If>
+
+      <Segmented
+        value={metric()}
+        items={METRICS.map((item) => ({
+          value: item.value,
+          label: store.t(item.labelKey),
+          testID: `metric-${item.value}`,
+        }))}
+        onChange={(value) => metric.set(value as StatsMetric)}
+        accessibilityLabel={store.t("hub.st.metricLabel")}
+        testID="stats-metrics"
+      />
+
+      <Card testID="stats-trend-card">
         <SectionHeader
-          title={store.t("hub.stats.title")}
+          title={store.t("hub.st.trend.title")}
           aside={
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Segmented
-                value={String(agentsMeta.statsDays())}
-                items={WINDOWS}
-                onChange={(value) => void agentsMeta.setStatsDays(Number(value) as 0 | 7 | 30 | 90)}
-                accessibilityLabel={store.t("hub.stats.window")}
-              />
-              <Button size="sm" variant="danger" testID="stats-clear" onPress={() => clearOpen.set(true)}>
-                {store.t("hub.stats.clear")}
+            <View class="flex-row flex-wrap items-center gap-1">
+              <Button
+                size="sm"
+                variant={trendMode() === "total" ? "primary" : "ghost"}
+                selected={trendMode() === "total"}
+                testID="trend-mode-total"
+                onPress={() => trendMode.set("total")}
+              >
+                {store.t("hub.st.trend.mode.total")}
+              </Button>
+              <Button
+                size="sm"
+                variant={trendMode() === "stack" ? "primary" : "ghost"}
+                selected={trendMode() === "stack"}
+                testID="trend-mode-stack"
+                onPress={() => trendMode.set("stack")}
+              >
+                {store.t("hub.st.trend.mode.stack")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                testID="trend-table-toggle"
+                onPress={() => tableMode.set(!tableMode())}
+              >
+                {tableMode() ? store.t("hub.st.trend.chart") : store.t("hub.st.trend.table")}
               </Button>
             </View>
           }
         />
-        <If when={agentsMeta.statsLoading()}>
-          <Text class="text-xs text-muted-foreground">{store.t("hub.stats.loading")}</Text>
-        </If>
-        <If when={!!clearError()}>
-          <Notice tone="danger">{clearError() ?? ""}</Notice>
-        </If>
-        <If when={hasData()}>
-          <View class="flex-row flex-wrap gap-2" testID="stats-kpi-row">
-            <Metric
-              label={store.t("hub.st.kpi.sessions")}
-              value={String(total()?.sessions ?? 0)}
-              sub={store.t("hub.st.kpi.sessionsSub", {
-                days: total()?.active_days ?? 0,
-                avg: formatTokens(avgTokensPerSession()),
-              })}
-            />
-            <Metric
-              label={store.t("hub.st.kpi.tokens")}
-              value={formatTokens(metricValue(total(), "tokens"))}
-              sub={store.t("hub.st.kpi.tokensSub", {
-                in: formatTokens(total()?.tokens_in ?? 0),
-                out: formatTokens(total()?.tokens_out ?? 0),
-              })}
-            />
-            <Metric
-              label={store.t("hub.st.kpi.cache")}
-              value={`${Math.round(cacheHitRate() * 100)}%`}
-              sub={store.t("hub.st.kpi.cacheSub", {
-                r: formatTokens(total()?.tokens_cache_read ?? 0),
-                w: formatTokens(total()?.tokens_cache_write ?? 0),
-              })}
-            />
-            <Metric
-              label={store.t("hub.st.kpi.duration")}
-              value={formatDuration(total()?.duration_ms ?? 0)}
-              sub={store.t("hub.st.kpi.durationSub", { avg: formatDuration(avgDurationPerSession()) })}
-            />
-            <Metric
-              label={store.t("hub.st.kpi.cost")}
-              value={total()?.cost_total == null ? "—" : `$${(total()?.cost_total ?? 0).toFixed(2)}`}
-              sub={
-                total()?.cost_total == null
-                  ? store.t("hub.st.kpi.costNone")
-                  : store.t("hub.st.kpi.costSub", {
-                      avg: `$${((total()?.cost_total ?? 0) / Math.max(1, total()?.sessions ?? 1)).toFixed(2)}`,
-                    })
-              }
-            />
-            <Metric
-              label={store.t("hub.st.kpi.coverage")}
-              value={store.t("hub.st.kpi.coverageVal", { clis: activeCliCount() })}
-              sub={store.t("hub.st.kpi.coverageSub", {
-                projects: total()?.projects ?? 0,
-                models: total()?.models ?? 0,
-              })}
-              foot={rangeText()}
-            />
-          </View>
-        </If>
-        <If when={!hasData()}>
-          <Text class="text-sm text-muted-foreground" testID="stats-empty">
-            {store.t("hub.st.empty")}
-          </Text>
-        </If>
-      </Card>
 
-      <View class="flex-row flex-wrap items-center gap-1" testID="stats-metrics">
-        <Each of={METRICS} key={(item) => item.value}>
-          {(item) => (
-            <Button
-              size="sm"
-              variant={metric() === item().value ? "primary" : "ghost"}
-              selected={metric() === item().value}
-              testID={`metric-${item().value}`}
-              onPress={() => metric.set(item().value)}
-            >
-              {store.t(item().labelKey)}
-            </Button>
-          )}
-        </Each>
-      </View>
-
-      <Card>
-        <SectionHeader title={store.t("hub.st.trend.title")} hint={store.t(`hub.st.metric.${metric()}`)} />
-        <If when={dayRows().length === 0}>
+        <If when={trendEmpty()}>
           <EmptyLine text={store.t("hub.st.trend.empty")} testID="stats-trend-empty" />
         </If>
-        <If when={dayRows().length > 0}>
-          <View class="h-56" testID="stats-trend">
-            <Plot
-              data={dayRows()}
-              x="day"
-              y="value"
-              xScale={{ type: "point" }}
-              yScale={{ type: "linear" }}
-              accessibilityLabel={store.t("hub.st.trend.title")}
-              motion={{ appear: { duration: 240 } }}
-            >
-              <Grid class="stroke-border" />
-              <Line class="stroke-primary stroke-2" curve="natural" dot={false} />
-              <PlotAxis placement="bottom" labelClass="text-muted-foreground" />
-              <PlotAxis placement="left" labelClass="text-muted-foreground" />
-            </Plot>
+
+        <If when={!trendEmpty() && tableMode()}>
+          <View class="w-full overflow-hidden rounded-(--radius) border border-border" testID="stats-trend-table">
+            <View class="flex-row items-center gap-2 border-b border-border bg-muted px-2 py-1.5">
+              <Text class="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
+                {store.t("hub.st.trend.col.day")}
+              </Text>
+              <Text class="w-24 text-right text-xs font-medium text-muted-foreground">
+                {store.t(`hub.st.metric.${metric()}`)}
+              </Text>
+              <Text class="w-16 text-right text-xs font-medium text-muted-foreground">
+                {store.t("hub.st.metric.sessions")}
+              </Text>
+            </View>
+            <Each of={dayRows()} key={(row) => row.day}>
+              {(row) => (
+                <View class="flex-row items-center gap-2 border-b border-border px-2 py-1 last:border-b-0">
+                  <Text class="min-w-0 flex-1 text-xs tabular-nums text-foreground">{row().day}</Text>
+                  <Text class="w-24 text-right text-xs tabular-nums text-foreground">
+                    {fmtMetric(metricValue(row(), metric()), metric())}
+                  </Text>
+                  <Text class="w-16 text-right text-xs tabular-nums text-foreground">
+                    {row().sessions}
+                  </Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
+
+        <If when={!trendEmpty() && !tableMode()}>
+          <View class="h-64 w-full pl-14 pr-1 pb-6" testID="stats-trend">
+            <If when={trendMode() === "total"}>
+              <Plot
+                class="h-full w-full"
+                testID="stats-trend-plot"
+                data={trendPlotRows()}
+                x="day"
+                y="value"
+                xScale={{ type: "point" }}
+                yScale={{ type: "linear", domain: [0, trendTop()] }}
+                motion={{ appear: { duration: 240 } }}
+                crossLineClass="w-px bg-border"
+                dotClass="h-2 w-2 rounded-full bg-chart-1"
+                accessibilityLabel={store.t("hub.st.trend.title")}
+                accessibilityValue={
+                  hoveredRow()
+                    ? {
+                        text: `${hoveredRow()?.day ?? ""} ${store.t(`hub.st.metric.${metric()}`)} ${fmtMetric(
+                          hoveredValue(),
+                          metric(),
+                        )}`,
+                      }
+                    : null
+                }
+                onHoverChange={(event) => hoverIndex.set(event.index)}
+                tooltipContent={
+                  <View
+                    testID="stats-trend-tooltip"
+                    class={`gap-1 rounded-(--radius) border border-border bg-popover px-2.5 py-1.5 shadow-md ${
+                      hoveredRow() ? "" : "hidden"
+                    }`}
+                  >
+                    <Text class="text-xs font-semibold tabular-nums text-popover-foreground">
+                      {hoveredRow()?.day ?? ""}
+                    </Text>
+                    <Text class="text-xs tabular-nums text-popover-foreground">
+                      {`${store.t(`hub.st.metric.${metric()}`)} ${fmtMetric(hoveredValue(), metric())}`}
+                    </Text>
+                    <If when={!!hoveredRow()}>
+                      <Text class="text-xs tabular-nums text-muted-foreground">
+                        {`${store.t("hub.st.metric.sessions")} ${hoveredRow()?.sessions ?? 0} · ${store.t(
+                          "hub.st.metric.duration_ms",
+                        )} ${formatDuration(hoveredRow()?.duration_ms ?? 0)}`}
+                      </Text>
+                    </If>
+                  </View>
+                }
+              >
+                <Grid class="stroke-border" />
+                <Area class="fill-chart-1/15" curve="linear" hoverDotClass="hidden" />
+                <Line class="stroke-chart-1 stroke-2" curve="linear" dot={false} />
+                <PlotAxis
+                  placement="bottom"
+                  ticks={6}
+                  format={(value) => dayRows()[Math.round(value)]?.day.slice(5) ?? ""}
+                  labelClass="text-muted-foreground"
+                />
+                <PlotAxis
+                  placement="left"
+                  ticks={3}
+                  format={(value) => axisLabel(value, metric())}
+                  labelClass="text-muted-foreground"
+                />
+              </Plot>
+            </If>
+            <If when={trendMode() === "stack"}>
+              <Plot
+                class="h-full w-full"
+                testID="stats-trend-plot"
+                data={stackRows()}
+                x="day"
+                y="total"
+                xScale={{ type: "point" }}
+                yScale={{ type: "linear", domain: [0, trendTop()] }}
+                motion={{ appear: { duration: 240 } }}
+                crossLineClass="w-px bg-border"
+                accessibilityLabel={store.t("hub.st.trend.title")}
+                accessibilityValue={
+                  hoveredRow()
+                    ? {
+                        text: `${hoveredRow()?.day ?? ""} ${store.t("hub.st.metric.tokens")} ${formatTokens(
+                          hoveredValue(),
+                        )}`,
+                      }
+                    : null
+                }
+                onHoverChange={(event) => hoverIndex.set(event.index)}
+                tooltipContent={
+                  <View
+                    testID="stats-trend-tooltip"
+                    class={`gap-1 rounded-(--radius) border border-border bg-popover px-2.5 py-1.5 shadow-md ${
+                      hoveredRow() ? "" : "hidden"
+                    }`}
+                  >
+                    <Text class="text-xs font-semibold tabular-nums text-popover-foreground">
+                      {hoveredRow()?.day ?? ""}
+                    </Text>
+                    <Text class="text-xs tabular-nums text-popover-foreground">
+                      {`${store.t("hub.st.metric.tokens")} ${formatTokens(hoveredValue())}`}
+                    </Text>
+                    <If when={!!hoveredRow()}>
+                      <Text class="text-xs tabular-nums text-muted-foreground">
+                        {`${store.t("hub.st.metric.sessions")} ${hoveredRow()?.sessions ?? 0} · ${store.t(
+                          "hub.st.metric.duration_ms",
+                        )} ${formatDuration(hoveredRow()?.duration_ms ?? 0)}`}
+                      </Text>
+                    </If>
+                  </View>
+                }
+              >
+                <Grid class="stroke-border" />
+                <Area y1="tokens_in_high" y0="tokens_in_low" curve="linear" class="fill-chart-1" />
+                <Area y1="tokens_out_high" y0="tokens_out_low" curve="linear" class="fill-chart-2" />
+                <Area
+                  y1="tokens_cache_read_high"
+                  y0="tokens_cache_read_low"
+                  curve="linear"
+                  class="fill-chart-3"
+                />
+                <Area
+                  y1="tokens_cache_write_high"
+                  y0="tokens_cache_write_low"
+                  curve="linear"
+                  class="fill-chart-4"
+                />
+                <PlotAxis
+                  placement="bottom"
+                  ticks={6}
+                  format={(value) => dayRows()[Math.round(value)]?.day.slice(5) ?? ""}
+                  labelClass="text-muted-foreground"
+                />
+                <PlotAxis
+                  placement="left"
+                  ticks={3}
+                  format={(value) => axisLabel(value, "tokens")}
+                  labelClass="text-muted-foreground"
+                />
+              </Plot>
+            </If>
+          </View>
+        </If>
+
+        <If when={!trendEmpty()}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <If when={trendMode() === "stack"}>
+              <Each of={STACK_SERIES} key={(series) => series.key}>
+                {(series) => (
+                  <View class="flex-row items-center gap-1.5">
+                    <View
+                      class="h-2.5 w-2.5 rounded-sm"
+                      style={{ backgroundColor: token(series().color) }}
+                    />
+                    <Text class="text-xs text-muted-foreground">
+                      {store.t(`hub.st.metric.${series().key}`)}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </If>
+            <If when={trendMode() === "total"}>
+              <View class="flex-row items-center gap-1.5">
+                <View class="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: token("chart-1") }} />
+                <Text class="text-xs text-muted-foreground">
+                  {store.t(`hub.st.metric.${metric()}`)}
+                </Text>
+              </View>
+            </If>
           </View>
         </If>
       </Card>
@@ -298,65 +755,41 @@ export function StatsTab(props: { store: BedcodeStore }) {
         <View class="min-w-72 flex-1">
           <Card>
             <SectionHeader title={store.t("hub.st.bars.projects")} />
-            <Bars
-              store={store}
-              rows={projectRows()
-                .slice(0, 8)
-                .map((row) => ({
-                  key: `p-${row.project ?? "none"}`,
-                  label: row.project ?? store.t("hub.st.noProject"),
-                  sub: `${store.t("hub.st.metric.sessions")} ${row.sessions}`,
-                  value: metricValue(row, metric()),
-                  valueText: fmtMetric(metricValue(row, metric()), metric()),
-                }))}
-              emptyText={store.t("hub.st.bars.empty")}
-            />
+            <Bars store={store} rows={projectRows()} emptyText={store.t("hub.st.bars.empty")} />
+            <If when={projectRest() > 0}>
+              <Text class="text-xs text-muted-foreground">
+                {store.t("hub.st.bars.more", { n: projectRest() })}
+              </Text>
+            </If>
           </Card>
         </View>
         <View class="min-w-72 flex-1">
           <Card>
             <SectionHeader title={store.t("hub.st.bars.models")} />
-            <Bars
-              store={store}
-              rows={modelRows()
-                .slice(0, 8)
-                .map((row) => ({
-                  key: `m-${row.model}`,
-                  label: row.model,
-                  sub: store.t("hub.st.modelMessages", { n: row.messages }),
-                  value: metricValue(row, metric()),
-                  valueText: fmtMetric(metricValue(row, metric()), metric()),
-                }))}
-              emptyText={store.t("hub.st.bars.empty")}
-            />
+            <Bars store={store} rows={modelRows()} emptyText={store.t("hub.st.bars.empty")} />
+            <If when={modelRest() > 0}>
+              <Text class="text-xs text-muted-foreground">
+                {store.t("hub.st.bars.more", { n: modelRest() })}
+              </Text>
+            </If>
           </Card>
         </View>
       </View>
 
-      <If when={(agentsMeta.usage()?.adapters && Object.keys(agentsMeta.usage()?.adapters ?? {}).length > 0) as boolean}>
-        <Card>
-          <SectionHeader title={store.t("hub.stats.adapters")} />
-          <Each of={Object.entries(agentsMeta.usage()?.adapters ?? {})} key={(entry) => entry[0]}>
-            {(entry) => (
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-xs text-foreground">{entry()[0]}</Text>
-                <Tag tone={entry()[1].error ? "bad" : "muted"}>
-                  {entry()[1].error
-                    ? store.t(`hub.st.degraded.${entry()[1].error}`)
-                    : store.t("hub.stats.adapterOk", { sessions: entry()[1].sessions })}
-                </Tag>
-              </View>
-            )}
-          </Each>
-        </Card>
-      </If>
+      <Card testID="stats-clear-card">
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" testID="stats-clear" onPress={() => clearOpen.set(true)}>
+            {store.t("hub.st.clearData")}
+          </Button>
+        </View>
+      </Card>
 
       <If when={clearOpen()}>
         <ConfirmDialog
-          title={store.t("hub.stats.clear")}
-          body={store.t("hub.stats.clearBody")}
-          cancelLabel={store.t("hub.boot.cancel")}
-          confirmLabel={store.t("hub.stats.clear")}
+          title={store.t("hub.st.clearData")}
+          body={store.t("hub.st.clearDataAsk")}
+          cancelLabel={store.t("hub.st.clearDataCancel")}
+          confirmLabel={store.t("hub.st.clearDataConfirm")}
           busy={agentsMeta.usageClearing()}
           onClose={() => clearOpen.set(false)}
           onConfirm={() => void clearData()}
@@ -377,7 +810,7 @@ function EmptyLine(props: { text: string; testID?: string }) {
 
 function Metric(props: { label: string; value: string; sub?: string; foot?: string }) {
   return (
-    <View class="min-w-32 flex-1 gap-0.5 rounded-(--radius) border border-border bg-background px-3 py-2">
+    <View class="min-w-32 flex-1 gap-0.5 rounded-(--radius) border border-border bg-card px-3 py-2">
       <Text class="text-lg font-semibold tabular-nums text-foreground">{props.value}</Text>
       <Text class="text-xs text-muted-foreground">{props.label}</Text>
       {props.sub ? <Text class="text-xs text-muted-foreground">{props.sub}</Text> : null}
@@ -460,50 +893,101 @@ function Heatmap(props: { store: BedcodeStore; cells: HourCell[] }) {
     return best;
   };
 
-  const peakLabel = (): string => {
+  const peakWhen = (): string => {
     const p = peak();
     if (!p) return store.t("hub.st.heat.noPeak");
-    return `${store.t("hub.st.heat.peakShort", {
+    return store.t("hub.st.heat.peakShort", {
       day: store.t(`hub.st.heat.dow.${p.dow}`),
       hour: String(p.hour).padStart(2, "0"),
-    })} · ${formatTokens(totalAll())}`;
+    });
   };
+  const showDowLabel = (dow: number): boolean => dow === 1 || dow === 3 || dow === 5 || dow === 0;
 
   return (
-    <View class="gap-2" testID="stats-heatmap">
+    <View
+      class="gap-2"
+      testID="stats-heatmap"
+      accessibilityLabel={store.t("hub.st.heat.aria", {
+        peak: peakWhen(),
+        total: formatTokens(totalAll()),
+      })}
+    >
       <If when={props.cells.length === 0}>
         <Text class="text-xs text-muted-foreground">{store.t("hub.st.heat.empty")}</Text>
       </If>
       <If when={props.cells.length > 0}>
-        <View class="gap-0.5">
+        <View class="gap-1">
+          <View class="flex-row items-center gap-2">
+            <View class="w-8" />
+            <View
+              class="grid flex-1 gap-1"
+              style={{ gridTemplateColumns: "repeat(24, minmax(0, 1fr))" }}
+            >
+              <Each of={Array.from({ length: 24 }, (_, hour) => hour)} key={(hour) => `h-${hour}`}>
+                {(hour) => (
+                  <View class="items-center">
+                    <If when={HOUR_TICKS.has(hour())}>
+                      <Text class="text-[10px] tabular-nums text-muted-foreground">{hour()}</Text>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </View>
           <Each of={grid()} key={(row) => String(row[0].dow)}>
             {(row) => (
-              <View class="flex-row items-center gap-0.5">
-                <Text class="w-8 text-xs text-muted-foreground">
-                  {store.t(`hub.st.heat.dow.${row()[0].dow}`)}
+              <View class="flex-row items-center gap-2">
+                <Text class="w-8 text-[10px] text-muted-foreground">
+                  {showDowLabel(row()[0].dow)
+                    ? store.t(`hub.st.heat.dow.${row()[0].dow}`)
+                    : ""}
                 </Text>
-                <Each of={row()} key={(cell) => `${cell.dow}-${cell.hour}`}>
-                  {(cell) => (
-                    <View
-                      testID={`heat-${cell().dow}-${cell().hour}`}
-                      class={`h-2.5 flex-1 rounded-sm ${HEAT_CLASS[cell().level] ?? "bg-muted"}`}
-                    />
-                  )}
-                </Each>
+                <View
+                  class="grid flex-1 gap-1"
+                  style={{ gridTemplateColumns: "repeat(24, minmax(0, 1fr))" }}
+                >
+                  <Each of={row()} key={(cell) => `${cell.dow}-${cell.hour}`}>
+                    {(cell) => (
+                      <View
+                        testID={`heat-${cell().dow}-${cell().hour}`}
+                        accessibilityLabel={`${store.t(`hub.st.heat.dow.${cell().dow}`)} ${String(
+                          cell().hour,
+                        ).padStart(2, "0")}:00 · ${formatTokens(cell().tokens)}`}
+                        class={`rounded-sm ${HEAT_CLASS[cell().level] ?? "bg-muted"}`}
+                        style={{ aspectRatio: 1 }}
+                      />
+                    )}
+                  </Each>
+                </View>
               </View>
             )}
           </Each>
         </View>
         <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground" testID="stats-heat-peak">
-            {peakLabel()}
-          </Text>
-          <View class="flex-row items-center gap-0.5">
-            <Text class="text-xs text-muted-foreground">{store.t("hub.st.heat.legendLow")}</Text>
+          <View class="flex-row items-center gap-1" testID="stats-heat-peak">
+            <If when={!!peak()}>
+              <Text class="text-xs font-semibold tabular-nums text-foreground">
+                {formatTokens(peak()?.tokens ?? 0)}
+              </Text>
+              <Text class="text-xs text-muted-foreground">{peakWhen()}</Text>
+            </If>
+            <If when={!peak()}>
+              <Text class="text-xs text-muted-foreground">{store.t("hub.st.heat.noPeak")}</Text>
+            </If>
+          </View>
+          <View class="flex-row items-center gap-1">
+            <Text class="text-[10px] text-muted-foreground">{store.t("hub.st.heat.legendLow")}</Text>
             <Each of={[0, 1, 2, 3, 4]} key={(level) => String(level)}>
-              {(level) => <View class={`h-2.5 w-2.5 rounded-sm ${HEAT_CLASS[level()] ?? "bg-muted"}`} />}
+              {(level) => (
+                <View
+                  class={`h-2.5 w-2.5 rounded-sm ${HEAT_CLASS[level()] ?? "bg-muted"}`}
+                  style={{ aspectRatio: 1 }}
+                />
+              )}
             </Each>
-            <Text class="text-xs tabular-nums text-muted-foreground">{formatTokens(maxTokens())}</Text>
+            <Text class="text-[10px] tabular-nums text-muted-foreground">
+              {formatTokens(maxTokens())}
+            </Text>
           </View>
         </View>
       </If>
@@ -511,17 +995,19 @@ function Heatmap(props: { store: BedcodeStore; cells: HourCell[] }) {
   );
 }
 
-/** CLI 占比环：Canvas 描边圆弧 + 图例（名称 + 百分比） */
+/** CLI 占比环：Canvas 描边圆弧 + 图例（名称 + 百分比；0 值只进图例） */
 function Donut(props: {
   store: BedcodeStore;
-  slices: Array<{ key: string; label: string; value: number; color: string }>;
+  slices: Array<{ key: string; label: string; value: number; color: ChartToken }>;
   centerValue: string;
   centerLabel: string;
 }) {
   const store = props.store;
-  const total = () => props.slices.reduce((sum, slice) => sum + slice.value, 0);
-  const empty = () => props.slices.length === 0 || total() <= 0;
-  const pctText = (value: number) => `${Math.round((value / Math.max(1, total())) * 100)}%`;
+  const positive = () => props.slices.filter((slice) => slice.value > 0);
+  const total = () => positive().reduce((sum, slice) => sum + slice.value, 0);
+  const empty = () => positive().length === 0;
+  const pctText = (value: number) =>
+    value > 0 ? `${Math.round((value / Math.max(1, total())) * 100)}%` : "—";
 
   return (
     <View class="gap-2" testID="stats-donut">
@@ -538,7 +1024,7 @@ function Donut(props: {
                 const radius = Math.min(size.width, size.height) / 2 - 12;
                 const stroke = 16;
                 cx.clearRect(0, 0, size.width, size.height);
-                const slices = props.slices;
+                const slices = positive();
                 const sum = slices.reduce((acc, slice) => acc + slice.value, 0);
                 if (sum <= 0) return;
                 let start = -Math.PI / 2;
@@ -547,7 +1033,7 @@ function Donut(props: {
                   const gapAngle = Math.min(0.05, angle / 3);
                   cx.beginPath();
                   cx.lineWidth = stroke;
-                  cx.strokeStyle = slice.color;
+                  cx.strokeStyle = token(slice.color);
                   cx.lineCap = "butt";
                   cx.arc(center, center, radius, start + gapAngle / 2, start + angle - gapAngle / 2);
                   cx.stroke();
@@ -564,7 +1050,13 @@ function Donut(props: {
             <Each of={props.slices} key={(slice) => slice.key}>
               {(slice) => (
                 <View class="flex-row items-center gap-2">
-                  <View class="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: slice().color }} />
+                  <View
+                    class="h-2.5 w-2.5 rounded-sm"
+                    style={{
+                      backgroundColor:
+                        slice().value > 0 ? token(slice().color) : token("muted"),
+                    }}
+                  />
                   <Text class="min-w-0 flex-1 truncate text-xs text-foreground">{slice().label}</Text>
                   <Text class="text-xs tabular-nums text-muted-foreground">{pctText(slice().value)}</Text>
                 </View>

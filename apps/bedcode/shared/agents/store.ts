@@ -972,6 +972,24 @@ export function createAgentsStore({ bridge, commands, t }: AgentsStoreOptions) {
     }
   }
 
+  async function removeUsageSourcePath(
+    name: string,
+    path: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const data = await commands.invoke<{ state?: UsageDomainState }>(
+        "agent.remove-usage-source-path",
+        { name, path },
+      );
+      applyUsage(data?.state ?? null);
+      await reloadSources();
+      return { ok: true };
+    } catch (e) {
+      console.error("[BedCode] remove-usage-source-path failed", e);
+      return { ok: false, error: describeHostError(e) };
+    }
+  }
+
   async function pickUsageSourceDir(): Promise<{ ok: boolean; picked: boolean; path: string }> {
     try {
       const data = await commands.invoke<{ picked?: boolean; path?: string }>(
@@ -1274,6 +1292,7 @@ export function createAgentsStore({ bridge, commands, t }: AgentsStoreOptions) {
     addUsageSource,
     addUsageSourcePath,
     removeUsageSource,
+    removeUsageSourcePath,
     pickUsageSourceDir,
     backupPlan,
     backupLoading,
@@ -1324,9 +1343,19 @@ export function usageSummary(stats: UsageStats | null): {
 }
 
 export function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(value);
+  if (value == null || !Number.isFinite(value)) return "—";
+  const v = Math.max(0, value);
+  if (v < 1000) return String(Math.round(v));
+  const units = ["", "k", "M", "G", "T"] as const;
+  let tier = 0;
+  let scaled = v;
+  while (scaled >= 1000 && tier < units.length - 1) {
+    scaled /= 1000;
+    tier++;
+  }
+  const rounded =
+    scaled < 10 ? (Math.ceil(scaled * 10) / 10).toFixed(1) : Math.round(scaled).toString();
+  return `${rounded}${units[tier]}`;
 }
 
 export function formatDuration(ms: number): string {
