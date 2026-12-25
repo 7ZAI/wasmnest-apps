@@ -445,7 +445,7 @@ export function ProvidersTab(props: { store: BedcodeStore }) {
                 testID="preset-models-url"
                 class="min-w-56 flex-1"
               />
-              <Button size="sm" busy={agentsMeta.providerFetchingModels()} testID="preset-models-fetch" onPress={() => void fetchModels()}>
+              <Button size="md" busy={agentsMeta.providerFetchingModels()} testID="preset-models-fetch" onPress={() => void fetchModels()}>
                 {agentsMeta.providerFetchingModels()
                   ? store.t("hub.pv.editor.modelsFetching")
                   : store.t("hub.pv.editor.modelsFetch")}

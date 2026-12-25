@@ -158,7 +158,7 @@ export function InstallTab(props: { store: BedcodeStore }) {
             testID="inst-custom-url"
             class="min-w-56 flex-1"
           />
-          <Button size="sm" testID="inst-custom-add" onPress={() => void addCustom()}>
+          <Button size="md" testID="inst-custom-add" onPress={() => void addCustom()}>
             {store.t("hub.speed.addCustomAction")}
           </Button>
         </View>
