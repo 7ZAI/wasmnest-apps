@@ -39,6 +39,8 @@ export interface FakeBackendOptions {
   linkCryptoMode?: "off" | "preferred" | "required";
   updateAvailable?: { version: string };
   orchestrations?: unknown[];
+  skills?: unknown[];
+  sessionDetail?: unknown;
 }
 
 const AGENT_NAMES = [
@@ -197,7 +199,7 @@ function installState() {
   };
 }
 
-function skillsState() {
+function skillsState(skillsOverride?: unknown[]) {
   return {
     status: "ready",
     error: null,
@@ -206,7 +208,7 @@ function skillsState() {
     libraryRoot: "/home/user/.bedcode/skills",
     importing: false,
     deleting: null,
-    skills: [
+    skills: skillsOverride ?? [
       {
         dir: "demo-skill",
         path: "/home/user/.bedcode/skills/demo-skill",
@@ -596,9 +598,9 @@ export function makeBackend(options: FakeBackendOptions = {}) {
             },
           };
         case "agent.get-skills-state":
-          return { state: skillsState() };
+          return { state: skillsState(options.skills) };
         case "agent.scan-skills":
-          return { state: skillsState() };
+          return { state: skillsState(options.skills) };
         case "agent.read-skill":
           return {
             dir: args.dir,
@@ -642,17 +644,19 @@ export function makeBackend(options: FakeBackendOptions = {}) {
         case "agent.list-usage-sources":
           return { sources: usageState().sources };
         case "agent.read-usage-session":
-          return {
-            session: usageSessions().sessions[0],
-            events: [
-              { ts: Date.now(), role: "user", text: "你好", model: null, tokens: null },
-              { ts: Date.now(), role: "assistant", text: "你好！", model: "gpt-4o", tokens: null },
-            ],
-            eventsTruncated: false,
-            raw: [],
-            rawTruncated: false,
-            skippedLines: 0,
-          };
+          return (
+            options.sessionDetail ?? {
+              session: usageSessions().sessions[0],
+              events: [
+                { ts: Date.now(), role: "user", text: "你好", model: null, tokens: null },
+                { ts: Date.now(), role: "assistant", text: "你好！", model: "gpt-4o", tokens: null },
+              ],
+              eventsTruncated: false,
+              raw: [],
+              rawTruncated: false,
+              skippedLines: 0,
+            }
+          );
         case "agent.get-backup-plan":
           return {
             plan: {

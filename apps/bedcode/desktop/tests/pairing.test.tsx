@@ -58,7 +58,7 @@ test("连接历史：统计与清空确认", async () => {
   expect(app.texts().join(" ")).toContain("暂无连接历史");
 });
 
-test("配对页：生成二维码、倒计时与复制连接串", async () => {
+test("配对页：生成二维码与倒计时", async () => {
   const backend = makeBackend();
   const app = await openAt(backend, "/pairing");
   await app.waitFor("id:bedcode-pairing");
@@ -67,13 +67,7 @@ test("配对页：生成二维码、倒计时与复制连接串", async () => {
   await app.press("id:pairing-qr-generate");
   await app.waitFor("id:pairing-qr-canvas");
   expect(app.texts().join(" ")).toContain("120 秒");
-  await app.waitFor("id:pairing-qr-uri");
-  expect(app.texts().join(" ")).toContain("wasmnest://pair/");
-
-  await app.press("id:pairing-qr-copy");
-  await app.waitUntil(() =>
-    app.host.calls().some((call: any) => call.name === "host.clipboard_write"),
-  );
+  expect(app.texts().join(" ")).not.toContain("wasmnest://pair/");
 });
 
 test("配对页：二维码生成后可取消关闭回到占位", async () => {

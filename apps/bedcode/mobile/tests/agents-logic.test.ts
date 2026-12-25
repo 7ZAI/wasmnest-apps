@@ -145,6 +145,9 @@ describe("使用统计格式化", () => {
     expect(summary.tokens).toBe(37);
     expect(summary.sessions).toBe(2);
     expect(formatTokens(1500)).toBe("1.5k");
+    expect(formatTokens(-123)).toBe("0");
+    expect(formatTokens(2_500_000_000)).toBe("2.5G");
+    expect(formatTokens(15_000_000_000)).toBe("15G");
     expect(formatDuration(90_000)).toBe("1.5m");
   });
 

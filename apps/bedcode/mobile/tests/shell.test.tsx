@@ -29,14 +29,13 @@ test("移动外壳：底部四项导航与连接页", async () => {
   await app.waitFor("id:mobile-connection");
 });
 
-test("移动外壳：设置页七组齐全", async () => {
+test("移动外壳：设置页六组齐全", async () => {
   const backend = makeBackend();
   const app = await openMobile(backend, "/settings");
   await app.waitFor("id:bedcode-settings");
   for (const id of [
     "settings-section-appearance",
     "settings-section-pairing",
-    "settings-section-relay",
     "settings-section-link-crypto",
     "settings-section-voice",
     "settings-section-session",
@@ -44,6 +43,7 @@ test("移动外壳：设置页七组齐全", async () => {
   ]) {
     expect(app.shows(`id:${id}`)).toBe(true);
   }
+  expect(app.shows("id:settings-section-relay")).toBe(false);
 });
 
 test("移动路由回报：切页经 host.post(route) 上报", async () => {

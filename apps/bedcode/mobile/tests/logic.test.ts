@@ -2,6 +2,7 @@ import { describe, expect, test } from "nsh/test";
 import { normalizeLocale, translate } from "../../shared/i18n/index";
 import { isAppPalette, isMobilePlatform } from "../../shared/types";
 import { parseRoute } from "../../shared/store";
+import { PALETTE_META, paletteTheme } from "../../shared/theme/palettes";
 
 describe("路由解析", () => {
   test("静态路由与默认落地页", () => {
@@ -51,6 +52,20 @@ describe("平台与色板判定", () => {
     expect(isAppPalette("violet")).toBe(true);
     expect(isAppPalette("blue")).toBe(false);
     expect(isAppPalette(null)).toBe(false);
+  });
+
+  test("色板主题：warm 还原内置主题，其余色板给出明暗两套完整 token", () => {
+    expect(paletteTheme("warm")).toBeNull();
+    expect(PALETTE_META.forest.swatches).toEqual({
+      page: "#f6f5ef",
+      card: "#fdfcf7",
+      primary: "#3e6b4f",
+    });
+    const forest = paletteTheme("forest");
+    expect(forest?.cssVars.light?.background).toBe("#f6f5ef");
+    expect(forest?.cssVars.light?.primary).toBe("#3e6b4f");
+    expect(forest?.cssVars.dark?.background).toBe("#101713");
+    expect(forest?.cssVars.dark?.primary).toBe("#86c49b");
   });
 });
 // 移动命令面契约：适配层映射的移动命令必须全部在 mobile/plugin.json 声明，
