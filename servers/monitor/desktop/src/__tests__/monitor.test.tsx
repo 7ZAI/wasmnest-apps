@@ -3,6 +3,8 @@ import {
   DESKTOP_INFOS,
   DESKTOP_PARAMS,
   DESKTOP_SNAPSHOT,
+  metrics,
+  snapshot,
 } from "../../../shared/__tests__/fixtures";
 
 interface HostState {
@@ -195,4 +197,27 @@ test("wide and narrow widths follow the Tauri grids and stacked sections", async
   const nRow = narrow.layout("id:monitor-plugin-com.wasmnest.other")!;
   const nInspector = narrow.layout("id:monitor-inspector")!;
   expect(nInspector.y).toBeGreaterThan(nRow.y + nRow.height);
+});
+
+test("polls on the one-second cadence and shows newer metrics", async () => {
+  const { state, host } = makeHost();
+  const app = await open("../../App.tsx", {
+    host,
+    width: 1100,
+    height: 900,
+    platform: "linux",
+    clock: {},
+  });
+  await app.waitFor("id:monitor-kpi-calls");
+  expect(app.texts()).toContain("1,234");
+
+  state.snapshot = snapshot({
+    "com.wasmnest.monitor": metrics({
+      memory_current_bytes: 1024 * 1024,
+      calls_total: 4321,
+    }),
+  });
+  await app.clock!.runFor(1000);
+  await app.waitUntil(() => app.texts().includes("4,321"));
+  expect(app.texts()).toContain("4,321");
 });

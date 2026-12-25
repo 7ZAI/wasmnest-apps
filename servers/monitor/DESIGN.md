@@ -42,10 +42,19 @@
 | `ProgressBar` | `Progress` | 内存水位条 |
 | `EmptyState` / `Skeleton` | `View` | 空态 / 加载骨架 |
 
+## 刷新与重绘（性能约定）
+
+- **不做持续动画**：Hero 实时点 / 各状态点为静态圆点 + 文案，不用无限脉冲；长页面在软件渲染下每帧重绘整页会持续占用 UI 线程并拖慢滚动 / 点击。
+- **结构复用 + 批量提交**：每秒快照经 `deepEqual` 比较后才写入信号；`mergePluginRows` / `collectSystemSections` 复用未变化行与段的对象身份；一次刷新的信号写入包在 `batch()` 中，避免多个提交批次。
+- **显示值收敛**：组件把格式化结果（内存 / 调用 / 状态 / 生命周期等）包在 `computed` 中；未变化的显示值不会唤醒绑定。
+- **单飞轮询**：`refresh()` 共享在途 Promise，定时器与手动刷新不重叠；`onActiveChange(false)` / 离开 surface 时清理定时器与订阅。
+- **输入不写 effect**：`NumberField` 的编辑草稿用本地 `edited` 信号 + `computed` 跟随外部值，不在 effect 里写信号。
+
 ## 动效清单（Motion inventory）
 
 | 变化 | 工具 | token | reduced motion |
 | --- | --- | --- | --- |
+| Hero 实时点 / 状态点 | 静态圆点 + 文案（无循环动画） | 即时 | 不适用 |
 | 按钮 hover / press | `hover:` wash、`active:scale-95`、`transition-transform` | 150ms ease-out | `motion-reduce:transition-none` / 不缩放 |
 | 刷新按钮 busy 文案切换 | 文本条件绑定 + 按钮 `busy` 状态 | 即时（避免每秒轮询闪烁） | 即时 |
 | 台账行选中 | `Button selected` 样式切换（背景/边框） | 150ms ease-out | 即时 |
@@ -59,6 +68,22 @@
 
 验证记录：
 
+- **2026-12-25 轮询重绘重构（解决卡顿）**：去掉 Hero 实时点无限脉冲（持续整页重绘），`store` 改为结构复用 +
+  `batch` 提交、单飞刷新；`mergePluginRows` / `collectSystemSections` 复用未变化对象；Hero / 总览 / 台账行 /
+  Inspector 的显示值改为 `computed` 记忆化；`NumberField` 去掉 effect 写信号（真实宿主 debug 日志不再出现
+  `nsh_core::reactive` 警告）。
+  - 无头 `nsh test --trace`：改动前每轮 411 ops / 236 mount items；改动后（仅选中监控自身指标变化）约
+    60 ops / 37 items，快照未变化时 9 ops / 5 items。
+  - 真实宿主（Xvfb + cairo 软件渲染）空闲 0.5s 采样：监控页打开时主机主进程 CPU 从约 10 ticks/s 降到
+    约 2 ticks/s（接近宿主主屏空闲水平）；滚动 / 台账 / 详情 / 预警渲染正常。
+  - 修复 Hero 实时调用图不可见：原 `RuntimeSignal` 在归一化 y 坐标时把 10px padding 当成比例常量，坐标
+    落到画布外；现提取纯模型 `shared/signal.ts`（按 Tauri 版 `RuntimeSignal.vue` 的 30s 窗口 / 断点 / 峰值 /
+    单点与最新点 / Trap 标记语义，坐标统一为 0..1），Canvas 直接填满 150px 图区；轮询仅在 `background` 或
+    宿主 `setActive(false)` 时暂停，页面可见即持续采样（与 Tauri 的 `document.hidden` 口径一致）。
+  - 桌面 `nsh check` 通过、`nsh test` 18 项通过（纯逻辑 11 + 无头界面 7，新增结构复用、1s 轮询刷新与
+    信号图几何断言）；移动 `nsh check` 通过、`nsh test` 11 项通过；两端 `cargo test --offline` 通过
+    （desktop 2 / mobile 1）。
+  - 未执行：`biome` 不在本机 PATH，未跑 `just lint`。
 - **2026-12-22 UI 对齐（Tauri 基线）**：按 `MonitorView.vue` / `style.css` 逐屏重排——WASMNEST 顶栏；
   primary 墨色 Hero（44–62px headline、实时点 / 更新时间 / 对比色刷新按钮、错误条、透明底 150px 信号图、
   30px 五列 vitals）；无边框 `bg-card` 30px 分区标题；总览 / 宿主进程 4 卡栅格（≤1024 两列、≤760 单列）；

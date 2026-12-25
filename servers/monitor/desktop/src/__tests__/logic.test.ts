@@ -8,6 +8,8 @@ import {
   resolvedMessage,
 } from "../../../shared/alerts";
 import {
+  collectSystemSections,
+  deepEqual,
   formatBytes,
   formatDurationUs,
   formatNumber,
@@ -21,6 +23,7 @@ import {
 } from "../../../shared/format";
 import { createTranslator, MESSAGES, normalizeLocale, translate } from "../../../shared/i18n";
 import { platformTotals, topMemoryConsumers } from "../../../shared/platform";
+import { buildSignalModel } from "../../../shared/signal";
 import { hostProcessOf } from "../../../shared/process";
 import { info, metrics, snapshot } from "../../../shared/__tests__/fixtures";
 
@@ -70,6 +73,70 @@ describe("monitor pure logic", () => {
       kind: "internal-business",
     });
     expect(rows[1].metrics.calls_total).toBe(0);
+  });
+
+  test("mergePluginRows and collectSystemSections reuse unchanged identities", () => {
+    const infos = [info({ id: "a", name: "A" }), info({ id: "b", name: "B" })];
+    const firstSnapshot = snapshot(
+      { a: metrics({ calls_total: 1 }), b: metrics() },
+      { task: { poolThreads: 4 } },
+    );
+    const first = mergePluginRows(firstSnapshot, infos);
+    const nextSnapshot = snapshot(
+      { a: metrics({ calls_total: 2 }), b: metrics() },
+      { task: { poolThreads: 4 } },
+    );
+    const second = mergePluginRows(nextSnapshot, infos, first);
+    expect(second.find((row) => row.id === "a")).not.toBe(first.find((row) => row.id === "a"));
+    expect(second.find((row) => row.id === "b")).toBe(first.find((row) => row.id === "b"));
+    const third = mergePluginRows(
+      snapshot({ a: metrics({ calls_total: 2 }), b: metrics() }, { task: { poolThreads: 4 } }),
+      infos,
+      second,
+    );
+    expect(third.find((row) => row.id === "a")).toBe(second.find((row) => row.id === "a"));
+
+    const sections = collectSystemSections(firstSnapshot);
+    const nextSections = collectSystemSections(nextSnapshot, { previous: sections });
+    expect(nextSections[0]).toBe(sections[0]);
+    expect(deepEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toBe(true);
+    expect(deepEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 3 }] })).toBe(false);
+  });
+
+  test("runtime signal model keeps points inside the plot and breaks on gaps", () => {
+    const sample = (at: number, calls: number) => ({
+      at,
+      callsTotal: calls,
+      callsInFlight: 0,
+      trapsTotal: 0,
+    });
+    const model = buildSignalModel([
+      sample(0, 10),
+      sample(1000, 20),
+      sample(2000, 40),
+      sample(3000, 50),
+      sample(4000, 50),
+    ]);
+    expect(model.currentRate).toBe(0);
+    expect(model.peakRate).toBe(20);
+    expect(model.spanMs).toBe(4000);
+    expect(model.segments).toHaveLength(1);
+    const points = model.segments[0];
+    expect(points).toHaveLength(4);
+    for (const point of points) {
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThanOrEqual(1);
+      expect(point.y).toBeGreaterThanOrEqual(0);
+      expect(point.y).toBeLessThanOrEqual(1);
+    }
+    expect(points[1].y).toBeLessThan(0.1);
+    expect(points[3].y).toBeGreaterThan(0.8);
+
+    const gapped = buildSignalModel(
+      [sample(0, 10), sample(1000, 20), sample(10000, 60), sample(11000, 70)],
+      1000,
+    );
+    expect(gapped.segments.map((segment) => segment.length)).toEqual([1, 1]);
   });
 
   test("formatting keeps missing values honest", () => {

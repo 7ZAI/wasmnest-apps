@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { effect, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { NumberInput, Switch as BaseSwitch } from "nsh/base";
 import { MinusGlyph, PlusGlyph } from "./glyph";
 
@@ -38,12 +38,16 @@ export function NumberField(props: {
   testID?: string;
   class?: string;
 }) {
-  const draft = signal<number | null>(props.value);
-  effect(() => {
-    draft.set(props.value);
+  // `edited` is only non-undefined while the user is editing: once committed
+  // the field follows `props.value` again (including an external settings reset).
+  const edited = signal<number | null | undefined>(undefined);
+  const draft = computed<number | null>(() => {
+    const pending = edited();
+    return pending !== undefined ? pending : props.value;
   });
   const commit = (value: number | null) => {
     props.onChange(value);
+    edited.set(undefined);
   };
   return (
     <View class={`gap-1 ${props.class ?? ""}`}>
@@ -55,10 +59,10 @@ export function NumberField(props: {
           min={props.min}
           max={props.max}
           step={props.step ?? 1}
-          onChange={(event) => draft.set(event.value)}
+          onChange={(event) => edited.set(event.value)}
           onBlur={() => commit(draft())}
           onSubmit={(event) => {
-            draft.set(event.value);
+            edited.set(event.value);
             commit(event.value);
           }}
           class="flex-row items-center gap-1.5"

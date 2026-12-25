@@ -11,8 +11,8 @@
 | 路径 | 内容 |
 | --- | --- |
 | `shared/MonitorApp.tsx` | 根组件（桌面 / 移动共用，按 `platform.desktop` 与窗口宽度响应） |
-| `shared/store.ts` | 1s 轮询、宿主清单合并、预警引擎调度、KV 设置 |
-| `shared/format.ts` / `platform.ts` / `process.ts` / `alerts.ts` | 纯函数层（快照校验、聚合、进程段解析、预警判据） |
+| `shared/store.ts` | 1s 单飞轮询、结构复用（未变化行 / 段保持对象身份）、宿主清单合并、预警引擎调度、KV 设置 |
+| `shared/format.ts` / `platform.ts` / `process.ts` / `alerts.ts` / `signal.ts` | 纯函数层（快照校验、聚合、进程段解析、预警判据、调用速率图几何） |
 | `shared/i18n/` | zh-CN / en 文案与轻量翻译器（`{name}` 插值） |
 | `shared/ui/` | 应用自有 styled 组件层（Button / Card / Tabs / Switch / NumberField / Disclosure / Meter / EmptyState…） |
 | `shared/components/` | Hero、RuntimeSignal（Canvas）、PlatformOverview、HostProcessPanel、SystemPanel、PluginInspector、LedgerSection、AlertsSection |

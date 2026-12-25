@@ -1,5 +1,5 @@
 import type { Accessor } from "nsh";
-import { Text, View, windowSize } from "nsh";
+import { computed, Text, View, windowSize } from "nsh";
 import { formatBytes, formatNumber, formatRatio } from "../format";
 import type { MonitorStore } from "../store";
 import type { PluginRow } from "../types";
@@ -39,15 +39,34 @@ function LedgerRow(props: { store: MonitorStore; row: Accessor<PluginRow>; selec
   const store = props.store;
   const t = store.t;
   const row = () => props.row();
-  const ratio = () => memoryRatioOfRow(row());
+  const rowId = computed(() => row().id);
+  const rowName = computed(() => row().name);
+  const rowVersion = computed(() => row().version ?? "");
+  const rowKind = computed(() => row().kind);
+  const rowState = computed(() => row().state);
+  const metricsAvailable = computed(() => row().metricsAvailable);
+  const roleLabel = computed(() => roleText(rowKind(), t));
+  const stateLabel = computed(() => t(`monitor.state.${rowState()}`));
+  const stateDotTone = computed(() => dotTone(rowState()));
+  const isSelf = computed(() => rowId() === store.bridge.params.appId);
+  const selectLabel = computed(() => t("monitor.ledger.select", { name: rowName() }));
+  const ratio = computed(() => memoryRatioOfRow(row()));
+  const memoryText = computed(() => formatBytes(row().metrics.memory_current_bytes));
+  const quotaText = computed(() => {
+    const quota = quotaMemoryOfRow(row());
+    return quota === null ? "—" : formatBytes(quota);
+  });
+  const callsText = computed(() => formatNumber(row().metrics.calls_total));
+  const trapTotal = computed(() => trapTotalOf(row()));
+  const memoryTone = computed(() => memoryToneOfRow(row()));
 
   return (
     <Button
       variant="ghost"
       selected={props.selected}
-      testID={`monitor-plugin-${row().id}`}
-      accessibilityLabel={`${t("monitor.ledger.select", { name: row().name })}`}
-      onPress={() => store.selectedId.set(row().id)}
+      testID={`monitor-plugin-${rowId()}`}
+      accessibilityLabel={selectLabel()}
+      onPress={() => store.selectedId.set(rowId())}
       layout="column"
       class="relative w-full gap-1.5 rounded-(--radius-card) px-4 pt-3.5 pb-3 hover:bg-(--bg-hover)"
     >
@@ -59,50 +78,46 @@ function LedgerRow(props: { store: MonitorStore; row: Accessor<PluginRow>; selec
       </If>
       <View class="w-full gap-0.5">
         <View class="flex-row items-center gap-2">
-          <StateDot tone={dotTone(row().state)} class="h-2 w-2" />
+          <StateDot tone={stateDotTone()} class="h-2 w-2" />
           <Text
             class="min-w-0 text-[15px] font-semibold leading-[20px] text-foreground"
             style={{ numberOfLines: 1 }}
           >
-            {row().name}
+            {rowName()}
           </Text>
-          <If when={!!row().version}>
+          <If when={rowVersion() !== ""}>
             <Text class="shrink-0 text-[13px] leading-[18px] text-muted-foreground">
-              {row().version ?? ""}
+              {rowVersion()}
             </Text>
           </If>
-          <If when={roleText(row().kind, t) !== ""}>
-            <Badge testID={`monitor-role-${row().id}`}>{roleText(row().kind, t)}</Badge>
+          <If when={roleLabel() !== ""}>
+            <Badge testID={`monitor-role-${rowId()}`}>{roleLabel()}</Badge>
           </If>
-          <If when={row().id === store.bridge.params.appId}>
+          <If when={isSelf()}>
             <Badge variant="tag">{t("monitor.self")}</Badge>
           </If>
           <Text
-            class={`ml-auto shrink-0 text-[13px] leading-[18px] ${stateTextClass(row().state)}`}
-            testID={`monitor-state-${row().id}`}
+            class={`ml-auto shrink-0 text-[13px] leading-[18px] ${stateTextClass(rowState())}`}
+            testID={`monitor-state-${rowId()}`}
           >
-            {t(`monitor.state.${row().state}`)}
+            {stateLabel()}
           </Text>
         </View>
         <Text
           class="text-[13px] leading-[19px] text-muted-foreground"
           style={{ numberOfLines: 1 }}
         >
-          {row().id}
+          {rowId()}
         </Text>
       </View>
 
-      <If when={row().metricsAvailable}>
+      <If when={metricsAvailable()}>
         <View class="w-full gap-2">
           <View class="mt-0.5 flex-row flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <Text class="text-sm font-medium tabular-nums text-foreground">
-              {formatBytes(row().metrics.memory_current_bytes)}
+              {memoryText()}
               <Text class="font-normal text-(--text-secondary)">
-                {` / ${
-                  quotaMemoryOfRow(row()) === null
-                    ? "—"
-                    : formatBytes(quotaMemoryOfRow(row()))
-                }`}
+                {` / ${quotaText()}`}
               </Text>
             </Text>
             <Text class="text-sm tabular-nums text-(--text-secondary)">
@@ -110,24 +125,24 @@ function LedgerRow(props: { store: MonitorStore; row: Accessor<PluginRow>; selec
             </Text>
             <Text class="text-sm tabular-nums text-(--text-secondary)">
               {t("monitor.ledger.calls", {
-                n: formatNumber(row().metrics.calls_total),
+                n: callsText(),
               })}
             </Text>
-            <If when={trapTotalOf(row()) > 0}>
+            <If when={trapTotal() > 0}>
               <Text class="text-sm font-semibold tabular-nums text-danger-ink">
-                {`${formatNumber(trapTotalOf(row()))} Trap`}
+                {`${formatNumber(trapTotal())} Trap`}
               </Text>
             </If>
           </View>
           <Meter
             ratio={ratio()}
-            tone={memoryToneOfRow(row())}
-            label={t("monitor.ledger.select", { name: row().name })}
+            tone={memoryTone()}
+            label={selectLabel()}
             size="thin"
           />
         </View>
       </If>
-      <If when={!row().metricsAvailable}>
+      <If when={!metricsAvailable()}>
         <Text class="text-sm leading-[20px] font-medium text-warning-ink">
           {t("monitor.ledger.metricsUnavailable")}
         </Text>

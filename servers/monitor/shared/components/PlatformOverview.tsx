@@ -1,4 +1,4 @@
-import { Text, View, windowSize } from "nsh";
+import { computed, Text, View, windowSize } from "nsh";
 import { formatBytes, formatRatio } from "../format";
 import { formatCompact, formatRate } from "../platform";
 import type { MonitorStore } from "../store";
@@ -11,27 +11,41 @@ export function PlatformOverview(props: { store: MonitorStore }) {
   const width = () => windowSize().width;
   const columns = () => (width() <= 760 ? 1 : width() <= 1024 ? 2 : 4);
 
-  const memoryText = () => {
+  const memoryCurrentText = computed(() => formatBytes(store.platform().memoryCurrentBytes));
+  const memoryText = computed(() => {
     const totals = store.platform();
     if (totals.memoryQuotaBytes <= 0) return t("monitor.overview.memoryUnbounded");
     return `${formatBytes(totals.memoryCurrentBytes)} / ${formatBytes(totals.memoryQuotaBytes)}`;
-  };
-  const ratioText = () =>
-    store.platform().memoryRatio === null ? "—" : formatRatio(store.platform().memoryRatio);
-  const memoryTone = () => memoryToneOfRatio(store.platform().memoryRatio);
-  const ratioToneClass = () => {
+  });
+  const memoryRatioValue = computed(() => store.platform().memoryRatio);
+  const ratioText = computed(() =>
+    memoryRatioValue() === null ? "—" : formatRatio(memoryRatioValue()),
+  );
+  const memoryTone = computed(() => memoryToneOfRatio(memoryRatioValue()));
+  const ratioToneClass = computed(() => {
     const tone = memoryTone();
     return tone === "danger"
       ? "text-danger-ink"
       : tone === "warn"
         ? "text-warning-ink"
         : "text-success-ink";
-  };
-  const consumerBase = () => {
+  });
+  const peakValue = computed(() => formatBytes(store.platform().memoryPeakBytes));
+  const pluginCountNote = computed(() =>
+    t("monitor.overview.plugins", { n: store.platform().pluginCount }),
+  );
+  const computeValue = computed(() => formatRate(store.platform().fuelPerSecond));
+  const callsValue = computed(() => formatRate(store.platform().callsPerSecond));
+  const callsNote = computed(() =>
+    t("monitor.overview.callsNote", {
+      n: formatCompact(store.platform().callsTotal),
+    }),
+  );
+  const consumerBase = computed(() => {
     const totals = store.platform();
     if (totals.memoryCurrentBytes > 0) return totals.memoryCurrentBytes;
     return store.memoryConsumers().reduce((sum, consumer) => sum + consumer.bytes, 0);
-  };
+  });
 
   return (
     <Section testID="monitor-overview">
@@ -51,7 +65,7 @@ export function PlatformOverview(props: { store: MonitorStore }) {
             {t("monitor.overview.memory")}
           </Text>
           <Text class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] tabular-nums text-foreground">
-            {formatBytes(store.platform().memoryCurrentBytes)}
+            {memoryCurrentText()}
           </Text>
           <Text
             class="text-[12.5px] leading-[18px] text-(--text-secondary)"
@@ -60,7 +74,7 @@ export function PlatformOverview(props: { store: MonitorStore }) {
             {memoryText()}
           </Text>
           <Meter
-            ratio={store.platform().memoryRatio}
+            ratio={memoryRatioValue()}
             tone={memoryTone()}
             label={t("monitor.overview.memory")}
             size="thin"
@@ -76,22 +90,20 @@ export function PlatformOverview(props: { store: MonitorStore }) {
         <StatCard
           testID="monitor-overview-peak"
           label={t("monitor.overview.peak")}
-          value={formatBytes(store.platform().memoryPeakBytes)}
-          note={t("monitor.overview.plugins", { n: store.platform().pluginCount })}
+          value={peakValue()}
+          note={pluginCountNote()}
         />
         <StatCard
           testID="monitor-overview-compute"
           label={t("monitor.overview.compute")}
-          value={formatRate(store.platform().fuelPerSecond)}
+          value={computeValue()}
           note={t("monitor.overview.fuelPerSecond")}
         />
         <StatCard
           testID="monitor-overview-calls"
           label={t("monitor.overview.callsRate")}
-          value={formatRate(store.platform().callsPerSecond)}
-          note={t("monitor.overview.callsNote", {
-            n: formatCompact(store.platform().callsTotal),
-          })}
+          value={callsValue()}
+          note={callsNote()}
         />
       </View>
 

@@ -39,12 +39,30 @@ export function HeroCard(props: { store: MonitorStore }) {
       : t("monitor.updated", { time: formatUnixTime(updated / 1000, localeTag()) });
   });
   const runningText = computed(() => (store.statesKnown() ? String(store.runningCount()) : "—"));
+  const rowCount = computed(() => store.rows().length);
+  const pluginsValue = computed(() => formatNumber(store.summary().pluginCount));
+  const pluginsNote = computed(() =>
+    t("monitor.kpi.pluginsValue", {
+      running: runningText(),
+      total: store.summary().pluginCount,
+    }),
+  );
+  const pluginsWarning = computed(() =>
+    store.unavailableCount() > 0
+      ? t("monitor.kpi.pluginsUnavailable", { n: store.unavailableCount() })
+      : undefined,
+  );
+  const callsValue = computed(() => formatNumber(store.summary().callsTotal));
+  const inFlightValue = computed(() => formatNumber(store.summary().callsInFlight));
+  const trapsValue = computed(() => formatNumber(store.summary().trapsTotal));
+  const trapsDanger = computed(() => store.summary().trapsTotal > 0);
+  const memoryPeakValue = computed(() => formatBytes(store.summary().memoryPeakBytes));
   const heroLead = computed(() => {
     if (store.error()) {
-      return store.rows().length > 0 ? t("monitor.hero.stale") : t("monitor.error.title");
+      return rowCount() > 0 ? t("monitor.hero.stale") : t("monitor.error.title");
     }
     if (store.initialLoading()) return t("monitor.loading");
-    if (store.rows().length === 0) return t("monitor.empty.title");
+    if (rowCount() === 0) return t("monitor.empty.title");
     const summary = store.alertSummary();
     if (summary.critical > 0) {
       return t("monitor.hero.alertsCritical", { count: summary.critical });
@@ -59,23 +77,23 @@ export function HeroCard(props: { store: MonitorStore }) {
     return "";
   });
   const heroProof = computed(() => {
-    if (store.error() && store.rows().length > 0) return t("monitor.hero.proofStale");
+    if (store.error() && rowCount() > 0) return t("monitor.hero.proofStale");
     if (store.error()) return t("monitor.error.hint");
     if (store.initialLoading()) return "";
-    if (store.rows().length === 0) return t("monitor.empty.hint");
+    if (rowCount() === 0) return t("monitor.empty.hint");
     if (!store.statesKnown() && store.hostInfoWarning()) return t("monitor.hero.proofUnknown");
     return "";
   });
   const heroTone = computed(() => {
     if (store.error()) return "danger";
-    if (store.initialLoading() || store.rows().length === 0) return "neutral";
+    if (store.initialLoading() || rowCount() === 0) return "neutral";
     const summary = store.alertSummary();
     if (summary.critical > 0) return "danger";
     if (summary.warning > 0 || store.attentionCount() > 0) return "warning";
     if (!store.statesKnown()) return "warning";
     return "success";
   });
-  const empty = () => !store.initialLoading() && store.rows().length === 0 && !store.error();
+  const empty = () => !store.initialLoading() && rowCount() === 0 && !store.error();
 
   const vital = (
     testID: string,
@@ -141,13 +159,13 @@ export function HeroCard(props: { store: MonitorStore }) {
             <If when={!store.error() && store.lastUpdated() !== null}>
               <View testID="monitor-live" class="flex-row items-center gap-[7px]">
                 <View
-                  class="h-[7px] w-[7px] shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none"
+                  class="h-[7px] w-[7px] shrink-0 rounded-full bg-success"
                   accessibilityElementsHidden
                 />
                 <Text class="text-sm leading-5 text-primary-foreground">{t("monitor.live")}</Text>
               </View>
             </If>
-            <If when={!!store.error() && store.rows().length > 0}>
+            <If when={!!store.error() && rowCount() > 0}>
               <View testID="monitor-stale" class="flex-row items-center gap-[7px]">
                 <View
                   class="h-2 w-2 shrink-0 rounded-full bg-warning"
@@ -206,7 +224,7 @@ export function HeroCard(props: { store: MonitorStore }) {
           </View>
         </If>
 
-        <If when={!store.initialLoading() && store.rows().length > 0}>
+        <If when={!store.initialLoading() && rowCount() > 0}>
           <View class="mt-[38px]">
             <RuntimeSignal samples={store.samples} t={t} />
           </View>
@@ -221,38 +239,32 @@ export function HeroCard(props: { store: MonitorStore }) {
           >
             {vital(
               "monitor-kpi-plugins",
-              formatNumber(store.summary().pluginCount),
+              pluginsValue(),
               t("monitor.kpi.plugins"),
               {
-                note: t("monitor.kpi.pluginsValue", {
-                  running: runningText(),
-                  total: store.summary().pluginCount,
-                }),
-                warningNote:
-                  store.unavailableCount() > 0
-                    ? t("monitor.kpi.pluginsUnavailable", { n: store.unavailableCount() })
-                    : undefined,
+                note: pluginsNote(),
+                warningNote: pluginsWarning(),
               },
             )}
             {vital(
               "monitor-kpi-calls",
-              formatNumber(store.summary().callsTotal),
+              callsValue(),
               t("monitor.kpi.calls"),
             )}
             {vital(
               "monitor-kpi-inflight",
-              formatNumber(store.summary().callsInFlight),
+              inFlightValue(),
               t("monitor.kpi.inFlight"),
             )}
             {vital(
               "monitor-kpi-traps",
-              formatNumber(store.summary().trapsTotal),
+              trapsValue(),
               t("monitor.kpi.traps"),
-              { danger: store.summary().trapsTotal > 0 },
+              { danger: trapsDanger() },
             )}
             {vital(
               "monitor-kpi-memory",
-              formatBytes(store.summary().memoryPeakBytes),
+              memoryPeakValue(),
               t("monitor.kpi.memoryPeak"),
             )}
           </View>

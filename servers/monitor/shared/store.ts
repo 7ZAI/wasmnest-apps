@@ -3,8 +3,13 @@
  *
  * One store per app surface. Signals are created in the root component body;
  * polling is started there and stopped with `cleanup`.
+ *
+ * Every poll produces a new normalized snapshot, but derived values keep their
+ * previous identity when unchanged (`deepEqual`). That keeps the per-second
+ * refresh from re-rendering untouched ledger rows and sections; only the
+ * fields that actually changed reach the view tree.
  */
-import { computed, lifecycle, signal, type Accessor, type Signal } from "nsh";
+import { batch, computed, lifecycle, signal, type Accessor, type Signal } from "nsh";
 import {
   createHostBridge,
   describeHostError,
@@ -22,6 +27,8 @@ import {
   sortAlerts,
 } from "./alerts";
 import {
+  collectSystemSections,
+  deepEqual,
   describeError,
   mergePluginRows,
   normalizeSnapshot,
@@ -106,6 +113,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function sameArrayRefs<T>(previous: readonly T[] | undefined, next: readonly T[]): boolean {
+  if (!previous || previous.length !== next.length) return false;
+  for (let i = 0; i < next.length; i++) {
+    if (previous[i] !== next[i]) return false;
+  }
+  return true;
+}
+
 export function createMonitorStore(bridge: HostBridge = createHostBridge()): MonitorStore {
   const locale = signal<MonitorLocale>(normalizeLocale(bridge.params.locale));
   const active = signal<boolean>(true);
@@ -130,9 +145,9 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
   const resolvedAlerts = signal<ResolvedAlert[]>([]);
   const notifyWarning = signal<string | null>(null);
 
-  const summary = computed(() => {
+  const summary = computed<ReturnType<typeof summarize>>((previous) => {
     const snap = snapshot();
-    return snap
+    const next = snap
       ? summarize(snap)
       : {
           pluginCount: 0,
@@ -143,12 +158,20 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
           fuelTotal: 0,
           trapsTotal: 0,
         };
+    return previous && deepEqual(previous, next) ? previous : next;
   });
-  const platform = computed(() => platformTotals(snapshot(), samples()));
-  const hostProcess = computed(() => hostProcessOf(snapshot()));
-  const memoryConsumers = computed(() =>
-    topMemoryConsumers(rows(), 3, platform().memoryCurrentBytes),
-  );
+  const platform = computed<PlatformTotals>((previous) => {
+    const next = platformTotals(snapshot(), samples());
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
+  const hostProcess = computed<ReturnType<typeof hostProcessOf>>((previous) => {
+    const next = hostProcessOf(snapshot());
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
+  const memoryConsumers = computed<MemoryConsumer[]>((previous) => {
+    const next = topMemoryConsumers(rows(), 3, platform().memoryCurrentBytes);
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
   const initialLoading = computed(() => loading() && lastUpdated() === null);
   const serviceCount = computed(() =>
     rows().filter((row) => row.kind === "basic-service" || row.kind === "internal-business")
@@ -169,14 +192,16 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
         );
       }).length,
   );
-  const filteredRows = computed(() => {
+  const filteredRows = computed<PluginRow[]>((previous) => {
     const current = filter();
     const list = rows();
-    if (current === "services") {
-      return list.filter((row) => row.kind === "basic-service" || row.kind === "internal-business");
-    }
-    if (current === "apps") return list.filter((row) => row.kind === "business-app");
-    return list;
+    const next =
+      current === "services"
+        ? list.filter((row) => row.kind === "basic-service" || row.kind === "internal-business")
+        : current === "apps"
+          ? list.filter((row) => row.kind === "business-app")
+          : list;
+    return previous && sameArrayRefs(previous, next) ? previous : next;
   });
   const selectedRow = computed(() => {
     const list = filteredRows();
@@ -187,20 +212,26 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
     }
     return list[0] ?? null;
   });
-  const filterOptions = computed<FilterOption[]>(() => [
-    { id: "all", label: t("monitor.filter.all"), count: rows().length, testID: "monitor-filter-all" },
-    {
-      id: "services",
-      label: t("monitor.filter.services"),
-      count: serviceCount(),
-      testID: "monitor-filter-services",
-    },
-    { id: "apps", label: t("monitor.filter.apps"), count: appCount(), testID: "monitor-filter-apps" },
-  ]);
-  const alertSummary = computed(() => countAlerts(activeAlerts()));
+  const filterOptions = computed<FilterOption[]>((previous) => {
+    const next: FilterOption[] = [
+      { id: "all", label: t("monitor.filter.all"), count: rows().length, testID: "monitor-filter-all" },
+      {
+        id: "services",
+        label: t("monitor.filter.services"),
+        count: serviceCount(),
+        testID: "monitor-filter-services",
+      },
+      { id: "apps", label: t("monitor.filter.apps"), count: appCount(), testID: "monitor-filter-apps" },
+    ];
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
+  const alertSummary = computed<{ warning: number; critical: number }>((previous) => {
+    const next = countAlerts(activeAlerts());
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
 
   let timer: ReturnType<typeof setInterval> | null = null;
-  let inflight = false;
+  let inflight: Promise<void> | null = null;
   let engineState = createAlertState();
   const notifiedAt = new Map<string, number>();
   let dispatching = false;
@@ -273,14 +304,13 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
       alertSettings(),
     );
     engineState = result.state;
-    activeAlerts.set(
-      sortAlerts(
-        Object.values(result.state.entries)
-          .filter((entry) => entry.active)
-          .map((entry) => entry.alert),
-        rows(),
-      ),
+    const nextActive = sortAlerts(
+      Object.values(result.state.entries)
+        .filter((entry) => entry.active)
+        .map((entry) => entry.alert),
+      rows(),
     );
+    if (!deepEqual(activeAlerts(), nextActive)) activeAlerts.set(nextActive);
     for (const transition of result.transitions) {
       if (transition.type === "resolve") pushResolved(transition.alert, transition.at);
     }
@@ -291,17 +321,38 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
     try {
       const infos = await bridge.hostCall<HostPluginInfo[]>("host.plugin_list_loaded", {});
       if (!Array.isArray(infos)) throw new Error("plugin_list_loaded returned a non-array");
-      hostInfoWarning.set(null);
+      if (hostInfoWarning() !== null) hostInfoWarning.set(null);
       return infos;
     } catch (e) {
-      hostInfoWarning.set(describeHostError(e));
+      const next = describeHostError(e);
+      if (hostInfoWarning() !== next) hostInfoWarning.set(next);
       return null;
     }
   }
 
-  async function refresh(): Promise<void> {
-    if (inflight) return;
-    inflight = true;
+  function appendSample(
+    now: number,
+    totals: ReturnType<typeof summarize>,
+    task: ReturnType<typeof taskCountersOf>,
+  ): RuntimeSample[] {
+    const next: RuntimeSample[] = [
+      ...samples(),
+      {
+        at: now,
+        callsTotal: totals.callsTotal,
+        callsInFlight: totals.callsInFlight,
+        trapsTotal: totals.trapsTotal,
+        memoryCurrentBytes: totals.memoryCurrentBytes,
+        memoryPeakBytes: totals.memoryPeakBytes,
+        fuelTotal: totals.fuelTotal,
+        taskRejectedTotal: task.rejectedTotal,
+        taskDroppedTotal: task.droppedTotal,
+      },
+    ];
+    return next.length > HISTORY_LIMIT ? next.slice(-HISTORY_LIMIT) : next;
+  }
+
+  async function runRefresh(): Promise<void> {
     loading.set(true);
     try {
       const [raw, infos] = await Promise.all([
@@ -312,40 +363,38 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
       const now = Date.now();
       const totals = summarize(next);
       const task = taskCountersOf(next);
-      snapshot.set(next);
-      rows.set(mergePluginRows(next, infos));
-      systems.set(collectSections(next));
-      error.set(null);
-      lastUpdated.set(now);
-      const nextSamples: RuntimeSample[] = [
-        ...samples(),
-        {
-          at: now,
-          callsTotal: totals.callsTotal,
-          callsInFlight: totals.callsInFlight,
-          trapsTotal: totals.trapsTotal,
-          memoryCurrentBytes: totals.memoryCurrentBytes,
-          memoryPeakBytes: totals.memoryPeakBytes,
-          fuelTotal: totals.fuelTotal,
-          taskRejectedTotal: task.rejectedTotal,
-          taskDroppedTotal: task.droppedTotal,
-        },
-      ].slice(-HISTORY_LIMIT);
-      samples.set(nextSamples);
+      const previousSnapshot = snapshot();
+      const snapshotChanged = !previousSnapshot || !deepEqual(previousSnapshot, next);
+      const nextRows = mergePluginRows(next, infos, rows());
+      const rowsChanged = !sameArrayRefs(rows(), nextRows);
+      const nextSystems = collectSystemSections(next, { previous: systems() });
+      const systemsChanged = !sameArrayRefs(systems(), nextSystems);
+      const nextSamples = appendSample(now, totals, task);
+
+      batch(() => {
+        if (snapshotChanged) snapshot.set(next);
+        if (rowsChanged) rows.set(nextRows);
+        if (systemsChanged) systems.set(nextSystems);
+        if (error() !== null) error.set(null);
+        lastUpdated.set(now);
+        samples.set(nextSamples);
+      });
       evaluate(now);
     } catch (e) {
-      error.set(describeHostError(e));
+      const next = describeHostError(e);
+      if (error() !== next) error.set(next);
     } finally {
       loading.set(false);
-      inflight = false;
     }
   }
 
-  function collectSections(snap: MetricsSnapshot): SystemSection[] {
-    return Object.entries(snap)
-      .filter(([id, data]) => id !== "plugins" && id !== "process" && isRecord(data))
-      .map(([id, data]) => ({ id, data: data as Record<string, unknown> }))
-      .sort((a, b) => a.id.localeCompare(b.id));
+  function refresh(): Promise<void> {
+    if (inflight) return inflight;
+    const task = runRefresh();
+    inflight = task;
+    return task.finally(() => {
+      if (inflight === task) inflight = null;
+    });
   }
 
   async function manualRefresh(): Promise<void> {
@@ -405,7 +454,10 @@ export function createMonitorStore(bridge: HostBridge = createHostBridge()): Mon
     void loadAlertSettings();
     void refresh();
     timer = setInterval(() => {
-      if (lifecycle() !== "active" || !active()) return;
+      // Keep sampling while the surface is visible but unfocused (matches the
+      // Tauri dashboard); only pause when it is hidden/backgrounded or the
+      // host explicitly marks it inactive.
+      if (lifecycle() === "background" || !active()) return;
       void refresh();
     }, 1000);
   }

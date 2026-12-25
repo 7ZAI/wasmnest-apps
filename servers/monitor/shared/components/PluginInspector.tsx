@@ -2,6 +2,7 @@ import type { Accessor } from "nsh";
 import { computed, Text, View } from "nsh";
 import {
   averageUs,
+  deepEqual,
   formatBytes,
   formatDurationUs,
   formatNumber,
@@ -79,9 +80,18 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
   const row = () => props.row();
   const metrics = () => row().metrics;
 
-  const localeTag = () => (store.locale() === "en" ? "en-US" : "zh-CN");
-  const isSelf = () => row().id === store.bridge.params.appId;
-  const role = () => roleText(row().kind, t);
+  const localeTag = computed(() => (store.locale() === "en" ? "en-US" : "zh-CN"));
+  const isSelf = computed(() => row().id === store.bridge.params.appId);
+  const role = computed(() => roleText(row().kind, t));
+  const rowName = computed(() => row().name);
+  const rowIdentity = computed(() =>
+    row().version ? `${row().id} · ${row().version}` : row().id,
+  );
+  const stateToneValue = computed(() => stateTone(row().state));
+  const stateLabel = computed(() => t(`monitor.state.${row().state}`));
+  const stateErrorText = computed(() => row().stateError ?? "");
+  const rowId = computed(() => row().id);
+  const metricsAvailable = computed(() => row().metricsAvailable);
   const memoryQuota = computed(() => {
     const raw = metrics().quota?.memory_bytes;
     return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
@@ -90,51 +100,89 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
     usageRatio(metrics().memory_current_bytes, memoryQuota()),
   );
   const memoryTone = computed(() => memoryToneOfRatio(memoryRatio()));
+  const memoryText = computed(() => formatBytes(metrics().memory_current_bytes));
+  const quotaLineText = computed(() =>
+    memoryQuota() === null ? " / —" : ` / ${formatBytes(memoryQuota())}`,
+  );
+  const memoryUsageText = computed(() =>
+    memoryRatio() === null
+      ? "—"
+      : t("monitor.inspector.usage", { ratio: formatRatio(memoryRatio()) }),
+  );
+  const memoryPeakText = computed(() => formatBytes(metrics().memory_peak_bytes));
   const callsInFlight = computed(() => metrics().calls_in_flight ?? 0);
   const avgCallUs = computed(() =>
     averageUs(metrics().call_duration_us_total, metrics().calls_total),
   );
-  const trapEntries = computed(() => nonZeroEntries(metrics().trap_reasons, TRAP_KEYS));
+  const callsTotalText = computed(() => formatNumber(metrics().calls_total));
+  const avgDurationText = computed(() => formatDurationUs(avgCallUs()));
+  const maxDurationText = computed(() => formatDurationUs(metrics().call_duration_us_max));
+  const fuelText = computed(() => formatNumber(metrics().fuel_consumed_total));
+  const activationTotalText = computed(() => formatDurationUs(metrics().activation_us_total));
+  const activationMaxText = computed(() => formatDurationUs(metrics().activation_us_max));
+  const trapEntries = computed<Array<{ key: string; value: number }>>((previous) => {
+    const next = nonZeroEntries(metrics().trap_reasons, TRAP_KEYS);
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
   const trapTotal = computed(() => trapTotalOf(row()));
-  const latest = computed(() => latestLifecycle(metrics().lifecycle_last_unix));
-  const authz = computed(() => metrics().authz ?? {});
-  const bus = computed(() => metrics().bus ?? {});
-  const buckets = computed(() =>
-    BUCKET_KEYS.map((key, index) => ({
-      key,
-      count: metrics().call_duration_buckets?.[index] ?? 0,
-      tone: BUCKET_TONES[index],
-    })),
+  const latest = computed<{ key: string; unix: number } | null>((previous) => {
+    const next = latestLifecycle(metrics().lifecycle_last_unix);
+    return previous !== undefined && deepEqual(previous, next) ? previous : next;
+  });
+  const authz = computed<Record<string, number>>((previous) => {
+    const next = metrics().authz ?? {};
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
+  const bus = computed<Record<string, number>>((previous) => {
+    const next = metrics().bus ?? {};
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
+  const buckets = computed<Array<{ key: string; count: number; tone: string }>>(
+    (previous) => {
+      const next = BUCKET_KEYS.map((key, index) => ({
+        key,
+        count: metrics().call_duration_buckets?.[index] ?? 0,
+        tone: BUCKET_TONES[index],
+      }));
+      return previous && deepEqual(previous, next) ? previous : next;
+    },
   );
   const bucketTotal = computed(() => buckets().reduce((sum, bucket) => sum + bucket.count, 0));
-  const bucketSegments = computed(() =>
-    buckets()
+  const bucketSegments = computed<
+    Array<{ key: string; count: number; tone: string; percent: number }>
+  >((previous) => {
+    const total = bucketTotal();
+    const next = buckets()
       .filter((bucket) => bucket.count > 0)
       .map((bucket) => ({
         ...bucket,
-        percent: bucketTotal() > 0 ? (bucket.count / bucketTotal()) * 100 : 0,
-      })),
-  );
+        percent: total > 0 ? (bucket.count / total) * 100 : 0,
+      }));
+    return previous && deepEqual(previous, next) ? previous : next;
+  });
   const histogramLabel = computed(() =>
     bucketSegments()
       .map((bucket) => `${t(`monitor.bucket.${bucket.key}`)}: ${bucket.count}`)
       .join(", "),
   );
-  const quotaEntries = computed(() =>
-    QUOTA_SPECS.map((spec) => {
-      const raw = metrics().quota?.[spec.key];
-      const value = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-      return {
-        key: spec.key,
-        label: t(spec.label),
-        value:
-          value === null
-            ? "—"
-            : spec.unit === "bytes"
-              ? formatBytes(value)
-              : formatNumber(value),
-      };
-    }),
+  const quotaEntries = computed<Array<{ key: string; label: string; value: string }>>(
+    (previous) => {
+      const next = QUOTA_SPECS.map((spec) => {
+        const raw = metrics().quota?.[spec.key];
+        const value = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+        return {
+          key: spec.key,
+          label: t(spec.label),
+          value:
+            value === null
+              ? "—"
+              : spec.unit === "bytes"
+                ? formatBytes(value)
+                : formatNumber(value),
+        };
+      });
+      return previous && deepEqual(previous, next) ? previous : next;
+    },
   );
   const growDeniedText = computed(() => {
     const parts: string[] = [];
@@ -159,6 +207,25 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
     (LIFECYCLE_KEYS as readonly string[]).includes(key)
       ? t(`monitor.lifecycle.${key}`)
       : key;
+  const lifecycleEntries = computed<Array<{ key: string; value: string; label: string }>>(
+    (previous) => {
+      const next = LIFECYCLE_KEYS.map((key) => ({
+        key,
+        value: formatNumber(lifecycleValue(key)),
+        label: lifecycleLabel(key),
+      }));
+      return previous && deepEqual(previous, next) ? previous : next;
+    },
+  );
+  const latestText = computed(() => {
+    const item = latest();
+    return item
+      ? t("monitor.metric.lastEvent", {
+          event: lifecycleLabel(item.key),
+          time: formatUnixTime(item.unix, localeTag()),
+        })
+      : undefined;
+  });
   const trapLabel = (key: string) =>
     (TRAP_KEYS as readonly string[]).includes(key) ? t(`monitor.trap.${key}`) : key;
 
@@ -202,17 +269,16 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
             role="header"
             class="text-[30px] font-semibold leading-[33px] tracking-[-0.03em] text-foreground"
           >
-            {row().name}
+            {rowName()}
           </Text>
           <Text class="text-sm leading-[20px] text-(--text-secondary)">
-            {row().id}
-            {row().version ? ` · ${row().version}` : ""}
+            {rowIdentity()}
           </Text>
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <StatusPill
-            tone={stateTone(row().state)}
-            label={t(`monitor.state.${row().state}`)}
+            tone={stateToneValue()}
+            label={stateLabel()}
           />
           <If when={role() !== ""}>
             <Badge testID="monitor-inspector-role">{role()}</Badge>
@@ -223,30 +289,28 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
         </View>
       </View>
 
-      <If when={!!row().stateError}>
-        <Text class="mt-3.5 text-sm leading-[21px] text-danger-ink">{row().stateError}</Text>
+      <If when={stateErrorText() !== ""}>
+        <Text class="mt-3.5 text-sm leading-[21px] text-danger-ink">{stateErrorText()}</Text>
       </If>
 
-      <If when={row().metricsAvailable}>
+      <If when={metricsAvailable()}>
         <View class="mt-7">
           <View class="flex-row items-baseline justify-between gap-4">
             <Text class="text-[34px] font-semibold leading-[37px] tracking-[-0.03em] tabular-nums text-foreground">
-              {formatBytes(metrics().memory_current_bytes)}
+              {memoryText()}
               <Text class="text-[15px] font-normal tracking-normal text-(--text-secondary)">
-                {` / ${memoryQuota() === null ? "—" : formatBytes(memoryQuota())}`}
+                {quotaLineText()}
               </Text>
             </Text>
             <Text
               class="text-right text-[13px] leading-[19px] tabular-nums text-(--text-secondary)"
-              testID={`monitor-memory-ratio-${row().id}`}
+              testID={`monitor-memory-ratio-${rowId()}`}
             >
-              {memoryRatio() === null
-                ? "—"
-                : t("monitor.inspector.usage", { ratio: formatRatio(memoryRatio()) })}
+              {memoryUsageText()}
             </Text>
           </View>
           <Meter
-            testID={`monitor-memory-${row().id}`}
+            testID={`monitor-memory-${rowId()}`}
             ratio={memoryRatio()}
             tone={memoryTone()}
             label={t("monitor.metric.memoryUsage")}
@@ -254,7 +318,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
           />
           <View class="mt-2.5 flex-row flex-wrap gap-x-[18px] gap-y-1">
             <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
-              {t("monitor.metric.memoryPeak")} {formatBytes(metrics().memory_peak_bytes)}
+              {t("monitor.metric.memoryPeak")} {memoryPeakText()}
             </Text>
             <If when={growDeniedText() !== ""}>
               <Text class="text-[13px] leading-[19px] text-warning-ink">
@@ -268,7 +332,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
           <SheetHead
             title={t("monitor.section.calls")}
             aside={`${t("monitor.metric.inFlight")} ${formatNumber(callsInFlight())}`}
-            testID={`monitor-inflight-${row().id}`}
+            testID={`monitor-inflight-${rowId()}`}
           />
           <View
             style={{
@@ -278,19 +342,19 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
             }}
             class="mt-3"
           >
-            {numberBlock(formatNumber(metrics().calls_total), t("monitor.metric.callsTotal"), true)}
-            {numberBlock(formatDurationUs(avgCallUs()), t("monitor.metric.avgDuration"))}
-            {numberBlock(formatDurationUs(metrics().call_duration_us_max), t("monitor.metric.maxDuration"))}
+            {numberBlock(callsTotalText(), t("monitor.metric.callsTotal"), true)}
+            {numberBlock(avgDurationText(), t("monitor.metric.avgDuration"))}
+            {numberBlock(maxDurationText(), t("monitor.metric.maxDuration"))}
           </View>
           <View class="mt-4 flex-row flex-wrap gap-x-[18px] gap-y-1">
             <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
-              {t("monitor.metric.fuel")} {formatNumber(metrics().fuel_consumed_total)}
+              {t("monitor.metric.fuel")} {fuelText()}
             </Text>
             <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
-              {t("monitor.metric.activation")} {formatDurationUs(metrics().activation_us_total)}
+              {t("monitor.metric.activation")} {activationTotalText()}
             </Text>
             <Text class="text-[13px] leading-[19px] tabular-nums text-(--text-secondary)">
-              {t("monitor.metric.activationMax")} {formatDurationUs(metrics().activation_us_max)}
+              {t("monitor.metric.activationMax")} {activationMaxText()}
             </Text>
           </View>
         </View>
@@ -300,7 +364,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
             title={t("monitor.section.histogram")}
             aside={t("monitor.ledger.calls", { n: formatNumber(bucketTotal()) })}
           />
-          <View testID={`monitor-histogram-${row().id}`} class="mt-3 gap-3">
+          <View testID={`monitor-histogram-${rowId()}`} class="mt-3 gap-3">
             <If when={bucketTotal() > 0}>
               <View
                 role="image"
@@ -350,7 +414,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
             aside={formatNumber(trapTotal())}
             asideClass={trapTotal() > 0 ? "font-medium text-danger-ink" : ""}
           />
-          <View testID={`monitor-traps-${row().id}`} class="mt-3">
+          <View testID={`monitor-traps-${rowId()}`} class="mt-3">
             <If when={trapEntries().length > 0}>
               <View class="gap-[7px]">
                 <Each of={trapEntries()} key={(trap) => trap.key}>
@@ -381,14 +445,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
         <View class="mt-7">
           <SheetHead
             title={t("monitor.section.lifecycle")}
-            aside={
-              latest()
-                ? t("monitor.metric.lastEvent", {
-                    event: lifecycleLabel(latest()?.key ?? ""),
-                    time: formatUnixTime(latest()?.unix, localeTag()),
-                  })
-                : undefined
-            }
+            aside={latestText()}
           />
           <View
             style={{
@@ -398,14 +455,14 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
             }}
             class="mt-3"
           >
-            <Each of={LIFECYCLE_KEYS} key={(key) => key}>
-              {(key) => (
+            <Each of={lifecycleEntries()} key={(entry) => entry.key}>
+              {(entry) => (
                 <View class="min-w-0 flex-col">
                   <Text class="text-[20px] font-semibold leading-[22px] tracking-[-0.025em] tabular-nums text-foreground">
-                    {formatNumber(lifecycleValue(key()))}
+                    {entry().value}
                   </Text>
                   <Text class="mt-1 text-[13px] leading-[18px] text-(--text-secondary)">
-                    {lifecycleLabel(key())}
+                    {entry().label}
                   </Text>
                 </View>
               )}
@@ -461,8 +518,8 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
         <View class="mt-7">
           <Disclosure
             title={t("monitor.section.quota")}
-            testID={`monitor-quota-${row().id}`}
-            triggerTestID={`monitor-quota-toggle-${row().id}`}
+            testID={`monitor-quota-${rowId()}`}
+            triggerTestID={`monitor-quota-toggle-${rowId()}`}
             content={
               <View
                 style={{
@@ -491,7 +548,7 @@ function InspectorContent(props: { store: MonitorStore; row: Accessor<PluginRow>
         </View>
       </If>
 
-      <If when={!row().metricsAvailable}>
+      <If when={!metricsAvailable()}>
         <View class="mt-5 gap-2 border-t border-(--border-strong) pt-4" testID="monitor-metrics-unavailable">
           <Text class="text-[20px] font-semibold leading-[26px] text-foreground">
             {t("monitor.inspector.noMetricsTitle")}

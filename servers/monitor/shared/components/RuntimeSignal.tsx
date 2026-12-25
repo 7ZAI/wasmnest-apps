@@ -1,18 +1,9 @@
 import type { Accessor } from "nsh";
 import { Canvas, computed, Text, token, View, type CanvasRenderingContext2D } from "nsh";
-import { callRate, formatNumber } from "../format";
+import { formatNumber } from "../format";
 import type { Translate } from "../i18n";
+import { buildSignalModel, SIGNAL_WINDOW_MS } from "../signal";
 import type { RuntimeSample } from "../types";
-
-const WINDOW_MS = 30_000;
-const PAD = 10;
-
-interface Point {
-  x: number;
-  y: number;
-  rate: number;
-  trapDelta: number;
-}
 
 export function RuntimeSignal(props: {
   samples: Accessor<RuntimeSample[]>;
@@ -21,92 +12,15 @@ export function RuntimeSignal(props: {
 }) {
   const t = props.t;
   const intervalMs = () => props.intervalMs ?? 1000;
-  const firstAt = computed(() => props.samples()[0]?.at ?? 0);
-  const lastAt = computed(() => {
-    const list = props.samples();
-    return list[list.length - 1]?.at ?? 0;
-  });
-  const spanMs = computed(() => Math.max(0, lastAt() - firstAt()));
-  const gapMs = computed(() => Math.max(5000, intervalMs() * 5));
-
-  const series = computed<Array<Point | null>>(() => {
-    const list = props.samples();
-    const out: Array<Point | null> = [];
-    for (let i = 1; i < list.length; i++) {
-      const previous = list[i - 1];
-      const current = list[i];
-      const elapsed = current.at - previous.at;
-      if (elapsed > gapMs()) {
-        out.push(null);
-        continue;
-      }
-      const rate = callRate(previous.callsTotal, current.callsTotal, elapsed);
-      if (rate === null) {
-        out.push(null);
-        continue;
-      }
-      const age = lastAt() - current.at;
-      if (age > WINDOW_MS) continue;
-      out.push({
-        x: WINDOW_MS > 0 ? 1 - age / WINDOW_MS : 1,
-        y: 0,
-        rate,
-        trapDelta: Math.max(0, current.trapsTotal - previous.trapsTotal),
-      });
-    }
-    return out;
-  });
-  const maxRate = computed(() => Math.max(1, ...series().map((point) => point?.rate ?? 0)));
-  const scaled = computed<Array<Point | null>>(() =>
-    series().map((point) =>
-      point
-        ? {
-            ...point,
-            y: PAD + (1 - point.rate / maxRate()) * (1 - PAD * 2),
-          }
-        : null,
-    ),
-  );
-  const segments = computed<Point[][]>(() => {
-    const result: Point[][] = [];
-    let current: Point[] = [];
-    for (const point of scaled()) {
-      if (point) current.push(point);
-      else if (current.length) {
-        result.push(current);
-        current = [];
-      }
-    }
-    if (current.length) result.push(current);
-    return result;
-  });
-  const latestPoint = computed(() => {
-    const points = scaled();
-    for (let i = points.length - 1; i >= 0; i--) {
-      const point = points[i];
-      if (point) return point;
-    }
-    return null;
-  });
-  const currentRate = computed(() => {
-    const points = series();
-    for (let i = points.length - 1; i >= 0; i--) {
-      const point = points[i];
-      if (point) return point.rate;
-    }
-    return null;
-  });
+  const model = computed(() => buildSignalModel(props.samples(), intervalMs()));
+  const hasSeries = computed(() => model().segments.length > 0);
+  const currentRate = computed(() => model().currentRate);
   const currentRateText = computed(() =>
     currentRate() === null ? "—" : formatNumber(currentRate()),
   );
-  const peakRate = computed(() => {
-    const values = series()
-      .filter((point): point is Point => !!point)
-      .map((point) => point.rate);
-    return values.length ? Math.max(...values) : null;
-  });
+  const peakRate = computed(() => model().peakRate);
   const windowSeconds = computed(() =>
-    Math.min(WINDOW_MS / 1000, Math.round(spanMs() / 1000)),
+    Math.min(SIGNAL_WINDOW_MS / 1000, Math.round(model().spanMs / 1000)),
   );
   const windowText = computed(() =>
     windowSeconds() >= 1
@@ -135,8 +49,16 @@ export function RuntimeSignal(props: {
     cx.lineWidth = 2;
     cx.lineJoin = "round";
     cx.lineCap = "round";
-    for (const group of segments()) {
-      if (group.length < 2) continue;
+    const { segments, latestPoint } = model();
+    for (const group of segments) {
+      if (group.length < 2) {
+        const point = group[0];
+        cx.beginPath();
+        cx.arc(point.x * width, point.y * height, 3.5, 0, Math.PI * 2);
+        cx.fillStyle = ink;
+        cx.fill();
+        continue;
+      }
       const coords = group.map((point) => ({ x: point.x * width, y: point.y * height }));
       cx.beginPath();
       cx.moveTo(coords[0].x, coords[0].y);
@@ -154,17 +76,27 @@ export function RuntimeSignal(props: {
       cx.globalAlpha = 1;
     }
     cx.fillStyle = token("destructive");
-    for (const group of segments()) {
+    const trapWidth = Math.max(1, (3 / 600) * width);
+    const trapHeight = Math.max(1, (10 / 150) * height);
+    const trapTop = height - (12 / 150) * height;
+    for (const group of segments) {
       for (const point of group) {
         if (point.trapDelta > 0) {
-          cx.fillRect(point.x * width - 1.5, height - 12, 3, 10);
+          cx.fillRect(point.x * width - trapWidth / 2, trapTop, trapWidth, trapHeight);
         }
       }
     }
-    const latest = latestPoint();
-    if (latest) {
+    if (latestPoint) {
+      const lx = latestPoint.x * width;
+      const ly = latestPoint.y * height;
+      cx.globalAlpha = 0.2;
       cx.beginPath();
-      cx.arc(latest.x * width, latest.y * height, 4, 0, Math.PI * 2);
+      cx.arc(lx, ly, 9, 0, Math.PI * 2);
+      cx.fillStyle = ink;
+      cx.fill();
+      cx.globalAlpha = 1;
+      cx.beginPath();
+      cx.arc(lx, ly, 4, 0, Math.PI * 2);
       cx.fillStyle = ink;
       cx.fill();
     }
@@ -198,17 +130,17 @@ export function RuntimeSignal(props: {
       <View
         role="image"
         accessibilityLabel={chartLabel()}
-        class="relative flex h-[150px] w-full items-center justify-center"
+        class="relative h-[150px] w-full"
       >
-        <If when={segments().length > 0}>
-          <View class="h-full w-full">
-            <Canvas draw={draw} class="h-full w-full" />
-          </View>
+        <If when={hasSeries()}>
+          <Canvas draw={draw} testID="monitor-signal-canvas" class="h-full w-full" />
         </If>
-        <If when={segments().length === 0}>
-          <Text class="text-sm leading-[21px] text-primary-foreground/75">
-            {t("monitor.signal.starting")}
-          </Text>
+        <If when={!hasSeries()}>
+          <View class="absolute inset-0 items-center justify-center">
+            <Text class="text-sm leading-[21px] text-primary-foreground/75">
+              {t("monitor.signal.starting")}
+            </Text>
+          </View>
         </If>
       </View>
     </View>

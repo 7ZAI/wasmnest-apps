@@ -25,6 +25,27 @@ export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+/** 纯 JSON 值深比较（仅用于复用未变化的对象身份，避免每秒刷新触发无关更新） */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (!isRecord(a) || !isRecord(b)) return false
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false
+    if (!deepEqual(a[key], b[key])) return false
+  }
+  return true
+}
+
 /** 解析 / 校验 `monitor.snapshot` 返回值；结构不合法即抛错（fail-visible） */
 export function normalizeSnapshot(raw: unknown): MetricsSnapshot {
   let value = raw
@@ -194,16 +215,33 @@ function stateOfInfo(info: HostPluginInfo): { raw: string; error?: string } {
 export function mergePluginRows(
   snapshot: MetricsSnapshot,
   infos: HostPluginInfo[] | null | undefined,
+  previousRows?: readonly PluginRow[],
 ): PluginRow[] {
   const infoById = new Map<string, HostPluginInfo>()
   for (const info of infos ?? []) {
     if (info && typeof info.id === 'string') infoById.set(info.id, info)
   }
+  const previousById = new Map<string, PluginRow>()
+  for (const row of previousRows ?? []) previousById.set(row.id, row)
+  const reuse = (row: PluginRow): PluginRow => {
+    const previous = previousById.get(row.id)
+    return previous &&
+      previous.name === row.name &&
+      previous.version === row.version &&
+      previous.kind === row.kind &&
+      previous.state === row.state &&
+      previous.stateRaw === row.stateRaw &&
+      previous.stateError === row.stateError &&
+      previous.metricsAvailable === row.metricsAvailable &&
+      deepEqual(previous.metrics, row.metrics)
+      ? previous
+      : row
+  }
 
   const rows: PluginRow[] = Object.entries(snapshot.plugins).map(([id, metrics]) => {
     const info = infoById.get(id)
     const state = info ? stateOfInfo(info) : { raw: '', error: undefined }
-    return {
+    return reuse({
       id,
       name: info?.name?.trim() || id,
       version: info?.version,
@@ -213,7 +251,7 @@ export function mergePluginRows(
       stateError: state.error,
       metricsAvailable: true,
       metrics,
-    }
+    })
   })
 
   for (const [id, info] of infoById) {
@@ -223,17 +261,19 @@ export function mergePluginRows(
     if (!HOST_ONLY_VISIBLE_STATES.has(displayState)) continue
     // 明确纯前端（frontend）的插件不进入 wasm 运行时台账；缺 pluginType 的老宿主按异常态兜底
     if (isWasmBearingInfo(info) === false) continue
-    rows.push({
-      id,
-      name: info.name?.trim() || id,
-      version: info.version,
-      kind: kindOfInfo(info),
-      state: displayState,
-      stateRaw: state.raw,
-      stateError: state.error,
-      metricsAvailable: false,
-      metrics: emptyPluginMetrics(),
-    })
+    rows.push(
+      reuse({
+        id,
+        name: info.name?.trim() || id,
+        version: info.version,
+        kind: kindOfInfo(info),
+        state: displayState,
+        stateRaw: state.raw,
+        stateError: state.error,
+        metricsAvailable: false,
+        metrics: emptyPluginMetrics(),
+      }),
+    )
   }
 
   return rows.sort((a, b) => {
@@ -255,16 +295,22 @@ export function mergePluginRows(
  */
 export function collectSystemSections(
   snapshot: MetricsSnapshot,
-  opts: { includeTask?: boolean } = {},
+  opts: { includeTask?: boolean; previous?: readonly SystemSection[] } = {},
 ): SystemSection[] {
   const includeTask = opts.includeTask ?? true
+  const previousById = new Map<string, SystemSection>()
+  for (const section of opts.previous ?? []) previousById.set(section.id, section)
   return Object.entries(snapshot)
     .filter(([id, data]) => {
       if (id === 'plugins' || id === 'process') return false
       if (!includeTask && id === 'task') return false
       return isRecord(data)
     })
-    .map(([id, data]) => ({ id, data: data as Record<string, unknown> }))
+    .map(([id, data]) => {
+      const current = data as Record<string, unknown>
+      const previous = previousById.get(id)
+      return previous && deepEqual(previous.data, current) ? previous : { id, data: current }
+    })
     .sort((a, b) => a.id.localeCompare(b.id))
 }
 
