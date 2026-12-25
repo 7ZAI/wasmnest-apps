@@ -323,8 +323,8 @@ PresetTasksTab,PresetTaskCard,ScheduledJobsTab,TaskHistoryTab,AutoTaskPanelHost}
 | 页头工具栏（标题 + IP:端口 + 刷新 / 生成配对码） | `bedcode-pairing` 顶部条：标题 + `ip:port` + `pairing-refresh` / `pairing-generate-code` | 已对齐 |
 | 顶层分页「设备配对 / 设备列表」 | `pairing-tab-pairing` / `pairing-tab-devices`（满宽分段，选中实心） | 已对齐 |
 | 网络信息条（IPv4 / 端口 / 隧道 / 加密） | `pairing-network`：`pairing-host-select`、端口、`pairing-tunnel-mode`（直连 / 中继）、`pairing-tunnel-encryption` | 已对齐 |
-| 配对码卡片（居中大号码 / 倒计时徽标 / 取消 / 生成 / 空态锁形占位） | `pairing-code`：`pairing-code-value`、`pairing-code-countdown`、`pairing-cancel-code`、`pairing-generate-code-card`，空态虚线占位 | 已对齐 |
-| QR 卡片（标题 + 局域网 / 外网内部分页 + 生成 / 取消 / 倒计时 + Canvas 白底衬底 + 复制连接串 + 错误） | `pairing-qr`：`pairing-qr-tab-lan/wan`、`pairing-qr-generate`、`pairing-qr-clear`（取消关闭）、`pairing-qr-canvas`（NSH Canvas 纯矩阵绘制）、`pairing-qr-uri`、`pairing-qr-copy`、`pairing-qr-error/peer-error/relay-error/wan-disabled` | 已对齐 |
+| 配对码卡片（居中大号码 / 倒计时徽标 / 取消 / 生成 / 空态 6 位码位占位） | `pairing-code`：`pairing-code-value`、`pairing-code-countdown`、`pairing-cancel-code`、`pairing-generate-code-card`、`pairing-code-placeholder` | 已对齐 |
+| QR 卡片（标题 + 局域网 / 外网内部分页 + 生成 / 取消 / 倒计时 + Canvas 白底衬底 + 错误） | `pairing-qr`：`pairing-qr-tab-lan/wan`、`pairing-qr-generate`、`pairing-qr-clear`（取消关闭）、`pairing-qr-canvas`（NSH Canvas 纯矩阵绘制）、`pairing-qr-placeholder`、`pairing-qr-error/peer-error/relay-error/wan-disabled` | 已对齐 |
 | 隧道状态卡（模式 + 加密常量徽标） | `pairing-tunnel`：`pairing-tunnel-mode`、`pairing-tunnel-encryption` | 已对齐 |
 | 在线 / 离线设备分区行卡（状态点 + 名称 + 状态徽标 + 指纹 + 历史 / 移除 + 元信息） | `pairing-devices-panel`：`paired-device-row`、`pairing-device-name`、`pairing-device-fingerprint`、`pairing-device-history-<id>`、`pairing-device-remove-<id>` | 已对齐 |
 | 移除确认弹窗 | `pairing-remove-confirm`（`ConfirmDialog` danger） | 已对齐 |

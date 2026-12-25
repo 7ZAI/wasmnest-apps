@@ -205,9 +205,6 @@ const zhCN: Record<string, string> = {
   'pairing.qr.placeholder': '点击下方按钮生成二维码',
   'pairing.qr.errorPeerIncomplete': '隧道信息不完整，无法生成二维码，请重新生成或更新桌面端',
   'pairing.qr.errorPeerAddressInvalid': '隧道地址不可拨号，无法生成二维码，请检查远程访问设置',
-  'pairing.qr.copyLink': '复制连接串',
-  'pairing.qr.copyLinkDone': '连接串已复制',
-  'pairing.qr.copyLinkFailed': '复制失败：剪贴板不可用',
   'pairing.qr.relayDegraded': '中继配置降级：{message}',
   'pairing.qr.wanDisabled': '本业务已关闭外网：二维码只含局域网地址',
 

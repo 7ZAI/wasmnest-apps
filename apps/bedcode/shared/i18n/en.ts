@@ -229,9 +229,6 @@ const en: Record<string, string> = {
   'pairing.tunnel.relayCenterUnavailable': 'Network page unavailable',
   'pairing.tunnel.wanPolicyUnreadable':
     'Failed to read WAN policy; continuing with the default allow',
-  'pairing.qr.copyLink': 'Copy connection link',
-  'pairing.qr.copyLinkDone': 'Connection link copied',
-  'pairing.qr.copyLinkFailed': 'Copy failed: clipboard unavailable',
   'pairing.qr.relayDegraded': 'Relay configuration degraded: {message}',
   'pairing.qr.wanDisabled': 'WAN is disabled for this app: the QR code contains LAN addresses only',
 

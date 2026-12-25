@@ -3,8 +3,7 @@
  *
  * 页头工具栏（标题 + IP:端口 + 刷新 / 生成）→ 顶层「设备配对 / 设备列表」分段页签。
  * - 设备配对：网络信息条（含隧道 / 加密徽标）+ 配对码卡片（居中大号码 / 倒计时徽标 /
- *   取消 / 生成）+ 二维码卡片（局域网 / 外网内部分页，Canvas 绘制，可取消关闭，
- *   复制连接串）+ 隧道状态卡。
+ *   取消 / 生成）+ 二维码卡片（局域网 / 外网内部分页，Canvas 绘制，可取消关闭）+ 隧道状态卡。
  * - 设备列表：在线 / 离线分区行卡（状态点、名称、状态徽标、地址、历史、移除 + 元信息行）。
  *
  * 数据只走插件命令（session.*）；缺失能力显性说明，不伪造。
@@ -12,7 +11,7 @@
 import { Canvas, cleanup, Scroll, signal, Text, View } from "nsh";
 import type { BedcodeStore } from "../store";
 import { createQrMatrix, planQrCanvas, type QrMatrix } from "../qr";
-import { buildPairUri, buildQrPayload, type PairingPeerInfo } from "../pairing/payload";
+import { buildQrPayload, type PairingPeerInfo } from "../pairing/payload";
 import type { PairedDeviceInfo } from "../pairing/types";
 import { Button, Card, ConfirmDialog, Notice, SectionHeader, SelectField } from "../ui";
 
@@ -23,6 +22,41 @@ function formatDate(value: string | null | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString();
+}
+
+/** 配对码未生成时的单个占位码位 */
+function PairingCodeSlot() {
+  return (
+    <View class="h-12 w-9 items-center justify-center rounded-(--radius) border border-border bg-card">
+      <View class="h-1.5 w-3 rounded-full bg-muted-foreground/40" />
+    </View>
+  );
+}
+
+/** 二维码未生成时的占位示意图（角落定位块 + 数据块，纯 View 拼装） */
+function QrPlaceholderGraphic() {
+  return (
+    <View
+      class="relative h-20 w-20 rounded-xl border border-border bg-card p-2"
+      accessibilityElementsHidden
+    >
+      <View class="h-5 w-5 items-center justify-center rounded-sm border-2 border-muted-foreground/60">
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/60" />
+      </View>
+      <View class="absolute right-2 top-2 h-5 w-5 items-center justify-center rounded-sm border-2 border-muted-foreground/60">
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/60" />
+      </View>
+      <View class="absolute bottom-2 left-2 h-5 w-5 items-center justify-center rounded-sm border-2 border-muted-foreground/60">
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/60" />
+      </View>
+      <View class="absolute bottom-2 right-2 h-5 w-5 flex-row flex-wrap items-center justify-center gap-1">
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/40" />
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/40" />
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/40" />
+        <View class="h-1.5 w-1.5 rounded-sm bg-muted-foreground/40" />
+      </View>
+    </View>
+  );
 }
 
 function DeviceRow(props: {
@@ -99,14 +133,12 @@ interface QrConnectionInfo {
 function QrConnectionCard(props: { store: BedcodeStore; pairing: BedcodeStore["pairing"] }) {
   const store = props.store;
   const commands = store.commands;
-  const bridge = store.bridge;
   const mode = signal<"lan" | "wan">("lan");
   const info = signal<QrConnectionInfo | null>(null);
   const remaining = signal(0);
   const loading = signal(false);
   const error = signal<string | null>(null);
   const matrix = signal<QrMatrix | null>(null);
-  const pairUri = signal("");
   let timer: number | null = null;
 
   function stopTimer(): void {
@@ -125,7 +157,6 @@ function QrConnectionCard(props: { store: BedcodeStore; pairing: BedcodeStore["p
         token: data.token,
         peer: data.peer ?? null,
       });
-      pairUri.set(buildPairUri({ host: data.host, port: data.port, token: data.token, peer: data.peer ?? null }));
     } catch (e) {
       console.error("[BedCode] qr payload build failed", e);
       error.set(store.t("pairing.qr.errorPeerIncomplete"));
@@ -169,21 +200,10 @@ function QrConnectionCard(props: { store: BedcodeStore; pairing: BedcodeStore["p
     stopTimer();
     info.set(null);
     matrix.set(null);
-    pairUri.set("");
     try {
       await commands.invoke("session.qr.clear", {});
     } catch (e) {
       console.error("[BedCode] session.qr.clear failed", e);
-    }
-  }
-
-  async function copyLink(): Promise<void> {
-    try {
-      await bridge.clipboardWrite(pairUri());
-      store.showToast(store.t("pairing.qr.copyLinkDone"), "success");
-    } catch (e) {
-      console.error("[BedCode] copy pairing link failed", e);
-      store.showToast(store.t("pairing.qr.copyLinkFailed"), "error");
     }
   }
 
@@ -308,18 +328,17 @@ function QrConnectionCard(props: { store: BedcodeStore; pairing: BedcodeStore["p
               </View>
               <Text class="text-xs text-muted-foreground">{store.t("pairing.qr.hint")}</Text>
               <Text class="text-xs text-muted-foreground">{store.t("pairing.qr.singleUse")}</Text>
-              <Text class="max-w-full break-all text-center text-xs text-muted-foreground" testID="pairing-qr-uri">
-                {pairUri()}
-              </Text>
-              <Button size="sm" variant="secondary" testID="pairing-qr-copy" onPress={() => void copyLink()}>
-                {store.t("pairing.qr.copyLink")}
-              </Button>
             </View>
           </If>
           <If when={matrix() === null}>
-            <View class="items-center justify-center gap-1.5 rounded-(--radius) border border-dashed border-border-strong bg-background px-3 py-6">
-              <View class="h-7 w-7 rounded-sm border border-muted-foreground" />
-              <Text class="text-center text-xs text-muted-foreground">{store.t("pairing.qr.placeholder")}</Text>
+            <View
+              testID="pairing-qr-placeholder"
+              class="w-72 items-center justify-center gap-3 rounded-(--radius) border border-dashed border-border-strong bg-background px-4 py-8"
+            >
+              <QrPlaceholderGraphic />
+              <Text class="text-center text-sm font-medium text-foreground">
+                {store.t("pairing.qr.placeholder")}
+              </Text>
             </View>
             <Text class="text-xs text-muted-foreground">{store.t("pairing.qr.hint")}</Text>
           </If>
@@ -518,9 +537,19 @@ export function PairingPage(props: { store: BedcodeStore }) {
                     <Text class="text-center text-xs text-muted-foreground">{store.t("pairing.code.hint")}</Text>
                   </If>
                   <If when={pairing.pairingCode() === null}>
-                    <View class="items-center justify-center gap-1.5 rounded-(--radius) border border-dashed border-border-strong bg-background px-3 py-6">
-                      <View class="h-7 w-7 rounded-sm border border-muted-foreground" />
-                      <Text class="text-center text-xs text-muted-foreground">
+                    <View
+                      testID="pairing-code-placeholder"
+                      class="w-72 items-center justify-center gap-3 rounded-(--radius) border border-dashed border-border-strong bg-background px-4 py-5"
+                    >
+                      <View class="flex-row items-center gap-2" accessibilityElementsHidden>
+                        <PairingCodeSlot />
+                        <PairingCodeSlot />
+                        <PairingCodeSlot />
+                        <PairingCodeSlot />
+                        <PairingCodeSlot />
+                        <PairingCodeSlot />
+                      </View>
+                      <Text class="text-center text-sm font-medium text-foreground">
                         {store.t("pairing.code.placeholder")}
                       </Text>
                     </View>
